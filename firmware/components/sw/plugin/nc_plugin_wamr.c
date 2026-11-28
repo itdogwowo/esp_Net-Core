@@ -421,6 +421,7 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
     }
 
     const bool is_task = (src->kind == NC_NCD_KIND_TASK);
+    const bool v2 = (src->abi >= 2);     // 統一契約：export 由 nc_declare/bind/init/tick 提供
     (void)snprintf(s_open_info, sizeof(s_open_info), "%s k=%u px=%u mem=%u task=%d",
                    src->name, (unsigned)src->kind, (unsigned)src->px,
                    (unsigned)src->mem_bytes, (int)is_task);
@@ -430,7 +431,7 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
     // ⚠ 用 local 記住 fb_bytes：下面 `memset(slot, 0, …)` 會清走 slot 的欄位，
     //   以前直接寫 slot->fb_bytes 就被清成 0 → frame() 永遠 NOT_SUPPORTED。
     uint32_t fb_bytes = 0;
-    if (!is_task) {
+    if (!is_task && !v2) {
         nc_mod_desc_t desc;
         if (!nc_plugin_desc_build(src->px, src->mem_bytes, &desc)) {
             ESP_LOGE(TAG, "%s：px=%u 的 fb 放唔落 %u B 線性記憶體 → 拒絕",
@@ -453,15 +454,18 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
     }
 
     const char *tick_name = is_task ? NC_MOD_EXPORT_TASK_TICK : NC_MOD_EXPORT_RENDER;
-    wasm_function_inst_t fn_tick = wasm_runtime_lookup_function(inst, tick_name);
-    if (fn_tick == NULL) {
-        s_last_err = "export";
-        ESP_LOGE(TAG, "%s：缺 export %s（%s）", src->name, tick_name,
-                 is_task ? "任務模組" : "效果模組");
-        wasm_runtime_destroy_exec_env(env);
-        wasm_runtime_deinstantiate(inst);
-        wasm_runtime_unload(mod);
-        return ESP_ERR_NOT_FOUND;
+    wasm_function_inst_t fn_tick = NULL;
+    if (!v2) {
+        fn_tick = wasm_runtime_lookup_function(inst, tick_name);
+        if (fn_tick == NULL) {
+            s_last_err = "export";
+            ESP_LOGE(TAG, "%s：缺 export %s（%s）", src->name, tick_name,
+                     is_task ? "任務模組" : "效果模組");
+            wasm_runtime_destroy_exec_env(env);
+            wasm_runtime_deinstantiate(inst);
+            wasm_runtime_unload(mod);
+            return ESP_ERR_NOT_FOUND;
+        }
     }
 
     memset(slot, 0, sizeof(*slot));
@@ -483,7 +487,7 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
 
     // 可選 init（一次）。冇就唔叫。
     const char *init_name = is_task ? NC_MOD_EXPORT_TASK_INIT : NC_MOD_EXPORT_INIT;
-    wasm_function_inst_t fn_init = wasm_runtime_lookup_function(inst, init_name);
+    wasm_function_inst_t fn_init = v2 ? NULL : wasm_runtime_lookup_function(inst, init_name);
     if (fn_init != NULL) {
         uint32_t argv[2] = {0, 0};
         // effect 的 nce_init(desc_ptr)：desc 在 offset 0，所以傳 0。
@@ -495,7 +499,8 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
     }
 
     ESP_LOGI(TAG, "插件 %s 已實例化（%s，payload %u B，tick=%s）",
-             slot->name, is_task ? "task" : "effect", (unsigned)src->size, tick_name);
+             slot->name, is_task ? "task" : "effect", (unsigned)src->size,
+             v2 ? NC_MOD_V2_EXPORT_TICK : tick_name);
     *out = slot;
     return ESP_OK;
 }

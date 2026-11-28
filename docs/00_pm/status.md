@@ -12328,3 +12328,24 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   產物 `modules/out/plugin_v2_lab.nce` **284 B**、manifest v2、export 齊。
 - 回歸：`python3 tools/ncm_build.py`（3 個 v1 模組）照 build；run_all **31 支全綠**。
 - 未做：裝置 T6–T10（上傳 `plugin_v2_lab.nce`、mode 引用、`status nce` 睇值流）。
+
+---
+
+### 7.388 2026-11-29（插件統一：真機完成 v2 全鏈 —— declare→bind→init→tick→OUT region）
+
+- 第一次上板失敗：`plugin_v2_lab：缺 export nce_render` —— WAMR 的 `engine_open`
+  仍然要求舊 export。修法：`nc_plugin_src_t` 加 `abi`（loader 由 `decl.ver` 填 1／2），
+  WAMR 對 `abi>=2` 唔再搵／要求 `task_tick`／`nce_render`，亦唔叫舊 init
+  （v2 的 init 由通用工具叫 `nc_init`）；log 改印 `tick=nc_tick`。
+- 真機（`plugin_v2_lab.nce`，284 B）：
+  ```
+  ncm: 載入 plugin_v2_lab（wasm 212 B, mem 65536 B, px 0, kind=effect, 可執行=1）
+  ncm: live → plugin_v2_lab
+  ncm: pub: err=ESP_OK ready=1 … bytes=4 px=0
+  status ncm：ok=1 bad=0 kind=effect budget_us=16000
+  status nce：{"pub":20,"px":4,"v":[19,157,170,19]}   ← seq／time／0xAA／count
+  ```
+- ABI 唔符（v2 manifest ＋ 舊 payload `task_tick`）：
+  `bad_v2：nc_declare 失敗` → `插件開唔成（ESP_ERR_NOT_FOUND）→ 標記 bad`（明示，唔跑）。
+- host：run_all **31 支全綠**；16lane tests 建置綠。
+- 未做：T8（task kind 用同一份 wat 上板）、T10（超支降級對 v2 的驗證）。

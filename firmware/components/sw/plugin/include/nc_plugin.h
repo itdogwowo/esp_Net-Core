@@ -48,6 +48,7 @@ typedef struct {
     size_t         size;
     uint8_t        fmt;       // NC_PLUGIN_FMT_*
     uint8_t        kind;      // NC_PLUGIN_KIND_*
+    uint8_t        abi;       // 0/1 = 舊（task_tick／nce_render）；2 = 統一（nc_*）
     uint16_t       px;        // effect：輸出**值數**（1 值 = 1 B；同 program 的 pixel_hint 同義）
     uint32_t       mem_bytes; // 線性記憶體上限（manifest 宣告；0 = 不限／用預設）
 } nc_plugin_src_t;

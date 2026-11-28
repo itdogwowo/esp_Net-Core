@@ -626,6 +626,7 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
             .size = slot->payload_size,
             .fmt = slot->fmt,
             .kind = slot->decl.kind,
+            .abi = (slot->decl.ver == NC_NCD_VERSION_V2) ? 2 : 1,
             .px = (uint16_t)slot->decl.px,
             .mem_bytes = slot->decl.mem_bytes,
         };
