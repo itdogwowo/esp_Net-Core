@@ -187,6 +187,21 @@ function bindUI() {
   $("#quickCmd").addEventListener("keydown", (e) => { if (e.key === "Enter") onQuickSend(); });
 
   $("#logPause").onchange = (e) => { state.logPaused = e.target.checked; };
+  // 幀顯示：預設關（收埋 «frame 0x…» 行）；記住用戶選擇
+  {
+    const el = $("#logShowFrame");
+    let on = localStorage.getItem("espwm_show_frame");
+    on = on === "1";
+    const apply = (v) => $("#terminal").classList.toggle("hide-frame", !v);
+    if (el) {
+      el.checked = on;
+      apply(on);
+      el.onchange = (e) => {
+        localStorage.setItem("espwm_show_frame", e.target.checked ? "1" : "0");
+        apply(e.target.checked);
+      };
+    }
+  }
   // 心跳過濾：預設開（收埋 netcore 每秒心跳）；記住用戶選擇
   {
     const el = $("#logHideHb");

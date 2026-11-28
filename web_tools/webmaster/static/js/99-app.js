@@ -57,7 +57,16 @@ async function init() {
       await refreshStatus();
       // 有裝置但用戶冇指定頁：由入門頁跳去「設備」，唔會打斷深層連結
       if (!deepOk && !qs.get("file")) switchView("device");
-      if (!(await loadManifest({ quiet: true }))) await rescan();
+      // 裝置剛 reboot 時 manifest 可能讀唔到（timeout）；先短重試，唔好即刻掃描，
+      // 否則 rescan 會連環問 manifest（裝置 log 洗版）。只有「真係冇索引」才自動重建。
+      let mf = await loadManifest({ quiet: true });
+      for (let i = 0; !mf && i < 2; i++) {
+        await new Promise((r) => setTimeout(r, 800));
+        mf = await loadManifest({ quiet: true });
+      }
+      if (!mf && !Object.keys(state.manifest || {}).length) {
+        logLine("未建立索引：可以按『重建索引』（唔會自動掃描）", "warn");
+      }
       if (deepFile) {
         switchView("ide");
         await ideOpen(deepFile);

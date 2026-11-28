@@ -60,9 +60,12 @@ async function rescan() {
     toast("重建索引中…", "warn", 4000);
     logLine("送出 FILE_SCAN(0x200B)…", "info");
     await api("/api/scan", { method: "POST" });
+    // 0x200B 冇回覆；掃描係非同步。以前 20 次 × 500 ms 會喺裝置 log 洗版
+    // （每 0.5 s 一次 FILE_QUERY），而且內容冇變就白等 10 s。
+    // 而家：最多 4 次 × 1 s，見到變化即停；冇變就當「完成（內容無變更）」。
     const before = JSON.stringify(state.manifest || {});
-    for (let i = 0; i < 20; i++) {
-      await new Promise((r) => setTimeout(r, 500));
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
       if (!(await loadManifest({ quiet: true }))) continue;
       if (JSON.stringify(state.manifest || {}) !== before) {
         toast("索引完成", "ok");
