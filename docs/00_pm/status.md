@@ -12385,3 +12385,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - run_all **31 支全綠**；plugin-unified T10 → ✅（host；裝置同一代碼路徑）。
 - 未做：核心零件優化 —— task 模組 runner 政策（attach loops=0）、status 顯示 manifest
   `ver`、收掉 v1 遺留分支。
+
+---
+
+### 7.391 2026-11-29（插件統一：status 見到 manifest ver；模組 README 改 v2）
+
+- `status ncm` 每個模組多一個 `"ver"`（1 = 舊、2 = 統一），主機／工具一眼看出契約版本。
+  mod_test：v1 → `"ver":1`、v2 → `"ver":2`，兩個都 PASS。
+- `modules/README.md` 的「對外 ABI」整段改寫：兩個 kind 同一組 export
+  （`nc_declare`／`nc_bind`／`nc_init`／`nc_tick`／`nc_param`）、同一個 descriptor／
+  region 表、同一組 import；`px` 係 in region、`fps` 唔喺契約；`build.json` 寫
+  `"abi": 2`；舊 v0/v1 兼容期保留。
+- run_all **31 支全綠**；16lane tests 建置綠。
+- 刻意未做（記錄在案）：task 模組的 runner 政策（attach 時 loops=0，靠 ncm live
+  選擇 tick）；v1 分支移除（等兼容期結束再收）。

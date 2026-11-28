@@ -1163,7 +1163,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         "%s{\"name\":\"%s\",\"fmt\":\"%s\",\"bytes\":%u,\"ok\":%d,"
                         "\"bad\":%d,\"strikes\":%u,\"kind\":\"%s\",\"core\":%d,"
                         "\"layer\":%d,\"prio\":%d,\"fps\":%u,\"px\":%u,"
-                        "\"budget_us\":%u,\"manifest\":%d,\"cmds\":%u,"
+                        "\"budget_us\":%u,\"manifest\":%d,\"ver\":%u,\"cmds\":%u,"
                         "\"attached\":%d}",
                         first ? "" : ",", m->name,
                         m->fmt == NC_MOD_FMT_AOT ? "aot" : "wasm",
@@ -1173,7 +1173,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         d.core, d.layer, d.prio,
                         (unsigned)d.fps, (unsigned)d.px,
                         (unsigned)d.budget_us,
-                        d.has_manifest ? 1 : 0, (unsigned)d.ncmds,
+                        d.has_manifest ? 1 : 0, (unsigned)d.ver, (unsigned)d.ncmds,
                         m->attached ? 1 : 0);
         first = false;
     }

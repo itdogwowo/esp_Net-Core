@@ -68,7 +68,26 @@ python3 tools/ncm_build.py --clean                  # 清空 build/ 同 out/
 > 量測「外掛路徑」本身（interp/AOT、API 成本）只係一次性實驗，放 `lab/`，
 > 量完就可以移除，唔會收納入固件。
 
-## 對外 ABI
+## 對外 ABI（v2：`.nct`／`.nce` 同一個契約）
 
-見 `firmware/components/host/ncm/include/nc_mod_abi.h`：export `task_tick`（必需）
-／`task_init`（可選），import 白名單 `nc_print*`／`nc_gpio_*`／`nc_now_us`。
+見 `firmware/components/sw/plugin/include/nc_mod_abi.h`。**兩個 kind 用同一組
+export、同一個 descriptor、同一份 manifest**：
+
+```
+export（必需）
+  nc_declare()                 guest 寫 region 表（+32）→ 回 region 數
+  nc_bind()                    host 已填 offset；回 0
+  nc_init()                    回 0
+  nc_tick(seq, time_us)        每 tick 一次；回 0 = OK
+  nc_param(i)                  可選
+
+descriptor（+0，24 B）：abi=2 / kind / n_regions / table_off=32 / data_off=160 / data_end
+region 表（+32，8 × 16 B）：dir(in/out) / align / name_id / bytes / offset / flags
+import 白名單（兩個 kind 一樣）：nc_print*／nc_gpio_*／nc_now_us
+```
+
+- `px` 唔再係 manifest 參數：它係一個 **in region**（控制器寫，模組自己算 out 幾大）。
+- `fps` 唔再喺契約：task 的節奏交 host 政策，effect 由消費者讀取節奏決定。
+- 建置：`build.json` 寫 `"abi": 2`（預設 1 = 舊 `task_tick`／`nce_render`，兼容期保留）。
+- 舊 v0／v1 模組仍可載入（manifest v1）；新模組請用 v2，工具鏈：
+  `python3 tools/ncm_build.py <name>`（`"abi": 2` 會自動 export `nc_*`）。

@@ -414,6 +414,7 @@ int main(void)
 
     case_begin("載入正常檔 → 自動上線");
     CHECK(nc_mod_load(good) == ESP_OK, "載入 fire26（wasm）");
+    CHECK(strstr(status(), "\"ver\":1") != NULL, "status 顯示 ver=1");
     CHECK(nc_mod_live() != NULL, "第一個自動 select");
     CHECK(strstr(status(), "\"live\":\"fire26\"") != NULL, "status 顯示 live=fire26");
     CHECK(strstr(status(), "\"fmt\":\"wasm\"") != NULL, "格式是 wasm");
@@ -575,6 +576,7 @@ int main(void)
     s_v2calls = 0;
     s_v2ticks = 0;
     CHECK(nc_mod_load(v2_good) == ESP_OK, "v2 .nce 載入成功");
+    CHECK(strstr(status(), "\"ver\":2") != NULL, "status 顯示 ver=2");
     CHECK(s_v2calls == 3, "三個階段都叫過（實際 %d）", s_v2calls);
     nc_mod_tick();
     CHECK(s_v2ticks == 1, "tick 叫 nc_tick（實際 %d）", s_v2ticks);
