@@ -12219,6 +12219,7 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   decode0 hwm = 2,036 B（峰值 ~3,084 B，剩 ~2 KB 餘裕）
   manifest：27 個檔、11 個 /pixel 條目
   ```
+- **邊際只有 ~12 B**：舊棧 3,072 B、掃描峰值 ~3,084 B —— 只差 12 B 就爆。所以同一份 source 喺另一部機／另一個編譯器／另一個 IDF build 可能勉強過關；呢個就係「其他機器測試冇問題」的原因。去到 5,120 B 之後有 ~2 KB 餘裕，唔再靠運氣。
 - **冇任何快取**：WebMaster 的 `/api/manifest` 每次都即時由裝置讀 `/manifest.json`
   （`files.fetch_manifest()` 直接 FILE_READ，冇 cache）；瀏覽器只喺記憶體持住份清單，
   直到 reload／按「重建索引」。之前一直係舊清單，係因為每次 scan 都爆棧重啟、寫唔入。
