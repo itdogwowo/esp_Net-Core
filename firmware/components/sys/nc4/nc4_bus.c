@@ -584,6 +584,13 @@ size_t nc4_bus_dump(char *buf, size_t cap)
     return off;
 }
 
+static void (*s_tick_hook)(void);
+
+void nc4_bus_set_tick_hook(void (*fn)(void))
+{
+    s_tick_hook = fn;
+}
+
 void nc4_bus_task_entry(void *arg)
 {
     (void)arg;
@@ -619,6 +626,9 @@ void nc4_bus_task_entry(void *arg)
 
     for (;;) {
         nc_task_beat();     // 長跑 loop：自己報心跳（停滯偵測靠它）
+        if (s_tick_hook != NULL) {
+            s_tick_hook();  // 分批工作（例：FILE_SCAN 每輪一個檔）
+        }
         s_loop_count[my_core]++;
         // 跨核轉寄：目的核每輪先清 queue（唔靠 producer kick）
         bool busy = (nc4_fwd_poll(my_core) > 0);

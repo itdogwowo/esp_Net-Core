@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "ff.h"                 // f_getfree：IDF 的 FATFS 沒有 statvfs
@@ -17,6 +18,7 @@
 #include "nc_store.h"
 #include "nc_boot.h"            // fs_format：狀態一律經 state manager
 #include "nc_log.h"             // log_mode / log_level
+#include "nc4_bus.h"    // nc4_bus_set_tick_hook：增量掃描 tick
 #include "nc_state_api.h"       // S3：{"state":{key,value,persist}}
 #include "nc_state_boot.h"
 #include "nc_state_schema.h"
@@ -316,6 +318,15 @@ static bool lock_acquire(void)
     return xSemaphoreTake(s_lock, pdMS_TO_TICKS(4000)) == pdTRUE;
 }
 
+// 非阻塞版：增量掃描嘅 tick 唔可以等（等 = block decode）
+static bool lock_try(void)
+{
+    if (s_lock == NULL) {
+        return true;
+    }
+    return xSemaphoreTake(s_lock, 0) == pdTRUE;
+}
+
 static void lock_release(void)
 {
     if (s_lock != NULL) {
@@ -377,122 +388,245 @@ static bool manifest_paths(void)
     return t > 0 && (size_t)t < sizeof s_m_tmp;
 }
 
-static bool manifest_save(cJSON *root)
+// ═══════════════ 0x200B FILE_SCAN：增量掃描（decode loop 每輪一個檔）═══════════
+//
+// 為什麼唔再一次掃完：
+//   · 棧：遞歸 + 逐檔 PSA SHA-256，實測峰值 ~3.1 KB（decode 棧 3 KB 時爆過一次）
+//   · 時間：27 個檔實測 2.1 s，全程 block 住 decode（檔案多／大就再爆）
+//   · heap：成棵 cJSON 樹
+// 做法：FILE_SCAN 只「開始」；狀態（open DIR×7、路徑、輸出 FILE*）放 **PSRAM**，
+// 由 decode loop 每輪 tick 做「最多一個檔」，邊行邊寫 manifest.json.tmp；
+// 完成先 rename → 舊 manifest 一直有效（atomic），decode 期間照收指令。
+#define SCAN_DEPTH_MAX (MANIFEST_MAX_DEPTH + 1)
+
+typedef struct {
+    FILE    *out;
+    DIR     *dir[SCAN_DEPTH_MAX];
+    char     full[SCAN_DEPTH_MAX][FILE_FULL_MAX];
+    char     rel[SCAN_DEPTH_MAX][PATH_MAX_LOCAL];
+    char     ch_full[FILE_FULL_MAX];
+    char     ch_rel[PATH_MAX_LOCAL];
+    uint32_t count;
+    uint32_t ticks;              // tick 次數（診斷）
+    uint64_t busy_us;            // tick 內實際工作時間（診斷）
+    uint32_t max_tick_us;        // 最長一個 tick（診斷）
+    uint8_t  depth;              // 開着的 DIR 數（0 = 完成）
+    bool     write_err;
+} file_scan_t;
+
+static file_scan_t *s_scan;           // PSRAM；NULL = 冇掃描
+static SemaphoreHandle_t s_scan_mtx;  // 兩個 decode 都可能 tick
+
+static bool scan_skip_name(const char *name)
 {
-    if (!manifest_paths()) {
-        return false;
+    if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
+        strcmp(name, "manifest.json") == 0) {
+        return true;
     }
-    char *js = cJSON_PrintUnformatted(root);
-    if (js == NULL) {
-        return false;
+    const size_t ln = strlen(name);
+    return (ln >= 4 && strcmp(name + ln - 4, ".bak") == 0) ||
+           (ln >= 5 && strcmp(name + ln - 5, ".part") == 0) ||
+           (ln >= 4 && strcmp(name + ln - 4, ".tmp") == 0) ||
+           (ln >= 7 && strcmp(name + ln - 7, ".esptmp") == 0);
+}
+
+static void scan_json_str(FILE *f, const char *s)
+{
+    fputc('"', f);
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p == '"' || *p == '\\') {
+            fputc('\\', f);
+            fputc(*p, f);
+        } else if (*p < 0x20) {
+            fprintf(f, "\\u%04x", *p);
+        } else {
+            fputc(*p, f);
+        }
     }
-    const size_t len = strlen(js);
-    bool ok = false;
-    FILE *f = fopen(s_m_tmp, "wb");
-    if (f != NULL) {
-        ok = (fwrite(js, 1, len, f) == len);
-        fclose(f);
+    fputc('"', f);
+}
+
+static void scan_finish(bool ok)
+{
+    file_scan_t *s = s_scan;
+    if (s == NULL) {
+        return;
     }
-    cJSON_free(js);
+    if (s->out != NULL) {
+        fputc('}', s->out);
+        if (fflush(s->out) != 0) {
+            ok = false;
+        }
+        if (fclose(s->out) != 0) {
+            ok = false;
+        }
+        s->out = NULL;
+    }
+    for (uint8_t i = 0; i < SCAN_DEPTH_MAX; i++) {
+        if (s->dir[i] != NULL) {
+            closedir(s->dir[i]);
+            s->dir[i] = NULL;
+        }
+    }
     if (ok) {
-        remove(s_m_path);             // FATFS rename 唔會覆蓋
+        remove(s_m_path);                 // FATFS rename 唔會覆蓋
         ok = (rename(s_m_tmp, s_m_path) == 0);
     }
     if (!ok) {
-        remove(s_m_tmp);
+        remove(s_m_tmp);                  // 失敗：舊 manifest 保留
     }
-    return ok;
+    ESP_LOGI(TAG, "FILE_SCAN 完成：%u 個檔，manifest %s（tick=%u、busy=%lu ms、max=%lu ms）",
+             (unsigned)s->count, ok ? "已寫入" : "寫入失敗（舊檔保留）",
+             (unsigned)s->ticks, (unsigned long)(s->busy_us / 1000),
+             (unsigned long)(s->max_tick_us / 1000));
+    heap_caps_free(s);
+    s_scan = NULL;
 }
 
-static void manifest_scan_dir(const char *full, const char *rel, cJSON *root,
-                              int depth, int *count)
+static void scan_begin(void)
 {
-    if (depth > MANIFEST_MAX_DEPTH || *count >= MANIFEST_MAX_FILES) {
+    if (s_scan != NULL) {
+        ESP_LOGW(TAG, "FILE_SCAN：上一次未完成");
         return;
     }
-    DIR *dir = opendir(full);
-    if (dir == NULL) {
+    if (!nc_store_app_ready()) {
+        ESP_LOGW(TAG, "FILE_SCAN：FAT 唔係 app mode");
         return;
     }
-    char *child = malloc(FILE_FULL_MAX + 260);
-    char *childrel = malloc(PATH_MAX_LOCAL + 260);
-    if (child == NULL || childrel == NULL) {
-        free(child);
-        free(childrel);
-        closedir(dir);
+    const char *base = nc_store_fs_base();
+    if (base == NULL || !manifest_paths()) {
+        ESP_LOGW(TAG, "FILE_SCAN：路徑未就緒");
         return;
     }
-
-    struct dirent *ent;
-    while ((ent = readdir(dir)) != NULL && *count < MANIFEST_MAX_FILES) {
-        const char *name = ent->d_name;
-        if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-            strcmp(name, "manifest.json") == 0) {
-            continue;
-        }
-        const size_t ln = strlen(name);
-        if ((ln >= 4 && strcmp(name + ln - 4, ".bak") == 0) ||
-            (ln >= 5 && strcmp(name + ln - 5, ".part") == 0) ||
-            (ln >= 4 && strcmp(name + ln - 4, ".tmp") == 0) ||
-            (ln >= 7 && strcmp(name + ln - 7, ".esptmp") == 0)) {
-            continue;
-        }
-        const int cn = snprintf(child, FILE_FULL_MAX + 260, "%s/%s", full, name);
-        const int rn = snprintf(childrel, PATH_MAX_LOCAL + 260, "%s/%s", rel, name);
-        if (cn <= 0 || (size_t)cn >= FILE_FULL_MAX + 260 ||
-            rn <= 0 || (size_t)rn >= PATH_MAX_LOCAL + 260) {
-            continue;
-        }
-        struct stat st;
-        if (stat(child, &st) != 0) {
-            continue;
-        }
-        if (S_ISDIR(st.st_mode)) {
-            manifest_scan_dir(child, childrel, root, depth + 1, count);
-            continue;
-        }
-        if (!S_ISREG(st.st_mode)) {
-            continue;
-        }
-        uint8_t sha[32] = {0};
-        bool ok = false;
-        sha256_of(child, sha, &ok);
-        if (!ok) {
-            continue;
-        }
-        // pending = <child>.bak 存在（同 write-through 的 p 對齊）
-        bool pending = false;
-        const size_t clen = strlen(child);
-        if (clen + 4 < FILE_FULL_MAX + 260) {
-            memcpy(child + clen, ".bak", 5);      // 連 NUL
-            struct stat bst;
-            pending = (stat(child, &bst) == 0);
-            child[clen] = '\0';
-        }
-        cJSON *e = cJSON_CreateObject();
-        if (e == NULL) {
-            break;
-        }
-        char hx[65];
-        sha_hex(sha, hx);
-        cJSON_AddNumberToObject(e, "s", (double)st.st_size);
-        cJSON_AddStringToObject(e, "h", hx);
-        cJSON_AddNumberToObject(e, "p", pending ? 1 : 0);
-        cJSON_AddItemToObject(root, childrel, e);
-        (*count)++;
+    file_scan_t *s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_SPIRAM);
+    if (s == NULL) {
+        s = heap_caps_calloc(1, sizeof(*s), MALLOC_CAP_INTERNAL);
     }
-    free(child);
-    free(childrel);
-    closedir(dir);
+    if (s == NULL) {
+        ESP_LOGW(TAG, "FILE_SCAN：狀態配置失敗");
+        return;
+    }
+    s->out = fopen(s_m_tmp, "wb");
+    if (s->out == NULL) {
+        ESP_LOGW(TAG, "FILE_SCAN：開唔到 %s", s_m_tmp);
+        heap_caps_free(s);
+        return;
+    }
+    fputc('{', s->out);
+    DIR *d = opendir(base);
+    if (d == NULL) {
+        ESP_LOGW(TAG, "FILE_SCAN：opendir(%s) 失敗", base);
+        if (s->out != NULL) {
+            fclose(s->out);
+        }
+        remove(s_m_tmp);
+        heap_caps_free(s);
+        return;
+    }
+    snprintf(s->full[0], sizeof(s->full[0]), "%s", base);
+    s->rel[0][0] = '\0';
+    s->dir[0] = d;
+    s->depth = 1;
+    s_scan = s;
+    ESP_LOGI(TAG, "FILE_SCAN 開始（增量，一個 tick 一個檔）");
 }
 
-// 0x200B FILE_SCAN（schema：target u8；0=local、1=SD）
-// schema 冇回覆 → UI 送完之後 poll FILE_QUERY(/manifest.json)。
-//
-// 掃描係 decode0 handler 內做（設計如此：重建就係 decoder 自己完成）。
-// 佢會遞歸掃目錄＋逐檔 SHA-256；decode0 棧由 3,072 加到 5,120 B（見 main.c
-// nc4 loops 的註解）就係為咗佢 —— 之前 3,072 B 會爆棧（真機 rst=4、
-// "A stack overflow in task decode0"）。
+// decode loop 每輪叫一次：最多處理一個檔（或幾個目錄項）；唔會長時間 block。
+void nc_file_scan_tick(void)
+{
+    if (s_scan == NULL) {
+        return;
+    }
+    if (s_scan_mtx != NULL && xSemaphoreTake(s_scan_mtx, 0) != pdTRUE) {
+        return;                           // 另一個 decode 正在 tick
+    }
+    file_scan_t *s = s_scan;
+    if (s != NULL && s->depth > 0 && lock_try()) {
+        const int64_t t_tick0 = esp_timer_get_time();
+        bool wrote = false;
+        for (int guard = 0; guard < 16 && !wrote && s->depth > 0; guard++) {
+            const uint8_t d = (uint8_t)(s->depth - 1);
+            DIR *dir = s->dir[d];
+            struct dirent *ent = (dir != NULL) ? readdir(dir) : NULL;
+            if (ent == NULL) {                 // 這個目錄行完
+                if (dir != NULL) {
+                    closedir(dir);
+                }
+                s->dir[d] = NULL;
+                s->depth--;
+                continue;
+            }
+            const char *nm = ent->d_name;
+            if (scan_skip_name(nm)) {
+                continue;
+            }
+            const int cn = snprintf(s->ch_full, sizeof(s->ch_full), "%s/%s", s->full[d], nm);
+            const int rn = snprintf(s->ch_rel, sizeof(s->ch_rel), "%s/%s", s->rel[d], nm);
+            if (cn <= 0 || (size_t)cn >= sizeof(s->ch_full) ||
+                rn <= 0 || (size_t)rn >= sizeof(s->ch_rel)) {
+                continue;
+            }
+            struct stat st;
+            if (stat(s->ch_full, &st) != 0) {
+                continue;
+            }
+            if (S_ISDIR(st.st_mode)) {
+                if (s->depth < SCAN_DEPTH_MAX) {
+                    DIR *nd = opendir(s->ch_full);
+                    if (nd != NULL) {
+                        snprintf(s->full[s->depth], sizeof(s->full[0]), "%s", s->ch_full);
+                        snprintf(s->rel[s->depth], sizeof(s->rel[0]), "%s", s->ch_rel);
+                        s->dir[s->depth] = nd;
+                        s->depth++;
+                    }
+                }
+                continue;
+            }
+            if (!S_ISREG(st.st_mode)) {
+                continue;
+            }
+            uint8_t sha[32] = {0};
+            bool ok = false;
+            sha256_of(s->ch_full, sha, &ok);
+            if (!ok) {
+                continue;
+            }
+            char hx[65];
+            sha_hex(sha, hx);
+            char bak[FILE_AUX_MAX];
+            bool pending = false;
+            const int bn = snprintf(bak, sizeof(bak), "%s.bak", s->ch_full);
+            struct stat bst;
+            if (bn > 0 && (size_t)bn < sizeof(bak) && stat(bak, &bst) == 0) {
+                pending = true;
+            }
+            if (s->count > 0) {
+                fputc(',', s->out);
+            }
+            if (s->out != NULL) {
+                scan_json_str(s->out, s->ch_rel);
+                fprintf(s->out, ":{\"s\":%lu,\"h\":\"%s\",\"p\":%d}",
+                        (unsigned long)st.st_size, hx, pending ? 1 : 0);
+            }
+            s->count++;
+            wrote = true;
+        }
+        lock_release();
+        const uint32_t dt = (uint32_t)(esp_timer_get_time() - t_tick0);
+        s->ticks++;
+        s->busy_us += dt;
+        if (dt > s->max_tick_us) {
+            s->max_tick_us = dt;
+        }
+        if (s->depth == 0 || s->write_err) {
+            scan_finish(!s->write_err);
+        }
+    }
+    if (s_scan_mtx != NULL) {
+        xSemaphoreGive(s_scan_mtx);
+    }
+}
+
 static void on_file_scan(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)ctx;
@@ -501,28 +635,7 @@ static void on_file_scan(nc4_ctx_t *ctx, const nc4_frame_t *f)
         ESP_LOGW(TAG, "FILE_SCAN target=%u：SD 掃描 v1 未支援", (unsigned)target);
         return;
     }
-    if (!lock_acquire()) {
-        ESP_LOGW(TAG, "FILE_SCAN：busy");
-        return;
-    }
-    if (!nc_store_app_ready()) {
-        ESP_LOGW(TAG, "FILE_SCAN：FAT 唔係 app mode");
-        lock_release();
-        return;
-    }
-    const char *base = nc_store_fs_base();
-    cJSON *root = cJSON_CreateObject();
-    if (base == NULL || root == NULL) {
-        cJSON_Delete(root);
-        lock_release();
-        return;
-    }
-    int count = 0;
-    manifest_scan_dir(base, "", root, 0, &count);
-    const bool ok = manifest_save(root);
-    cJSON_Delete(root);
-    ESP_LOGI(TAG, "FILE_SCAN 完成：%d 個檔，manifest %s", count, ok ? "已寫入" : "寫入失敗");
-    lock_release();
+    scan_begin();
 }
 
 // ── 0x2005 FILE_QUERY ──
@@ -1169,8 +1282,9 @@ NC_ACTION_TABLE_DEF(nc_file_action_table, "file", s_file_actions);
 
 void nc_file_action_init(void)
 {
-    psa_crypto_init();                   // 幂等
-    if (s_lock == NULL) {
-        s_lock = xSemaphoreCreateMutex();
+    (void)psa_crypto_init();
+    if (s_scan_mtx == NULL) {
+        s_scan_mtx = xSemaphoreCreateMutex();
     }
+    nc4_bus_set_tick_hook(nc_file_scan_tick);   // decode loop 每輪推進一步
 }

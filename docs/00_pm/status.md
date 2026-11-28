@@ -12224,3 +12224,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   （`files.fetch_manifest()` 直接 FILE_READ，冇 cache）；瀏覽器只喺記憶體持住份清單，
   直到 reload／按「重建索引」。之前一直係舊清單，係因為每次 scan 都爆棧重啟、寫唔入。
 - UI 分工不變：連線／入檔案頁 → **下載 manifest**；要重建 → 另按「重建索引」（已唔會自動掃）。
+
+---
+
+### 7.381 2026-11-29（FILE_SCAN 改增量：PSRAM 狀態＋每 tick 一個檔＋streaming manifest）
+
+- 舊做法一次過掃（2.1 s block decode、棧峰值 3,084 B、cJSON 樹）→ 換成
+  **decode loop tick**：`FILE_SCAN` 只開始，狀態（7×DIR*＋路徑）放 **PSRAM**，
+  每輪最多處理一個檔，邊行邊寫 `manifest.json.tmp`，完成先 rename（atomic）。
+- 無新 task（用家要求）；`s_scan_mtx`＋`lock_try()` 保證唔 block decode。
+- 真機：27 檔、**44 tick、busy 1.9 s、max tick 145 ms**、wall 2.76 s；
+  decode0 hwm 2,468（峰值 ~2.65 KB）；manifest 同舊版 27/27 hash 一樣；
+  掃描期間 status 照答。
+- 成本分析：每檔 ~43 ms 係 VFS open/read + PSA setup 固定開銷，唔係資料量。
+- 下一步（未做）：hash 重用（manifest 加 mtime）、位元組級分片、平價 hash。
+  詳見 [file-scan.md](../03_notes/file-scan.md)。

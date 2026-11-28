@@ -21,6 +21,8 @@ extern "C" {
 extern const nc_action_table_t nc_file_action_table;
 // 只做非註冊的初始化（psa_crypto_init）。
 void nc_file_action_init(void);
+// 增量掃描：由 nc4_bus 的 tick hook 每輪叫一次（最多處理一個檔）。
+void nc_file_scan_tick(void);
 
 #ifdef __cplusplus
 }

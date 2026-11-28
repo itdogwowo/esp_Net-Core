@@ -159,6 +159,10 @@ esp_err_t nc4_bus_start_producer(nc4_bus_handle_t bus, const char *name,
 // arg 必須轉型成 int 傳入「這個 task 負責的 core」
 void nc4_bus_task_entry(void *arg);
 
+// decode loop 每個 iteration 叫一次（用嚟做「分批」工作：例如 FILE_SCAN 每輪一個檔）。
+// 只可以放「短、非阻塞」嘅工作 —— 呢個 function 會直接跑喺 decode 任務上面。
+void nc4_bus_set_tick_hook(void (*fn)(void));
+
 size_t nc4_bus_count(void);
 
 #ifdef __cplusplus
