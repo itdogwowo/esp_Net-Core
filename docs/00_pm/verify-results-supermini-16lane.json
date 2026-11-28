@@ -6,11 +6,11 @@
     },
     "conn-fw": {
       "v": 1,
-      "note": "fw=b888ad1-dirty app=ef18c41b"
+      "note": "fw=65ecbd7-dirty app=f1dfa775"
     },
     "conn-rst": {
       "v": 1,
-      "note": "up_s 645→647、rst=11（冇重開機）"
+      "note": "up_s 254→256、rst=3（冇重開機）"
     },
     "paging-all": {
       "v": 1,
@@ -54,7 +54,7 @@
     },
     "perf-16lane": {
       "v": 1,
-      "note": "16×600：us_packed=18790（53.2 fps，過 50fps）、us_pack=7068、us_merge=8579、sram=0"
+      "note": "16×600：us_packed=18826（53.1 fps，過 50fps）、us_pack=7067、us_merge=8616、sram=0"
     },
     "tests-pxbench": {
       "v": 1,
@@ -66,11 +66,11 @@
     },
     "build-release": {
       "v": 1,
-      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane release：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_00_52_47.log"
+      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane release：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_01_47_23.log"
     },
     "build-tests": {
       "v": 1,
-      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane tests：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_00_53_37.log"
+      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane tests：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_01_48_15.log"
     },
     "tests-ids": {
       "v": 1,
@@ -102,6 +102,6 @@
     "px": 600,
     "frames": 10
   },
-  "updatedAt": "2026-11-29T00:55:24",
+  "updatedAt": "2026-11-29T01:49:20",
   "generatedBy": "tools/verify_checks.py"
 }

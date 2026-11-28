@@ -27,7 +27,11 @@ const TestLab = (() => {
   const DEV_KEYS = ["chip", "fw", "app", "idf", "cid", "up_s", "heap", "h_ps", "rst"];
   const stepDef = (id) => (plan && plan.steps ? plan.steps.find((s) => s.id === id) : null) || {};
   const st = (id) => (steps[id] = steps[id] || {});
-  const doneCount = () => (plan && plan.steps ? plan.steps.filter((s) => (steps[s.id] || {}).verdict).length : 0);
+  const isDone = (s) => {
+    const v = (steps[s.id] || {}).verdict;
+    return !!v || !!(s.agentVerified && s.agentVerified.note);
+  };
+  const doneCount = () => (plan && plan.steps ? plan.steps.filter(isDone).length : 0);
 
   function loadSaved() {
     try {
@@ -124,6 +128,11 @@ const TestLab = (() => {
     h.appendChild(mk("span", "grow"));
     if (cur.auto) {
       const a = mk("span", "chip " + (cur.autoOk ? "led" : "amber"), cur.auto);
+      h.appendChild(a);
+    }
+    if (s.agentVerified && s.agentVerified.note && !cur.verdict) {
+      const a = mk("span", "chip led", "agent 已驗 ✓");
+      a.title = s.agentVerified.note;
       h.appendChild(a);
     }
     h.appendChild(verdictChip(cur.verdict));
@@ -266,7 +275,11 @@ const TestLab = (() => {
         id: s.id, title: s.title, group: s.group,
         verdict: c.verdict || "",
         note: c.note || "",
-        auto: c.auto || (s.manual ? "（純觀察）" : ""),
+        auto: [c.auto || (s.manual ? "（純觀察）" : ""),
+               (s.agentVerified && s.agentVerified.note)
+                 ? "agent 已驗：" + s.agentVerified.note : ""]
+          .filter(Boolean).join("；"),
+        agent: (s.agentVerified && s.agentVerified.note) || "",
         sentAt: c.sentAt || "",
         replyCmd: c.replyCmd || "",
         replyLen: c.replyLen || 0,

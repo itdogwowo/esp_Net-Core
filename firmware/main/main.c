@@ -5097,11 +5097,16 @@ void app_main(void)
         int64_t dt_us = now_us - prev_us;
         prev_us = now_us;
 
-        // 心跳用 DEBUG：每秒一行 INFO 會沖走有用嘅 log（WebMaster 終端尤其明顯）。
-        // 要睇就將 CONFIG_LOG_MAXIMUM_LEVEL 調到 DEBUG 再 rebuild；平常
-        // 存活證據用 status sys 的 up_s／task 的 loops。
-        ESP_LOGD(TAG, "t=%" PRId64 " us  dt=%" PRId64 " us  heap=%" PRIu32,
-                 now_us, dt_us,
-                 (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        // 心跳跟**系統狀態** log_debug_mode（system.json／0x1103 STATUS_SET），
+        // **預設 0＝關**；設 1 即時開（全部等級＋8 KB 環），再設 0 即時關。
+        //   python tools/nc4.py ... raw 0x1103 <str_u16len('{"System":{"log_debug_mode":1}}')+01>
+        // 平常的存活證據用 status sys 的 up_s／task 的 loops。
+        uint8_t log_lv = NC_LOG_LEVELS_QUIET;
+        nc_log_get_levels(&log_lv);
+        if (log_lv == NC_LOG_LEVELS_FULL) {
+            ESP_LOGI(TAG, "t=%" PRId64 " us  dt=%" PRId64 " us  heap=%" PRIu32,
+                     now_us, dt_us,
+                     (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+        }
     }
 }

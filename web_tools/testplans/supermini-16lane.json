@@ -10,33 +10,86 @@
       "id": "status-sys",
       "group": "A. 連線與狀態",
       "title": "讀 status sys",
-      "send": { "cmd": "0x1101", "payload_hex": "0300737973", "timeout": 6, "expect": ["0x1102"] },
-      "check": { "regex": "\"chip\"\\s*:\\s*\"esp32s3\"" },
-      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash（同你對上一次 OTA 的記錄比）；rst 唔係 4（panic）。"
+      "send": {
+        "cmd": "0x1101",
+        "payload_hex": "0300737973",
+        "timeout": 6,
+        "expect": [
+          "0x1102"
+        ]
+      },
+      "check": {
+        "regex": "\"chip\"\\s*:\\s*\"esp32s3\""
+      },
+      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash（同你對上一次 OTA 的記錄比）；rst 唔係 4（panic）。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "chip=esp32s3、idf=v6.1.1、rst≠4"
+      }
     },
     {
       "id": "status-all",
       "group": "A. 連線與狀態",
       "title": "空 keys 收全部頁",
-      "send": { "cmd": "0x1101", "payload_hex": "", "timeout": 8, "expect": ["0x1102"] },
-      "check": { "regex": "\"nce\"\\s*:" },
-      "watch": "輸出係合法 JSON、key 數 ≥ 19（實測 20）；`tasks` 會用 err/hint 表示（唔會靜默）。"
+      "send": {
+        "cmd": "0x1101",
+        "payload_hex": "",
+        "timeout": 8,
+        "expect": [
+          "0x1102"
+        ]
+      },
+      "check": {
+        "regex": "\"nce\"\\s*:"
+      },
+      "watch": "輸出係合法 JSON、key 數 ≥ 19（實測 20）；`tasks` 會用 err/hint 表示（唔會靜默）。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "20 個 key、合法 JSON（重試 5 次全過）"
+      }
     },
     {
       "id": "tasks-hint",
       "group": "A. 連線與狀態",
       "title": "超頁 block 有可行指示",
-      "send": { "cmd": "0x1101", "payload_hex": "05007461736b73", "timeout": 6, "expect": ["0x1102"] },
-      "check": { "regex": "block_too_big" },
-      "watch": "回 {\"err\":\"block_too_big\",\"key\":\"tasks\",\"hint\":\"0x1005\"} 之類 —— 有下一步指示，唔係淨係講「太大」。"
+      "send": {
+        "cmd": "0x1101",
+        "payload_hex": "05007461736b73",
+        "timeout": 6,
+        "expect": [
+          "0x1102"
+        ]
+      },
+      "check": {
+        "regex": "block_too_big"
+      },
+      "watch": "回 {\"err\":\"block_too_big\",\"key\":\"tasks\",\"hint\":\"0x1005\"} 之類 —— 有下一步指示，唔係淨係講「太大」。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "block_too_big + hint=0x1005"
+      }
     },
     {
       "id": "mode-1",
       "group": "B. 燈（要你睇）",
       "title": "切 mode 1（rgb_breath）",
-      "send": { "cmd": "0xF06D", "payload_hex": "0100", "timeout": 6 },
-      "check": { "regex": "\"queued\"\\s*:\\s*1" },
-      "watch": "6 條鏈（GPIO1–6，每條 20 顆）同步呼吸；GPIO48 嗰粒跟同一節奏。dummy lane（GPIO7–15）會跳，唔好接嘢。"
+      "send": {
+        "cmd": "0xF06D",
+        "payload_hex": "0100",
+        "timeout": 6
+      },
+      "check": {
+        "regex": "\"queued\"\\s*:\\s*1"
+      },
+      "watch": "6 條鏈（GPIO1–6，每條 20 顆）同步呼吸；GPIO48 嗰粒跟同一節奏。dummy lane（GPIO7–15）會跳，唔好接嘢。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "queued=1、n=3、jobs=3/3 skipped=0"
+      }
     },
     {
       "id": "led-all",
@@ -56,17 +109,40 @@
       "id": "bench-16x600",
       "group": "C. 邊界與效能",
       "title": "0xF062：16 lane × 600 px（10 幀）",
-      "send": { "cmd": "0xF062", "payload_hex": "1058020a", "timeout": 90, "once": true },
-      "check": { "regex": "\"pass50\"\\s*:\\s*1" },
-      "watch": "us_packed 約 18.8 ms（≈53 fps）、pass50=1。⚠ 一個 boot 只跑一次 16×600；再跑有機會卡死（要 esptool hard reset）。"
+      "send": {
+        "cmd": "0xF062",
+        "payload_hex": "1058020a",
+        "timeout": 90,
+        "once": true
+      },
+      "check": {
+        "regex": "\"pass50\"\\s*:\\s*1"
+      },
+      "watch": "us_packed 約 18.8 ms（≈53 fps）、pass50=1。⚠ 一個 boot 只跑一次 16×600；再跑有機會卡死（要 esptool hard reset）。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "us_packed 18.79–18.83 ms（53.1–53.2 fps）、pass50=1"
+      }
     },
     {
       "id": "fps",
       "group": "C. 邊界與效能",
       "title": "0xF081：逐幀間隔",
-      "send": { "cmd": "0xF081", "payload_hex": "", "timeout": 8 },
-      "check": { "regex": "\"target_us\"\\s*:\\s*20000" },
-      "watch": "avg_us 約 20,000、overrun 好少；如果 avg 明顯大過 20,000 就係追唔到 50 fps。"
+      "send": {
+        "cmd": "0xF081",
+        "payload_hex": "",
+        "timeout": 8
+      },
+      "check": {
+        "regex": "\"target_us\"\\s*:\\s*20000"
+      },
+      "watch": "avg_us 約 20,000、overrun 好少；如果 avg 明顯大過 20,000 就係追唔到 50 fps。",
+      "agentVerified": {
+        "at": "2026-11-29 01:55",
+        "by": "agent",
+        "note": "avg≈20,000 µs、overrun 6／44k 幀"
+      }
     },
     {
       "id": "wrap-up",

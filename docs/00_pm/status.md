@@ -12124,3 +12124,21 @@ px_paint: layout：px=600 jobs=3 runs=1800 aprog=3 skipped=0（mode 1 rgb_breath
   逐行標 `hb` class 由 CSS 收埋；「下載」原檔照樣包含全部行。
 - 真機：rebuild＋OTA（908.9 KB、−192 B）→ 5 s 抓 serial **0 行心跳**、`status sys` 正常；
   WebMaster 重連後終端 17 行、0 行心跳。
+
+---
+
+### 7.376 2026-11-29（心跳改做系統狀態；修正 `Reader.poll` 卡幀）
+
+- **心跳不再靠編譯開關**：`app_main` 每秒心跳改為跟系統狀態 `log_debug_mode`
+  （`NC_KEY_SYS_LOG_DEBUG`／`system.json:log_debug_mode`，**預設 0＝關**）：
+  - `0x1103 STATUS_SET {"System":{"log_debug_mode":1}}`＋persist → **即時開**（全部等級、
+    8 KB 環），再設 0 即時關；記住下次開機（NVS）。
+  - 真機實測：預設 4 s 抓 serial **0 行心跳**；設 1 後 3 s **3 行**（1/s）；設 0 後
+    **0 行**。回覆 `{"ok":1,"message":"log_debug_mode=1；即時生效，並記住下次開機"}`。
+  - 平常的存活證據用 `status sys` 的 `up_s`／task `loops`。
+- **`tools/nc4_demux.py` `Reader.poll()` 卡幀修正**：舊版只在「讀到新 bytes」之後才
+  `_parse()`；一次 read 帶兩幀返嚟時第二幀留在 buffer，若裝置之後唔再出聲（最後一頁
+  `more=0`）就永遠派唔出 → `wait_for()` 逾時。真機 `status`（20 key、13 頁）
+  **5 次中 4 次失敗**；修好後 **5/5 成功**。同樣影響 `verify_checks` 的 `paging-all`。
+- 驗收：`verify_checks.py`（本機板）paging-all/paging-more/mode/bench/fps 全過；
+  `status` 連續 5 次 6714 B、20 key。

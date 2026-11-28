@@ -138,6 +138,13 @@ class Reader:
     def poll(self, timeout: float = 0.01):
         end = __import__("time").time() + timeout
         while __import__("time").time() < end:
+            # ★ 先食 buffer 內已經解到的幀。一次 read 可能帶兩幀返嚟：舊版只在
+            #   「有新 data」之後才 _parse()，第二幀會留喺 buf 等下一輪；如果裝置
+            #   之後唔再出聲（例如最後一頁 more=0），嗰幀就永遠唔會派出去 →
+            #   wait_for() 逾時（真機 status 分頁 5 次中 4 次中招）。
+            frame = self._parse()
+            if frame:
+                return frame
             # 只讀「已經到的」bytes，而且**唔可以**用阻塞式 read：
             #   · pyserial 的 read(N) 在不足 N bytes 時會等滿埠的 timeout 才返回
             #     → 每次量到的延遲都多了一個 timeout（實測 +10～50 ms）；
