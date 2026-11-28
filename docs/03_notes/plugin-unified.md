@@ -72,7 +72,21 @@ typedef struct {                 // 16 B
   manifest 的 `budget_us` 只係覆寫（選填）。
 - **import**：兩個 kind 同一份 7 個白名單；effect 想 `nc_print` 都得（之前只係契約寫 0）。
 
-### 2.3 manifest 只留身份
+### 2.3 manifest v2 佈局（24 B，little-endian）
+
+```
++0  magic u32（'NCD1'）      +12 mem_bytes u32
++4  version u16 = 2          +16 meta_off u32
++6  kind u8（1/2）           +20 meta_size u16
++7  abi u8（必須 = 2）       +22 reserved u16
++8  flags u16  +10 reserved u16
+```
+
+解析規則：`kind` 只可以 1／2（system 拒）、`abi` 必須 2（否則 `ERR_ABI`）、
+`mem_bytes` ≤ 128 KB、meta 區塊要落在檔案內；解到的 `core=-1／layer=0／prio=0／
+fps=0／px=0`（交 host 政策）。**v1 仍然解得到**（`ver=1`），遷移期兩邊並存。
+
+### 2.4 manifest 只留身份
 
 `kind`（政策標籤）、`name`、`abi`、`mem_bytes`；排程（core/layer/prio/fps）搬去
 host 政策層（task registry／mode），**唔再放 module 契約**。
@@ -85,12 +99,12 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T1 | region 表佈局：16/32/64 對齊、唔重疊、data_end 正確 | host 純函式 `nc_plugin_v2_layout` | ✅ 8 case（pluginUnified_test） |
 | T2 | 放唔落要明示 false（唔縮、唔覆蓋） | 同上 | ✅ |
 | T3 | task／effect 同一組 region → 表逐 byte 一樣，只有 kind 唔同 | 同上 | ✅ |
-| T4 | manifest 解析：兩個 kind 同一份 parser，kind 只係標籤 | host `nc_ncd_parse` | ⬜ 下一步 |
+| T4 | manifest 解析：兩個 kind 同一份 parser，kind 只係標籤 | host `nc_ncd_parse` | ✅（v2 24 B header；v1 仍可解） |
 | T5 | 三階段次序：declare → bind → init，缺一即拒 | fake backend（host） | ✅ 6 case（pluginUnified_test） |
 | T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 裝置 tests | ⬜ |
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | 裝置 + mode | ⬜ |
 | T8 | task 走同一 region 表（px 由 in region 寫） | 裝置 | ⬜ |
-| T9 | 舊 v0/v1 模組：ABI 唔符要**明示拒絕**（唔好靜默） | 裝置 | ⬜ |
+| T9 | ABI 唔符要**明示拒絕**（唔好靜默） | manifest：`ERR_ABI`；payload：load 時驗 | 🟡 manifest 已做（`ERR_ABI`） |
 | T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | fake backend + 裝置 | ⬜ |
 
 對照 `module-buffer-interface.md §5` 五個「要改嘅位」：①manifest v2（T4）、

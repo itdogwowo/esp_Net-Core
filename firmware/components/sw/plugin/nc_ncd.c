@@ -2,6 +2,8 @@
 
 #include <string.h>
 
+#include "nc_mod_abi.h"   // v2：payload ABI 版本
+
 // 只用固定位移解欄位，不靠 struct packing —— 這樣任何編譯器/平台結果都一樣，
 // 也順便讓「格式改版」變成一件看得見的事。
 #define OFF_MAGIC      0
@@ -32,6 +34,54 @@ static uint32_t rd_u32(const uint8_t *p)
            ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
 }
 
+// ── v2（統一）：只有身份＋mem_bytes；排程／px／fps／cmds 唔再喺 manifest ──
+#define V2_OFF_MAGIC 0
+#define V2_OFF_VERSION 4
+#define V2_OFF_KIND 6
+#define V2_OFF_ABI 7
+#define V2_OFF_FLAGS 8
+#define V2_OFF_MEM 12
+#define V2_OFF_META_OFF 16
+#define V2_OFF_META_SIZE 20
+
+static nc_ncd_err_t parse_v2(const uint8_t *p, size_t len, uint32_t file_size, nc_ncd_t *out)
+{
+    if (len < NC_NCD_V2_HDR_SIZE) {
+        return NC_NCD_ERR_MAGIC;          // 截斷
+    }
+    const uint8_t kind = p[V2_OFF_KIND];
+    if (kind != NC_NCD_KIND_TASK && kind != NC_NCD_KIND_EFFECT) {
+        return NC_NCD_ERR_KIND;           // system（0）一律拒絕
+    }
+    if (p[V2_OFF_ABI] != NC_MOD_ABI_V2) {
+        return NC_NCD_ERR_ABI;            // payload 一定要 ABI v2（兩個 kind 同一契約）
+    }
+    const uint32_t mem = rd_u32(p + V2_OFF_MEM);
+    if (mem > NC_NCD_MAX_MEM) {
+        return NC_NCD_ERR_MEM;
+    }
+    const uint32_t meta_off = rd_u32(p + V2_OFF_META_OFF);
+    const uint16_t meta_size = rd_u16(p + V2_OFF_META_SIZE);
+    if (meta_off != 0 && (uint64_t)meta_off + meta_size > file_size) {
+        return NC_NCD_ERR_META;
+    }
+    memset(out, 0, sizeof(*out));
+    out->ver = NC_NCD_VERSION_V2;
+    out->kind = kind;
+    out->core = -1;                       // 排程搬去 host 政策層
+    out->layer = 0;
+    out->prio = 0;
+    out->fps = 0;                         // 生產者唔管節奏
+    out->px = 0;                          // px 係 in region
+    out->stack = 0;
+    out->budget_us = 0;                   // 用 host 預設（可被政策覆寫）
+    out->mem_bytes = mem;
+    out->flags = rd_u16(p + V2_OFF_FLAGS);
+    out->meta_off = meta_off;
+    out->meta_size = meta_size;
+    return NC_NCD_OK;
+}
+
 const char *nc_ncd_err_name(nc_ncd_err_t err)
 {
     switch (err) {
@@ -48,6 +98,8 @@ const char *nc_ncd_err_name(nc_ncd_err_t err)
     case NC_NCD_ERR_MEM:       return "bad mem_bytes";
     case NC_NCD_ERR_BUDGET:    return "bad budget";
     case NC_NCD_ERR_CMDS:      return "bad cmd table";
+    case NC_NCD_ERR_ABI:       return "payload abi != v2";
+    case NC_NCD_ERR_META:      return "bad meta range";
     default:                   return "?";
     }
 }
@@ -57,16 +109,23 @@ nc_ncd_err_t nc_ncd_parse(const void *buf, size_t len, uint32_t file_size, nc_nc
     if (buf == NULL || out == NULL) {
         return NC_NCD_ERR_MAGIC;
     }
-    if (len < NC_NCD_HDR_SIZE) {
-        return NC_NCD_ERR_MAGIC;          // 太短 = 根本不是 manifest
+    if (len < 8) {
+        return NC_NCD_ERR_MAGIC;          // 連 magic＋version 都唔夠
     }
     const uint8_t *p = (const uint8_t *)buf;
 
     if (rd_u32(p + OFF_MAGIC) != NC_NCD_MAGIC) {
         return NC_NCD_ERR_MAGIC;
     }
-    if (rd_u16(p + OFF_VERSION) != NC_NCD_VERSION) {
+    const uint16_t ver = rd_u16(p + OFF_VERSION);
+    if (ver == NC_NCD_VERSION_V2) {
+        return parse_v2(p, len, file_size, out);
+    }
+    if (ver != NC_NCD_VERSION) {
         return NC_NCD_ERR_VERSION;
+    }
+    if (len < NC_NCD_HDR_SIZE) {
+        return NC_NCD_ERR_MAGIC;
     }
 
     const uint8_t kind = p[OFF_KIND];
@@ -134,6 +193,7 @@ nc_ncd_err_t nc_ncd_parse(const void *buf, size_t len, uint32_t file_size, nc_nc
     }
 
     memset(out, 0, sizeof(*out));
+    out->ver = NC_NCD_VERSION;
     out->kind = kind;
     out->core = core;
     out->layer = layer;

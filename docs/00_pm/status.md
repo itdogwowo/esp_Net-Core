@@ -12273,3 +12273,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   firmware（16lane tests）建置綠。
 - 未做：manifest v2（T4/T9）、`nc_px_nce` 改 region（T7）、modules 改 v2（T6/T8）、
   裝置 T6–T10。
+
+---
+
+### 7.384 2026-11-29（插件統一：manifest v2 —— 只有身份＋mem_bytes）
+
+- `nc_ncd`：加 **manifest v2**（24 B header）：magic／ver=2／kind／**abi（必須 2）**／
+  flags／mem_bytes／meta_off／meta_size。解析規則：system 拒（ERR_KIND）、
+  abi≠2 明示拒（**ERR_ABI**）、mem > 128 KB 拒、meta 出界拒、截斷回 MAGIC。
+  解到的排程欄位交返 host：`core=-1、layer=0、prio=0、fps=0、px=0`。
+- v1 繼續解得（`ver=1`），遷移期兩邊並存；v3 → ERR_VERSION。
+- 測試：`ncd_test` 加 9 個 v2 case（effect／task 同 parser、system 拒、abi 拒、
+  mem 超限、meta 出界、截斷、v3、v1 仍解）；run_all **31 支全綠**；
+  16lane tests 建置綠。
+- 未做：payload 載入層驗 ABI（T9 後半）、`nc_px_nce` region（T7）、
+  modules 改 v2（T6/T8）、裝置 T6–T10。

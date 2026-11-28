@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "nc_mod_abi.h"
 #include "nc_ncd.h"
 
 static int s_fail;
@@ -142,10 +143,10 @@ int main(void)
     CHECK(nc_ncd_parse(buf, NC_NCD_HDR_SIZE, NC_NCD_HDR_SIZE, &m) == NC_NCD_ERR_MAGIC,
           "magic 不對");
     s = good_spec();
-    s.version = 2;
+    s.version = 3;                    // v2 已經係合法版本；用 v3 驗「未知版本要拒」
     build(buf, s);
     CHECK(nc_ncd_parse(buf, NC_NCD_HDR_SIZE, NC_NCD_HDR_SIZE, &m) == NC_NCD_ERR_VERSION,
-          "version=2 被拒（不猜）");
+          "version=3 被拒（不猜）");
     build(buf, good_spec());
     CHECK(nc_ncd_parse(buf, NC_NCD_HDR_SIZE - 1, NC_NCD_HDR_SIZE, &m) == NC_NCD_ERR_MAGIC,
           "長度不足 40 B 被拒");
@@ -234,6 +235,114 @@ int main(void)
     CHECK(nc_ncd_cmd_at(file, sizeof(file), &m, 0, &cmd) && cmd == 0x3101, "第 0 條 = 0x3101");
     CHECK(nc_ncd_cmd_at(file, sizeof(file), &m, 1, &cmd) && cmd == 0x3102, "第 1 條 = 0x3102");
     CHECK(!nc_ncd_cmd_at(file, sizeof(file), &m, 2, &cmd), "越界回 false");
+
+    // ── v2（統一契約）：只有身份＋mem_bytes ──
+    case_begin("v2：effect、abi=2、mem 64 KB、冇 meta");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_EFFECT;
+        v2[7] = NC_MOD_ABI_V2;
+        put_u32(v2 + 12, 65536);
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_OK, "解析成功");
+        CHECK(m.ver == NC_NCD_VERSION_V2, "ver = 2");
+        CHECK(m.kind == NC_NCD_KIND_EFFECT, "kind = effect");
+        CHECK(m.mem_bytes == 65536, "mem_bytes 保留");
+        CHECK(m.core == -1 && m.layer == 0 && m.prio == 0, "排程欄位交返 host（-1/0/0）");
+        CHECK(m.fps == 0 && m.px == 0, "fps／px 唔再喺 manifest");
+        CHECK(m.ncmds == 0 && m.cmds_off == 0, "cmds 交去 meta／政策層");
+    }
+
+    case_begin("v2：task 同 effect 同一份 parser（只差 kind）");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_TASK;
+        v2[7] = NC_MOD_ABI_V2;
+        put_u32(v2 + 12, 4096);
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_OK, "task v2 解析成功");
+        CHECK(m.kind == NC_NCD_KIND_TASK && m.ver == NC_NCD_VERSION_V2, "kind=task、ver=2");
+    }
+
+    case_begin("v2：kind=system（0）→ 拒");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_SYSTEM;
+        v2[7] = NC_MOD_ABI_V2;
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_ERR_KIND, "ERR_KIND");
+    }
+
+    case_begin("v2：payload ABI = 1 → 拒（明示，唔係靜默）");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_EFFECT;
+        v2[7] = 1;
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_ERR_ABI, "ERR_ABI");
+    }
+
+    case_begin("v2：mem 超上限 → 拒");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_EFFECT;
+        v2[7] = NC_MOD_ABI_V2;
+        put_u32(v2 + 12, NC_NCD_MAX_MEM + 1u);
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_ERR_MEM, "ERR_MEM");
+    }
+
+    case_begin("v2：meta 跑到檔案外面 → 拒");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE + 4];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_EFFECT;
+        v2[7] = NC_MOD_ABI_V2;
+        put_u32(v2 + 12, 4096);
+        put_u32(v2 + 16, 20);              // meta_off
+        put_u16(v2 + 20, 100);             // meta_size（超出 28 B 檔）
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_ERR_META, "ERR_META");
+    }
+
+    case_begin("v2：截斷（23 B）→ ERR_MAGIC");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, NC_NCD_VERSION_V2);
+        v2[6] = NC_NCD_KIND_EFFECT;
+        v2[7] = NC_MOD_ABI_V2;
+        CHECK(nc_ncd_parse(v2, NC_NCD_V2_HDR_SIZE - 1, NC_NCD_V2_HDR_SIZE - 1, &m)
+                  == NC_NCD_ERR_MAGIC, "截斷 → MAGIC");
+    }
+
+    case_begin("v3 → 未知版本要拒");
+    {
+        uint8_t v2[NC_NCD_V2_HDR_SIZE];
+        memset(v2, 0, sizeof(v2));
+        put_u32(v2 + 0, NC_NCD_MAGIC);
+        put_u16(v2 + 4, 3);
+        CHECK(nc_ncd_parse(v2, sizeof(v2), sizeof(v2), &m) == NC_NCD_ERR_VERSION, "ERR_VERSION");
+    }
+
+    case_begin("v1 仍然解得（ver=1）");
+    {
+        build(buf, good_spec());
+        CHECK(nc_ncd_parse(buf, NC_NCD_HDR_SIZE, NC_NCD_HDR_SIZE, &m) == NC_NCD_OK, "v1 解析成功");
+        CHECK(m.ver == NC_NCD_VERSION, "ver = 1");
+    }
 
     printf("\n%s（%d 個失敗）\n", s_fail ? "FAILED" : "ALL PASS", s_fail);
     return s_fail ? 1 : 0;

@@ -22,8 +22,10 @@ extern "C" {
 #endif
 
 #define NC_NCD_MAGIC      0x3144434Eu   // 'N','C','D','1'
-#define NC_NCD_VERSION    1
+#define NC_NCD_VERSION    1      // 舊（v1）：排程／px／fps／cmds 都喺 manifest
+#define NC_NCD_VERSION_V2 2      // 統一（v2）：只有身份＋mem_bytes；regions 由 runtime declare
 #define NC_NCD_HDR_SIZE   40
+#define NC_NCD_V2_HDR_SIZE 24
 
 // 上限（超過 = 拒絕載入；不要讓 manifest 決定系統上限）
 // `px` 對 effect 而言係「輸出值數」（每值 1 B），唔再綁 4 B/px；
@@ -59,10 +61,13 @@ typedef enum {
     NC_NCD_ERR_MEM,
     NC_NCD_ERR_BUDGET,
     NC_NCD_ERR_CMDS,
+    NC_NCD_ERR_ABI,       // v2：payload ABI 唔係 2
+    NC_NCD_ERR_META,      // v2：meta 區塊跑到檔案外面
 } nc_ncd_err_t;
 
 // 解碼後的視圖（host 端填給 nc_mod 用）
 typedef struct {
+    uint16_t ver;         // 解析到的 manifest 版本（1 = 舊、2 = 統一）
     uint8_t  kind;        // NC_NCD_KIND_*
     int8_t   core;        // -1 = 不限；0 / 1
     uint8_t  layer;
