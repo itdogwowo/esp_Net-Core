@@ -84,7 +84,7 @@
 <body>
 <header>
   <h1>esp_Net-Core 驗收清單 <span class="bulb">🧪</span></h1>
-  <div class="sub">命令類項目已由 <code>tools/verify_checks.py</code> 自動填好（19 項全過）；<b>你只需要睇兩項</b>：mode 燈色、匯出存檔。每項都可以寫備註，進度存喺瀏覽器，可匯出 JSON／Markdown。</div>
+  <div class="sub">命令類項目由 <code>tools/verify_checks.py</code> 自動跑（板／project／mode／perf 都可參數化；N/A 會標明）；<b>只有兩項要你</b>：睇燈、匯出存檔。每項都可以寫備註，進度存喺瀏覽器，可匯出 JSON／Markdown。</div>
   <div class="bar"><i id="barAll"></i></div>
   <div class="barrow">
     <span>總進度 <b id="cntAll">0 / 0</b></span>
@@ -186,21 +186,21 @@ const ITEMS = [
     cmd:'python3 tools/nc4.py --port {port} status ncm',
     exp:'<code>live</code> = <b>mini</b>、<code>backend</code> = <b>wamr</b>、<code>modules[]</code> 有 <code>kind=effect</code>、<code>ok=1</code>、<code>px=1024</code>。' },
 
-  { id:"mode-select", sec:"mode", t:"切去引用 .nce 的 mode",
-    how:"送 0xF06D，payload = mode id（LE u16）。示範 mode 21 = minitest2。",
+  { id:"mode-select", sec:"mode", t:"切得去指定 mode",
+    how:"送 0xF06D，payload = mode id（LE u16）。id 跟板／project：16IO 示範 = 21（0x15）；本機 textkit = 1／2／3。",
     cmd:'python3 tools/nc4.py --port {port} raw 0xF06D 1500',
-    exp:'回 <code>{"ok":1,"queued":21,…}</code>；之後 paint log 會見 <b>選中 mode：minitest2</b>。' },
+    exp:'回 <code>{"ok":1,"queued":&lt;id&gt;,"n":&lt;entry 數&gt;}</code>；之後 paint log 見 <b>選中 mode：…</b>。' },
 
-  { id:"mode-layout", sec:"mode", t:"layout 建得出 aprog",
+  { id:"mode-layout", sec:"mode", t:"layout jobs = mode 的 entry 數",
     how:"切 mode 之後睇裝置 log（或 0xF06F reload）。",
     cmd:'python3 tools/nc4.py --port {port} raw 0xF06F',
-    exp:'log 見 <code>layout：px=4096 jobs=16 runs=16 aprog=16 skipped=0</code>（唔會 <code>layout err=…</code>）。' },
+    exp:'log 見 <code>layout：px=… jobs=N runs=N aprog=… skipped=0</code>，而 <b>jobs 要等於切 mode 回覆的 <code>n</code></b>；<code>px</code> 跟板（16IO = 4096、本機 6×20 = 120／600）。淨係 <code>jobs&gt;0</code> 唔算過：15 vs 16 就係靜默掉 entry。' },
 
-  { id:"mode-leds", sec:"mode", manual:true, t:"肉眼：g0 見 RGB 漸變",
-    how:"切 mode 21，睇燈（led16.g0，16 顆）。",
-    cmd:'python3 tools/nc4.py --port {port} raw 0xF06D 1500',
-    exp:'第一組 16 顆見 <b>紅→黃→綠 的漸變</b>（R=255、G=0..255、B=64）。',
-    need:"呢項一定要你肉眼確認；我冇相機。" },
+  { id:"mode-leds", sec:"mode", manual:true, t:"肉眼：燈出正確內容",
+    how:"切示範 mode，睇燈。16IO：led16.g0 頭 16 顆；本機 textkit：6 條鏈（每條 20 顆）＋ GPIO48 單燈。",
+    cmd:'python3 tools/nc4.py --port {port} raw 0xF06D 0100',
+    exp:'16IO：紅→黃→綠漸變（R=255、G=0..255、B=64）。本機：6 條鏈同步呼吸／彩虹，GPIO48 那顆跟同一模式。',
+    need:"呢項一定要你肉眼確認；我冇相機。實際 mode id 用 --mode 指定。" },
 
   { id:"mode-frame", sec:"mode", t:"SHOWFRAME 對大 px 明示錯誤",
     how:"問 0xF06B（快照）。",
@@ -211,6 +211,12 @@ const ITEMS = [
     how:"payload = lanes:u8、px:u16、frames:u8。",
     cmd:'python3 tools/nc4.py --port {port} raw 0xF062 0108000a',
     exp:'回 JSON，含 <code>pass50</code>／<code>us_packed</code>／<code>sram</code> 等欄位。' },
+
+  { id:"perf-16lane", sec:"tests", t:"16 lane 邊界（0xF062）",
+    how:"純軟件 bench：lanes、px、frames 由 payload 給（lanes 上限 16）。要 tests 映像。",
+    cmd:'python3 tools/nc4.py --port {port} raw 0xF062 1058020a',
+    exp:'合法 JSON：<code>max_fps_x10</code> ≥ 500（＝50 fps）、<code>us_packed</code> 記低做基準；16×600 係邊界（DMA 17.3 ms）。',
+    need:"16 條 IO 只係 pipeline 用的 lane 數，bench 唔驅動硬件；padding 落去先摸到 9600 px。" },
 
   { id:"tests-host", sec:"tests", t:"host 測試 30/30",
     how:"在本機 repo 根目錄跑。",
@@ -250,7 +256,7 @@ const ITEMS = [
 
 /* ───────────────────────── 狀態 ───────────────────────── */
 const LS_KEY = "nc_verify_v1";
-const PORT_DEFAULT = "/dev/cu.usbmodem50787D188F501";
+const PORT_DEFAULT = "";   // 唔寫死：由 --port 的結果／使用者填入；空白時指令顯示 <PORT>
 let state = load();
 
 function load(){
@@ -281,7 +287,7 @@ function esc(s){
   return String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 }
 function fillPort(s){
-  return String(s).replaceAll("{port}", document.getElementById("port").value || PORT_DEFAULT);
+  return String(s).replaceAll("{port}", document.getElementById("port").value || PORT_DEFAULT || "<PORT>");
 }
 function el(html){
   const d = document.createElement("div");
@@ -406,10 +412,10 @@ function refresh(){
     card.querySelector(`[data-set="${it.id}"][data-v="2"]`).classList.toggle("on", st===2);
     card.querySelector(`[data-state="${it.id}"]`).textContent = st===1?'通過':st===2?'失敗':'未做';
   }
-  document.getElementById("cntAll").textContent = `${total - perDone()} / ${total}`;
+  document.getElementById("cntAll").textContent = `${perDone()} / ${total}（剩 ${total - perDone()}）`;
   document.getElementById("cntOk").textContent = ok;
   document.getElementById("cntBad").textContent = bad;
-  document.getElementById("barAll").style.width = ((total - perDone()) / total * 100).toFixed(1) + "%";
+  document.getElementById("barAll").style.width = (perDone() / total * 100).toFixed(1) + "%";
   for(const [sid] of SECTIONS){
     const p = per[sid] || {ok:0, total:0};
     const badge = document.querySelector(`[data-badge="${sid}"]`);
@@ -472,6 +478,7 @@ document.getElementById("fileIn").onchange = async (ev) => {
     if(!s || typeof s !== "object" || !s.items) throw new Error("格式唔啱");
     state = { items:s.items || {}, port:s.port || PORT_DEFAULT, updatedAt:s.updatedAt || "" };
     document.getElementById("port").value = state.port;
+    refreshCmds();
     refresh();
     save();
     alert("已匯入；備註與狀態都還原了。");

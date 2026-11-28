@@ -1,0 +1,107 @@
+{
+  "items": {
+    "conn-board": {
+      "v": 1,
+      "note": "chip=esp32s3 idf=v6.1.1"
+    },
+    "conn-fw": {
+      "v": 1,
+      "note": "fw=b888ad1-dirty app=ef18c41b"
+    },
+    "conn-rst": {
+      "v": 1,
+      "note": "up_s 645→647、rst=11（冇重開機）"
+    },
+    "paging-all": {
+      "v": 1,
+      "note": "20 個 key：sys, storage, cfg, t, act, fm, dirty, state, schema, log, rt, mem, provides, err, key, hint, wifi, net, nce, ncm"
+    },
+    "paging-more": {
+      "v": 1,
+      "note": "13 幀；中間頁 timeout=[10]；最後 more=0 tmo=10"
+    },
+    "paging-hint": {
+      "v": 1,
+      "note": "tasks 回：{\"err\": \"block_too_big\", \"key\": \"tasks\", \"hint\": \"0x1005\"}"
+    },
+    "paging-ncm": {
+      "v": 0,
+      "note": "N/A：呢個映像冇 ncm 內容（release／冇模組）"
+    },
+    "nce-values": {
+      "v": 0,
+      "note": "N/A：nce 區塊空（冇 .nce 值流）"
+    },
+    "nce-pub": {
+      "v": 0,
+      "note": "N/A：nce 區塊空（冇 .nce 值流）"
+    },
+    "nce-live": {
+      "v": 0,
+      "note": "N/A：板上冇載入模組（live 空）"
+    },
+    "mode-frame": {
+      "v": 1,
+      "note": "SHOWFRAME：{\"err\": \"big\", \"px\": 600}"
+    },
+    "mode-select": {
+      "v": 1,
+      "note": "queued=1"
+    },
+    "mode-layout": {
+      "v": 1,
+      "note": "cache 命中：3 條目、1800 段（= n，冇 rebuild log）"
+    },
+    "perf-16lane": {
+      "v": 1,
+      "note": "16×600：us_packed=18790（53.2 fps，過 50fps）、us_pack=7068、us_merge=8579、sram=0"
+    },
+    "tests-pxbench": {
+      "v": 1,
+      "note": "同一次 0xF062 回覆：lanes=16 px=600 pass50=1"
+    },
+    "tests-host": {
+      "v": 1,
+      "note": "run_all.sh：—— 全部通過"
+    },
+    "build-release": {
+      "v": 1,
+      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane release：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_00_52_47.log"
+    },
+    "build-tests": {
+      "v": 1,
+      "note": "ESP32-S3-SuperMini／ESP32-S3-SuperMini-16lane tests：日誌    artifacts/logs/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane_2026_11_29_00_53_37.log"
+    },
+    "tests-ids": {
+      "v": 1,
+      "note": "rc=0；見 0;1;2;3；build 完成"
+    },
+    "close-registry": {
+      "v": 1,
+      "note": "{\"version\": 1, \"auto_play\": true, \"_comment\": [\"開機由第一個開始播；0xF06D 可手動切（01 = rgb_breath、02 = rainbow、03 = white_breath）\"],"
+    },
+    "close-docs": {
+      "v": 1,
+      "note": "§7.356–7.370 都在"
+    },
+    "mode-leds": {
+      "v": 0,
+      "note": "等用戶肉眼：切 mode 1 後睇燈/燈鏈"
+    },
+    "close-export": {
+      "v": 0,
+      "note": "等用戶在網頁按「匯出 JSON／Markdown」存檔"
+    }
+  },
+  "port": "/dev/cu.usbmodem1401",
+  "board": "ESP32-S3-SuperMini",
+  "project": "ESP32-S3-SuperMini-16lane",
+  "mode": "1",
+  "perf": {
+    "lanes": 16,
+    "px": 600,
+    "frames": 10
+  },
+  "updatedAt": "2026-11-29T00:55:24",
+  "generatedBy": "tools/verify_checks.py"
+}

@@ -954,6 +954,8 @@ python3 tools/nc4.py --port <PORT> status mem
 3. `tools/ota.py` → 推上板（唔使 BOOT）。
 4. `status sys`／`status tasks`／相關 0xF0xx → 數字＋正確性閘門。
 5. 冇板／未量 → 文件寫「未量」，唔好寫「應該」。
+6. 交收前可跑 `python3 tools/verify_checks.py ...`，再開 `docs/00_pm/verify.html`
+   匯入 JSON 逐項剔；自動項之外只有「睇燈」「匯出」兩項要人做。
 
 ### 14.4 收尾
 
@@ -1011,6 +1013,11 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX reboot
 
 # Host 測試
 bash tools/hosttest/run_all.sh
+
+# 驗收清單（自動跑命令類項目；網頁 docs/00_pm/verify.html 匯入 JSON）
+python3 tools/verify_checks.py --port /dev/cu.usbmodemXXXX \
+    --board ESP32-S3-SuperMini --project ESP32-S3-SuperMini-16lane \
+    --mode 1 --perf-lanes 16 --perf-px 600 --no-build
 
 # 中央示範設定（ports/presets）：狀態快照／驗過期
 python3 tools/preset_check.py --status

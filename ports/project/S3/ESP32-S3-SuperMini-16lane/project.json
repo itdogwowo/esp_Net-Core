@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "Project 層（測試用）：同一塊 SuperMini，把 I80 的 16 條資料線全部當 lane 用。",
+    "",
+    "物理事實：6 條 WS2812 鏈（GPIO1–6，每條 20 顆）＋ GPIO48 的板載單顆 RGB LED。",
+    "測試目標：把 lane 填滿 16 條（D0..D15）、每條 600 px，令真實 pipeline 摸到",
+    "16×600 的邊界（DMA 線路 17.3 ms；編碼 16×600）。多出來的 lane 係 dummy，",
+    "會出現在排針上但唔好接東西。",
+    "",
+    "lane 映射：D0..D5 = GPIO1..6（真燈鏈）、D6 = GPIO48（板載單燈）、",
+    "D7..D15 = GPIO7..15（dummy）；D16/D17（Kconfig 的 WR/DC）= GPIO16/17（dummy）。",
+    "px=600 係每條 lane 的內容長度：真燈鏈只會顯示頭 20 顆。"
+  ],
+  "version": 1,
+  "name": "ESP32-S3-SuperMini-16lane",
+  "hardware": "S3/ESP32-S3-SuperMini",
+  "aliases": ["sm16lane", "16lane", "border16"],
+  "seed": ["hardware", "system", "network", "tasks"]
+}

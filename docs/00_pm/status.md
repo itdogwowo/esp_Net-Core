@@ -12028,3 +12028,67 @@ status ncm → live=mini、frames 增長
   `close-docs`。
 - 只剩 **mode-leds（肉眼睇燈）**、**close-export（你按匯出）**。
 - `verify.html` 更新：兩項標「👁 要你睇」、加「只看要你睇的」過濾、其餘標「自動檢查」。
+
+---
+
+### 7.373 2026-11-29（驗收工具修正＋本機 16 lane × 600 px 邊界實測）
+
+**背景**：pull 落嚟的 81 個 commit（11/27 15:44–11/28 22:54）帶了 `verify.html`／
+`verify_checks.py`。本機環境同交付機唔同（SuperMini、6×20＋GPIO48 單燈），
+所以先修工具、再用本機板重跑。
+
+**工具修正**（[`tools/verify_checks.py`](../../tools/verify_checks.py)、
+[`verify.html`](verify.html)）
+1. `tests-pxbench` 根本冇入腳本（頁面永遠空白）→ 補上；而且同 `perf-16lane`
+   合併成**一次** 0xF062（一個 boot 只跑一次 16×600，見「已知問題」3）。
+2. 兩個 manual 項（`mode-leds`／`close-export`）原本寫在 `json.dump` **之後**＝死碼，
+   JSON 永遠冇 → 移到寫檔之前。
+3. `mode-layout` 以前 `jobs>0` 就過（15 vs 16 靜默掉 entry 都當通過）→ 改為
+   **jobs == 切 mode 回覆的 `n`** 且 `skipped == 0`；cache 命中（冇 rebuild log）時
+   用「組合由快取讀取：…（N 條目、R 段）」做同等證據。
+4. 進度條方向反轉（完成越多、條越短）＋「總進度」數字反轉 → 修正；匯入 JSON 後
+   補 `refreshCmds()`（之前指令仍用舊 port）；預設 port 唔再寫死另一部機。
+5. 板／project／mode／perf 全部參數化（`--board --project --mode --perf-lanes/px/frames`），
+   build 兩項跟 args 走（之前寫死 Zero-Show）；加 `--no-build`。
+6. `N/A` 語義：冇 .nce／冇 ncm／冇 tests 映像唔再當失敗；status 讀取加重試。
+7. 逐項即時輸出（之前跑完才印；板卡死時唔知停在哪一項）。
+
+**新 project（測試用）**：[`ESP32-S3-SuperMini-16lane`](../../ports/project/S3/ESP32-S3-SuperMini-16lane)
+- 同一塊 SuperMini，把 I80 填滿 16 條 lane：`D0..D5 = GPIO1..6`（真 6 條 × 20 顆）、
+  `D6 = GPIO48`（板載單顆 RGB）、`D7..D15 = GPIO7..15`（dummy）。
+- `I80_DIRECT=y`、`BUS_WIDTH=16`、`LANES=16`、`LEDS=600` → 真 pipeline 一次過
+  16 lane × 600 px（DMA 線路 17.28 ms）。
+- 物理限制：真燈只有 6×20＋1；每條 lane 600 px 只有頭 20 顆（第 7 條只有 1 顆）
+  睇得到，其餘係「送出但冇燈」——用嚟摸 16×600 邊界。
+
+**真機**（ESP32-S3-SuperMini、CID 52E4、fw `b888ad1-dirty`、tests 映像 909.1 KB）
+```
+i80_out : I80 adapter 就緒：16-bit、16 lane × 600 顆、一幀 86800 B、3 槽
+px_paint: layout：px=600 jobs=3 runs=1800 aprog=3 skipped=0（mode 1 rgb_breath，n=3）
+0xF06B  → {"err":"big","px":600}
+0xF062 16×600（10 幀）：us_packed 18,790–18,827 µs（53.1–53.2 fps）、
+                        us_pack 7,068、us_merge 8,579–8,614、sram=0（10/11 塊落 PSRAM）
+0xF081（44,499 幀）：target 20,000 µs、avg 19,999、sd 453、min 9,859、max 26,596、
+                     overrun 6、late 0
+```
+- **判讀**：CPU 編碼 18.8 ms > DMA 17.3 ms → CPU 係瓶頸；16×600 只剩 ~1.2 ms
+  到 20 ms，實測 50 fps 可持續（44k 幀 6 次 overrun）。
+- 記憶體：內部剩 148 KB、PSRAM 剩 1.75 MB；一幀 86.8 KB × 3 槽。
+
+**驗收結果**（[`verify-results-supermini-16lane.json`](verify-results-supermini-16lane.json)）：
+23 項＝**通過 17、失敗 0、N/A 4**（本機冇 .nce／ncm 模組）、**待人 2**
+（`mode-leds` 睇燈、`close-export` 匯出）。
+
+**已知問題（今次新發現）**
+1. `0xF062` 的回覆用咗 `NC4_CMD_HUB_RSP`（0xF004）——`main.c` 的 copy-paste 遺留，
+   client 等 0xF063 會永遠 timeout（0xF063 已被 SINBENCH 用）。工具暫收兩個 ID；
+   正解係加專用 RSP ID＋更新 `commands.md`。
+2. 換 project 後 `/config/tasks.json` 仍然係舊 project 的（`pixel_paint_task`／
+   `pixel_effect_task` 寫 `[0,0]`＝唔跑）→ paint／effect 唔啟動，mode 全部
+   `mode_not_found`。seed 只在檔案缺失時寫入（鐵律 6 的例子）；上傳 16IO 版
+   `tasks.json` 後正常。
+3. 一次（不可復現）：驗收腳本連續跑兩次 0xF062（細 bench＋16×600）之後板卡死
+   （USB 仍在、冇 log），要 `esptool --chip esp32s3 ... chip_id --after hard_reset`
+   救回。之後單跑多次都正常；腳本已改成一次。
+
+**未完成**：`.nce`／ncm 項目（本機冇模組）；16 lane 的視覺確認（用戶肉眼）。
