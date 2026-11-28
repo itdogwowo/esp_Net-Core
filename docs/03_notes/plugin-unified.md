@@ -104,7 +104,7 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 裝置 tests | ⬜ |
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | 裝置 + mode | ⬜ |
 | T8 | task 走同一 region 表（px 由 in region 寫） | 裝置 | ⬜ |
-| T9 | ABI 唔符要**明示拒絕**（唔好靜默） | manifest：`ERR_ABI`；payload：load 時驗 | 🟡 manifest 已做（`ERR_ABI`） |
+| T9 | ABI 唔符要**明示拒絕**（唔好靜默） | manifest `ERR_ABI` ＋ loader v2 路徑（open_v2 缺 export → NOT_FOUND → 標 bad） | ✅ |
 | T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | fake backend + 裝置 | ⬜ |
 
 對照 `module-buffer-interface.md §5` 五個「要改嘅位」：①manifest v2（T4）、

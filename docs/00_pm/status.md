@@ -12288,3 +12288,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   16lane tests 建置綠。
 - 未做：payload 載入層驗 ABI（T9 後半）、`nc_px_nce` region（T7）、
   modules 改 v2（T6/T8）、裝置 T6–T10。
+
+---
+
+### 7.385 2026-11-29（插件統一：loader 認 manifest v2 → 三階段 open ＋ v2 tick）
+
+- `nc_mod`：`nc_mod_decl_t` 加 `ver`；manifest 區塊接受 24 B（v2），v2 唔再比對
+  px／fps（px 係 in region）；解到 v2 時排程用 host 預設（core -1／layer 3／prio 3／
+  stack 4096／budget 16 ms），cmds 交 meta。
+- 載入：`decl.ver == 2` → `nc_plugin_open_v2()`（declare→bind→init），否則舊
+  `nc_plugin_open()`；tick：v2 → `nc_plugin_tick_v2(seq, time_us)`，v1 → 舊 step。
+- 測試：`mod_test` 加 v2 容器（24 B manifest）→ 載入成、declare/bind/init 都叫過、
+  `nc_tick` 被叫；manifest abi=1 → `ERR_INVALID_ARG` 明示拒絕。run_all **31 支全綠**；
+  16lane tests 建置綠。
+- 未做：`nc_px_nce` 用 region（T7）、modules 改 v2（T6/T8）、裝置 T6–T10。

@@ -21,6 +21,7 @@
 #include "nc_mod.h"
 #include "nc_plugin.h"
 #include "nc_mod_abi.h"
+#include "nc_mod_abi.h"
 #include "nc_ncd.h"
 #include "nc_res.h"
 
@@ -113,6 +114,47 @@ static void write_ncm(const char *path, ncm_spec_t spec,
     fclose(f);
 }
 
+// v2 容器：header（48 B）＋ manifest v2（24 B）＋ payload
+static void write_ncm_v2(const char *path, uint8_t kind, uint8_t payload_abi)
+{
+    const unsigned char payload[] = { 'W', 'A', 'S', 'M', 1, 2, 3, 4, 5, 6, 7, 8 };
+    const size_t plen = sizeof(payload);
+    uint8_t man[24];
+    memset(man, 0, sizeof(man));
+    const uint32_t magic = 0x3144434Eu;         // NC_NCD_MAGIC
+    const uint16_t ver = 2;                      // NC_NCD_VERSION_V2
+    const uint32_t mem = 65536;
+    memcpy(man + 0, &magic, 4);
+    memcpy(man + 4, &ver, 2);
+    man[6] = kind;
+    man[7] = payload_abi;
+    memcpy(man + 12, &mem, 4);
+    ncm_hdr_t h = {
+        .magic = 0x314D434Eu,
+        .abi = 0,
+        .flags = 0x0002,                         // NCM_FLAG_MANIFEST
+        .total_size = (uint32_t)(sizeof(h) + sizeof(man) + plen),
+        .payload_off = (uint32_t)(sizeof(h) + sizeof(man)),
+        .payload_size = (uint32_t)plen,
+        .payload_crc = esp_rom_crc32_le(0, payload, (unsigned)plen),
+        .target_id = 0,
+        .mem_bytes = 65536,
+        .px = 676,
+        .fps = 30,
+        .manifest_off = (uint32_t)sizeof(h),
+        .manifest_size = (uint32_t)sizeof(man),
+    };
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        perror("fopen");
+        exit(2);
+    }
+    fwrite(&h, 1, sizeof(h), f);
+    fwrite(man, 1, sizeof(man), f);
+    fwrite(payload, 1, plen, f);
+    fclose(f);
+}
+
 // ───────────────────────── 假 backend ─────────────────────────
 
 enum { RENDER_OK = 0, RENDER_FAIL = 1, RENDER_SLOW = 2 };
@@ -159,11 +201,50 @@ static void fake_close(nc_plugin_t plugin)
     (void)plugin;
 }
 
+// ABI v2：假 guest 記憶體（declare 寫 1 個 OUT region）
+static uint8_t s_guest[4096] __attribute__((aligned(32)));
+static int s_v2calls;
+static int s_v2ticks;
+
+static uint8_t *fake_linear(nc_plugin_t p, uint32_t *bytes)
+{
+    (void)p;
+    *bytes = sizeof(s_guest);
+    return s_guest;
+}
+
+static esp_err_t fake_call(nc_plugin_t p, const char *fn, int argc,
+                           uint32_t *argv, uint32_t *ret)
+{
+    (void)p;
+    (void)argc;
+    (void)argv;
+    s_v2calls++;
+    if (strcmp(fn, NC_MOD_V2_EXPORT_DECLARE) == 0) {
+        // region 0：OUT、64 B、name 3
+        s_guest[NC_MOD_V2_TABLE_OFF + 0] = NC_MOD_REGION_OUT;
+        s_guest[NC_MOD_V2_TABLE_OFF + 1] = 0;
+        const uint16_t nm = 3;
+        memcpy(s_guest + NC_MOD_V2_TABLE_OFF + 2, &nm, 2);
+        const uint32_t bytes = 64;
+        memcpy(s_guest + NC_MOD_V2_TABLE_OFF + 4, &bytes, 4);
+        *ret = 1;
+        return ESP_OK;
+    }
+    if (strcmp(fn, NC_MOD_V2_EXPORT_TICK) == 0) {
+        s_v2ticks++;
+    }
+    *ret = 0;
+    return ESP_OK;
+}
+
 static const nc_plugin_backend_t FAKE = {
     .name = "fake",
     .init = fake_init,
     .open = fake_open,
     .step = fake_step,
+    .linear = fake_linear,
+    .call = fake_call,
     .close = fake_close,
     .deinit = NULL,
 };
@@ -270,6 +351,12 @@ int main(void)
     write_ncm(bad_magic, (ncm_spec_t){ .magic = 0xDEADBEEFu }, payload, plen);
     write_ncm(bad_crc, (ncm_spec_t){ .magic = 0x314D434Eu, .corrupt_crc = 1 }, payload, plen);
     write_ncm(bad_size, (ncm_spec_t){ .magic = 0x314D434Eu, .corrupt_size = 1 }, payload, plen);
+
+    char v2_good[256], v2_badabi[256];
+    snprintf(v2_good, sizeof(v2_good), "%s/v2good.nce", dir);
+    snprintf(v2_badabi, sizeof(v2_badabi), "%s/v2badabi.nce", dir);
+    write_ncm_v2(v2_good, NC_NCD_KIND_EFFECT, NC_MOD_ABI_V2);
+    write_ncm_v2(v2_badabi, NC_NCD_KIND_EFFECT, 1);
 
     char task_only[256];
     snprintf(task_only, sizeof(task_only), "%s/task_only.nct", dir);
@@ -459,6 +546,16 @@ int main(void)
         CHECK(nc_res_check("fire26", why, sizeof(why)), "補 rmt → 通過");
         CHECK(nc_res_check("other", why, sizeof(why)), "沒有 requires 的 owner → 通過");
     }
+
+    case_begin("v2 容器：manifest v2 → declare/bind/init，nc_tick(seq,time)");
+    s_v2calls = 0;
+    s_v2ticks = 0;
+    CHECK(nc_mod_load(v2_good) == ESP_OK, "v2 .nce 載入成功");
+    CHECK(s_v2calls == 3, "三個階段都叫過（實際 %d）", s_v2calls);
+    nc_mod_tick();
+    CHECK(s_v2ticks == 1, "tick 叫 nc_tick（實際 %d）", s_v2ticks);
+    unload_all();
+    CHECK(nc_mod_load(v2_badabi) == ESP_ERR_INVALID_ARG, "manifest abi=1 → 明示拒絕");
 
     printf("\n%s（%d 個失敗）\n", s_fail ? "FAILED" : "ALL PASS", s_fail);
     return s_fail ? 1 : 0;

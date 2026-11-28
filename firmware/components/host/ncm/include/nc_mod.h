@@ -62,6 +62,7 @@ int       nc_mod_arch_target(void);
 // 解碼後的宣告（給狀態與診斷看；host 測試也會用）
 typedef struct {
     bool     has_manifest;
+    uint16_t ver;          // manifest 版本（1 = 舊；2 = 統一 ABI）
     uint8_t  kind;         // NC_NCD_KIND_*
     int      core;         // -1 = 不限
     int      layer;

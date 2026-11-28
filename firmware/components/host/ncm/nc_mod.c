@@ -289,6 +289,7 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     const uint8_t ext_kind = ext_kind_of(path);
     *decl = (nc_mod_decl_t){
         .has_manifest = false,
+        .ver = 1,
         .kind = ext_kind,
         .core = -1,
         .layer = 3,
@@ -304,7 +305,7 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     if ((h->flags & NCM_FLAG_MANIFEST) == 0) {
         return ESP_OK;
     }
-    if (h->manifest_off < NCM_HDR_SIZE || h->manifest_size < NC_NCD_HDR_SIZE ||
+    if (h->manifest_off < NCM_HDR_SIZE || h->manifest_size < 8 ||
         (uint64_t)h->manifest_off + h->manifest_size > h->total_size) {
         ESP_LOGW(TAG, "%s：manifest 區塊長度不對（off=%u size=%u total=%u）", path,
                  (unsigned)h->manifest_off, (unsigned)h->manifest_size,
@@ -313,20 +314,23 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     }
 
     uint8_t raw[NC_NCD_HDR_SIZE];
+    const size_t want = (h->manifest_size < sizeof(raw)) ? (size_t)h->manifest_size
+                                                         : sizeof(raw);
     if (fseek(f, (long)h->manifest_off, SEEK_SET) != 0 ||
-        fread(raw, 1, sizeof(raw), f) != sizeof(raw)) {
+        fread(raw, 1, want, f) != want) {
         return ESP_ERR_INVALID_SIZE;
     }
 
     nc_ncd_t m;
-    const nc_ncd_err_t me = nc_ncd_parse(raw, sizeof(raw), h->total_size, &m);
+    const nc_ncd_err_t me = nc_ncd_parse(raw, want, h->total_size, &m);
     if (me != NC_NCD_OK) {
         ESP_LOGW(TAG, "%s：manifest 壞（%s）", path, nc_ncd_err_name(me));
         return ESP_ERR_INVALID_ARG;
     }
 
     // 一份真相：manifest 與檔頭講同一件事時必須一致，不一致 = 工具鏈壞了。
-    if (m.px != 0 && m.px != h->px) {
+    // v2：px／fps 唔再喺 manifest（px 係 in region），所以唔比較。
+    if (m.ver != NC_NCD_VERSION_V2 && m.px != 0 && m.px != h->px) {
         ESP_LOGW(TAG, "%s：manifest px=%u 但檔頭 px=%u", path,
                  (unsigned)m.px, (unsigned)h->px);
         return ESP_ERR_INVALID_ARG;
@@ -336,7 +340,7 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
                  (unsigned)m.mem_bytes, (unsigned)h->mem_bytes);
         return ESP_ERR_INVALID_ARG;
     }
-    if (m.fps != 0 && m.fps != h->fps) {
+    if (m.ver != NC_NCD_VERSION_V2 && m.fps != 0 && m.fps != h->fps) {
         ESP_LOGW(TAG, "%s：manifest fps=%u 但檔頭 fps=%u", path,
                  (unsigned)m.fps, (unsigned)h->fps);
         return ESP_ERR_INVALID_ARG;
@@ -349,16 +353,31 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     }
 
     decl->has_manifest = true;
+    decl->ver = m.ver;
     decl->kind = m.kind;
-    decl->core = m.core;
-    decl->layer = m.layer;
-    decl->prio = m.prio;
-    decl->stack = m.stack ? m.stack : 4096;
-    decl->fps = m.fps ? m.fps : h->fps;
-    decl->px = m.px ? m.px : h->px;
-    decl->budget_us = m.budget_us ? m.budget_us : NC_MOD_FRAME_BUDGET_US;
-    decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
-    decl->ncmds = m.ncmds;
+    if (m.ver == NC_NCD_VERSION_V2) {
+        // v2：manifest 只有身份＋mem_bytes。排程交 host 政策層（預設值），
+        // px 係 in region（唔喺 manifest）、fps 由消費者決定。
+        decl->core = -1;
+        decl->layer = 3;
+        decl->prio = 3;
+        decl->stack = 4096;
+        decl->fps = h->fps;
+        decl->px = 0;
+        decl->budget_us = NC_MOD_FRAME_BUDGET_US;
+        decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
+        decl->ncmds = 0;
+    } else {
+        decl->core = m.core;
+        decl->layer = m.layer;
+        decl->prio = m.prio;
+        decl->stack = m.stack ? m.stack : 4096;
+        decl->fps = m.fps ? m.fps : h->fps;
+        decl->px = m.px ? m.px : h->px;
+        decl->budget_us = m.budget_us ? m.budget_us : NC_MOD_FRAME_BUDGET_US;
+        decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
+        decl->ncmds = m.ncmds;
+    }
 
     // meta 區塊（可選）：name / desc / usage / requires / provides
     if (meta != NULL && m.meta_off != 0 && m.meta_size >= NC_META_SIZE &&
@@ -610,7 +629,10 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
             .px = (uint16_t)slot->decl.px,
             .mem_bytes = slot->decl.mem_bytes,
         };
-        const esp_err_t lerr = nc_plugin_open(&slot->plugin, &src);
+        // v2 manifest → 三階段 open（declare → bind → init）；v1 走舊路。
+        const esp_err_t lerr = (slot->decl.ver == NC_NCD_VERSION_V2)
+                                   ? nc_plugin_open_v2(&slot->plugin, &src)
+                                   : nc_plugin_open(&slot->plugin, &src);
         if (lerr != ESP_OK) {
             ESP_LOGE(TAG, "%s：插件開唔成（%s）→ 標記 bad（唔會跑）",
                      name, esp_err_to_name(lerr));
@@ -1018,7 +1040,10 @@ uint32_t nc_mod_tick(void)
     }
 
     const int64_t t0 = mod_now_us();
-    const esp_err_t err = nc_plugin_step(ncm->plugin, s_frame);
+    // v2 插件用 nc_tick(seq, time_us)；v1 用舊 step(frame_id)。
+    const esp_err_t err = (ncm->decl.ver == NC_NCD_VERSION_V2)
+                              ? nc_plugin_tick_v2(ncm->plugin, s_frame, (uint32_t)t0)
+                              : nc_plugin_step(ncm->plugin, s_frame);
     if (err == ESP_OK && s_tick_hook != NULL) {
         s_tick_hook(ncm->plugin);          // 例如把 .nce framebuffer 交去值流信箱
     }
