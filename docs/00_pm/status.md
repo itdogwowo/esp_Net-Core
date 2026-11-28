@@ -12239,3 +12239,21 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 成本分析：每檔 ~43 ms 係 VFS open/read + PSA setup 固定開銷，唔係資料量。
 - 下一步（未做）：hash 重用（manifest 加 mtime）、位元組級分片、平價 hash。
   詳見 [file-scan.md](../03_notes/file-scan.md)。
+
+---
+
+### 7.382 2026-11-29（插件系統統一 ABI v2：第一步——契約＋region 佈局＋host 測試）
+
+- 用家定案：`.nct`／`.nce` 要係**同一個插件系統**，唔可以一邊有參數另一邊冇。
+- 現況差異（export／init 參數／descriptor／import／節奏／預算／manifest）整理成表。
+- 新增 **ABI v2**（additive，v0/v1 保留）：一個 descriptor（24 B）＋ region 表
+  （8 × 16 B，`{dir, align, name_id, bytes, offset, flags}`）；
+  export 統一 `nc_declare`／`nc_bind`／`nc_init`／`nc_tick(seq,time_us)`／`nc_param`；
+  兩個 kind 同一組 import；`px` 改為 in region、`fps` 刪除、排程搬去 host 政策。
+- `nc_plugin_v2_layout()` 純函式：region → table＋descriptor，16/32/64 對齊、
+  放唔落明示 false；`tools/hosttest/pluginUnified_test` 8 個 case 全過，
+  run_all **31 支全綠**。
+- 設計＋測試計劃（T1–T10，逐項對比 module-buffer-interface §5 五個要改嘅位）：
+  [plugin-unified.md](../03_notes/plugin-unified.md)。
+- 未做：WAMR backend declare→bind→init、manifest v2、`nc_px_nce` 用 region、
+  modules 重 build、裝置 T6–T10。

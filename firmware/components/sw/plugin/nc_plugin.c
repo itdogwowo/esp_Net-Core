@@ -166,3 +166,49 @@ bool nc_plugin_regions_bind(const nc_plugin_region_t *r, int n,
     }
     return true;
 }
+
+// ABI v2：descriptor ＋ region 表（純算術，host 可測；唔碰 backend）。
+bool nc_plugin_v2_layout(const nc_plugin_region_t *r, int n, uint8_t kind,
+                         uint32_t mem_bytes,
+                         nc_mod_desc_v2_t *desc, nc_mod_region_t *table)
+{
+    if (desc == NULL || table == NULL || n < 0 || n > NC_PLUGIN_REGION_MAX) {
+        return false;
+    }
+    if (kind != NC_PLUGIN_KIND_TASK && kind != NC_PLUGIN_KIND_EFFECT) {
+        return false;
+    }
+    memset(desc, 0, sizeof(*desc));
+    memset(table, 0, sizeof(*table) * (size_t)n);
+    uint32_t limit = (mem_bytes == 0) ? (uint32_t)NC_MOD_MAX_LINEAR : mem_bytes;
+    if (limit > (uint32_t)NC_MOD_MAX_LINEAR) {
+        limit = (uint32_t)NC_MOD_MAX_LINEAR;
+    }
+    if (limit <= NC_MOD_V2_DATA_OFF) {
+        return false;
+    }
+    uint32_t offsets[NC_PLUGIN_REGION_MAX];
+    memset(offsets, 0, sizeof(offsets));
+    if (n > 0 && !nc_plugin_regions_bind(r, n, NC_MOD_V2_DATA_OFF, limit, offsets)) {
+        return false;                     // n=0：唔叫 bind（佢唔收 NULL）
+    }
+    uint32_t end = NC_MOD_V2_DATA_OFF;
+    for (int i = 0; i < n; i++) {
+        table[i].dir = r[i].dir;
+        table[i].align = r[i].align ? r[i].align : 16u;
+        table[i].name_id = r[i].name_id;
+        table[i].bytes = r[i].bytes;
+        table[i].offset = offsets[i];
+        table[i].flags = 0;
+        if (offsets[i] + r[i].bytes > end) {
+            end = offsets[i] + r[i].bytes;
+        }
+    }
+    desc->abi = NC_MOD_ABI_V2;
+    desc->kind = kind;
+    desc->n_regions = (uint32_t)n;
+    desc->table_off = NC_MOD_V2_TABLE_OFF;
+    desc->data_off = NC_MOD_V2_DATA_OFF;
+    desc->data_end = end;
+    return true;
+}

@@ -109,6 +109,58 @@ typedef struct {
 #define NC_MOD_IMPORT_GPIO_WRITE "nc_gpio_write"
 #define NC_MOD_IMPORT_GPIO_TOGGLE "nc_gpio_toggle"
 
+// ═══════════════ ABI v2：.nct／.nce 共用同一契約 ═══════════════
+//
+// v0（效果）同 v1（任務）嘅分別（export 名、init 參數、descriptor、imports、
+// 節奏、預算）全部收斂成一個：
+//   · 同一組 export：nc_declare / nc_bind / nc_init / nc_tick / nc_param
+//   · 同一個 descriptor ＋ region 表（declare → bind → init 三階段）
+//   · 同一組 import 白名單（兩個 kind 一樣）
+//   · 同一個 tick 簽名 nc_tick(seq, time_us)
+//   · kind 只係 host 政策標籤，唔影響 ABI
+//
+// 佈局（32-byte 對齊）：
+//   +0    nc_mod_desc_v2_t（24 B，補到 32）
+//   +32   region 表（NC_MOD_V2_REGION_MAX × 16 B = 128 B）
+//   +160  data regions（host 在 bind 階段填 offset）
+#define NC_MOD_ABI_V2          2
+
+#define NC_MOD_V2_DESC_OFF     0
+#define NC_MOD_V2_DESC_BYTES   32
+#define NC_MOD_V2_TABLE_OFF    32
+#define NC_MOD_V2_REGION_MAX   8
+#define NC_MOD_V2_REGION_BYTES 16
+#define NC_MOD_V2_DATA_OFF     160
+
+// 方向（同 nc_plugin_region_dir_t 一致）
+#define NC_MOD_REGION_IN       0
+#define NC_MOD_REGION_OUT      1
+
+typedef struct {
+    uint16_t abi;           // = NC_MOD_ABI_V2
+    uint16_t kind;          // 1 = task、2 = effect（政策標籤）
+    uint32_t n_regions;     // guest 在 nc_declare() 寫入
+    uint32_t table_off;     // = NC_MOD_V2_TABLE_OFF
+    uint32_t data_off;      // = NC_MOD_V2_DATA_OFF
+    uint32_t data_end;      // host 綁定後實際用到嘅尾（<= mem_bytes）
+} nc_mod_desc_v2_t;         // 24 B
+
+typedef struct {
+    uint8_t  dir;           // NC_MOD_REGION_IN／OUT
+    uint8_t  align;         // 0 = 16
+    uint16_t name_id;       // name dictionary id（自描述）
+    uint32_t bytes;
+    uint32_t offset;        // host 在 bind 階段填
+    uint32_t flags;         // 保留（0）
+} nc_mod_region_t;          // 16 B
+
+// v2 的 guest export（兩個 kind 都係同一組）
+#define NC_MOD_V2_EXPORT_DECLARE "nc_declare"   // void -> i32（region 數；guest 寫好表）
+#define NC_MOD_V2_EXPORT_BIND    "nc_bind"      // void -> i32（讀 host 填好的 offset）
+#define NC_MOD_V2_EXPORT_INIT    "nc_init"      // void -> i32
+#define NC_MOD_V2_EXPORT_TICK    "nc_tick"      // (seq:i32, time_us:i32) -> i32
+#define NC_MOD_V2_EXPORT_PARAM   "nc_param"     // (i:i32) -> i32（可選）
+
 // ── 每幀預算（host 量測；連續超支就降級）──
 #define NC_MOD_FRAME_BUDGET_US   16000   // 33 ms 幀的一半
 #define NC_MOD_BUDGET_STRIKES    3       // 連續 3 次超支 → 標記 bad

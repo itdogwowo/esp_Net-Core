@@ -853,7 +853,7 @@ bash tools/hosttest/run_all.sh
 
 - 30 支：`cfg_test`、`cfgstruct_test`、`ncd_test`、`task_test`、`router_test`、
   `link_test`、`mod_test`、`pluginTask_test`、`pluginEffect_test`、`nce_test`、`status_test`、`hub_test`、`plan_test`、`buf_test`、`portgen_test`、
-  `ncm_test`、`pixel_test`、`pxEngine_test`、`pxAsset_test`、`pxProgram_test`、
+  `ncm_test`、`pluginUnified_test`、`pixel_test`、`pxEngine_test`、`pxAsset_test`、`pxProgram_test`、
   `pxLayer_test`、`pxShow_test`、`pxScan_test`、`pxLayout_test`、`stateBlob_test`、
   `stateFile_test`、`stateSchema_test`、`stateStore_test`、`fpsclock_test`。
 - 全部 `-Werror`；失敗先修，唔好選擇性跑。

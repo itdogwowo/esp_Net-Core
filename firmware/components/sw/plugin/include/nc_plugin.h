@@ -109,6 +109,14 @@ typedef struct {
 bool nc_plugin_regions_bind(const nc_plugin_region_t *r, int n,
                             uint32_t first_off, uint32_t limit, uint32_t *offsets);
 
+// 砌 ABI v2 的 descriptor ＋ region 表（純函式，host 可測）。
+//   · 依 region 次序 16 B（或 align）對齊，排入 [NC_MOD_V2_DATA_OFF, mem_bytes)
+//   · mem_bytes = 0 → 用 NC_MOD_MAX_LINEAR
+//   · 放唔落 → false（唔縮、唔覆蓋；呼叫者要明示拒絕）
+bool nc_plugin_v2_layout(const nc_plugin_region_t *r, int n, uint8_t kind,
+                         uint32_t mem_bytes,
+                         nc_mod_desc_v2_t *desc, nc_mod_region_t *table);
+
 // ── backend ──
 // arena 由 plan 給（caller 交一次；插件實例的 payload 住喺裡面）。
 // 可以早過 backend 設定，亦可以唔交（NULL → 引擎自己向 heap 要）。
