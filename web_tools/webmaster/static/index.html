@@ -222,6 +222,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .tab[aria-selected="true"] { color: var(--bench-100); background: var(--bench-800); }
 .term { flex: 1; overflow-y: auto; padding: 10px 14px; font: 400 12.5px/1.6 var(--font-mono); min-height: 0; }
 .term .line { white-space: pre-wrap; word-break: break-all; color: var(--bench-200); }
+.term.hide-hb .line.hb { display: none; }
 .term .info { color: #93c5fd; }
 .term .ok { color: var(--led); }
 .term .warn { color: var(--amber); }
@@ -1212,6 +1213,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
           <button class="tab" aria-selected="true" data-ptab="term" id="tabTerm">終端</button>
           <button class="tab" aria-selected="false" data-ptab="activity" id="tabActivity">活動</button>
           <span class="grow"></span>
+          <label class="chip" title="隱藏 netcore 每秒心跳（淨係舊 firmware 先會印）"><input type="checkbox" id="logHideHb" checked> 隱藏心跳</label>
           <label class="chip"><input type="checkbox" id="logPause"> 暫停</label>
           <button id="btnClearLog" class="btn sm ghost">清除</button>
           <button id="btnSaveLog" class="btn sm ghost">下載</button>
@@ -1254,7 +1256,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script type="module" src="/static/vendor/esptool-js/loader.js?v=20261120b"></script>
 <script src="/static/js/00-core.js?v=20261120b"></script>
 <script src="/static/js/10-connection.js?v=20261120b"></script>
-<script src="/static/js/20-terminal.js?v=20261120b"></script>
+<script src="/static/js/20-terminal.js?v=20261129a"></script>
 <script src="/static/js/30-status.js?v=20261120b"></script>
 <script src="/static/js/40-files.js?v=20261120b"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
@@ -1263,7 +1265,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261120b"></script>
-<script src="/static/js/75-shell.js?v=20261122a"></script>
+<script src="/static/js/75-shell.js?v=20261129a"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

@@ -22,6 +22,8 @@ function logLine(text, cls = "") {
     else if (/^D\s/.test(line)) k = "dim";
   }
   div.className = `line ${k}`;
+  // 每秒心跳（firmware app_main）：預設收埋，唔好沖走有用嘅行
+  if (/netcore: t=\d+ us\s+dt=\d+ us\s+heap=\d+/.test(line)) div.classList.add("hb");
   div.textContent = line;
   box.appendChild(div);
   while (box.childElementCount > 2500) box.removeChild(box.firstChild);

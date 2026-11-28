@@ -187,6 +187,21 @@ function bindUI() {
   $("#quickCmd").addEventListener("keydown", (e) => { if (e.key === "Enter") onQuickSend(); });
 
   $("#logPause").onchange = (e) => { state.logPaused = e.target.checked; };
+  // 心跳過濾：預設開（收埋 netcore 每秒心跳）；記住用戶選擇
+  {
+    const el = $("#logHideHb");
+    let on = localStorage.getItem("espwm_hide_hb");
+    on = on === null ? true : on === "1";
+    const apply = (v) => $("#terminal").classList.toggle("hide-hb", v);
+    if (el) {
+      el.checked = on;
+      apply(on);
+      el.onchange = (e) => {
+        localStorage.setItem("espwm_hide_hb", e.target.checked ? "1" : "0");
+        apply(e.target.checked);
+      };
+    }
+  }
   $("#btnClearLog").onclick = () => { $("#terminal").innerHTML = ""; state.logs = []; };
   $("#btnSaveLog").onclick = () => {
     const blob = new Blob([state.logs.join("\n")], { type: "text/plain" });

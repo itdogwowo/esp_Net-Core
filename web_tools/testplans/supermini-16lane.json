@@ -12,7 +12,7 @@
       "title": "讀 status sys",
       "send": { "cmd": "0x1101", "payload_hex": "0300737973", "timeout": 6, "expect": ["0x1102"] },
       "check": { "regex": "\"chip\"\\s*:\\s*\"esp32s3\"" },
-      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash（b888ad1-dirty）；rst 唔係 4（panic）。"
+      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash（同你對上一次 OTA 的記錄比）；rst 唔係 4（panic）。"
     },
     {
       "id": "status-all",

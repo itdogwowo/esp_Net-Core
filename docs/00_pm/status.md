@@ -12112,3 +12112,15 @@ px_paint: layout：px=600 jobs=3 runs=1800 aprog=3 skipped=0（mode 1 rgb_breath
   **293 passed**（3 個既有環境 fail：python 執行檔名、pycparser 解析）。
 - **設計／P2 路線**：[`web-test-console-plan.md`](web-test-console-plan.md)
   （下一步：由 verify.html 生成計劃、報告歷史對比、異常自動寫 status、截圖附件）。
+
+---
+
+### 7.375 2026-11-29（心跳 log 降噪：firmware DEBUG ＋ WebMaster 過濾）
+
+- `app_main` 每秒 `ESP_LOGI("t=… dt=… heap=…")` 會沖走有用嘅 log（WebMaster 終端最明顯）。
+  → 改 `ESP_LOGD`（`CONFIG_LOG_MAXIMUM_LEVEL=3`＝INFO，**編譯唔入、零成本**）；
+  要睇就將 log level 調到 DEBUG 再 build。存活證據用 `status sys` 的 `up_s`／task `loops`。
+- 舊 firmware／其他來源：WebMaster 終端加「隱藏心跳」toggle（預設開、記 localStorage），
+  逐行標 `hb` class 由 CSS 收埋；「下載」原檔照樣包含全部行。
+- 真機：rebuild＋OTA（908.9 KB、−192 B）→ 5 s 抓 serial **0 行心跳**、`status sys` 正常；
+  WebMaster 重連後終端 17 行、0 行心跳。
