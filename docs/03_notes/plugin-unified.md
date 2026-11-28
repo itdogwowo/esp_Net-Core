@@ -103,7 +103,7 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T5 | 三階段次序：declare → bind → init，缺一即拒 | fake backend（host） | ✅ 6 case（pluginUnified_test） |
 | T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 裝置：`plugin_v2_lab.nce` 載入、`nc_tick` 跑 20 幀 | ✅ effect 已驗（task 同路，待一支 task 模組） |
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | 裝置：`status nce` `v=[19,157,170,19]`（seq／time／0xAA／count） | ✅ |
-| T8 | task 走同一 region 表（px 由 in region 寫） | 同一份 wat 改 `kind=task` 即可；裝置待測 | 🟡 |
+| T8 | task 走同一 region 表（px 由 in region 寫） | 裝置：同一份 wat 改 `kind=task` → live、`status nce` `v=[7,189,170,7]` | ✅ |
 | T9 | ABI 唔符要**明示拒絕**（唔好靜默） | 裝置：v2 manifest＋舊 payload → `nc_declare 失敗`、`開唔成`、標 bad | ✅ |
 | T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | fake backend + 裝置 | ⬜ |
 

@@ -12349,3 +12349,22 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `bad_v2：nc_declare 失敗` → `插件開唔成（ESP_ERR_NOT_FOUND）→ 標記 bad`（明示，唔跑）。
 - host：run_all **31 支全綠**；16lane tests 建置綠。
 - 未做：T8（task kind 用同一份 wat 上板）、T10（超支降級對 v2 的驗證）。
+
+---
+
+### 7.389 2026-11-29（插件統一：真機 v2 task 也走同一條路）
+
+- 同一份 `plugin_v2_lab.wat` 只改 `build.json` 的 `"kind": "task"` → `plugin_v2_task_lab.nct`（284 B）。
+- 真機：上傳 `/tasks/plugin_v2_task_lab.nct` → 掃描 1 個可用、`kind=task`、`可執行=1`、
+  `tm: register/start`；移除效果模組之後它成為 live：
+  ```
+  ncm live: plugin_v2_task_lab（kind=task, ok=1）
+  status nce: {"pub":8,"px":4,"v":[7,189,170,7]}   ← seq／time／0xAA／count
+  ```
+  （同 effect 一模一樣的 declare→bind→init→nc_tick→OUT region；只差 kind 標籤。）
+- 觀察（下一步優化）：task 模組 attach 時 `loops=0`，它靠 ncm 的 live 選擇被 tick；
+  如果想「task 自己按 fps 跑、同 live 無關」，要在 attach_module 加 loop（政策問題）。
+- 測試完已刪除 `/pixel/effects/plugin_v2_lab.nce`、`/tasks/plugin_v2_task_lab.nct`，
+  板回到乾淨狀態（up_s 6、rst 3）。
+- host：run_all **31 支全綠**。
+- 未做：T10（v2 超支 3 次 → bad 的真機驗證）。
