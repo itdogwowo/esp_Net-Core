@@ -4,7 +4,7 @@
   "title": "SuperMini 16 lane × 600 px：燈／邊界實測",
   "board": "ESP32-S3-SuperMini",
   "project": "ESP32-S3-SuperMini-16lane",
-  "intro": "板：SuperMini（6 條 WS2812 × 20 顆 ＋ GPIO48 單顆）。這個映像把 I80 填滿 16 條 lane、每條 600 px；真燈只會見到每條的頭 20 顆。每步按「送出」再對照「觀察」剔結果，最後按「全部完成 → 交接」。",
+  "intro": "板：6 條 WS2812 × 20 顆（GPIO1–6）＋ GPIO48 單顆。這批 diag 模式係靜態、可數的圖案，registry 的 auto_play 已關（選邊個就停喺邊個）。每步做法一樣：先按「送出」→ 再睇燈 → 然後剔結果。",
   "steps": [
     {
       "id": "status-sys",
@@ -21,11 +21,11 @@
       "check": {
         "regex": "\"chip\"\\s*:\\s*\"esp32s3\""
       },
-      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash（同你對上一次 OTA 的記錄比）；rst 唔係 4（panic）。",
+      "watch": "回覆见到 chip=esp32s3、idf=v6.1.1、fw 係今次 build 的 hash；rst 唔係 4（panic）。",
       "agentVerified": {
-        "at": "2026-11-29 01:55",
+        "at": "2026-11-29 02:10",
         "by": "agent",
-        "note": "chip=esp32s3、idf=v6.1.1、rst≠4"
+        "note": "chip=esp32s3、idf=v6.1.1、rst=3、up_s 遞增"
       }
     },
     {
@@ -45,9 +45,9 @@
       },
       "watch": "輸出係合法 JSON、key 數 ≥ 19（實測 20）；`tasks` 會用 err/hint 表示（唔會靜默）。",
       "agentVerified": {
-        "at": "2026-11-29 01:55",
+        "at": "2026-11-29 02:10",
         "by": "agent",
-        "note": "20 個 key、合法 JSON（重試 5 次全過）"
+        "note": "20 個 key、13 頁、more=0（重試 5/5）"
       }
     },
     {
@@ -65,45 +65,56 @@
       "check": {
         "regex": "block_too_big"
       },
-      "watch": "回 {\"err\":\"block_too_big\",\"key\":\"tasks\",\"hint\":\"0x1005\"} 之類 —— 有下一步指示，唔係淨係講「太大」。",
+      "watch": "回 {\"err\":\"block_too_big\",\"key\":\"tasks\",\"hint\":\"0x1005\"} —— 有下一步指示。",
       "agentVerified": {
-        "at": "2026-11-29 01:55",
+        "at": "2026-11-29 02:10",
         "by": "agent",
         "note": "block_too_big + hint=0x1005"
       }
     },
     {
-      "id": "mode-1",
-      "group": "B. 燈（要你睇）",
-      "title": "切 mode 1（rgb_breath）",
+      "id": "diag-all",
+      "group": "B. 燈（要你睇 · 靜態圖案）",
+      "title": "全白：20 顆都要亮",
       "send": {
         "cmd": "0xF06D",
-        "payload_hex": "0100",
+        "payload_hex": "0c00",
         "timeout": 6
       },
-      "check": {
-        "regex": "\"queued\"\\s*:\\s*1"
+      "watch": "6 條鏈每條 20 顆全部白、亮度一致、冇暗點／偏色；GPIO48 那顆都白。（agent 已驗：queued=12、n=3、jobs=3）"
+    },
+    {
+      "id": "diag-10",
+      "group": "B. 燈（要你睇 · 靜態圖案）",
+      "title": "10 紅 ＋ 10 綠（可數）",
+      "send": {
+        "cmd": "0xF06D",
+        "payload_hex": "0a00",
+        "timeout": 6
       },
-      "watch": "6 條鏈（GPIO1–6，每條 20 顆）同步呼吸；GPIO48 嗰粒跟同一節奏。dummy lane（GPIO7–15）會跳，唔好接嘢。",
-      "agentVerified": {
-        "at": "2026-11-29 01:55",
-        "by": "agent",
-        "note": "queued=1、n=3、jobs=3/3 skipped=0"
-      }
+      "watch": "你可以逐顆數：第 1–10 顆紅、第 11–20 顆綠。呢個就係你問嘅「顯示 10」——準確顯示就係 10+10，唔會 9+11。（agent 已驗：queued=10、n=6、jobs=6、runs=60）"
     },
     {
-      "id": "led-all",
-      "group": "B. 燈（要你睇）",
-      "title": "每條鏈 20 顆全亮、顏色一致",
-      "manual": true,
-      "watch": "逐條鏈睇：20 顆都要亮、同一個顏色、冇斷格／閃爍；GPIO48 單燈同色。邊條鏈有問題請寫落備註（例如「第 4 條第 7 顆唔著」）。"
+      "id": "diag-alt",
+      "group": "B. 燈（要你睇 · 靜態圖案）",
+      "title": "隔顆亮（單雙數）",
+      "send": {
+        "cmd": "0xF06D",
+        "payload_hex": "0b00",
+        "timeout": 6
+      },
+      "watch": "隔顆亮：第 1、3、5…（或 0,2,4…）白，其餘熄。如果見到兩半／全亮 = 切片次序錯。（agent 已驗：n=6、jobs=6、runs=1800）"
     },
     {
-      "id": "led-slice",
-      "group": "B. 燈（要你睇）",
-      "title": "頭 20 顆之後冇燈（預期）",
-      "manual": true,
-      "watch": "每條 lane 有 600 px，但物理只有 20 顆：所以第 21 顆之後冇燈係正常。如果見到第 21 顆之後有燈，就係 mapping／lane 對錯。"
+      "id": "diag-bands",
+      "group": "B. 燈（要你睇 · 靜態圖案）",
+      "title": "四段色：5 紅 5 綠 5 藍 5 白",
+      "send": {
+        "cmd": "0xF06D",
+        "payload_hex": "0d00",
+        "timeout": 6
+      },
+      "watch": "每 5 顆一段：0–4 紅、5–9 綠、10–14 藍、15–19 白。用嚟驗顏色次序（GRB）同每段長度。（agent 已驗：n=12、jobs=12、runs=60）"
     },
     {
       "id": "bench-16x600",
@@ -118,9 +129,9 @@
       "check": {
         "regex": "\"pass50\"\\s*:\\s*1"
       },
-      "watch": "us_packed 約 18.8 ms（≈53 fps）、pass50=1。⚠ 一個 boot 只跑一次 16×600；再跑有機會卡死（要 esptool hard reset）。",
+      "watch": "us_packed 約 18.8 ms（≈53 fps）、pass50=1。⚠ 一個 boot 只跑一次 16×600。",
       "agentVerified": {
-        "at": "2026-11-29 01:55",
+        "at": "2026-11-29 02:10",
         "by": "agent",
         "note": "us_packed 18.79–18.83 ms（53.1–53.2 fps）、pass50=1"
       }
@@ -137,11 +148,11 @@
       "check": {
         "regex": "\"target_us\"\\s*:\\s*20000"
       },
-      "watch": "avg_us 約 20,000、overrun 好少；如果 avg 明顯大過 20,000 就係追唔到 50 fps。",
+      "watch": "avg_us 約 20,000、overrun 好少；明顯大過 20,000 就係追唔到 50 fps。",
       "agentVerified": {
-        "at": "2026-11-29 01:55",
+        "at": "2026-11-29 02:10",
         "by": "agent",
-        "note": "avg≈20,000 µs、overrun 6／44k 幀"
+        "note": "avg≈19,999 µs、overrun 6／44k 幀"
       }
     },
     {
@@ -149,7 +160,7 @@
       "group": "D. 收尾",
       "title": "有冇其他異常？",
       "manual": true,
-      "watch": "留意：燈有冇忽然熄／重啟（up_s 變細）、log 有冇紅字、板有冇變熱到燙手。有就寫備註，冇就剔「正常」。"
+      "watch": "留意：燈有冇忽然熄／重啟（up_s 變細）、log 有冇紅字、板有冇異常熱。有就寫備註，冇就剔「正常」。"
     }
   ]
 }

@@ -148,6 +148,60 @@
       "offset": 0,
       "speed": 1,
       "reverse": false
+    },
+    {
+      "id": 10,
+      "name": "diag_hi",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "keep",
+          "l_max": 4095,
+          "l_lim": 0,
+          "end_Time": 1
+        }
+      ],
+      "step": 0,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 11,
+      "name": "diag_lo",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "keep",
+          "l_max": 0,
+          "l_lim": 0,
+          "end_Time": 1
+        }
+      ],
+      "step": 0,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 12,
+      "name": "diag_mid",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "keep",
+          "l_max": 2048,
+          "l_lim": 0,
+          "end_Time": 1
+        }
+      ],
+      "step": 0,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
     }
   ]
 }

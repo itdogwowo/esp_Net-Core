@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "id": 11,
+  "name": "diag_alt",
+  "index": 11,
+  "play_loop": -1,
+  "maxF": 0,
+  "mapping": "diag",
+  "white": 0,
+  "_comment": [
+    "隔顆測試：第 1/3/5…（index 0,2,4…）白，其餘熄。睇單雙數錯位 = 次序錯。"
+  ],
+  "map": [
+    {
+      "group": "diag.even",
+      "effect": "diag_hi",
+      "write": "r"
+    },
+    {
+      "group": "diag.even",
+      "effect": "diag_hi",
+      "write": "g"
+    },
+    {
+      "group": "diag.even",
+      "effect": "diag_hi",
+      "write": "b"
+    },
+    {
+      "group": "diag.odd",
+      "effect": "diag_lo",
+      "write": "r"
+    },
+    {
+      "group": "diag.odd",
+      "effect": "diag_lo",
+      "write": "g"
+    },
+    {
+      "group": "diag.odd",
+      "effect": "diag_lo",
+      "write": "b"
+    }
+  ]
+}

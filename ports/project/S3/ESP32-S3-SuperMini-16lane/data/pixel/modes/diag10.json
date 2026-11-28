@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "id": 10,
+  "name": "diag10",
+  "index": 10,
+  "play_loop": -1,
+  "maxF": 0,
+  "mapping": "diag",
+  "white": 0,
+  "_comment": [
+    "可數測試：頭 10 顆紅、後 10 顆綠。睇到 10 紅 10 綠 = 你問嘅『顯示 10』。"
+  ],
+  "map": [
+    {
+      "group": "diag.a",
+      "effect": "diag_hi",
+      "write": "r"
+    },
+    {
+      "group": "diag.a",
+      "effect": "diag_lo",
+      "write": "g"
+    },
+    {
+      "group": "diag.a",
+      "effect": "diag_lo",
+      "write": "b"
+    },
+    {
+      "group": "diag.b",
+      "effect": "diag_lo",
+      "write": "r"
+    },
+    {
+      "group": "diag.b",
+      "effect": "diag_hi",
+      "write": "g"
+    },
+    {
+      "group": "diag.b",
+      "effect": "diag_lo",
+      "write": "b"
+    }
+  ]
+}

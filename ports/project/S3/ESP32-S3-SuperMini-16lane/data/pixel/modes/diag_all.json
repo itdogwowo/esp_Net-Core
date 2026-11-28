@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": 12,
+  "name": "diag_all",
+  "index": 12,
+  "play_loop": -1,
+  "maxF": 0,
+  "mapping": "diag",
+  "white": 0,
+  "_comment": [
+    "全白：20 顆都要亮、色溫一致、冇暗點。"
+  ],
+  "map": [
+    {
+      "group": "diag.all",
+      "effect": "diag_hi",
+      "write": "r"
+    },
+    {
+      "group": "diag.all",
+      "effect": "diag_hi",
+      "write": "g"
+    },
+    {
+      "group": "diag.all",
+      "effect": "diag_hi",
+      "write": "b"
+    }
+  ]
+}

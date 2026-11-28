@@ -100,6 +100,8 @@ const TestLab = (() => {
     const box = $("#testSteps");
     if (!box || !plan) return;
     box.innerHTML = "";
+    const intro = $("#testIntro");
+    if (intro) intro.textContent = plan.intro || "";
     const chip = $("#testChip");
     if (chip) {
       chip.textContent = `${plan.title || plan.id}｜${plan.board || "?"}／${plan.project || "?"}`;

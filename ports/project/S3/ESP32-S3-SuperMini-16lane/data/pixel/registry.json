@@ -1,12 +1,17 @@
 {
   "version": 1,
-  "auto_play": true,
+  "auto_play": false,
   "_comment": [
-    "開機由第一個開始播；0xF06D 可手動切（01 = rgb_breath、02 = rainbow、03 = white_breath）"
+    "診斷：auto_play=false → 0xF06D 選邊個就停喺邊個（唔會每 500 幀跳）。",
+    "diag* 係可數的靜態圖案：diag10（10 紅 10 綠）、diag_alt（隔顆）、diag_all（全白）、diag_bands（4 段）。"
   ],
   "list": [
     "rgb_breath",
     "rainbow",
-    "white_breath"
+    "white_breath",
+    "diag10",
+    "diag_alt",
+    "diag_all",
+    "diag_bands"
   ]
 }

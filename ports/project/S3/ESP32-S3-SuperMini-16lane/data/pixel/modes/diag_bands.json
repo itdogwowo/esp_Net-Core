@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "id": 13,
+  "name": "diag_bands",
+  "index": 13,
+  "play_loop": -1,
+  "maxF": 0,
+  "mapping": "diag",
+  "white": 0,
+  "_comment": [
+    "四段：0-4 紅、5-9 綠、10-14 藍、15-19 白。"
+  ],
+  "map": [
+    {
+      "group": "diag.q0",
+      "effect": "diag_hi",
+      "write": "r"
+    },
+    {
+      "group": "diag.q0",
+      "effect": "diag_lo",
+      "write": "g"
+    },
+    {
+      "group": "diag.q0",
+      "effect": "diag_lo",
+      "write": "b"
+    },
+    {
+      "group": "diag.q1",
+      "effect": "diag_lo",
+      "write": "r"
+    },
+    {
+      "group": "diag.q1",
+      "effect": "diag_hi",
+      "write": "g"
+    },
+    {
+      "group": "diag.q1",
+      "effect": "diag_lo",
+      "write": "b"
+    },
+    {
+      "group": "diag.q2",
+      "effect": "diag_lo",
+      "write": "r"
+    },
+    {
+      "group": "diag.q2",
+      "effect": "diag_lo",
+      "write": "g"
+    },
+    {
+      "group": "diag.q2",
+      "effect": "diag_hi",
+      "write": "b"
+    },
+    {
+      "group": "diag.q3",
+      "effect": "diag_hi",
+      "write": "r"
+    },
+    {
+      "group": "diag.q3",
+      "effect": "diag_hi",
+      "write": "g"
+    },
+    {
+      "group": "diag.q3",
+      "effect": "diag_hi",
+      "write": "b"
+    }
+  ]
+}

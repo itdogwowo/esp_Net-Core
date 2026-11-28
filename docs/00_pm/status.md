@@ -12142,3 +12142,28 @@ px_paint: layout：px=600 jobs=3 runs=1800 aprog=3 skipped=0（mode 1 rgb_breath
   **5 次中 4 次失敗**；修好後 **5/5 成功**。同樣影響 `verify_checks` 的 `paging-all`。
 - 驗收：`verify_checks.py`（本機板）paging-all/paging-more/mode/bench/fps 全過；
   `status` 連續 5 次 6714 B、20 key。
+
+---
+
+### 7.377 2026-11-29（可數的靜態診斷圖案：解決「睇唔出係咪正確」）
+
+**問題**：視覺步驟原本只寫「見 RGB 漸變」，加上 `registry` 的 `auto_play` 每 500 幀
+跳模式 —— 用戶睇到有燈，但唔知自己睇緊邊個模式、亦無從判斷正確性。
+
+**解法**：新增一批**靜態、可數**的 diag 資產（16lane 測試 project 的 `/data/pixel`）：
+- 效果：`diag_hi`／`diag_mid`／`diag_lo`（`keep` 段 → 4095／2048／0 常數）。
+- mapping `diag`：用 Python slice 切段 — `all=":"`、`a="0:10"`、`b="10:20"`、
+  `even="::2"`、`odd="1::2"`、`q0..q3="0:5/5:10/10:15/15:20"`。
+- 模式：`diag_all`（全白）、`diag10`（頭 10 紅＋後 10 綠）、`diag_alt`（隔顆）、
+  `diag_bands`（5 紅 5 綠 5 藍 5 白）。
+- `registry.auto_play=false`：選邊個模式就停喺邊個（唔再每 500 幀跳）。
+
+**真機驗證**（0xF06D 0A00/0B00/0C00/0D00）：
+```
+mode 10 -> {"ok":1,"queued":10,"n":6}   layout px=600 jobs=6  runs=60  skipped=0
+mode 11 -> {"ok":1,"queued":11,"n":6}   layout px=600 jobs=6  runs=1800 skipped=0
+mode 12 -> {"ok":1,"queued":12,"n":3}   layout px=600 jobs=3  runs=1800 skipped=0
+mode 13 -> {"ok":1,"queued":13,"n":12}  layout px=600 jobs=12 runs=60  skipped=0
+```
+**測試計劃**改成 10 步：3 命令＋4 靜態視覺（全白／10+10／隔顆／四段）＋2 邊界＋收尾；
+5 步標「agent 已驗」，剩 4 視覺＋收尾給用戶。頁面亦加咗計劃 intro（先送出 → 再睇燈 → 剔結果）。
