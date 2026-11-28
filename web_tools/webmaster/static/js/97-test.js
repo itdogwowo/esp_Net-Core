@@ -138,8 +138,12 @@ const TestLab = (() => {
     if (s.send) {
       const code = mk("code", null, `${s.send.cmd}${s.send.payload_hex ? "  " + s.send.payload_hex : ""}`);
       cmd.appendChild(code);
-      const btn = mk("button", "btn primary t-send", "送出");
+      const once = !!(s.send.once && cur.sentAt);
+      const btn = mk("button", "btn primary t-send" + (once ? " sm" : ""),
+                     once ? "已送出（一次性）" : "送出");
       btn.type = "button";
+      btn.disabled = once;
+      btn.title = s.send.once ? "這一步一個 boot 只可以送一次（再送有機會卡死）" : "";
       btn.addEventListener("click", () => send(s.id));
       cmd.appendChild(btn);
     } else {

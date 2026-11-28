@@ -56,7 +56,7 @@
       "id": "bench-16x600",
       "group": "C. 邊界與效能",
       "title": "0xF062：16 lane × 600 px（10 幀）",
-      "send": { "cmd": "0xF062", "payload_hex": "1058020a", "timeout": 90 },
+      "send": { "cmd": "0xF062", "payload_hex": "1058020a", "timeout": 90, "once": true },
       "check": { "regex": "\"pass50\"\\s*:\\s*1" },
       "watch": "us_packed 約 18.8 ms（≈53 fps）、pass50=1。⚠ 一個 boot 只跑一次 16×600；再跑有機會卡死（要 esptool hard reset）。"
     },
