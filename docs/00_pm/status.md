@@ -12314,3 +12314,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 測試：`pluginUnified_test` case 9 加 T7 —— `frame` 回 `guest+224`、`bytes=256`，
   第二個 OUT region 唔存在 → `NOT_SUPPORTED`。run_all **31 支全綠**；16lane tests 建置綠。
 - 未做：modules 改 v2（T6/T8）、裝置 T6–T10。
+
+---
+
+### 7.387 2026-11-29（插件統一：模組工具鏈支援 v2 ＋ 第一個 v2 示範模組）
+
+- `tools/ncm.py`：`pack --abi 2`（24 B manifest：magic／ver=2／kind／**abi=2**／
+  mem／meta）；`dump` 認 v2（唔再讀 v1 的 core/layer/prio）；`--cmd` 同 abi=2 互斥。
+- `tools/ncm_build.py`：`build.json` 加 `"abi": 2` → 傳 `--abi 2`、.c 的 export 改
+  `nc_declare/nc_bind/nc_init/nc_tick/nc_param`；abi=2 唔准 `cmds`。
+- 新示範模組 `modules/lab/plugin_v2_lab/`：wat 實作 declare（1 個 OUT region 4 B）→
+  bind（讀 host 填的 offset）→ init → nc_tick（寫 seq/time/0xAA/count）。
+  產物 `modules/out/plugin_v2_lab.nce` **284 B**、manifest v2、export 齊。
+- 回歸：`python3 tools/ncm_build.py`（3 個 v1 模組）照 build；run_all **31 支全綠**。
+- 未做：裝置 T6–T10（上傳 `plugin_v2_lab.nce`、mode 引用、`status nce` 睇值流）。

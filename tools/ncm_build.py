@@ -52,6 +52,7 @@ EXT_BY_KIND = {"task": ".nct", "normal": ".nct", "effect": ".nce"}
 
 DEFAULTS = {
     "kind": None,       # None = 由 role 決定
+    "abi": 1,           # 1 = 舊（task_tick／nce_render）；2 = 統一（nc_* + region）
     "fps": 1,
     "core": -1,
     "layer": 4,
@@ -158,6 +159,8 @@ def build_one(entry, out_dir: Path, build_dir: Path,
     kind = spec["kind"] or entry["kind"] or "task"
     ext = EXT_BY_KIND[kind]
 
+    if spec["abi"] == 2 and spec["cmds"]:
+        die(f"{task_dir}：abi=2 唔支援 \"cmds\"（指令交 meta／政策層）")
     if role == "actions" and not spec["cmds"]:
         die(f"{task_dir}：actions 模組必須在 build.json 宣告 \"cmds\""
             f"（外掛保留區 0x3000–0x3FFF）")
@@ -187,17 +190,21 @@ def build_one(entry, out_dir: Path, build_dir: Path,
         if cc is None:
             die("編譯 .c 需要 clang（wasm32 target）＋ wasm-ld（macOS: brew install lld）")
         wasm = build_dir / f"{name}.wasm"          # 中間產物唔放 out/
-        subprocess.run([
-            cc, "--target=wasm32", "-O2", "-nostdlib", "-Wl,--no-entry",
-            "-Wl,--export=task_tick", "-Wl,--export=task_init",
-            "-Wl,--export=memory", "-o", str(wasm), str(src),
-        ], check=True)
+        exports = (["nc_declare", "nc_bind", "nc_init", "nc_tick", "nc_param"]
+                   if spec["abi"] == 2
+                   else ["task_tick", "task_init"])
+        cmd_c = [cc, "--target=wasm32", "-O2", "-nostdlib", "-Wl,--no-entry"]
+        for e in exports:
+            cmd_c.append(f"-Wl,--export={e}")
+        cmd_c += ["-Wl,--export=memory", "-o", str(wasm), str(src)]
+        subprocess.run(cmd_c, check=True)
 
     out = out_dir / f"{name}{ext}"
     cmd = [
         sys.executable, str(NCM_PY), "pack",
         "--payload", str(wasm), "--out", str(out),
         "--kind", kind,
+        "--abi", str(spec["abi"]),
         "--fps", str(spec["fps"]),
         "--core", str(spec["core"]),
         "--layer", str(spec["layer"]),

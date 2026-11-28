@@ -101,9 +101,9 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T3 | task／effect 同一組 region → 表逐 byte 一樣，只有 kind 唔同 | 同上 | ✅ |
 | T4 | manifest 解析：兩個 kind 同一份 parser，kind 只係標籤 | host `nc_ncd_parse` | ✅（v2 24 B header；v1 仍可解） |
 | T5 | 三階段次序：declare → bind → init，缺一即拒 | fake backend（host） | ✅ 6 case（pluginUnified_test） |
-| T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 裝置 tests | ⬜ |
+| T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 工具鏈已備（`ncm.py --abi 2`、`ncm_build` `"abi":2`）＋ `plugin_v2_lab` 已 build；裝置待測 | 🟡 |
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | host：`nc_plugin_frame`→OUT region；裝置仍待 | 🟡 host 已做 |
-| T8 | task 走同一 region 表（px 由 in region 寫） | 裝置 | ⬜ |
+| T8 | task 走同一 region 表（px 由 in region 寫） | 同一份 wat 改 `kind=task` 即可；裝置待測 | 🟡 |
 | T9 | ABI 唔符要**明示拒絕**（唔好靜默） | manifest `ERR_ABI` ＋ loader v2 路徑（open_v2 缺 export → NOT_FOUND → 標 bad） | ✅ |
 | T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | fake backend + 裝置 | ⬜ |
 

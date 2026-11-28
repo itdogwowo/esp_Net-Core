@@ -35,6 +35,7 @@ NCM_MAGIC = 0x314D434E          # 'N','C','M','1'
 NCD_MAGIC = 0x3144434E          # 'N','C','D','1'
 NCM_HDR = 48
 NCD_HDR = 40
+NCD_V2_HDR = 24      # manifest v2（統一）：身份＋mem_bytes
 ABI = 0
 FLAG_AOT = 0x0001
 FLAG_MANIFEST = 0x0002
@@ -98,6 +99,19 @@ def build_manifest(args) -> bytes:
         0,                                          # cmds_off（稍後填）
         len(args.cmd), 0, 0,
     )
+
+
+def build_manifest_v2(args) -> bytes:
+    """v2：只有身份＋mem_bytes（24 B）。排程／px／fps／cmds 唔再喺 manifest。"""
+    kind = KINDS[args.kind]
+    check_kind(kind)
+    if not 0 <= args.mem <= MAX_MEM:
+        die(f"--mem {args.mem} 不合法（0–{MAX_MEM}）")
+    if args.cmd:
+        die("--abi 2 唔支援 --cmd（cmds 交 meta／政策層）")
+    # magic u32 | ver u16=2 | kind u8 | abi u8=2 | flags u16 | rsv u16 |
+    # mem u32 | meta_off u32 | meta_size u16 | rsv u16
+    return struct.pack("<IHBBHHIIHH", NCD_MAGIC, 2, kind, 2, 0, 0, args.mem, 0, 0, 0)
 
 
 META_SIZE = 540
@@ -178,9 +192,16 @@ def cmd_pack(args) -> int:
     if not payload:
         die(f"{args.payload} 是空的")
 
-    manifest = build_manifest(args)
-    if len(manifest) != NCD_HDR:
-        die(f"內部錯誤：manifest 長度 {len(manifest)} != {NCD_HDR}")
+    if args.abi == 2:
+        manifest = build_manifest_v2(args)
+        if len(manifest) != NCD_V2_HDR:
+            die(f"內部錯誤：v2 manifest 長度 {len(manifest)} != {NCD_V2_HDR}")
+        ncd_hdr = NCD_V2_HDR
+    else:
+        manifest = build_manifest(args)
+        if len(manifest) != NCD_HDR:
+            die(f"內部錯誤：manifest 長度 {len(manifest)} != {NCD_HDR}")
+        ncd_hdr = NCD_HDR
 
     # 副檔名是給人看的分類標籤：.nct = 任務、.nce = 效果。
     # 沒有寫副檔名就自動補；寫錯就擋（不要產出一個「名字說 task、內容說 effect」的檔）。
@@ -191,7 +212,7 @@ def cmd_pack(args) -> int:
     elif not args.out.endswith(ext):
         die(f"--kind {args.kind} 的輸出要用 {ext}（你寫了 {args.out}）")
 
-    cmds_off = NCM_HDR + NCD_HDR
+    cmds_off = NCM_HDR + ncd_hdr
     cmd_bytes = b"".join(struct.pack("<H", c) for c in args.cmd)
     meta_bytes = build_meta(args.meta) if args.meta else b""
     meta_off = align(cmds_off + len(cmd_bytes), 4) if meta_bytes else 0
@@ -209,7 +230,7 @@ def cmd_pack(args) -> int:
     elif args.target != "wasm":
         die("沒有 --aot 就不能指定 --target（會自相矛盾）")
 
-    if args.px == 0 and args.kind == "effect":
+    if args.abi == 1 and args.px == 0 and args.kind == "effect":
         die("--kind effect 需要 --px > 0")
 
     flags = FLAG_MANIFEST | (FLAG_AOT if args.aot else 0)
@@ -217,22 +238,28 @@ def cmd_pack(args) -> int:
         "<IHHIIIIIIIIII",
         NCM_MAGIC, ABI, flags, total, payload_off, len(payload), crc,
         target, args.mem, args.px, args.fps,
-        NCM_HDR, NCD_HDR,
+        NCM_HDR, ncd_hdr,
     )
     if len(header) != NCM_HDR:
         die(f"內部錯誤：header 長度 {len(header)} != {NCM_HDR}")
 
-    # cmds_off 只有在真的有序表時才有意義
-    if args.cmd:
-        manifest = manifest[:28] + struct.pack("<I", cmds_off) + manifest[32:]
-    # meta_size（off 34, u16）／meta_off（off 36, u32）
-    if meta_bytes:
-        manifest = (manifest[:34] + struct.pack("<H", len(meta_bytes)) +
-                    struct.pack("<I", meta_off) + manifest[40:])
+    if args.abi == 2:
+        # v2：meta_off @16（u32）、meta_size @20（u16）
+        if meta_bytes:
+            manifest = (manifest[:16] + struct.pack("<I", meta_off) +
+                        struct.pack("<H", len(meta_bytes)) + manifest[22:])
+    else:
+        # cmds_off 只有在真的有序表時才有意義
+        if args.cmd:
+            manifest = manifest[:28] + struct.pack("<I", cmds_off) + manifest[32:]
+        # meta_size（off 34, u16）／meta_off（off 36, u32）
+        if meta_bytes:
+            manifest = (manifest[:34] + struct.pack("<H", len(meta_bytes)) +
+                        struct.pack("<I", meta_off) + manifest[40:])
 
     blob = bytearray(total)
     blob[0:NCM_HDR] = header
-    blob[NCM_HDR:NCM_HDR + NCD_HDR] = manifest
+    blob[NCM_HDR:NCM_HDR + ncd_hdr] = manifest
     blob[cmds_off:cmds_off + len(cmd_bytes)] = cmd_bytes
     if meta_bytes:
         blob[meta_off:meta_off + len(meta_bytes)] = meta_bytes
@@ -269,16 +296,21 @@ def cmd_dump(args) -> int:
         if not ok:
             return 1
         kind_name = {1: "normal", 2: "effect"}.get(m["kind"], "?")
-        print(f"manifest: kind={kind_name}({m['kind']}) core={m['core']} layer={m['layer']} "
-              f"prio={m['prio']} fps={m['fps']} px={m['px']}")
-        print(f"          stack={m['stack']} budget_us={m['budget_us']} mem={m['mem']} "
-              f"ncmds={m['ncmds']}")
-        for i in range(m["ncmds"]):
-            cmd = struct.unpack_from("<H", blob, m["cmds_off"] + i * 2)[0]
-            print(f"          cmd[{i}] = 0x{cmd:04X}")
+        if m["ver"] == 2:
+            print(f"manifest: v2 kind={kind_name}({m['kind']}) abi={m['abi']} mem={m['mem']} "
+                  f"meta={m['meta_size']}@{m['meta_off']}")
+            meta_size, meta_off = m["meta_size"], m["meta_off"]
+        else:
+            print(f"manifest: kind={kind_name}({m['kind']}) core={m['core']} layer={m['layer']} "
+                  f"prio={m['prio']} fps={m['fps']} px={m['px']}")
+            print(f"          stack={m['stack']} budget_us={m['budget_us']} mem={m['mem']} "
+                  f"ncmds={m['ncmds']}")
+            for i in range(m["ncmds"]):
+                cmd = struct.unpack_from("<H", blob, m["cmds_off"] + i * 2)[0]
+                print(f"          cmd[{i}] = 0x{cmd:04X}")
 
-        meta_size = struct.unpack_from("<H", blob, m_off + 34)[0]
-        meta_off = struct.unpack_from("<I", blob, m_off + 36)[0]
+            meta_size = struct.unpack_from("<H", blob, m_off + 34)[0]
+            meta_off = struct.unpack_from("<I", blob, m_off + 36)[0]
         if meta_off and meta_size >= META_SIZE:
             meta = parse_meta(blob, meta_off)
             print(f"meta    : name={meta['name']} desc={meta['desc']}")
@@ -296,9 +328,33 @@ def cmd_dump(args) -> int:
 
 
 def parse_manifest(blob: bytes, off: int, size: int, total: int):
-    if off < NCM_HDR or size < NCD_HDR or off + size > total:
+    if off < NCM_HDR or size < 8 or off + size > total:
         print("  ! manifest 區塊長度不對", file=sys.stderr)
         return False, None
+    ver = struct.unpack_from("<H", blob, off + 4)[0]
+    if ver == 2:
+        if size < NCD_V2_HDR:
+            print("  ! v2 manifest 太短", file=sys.stderr)
+            return False, None
+        (magic, _ver, kind, abi, flags, rsvd,
+         mem, meta_off, meta_size, rsvd2) = struct.unpack_from("<IHBBHHIIHH", blob, off)
+        print(f"  manifest v2 magic=0x{magic:08X} abi={abi} flags=0x{flags:04X} rsvd={rsvd}/{rsvd2}")
+        if magic != NCD_MAGIC:
+            print("  ! manifest magic 不對", file=sys.stderr)
+            return False, None
+        if abi != 2:
+            print(f"  ! v2 manifest 的 payload abi={abi}（要 2）", file=sys.stderr)
+            return False, None
+        if kind not in (1, 2):
+            print(f"  ! kind={kind} 不合法（1=normal 2=effect）", file=sys.stderr)
+            return False, None
+        if meta_off and meta_off + meta_size > total:
+            print("  ! meta 超出檔案", file=sys.stderr)
+            return False, None
+        return True, {
+            "ver": 2, "kind": kind, "abi": abi, "mem": mem,
+            "meta_off": meta_off, "meta_size": meta_size,
+        }
     (magic, ver, kind, core, layer, prio, fps, px, mflags,
      stack, budget, mem, cmds_off, ncmds, rsvd, rsvd2) = struct.unpack_from(
         "<IHBbBBHHHIIIIHHI", blob, off)
@@ -307,7 +363,7 @@ def parse_manifest(blob: bytes, off: int, size: int, total: int):
         print("  ! manifest magic 不對", file=sys.stderr)
         return False, None
     if ver != 1:
-        print(f"  ! manifest 版本 {ver}（只認 1）", file=sys.stderr)
+        print(f"  ! manifest 版本 {ver}（只認 1／2）", file=sys.stderr)
         return False, None
     if kind not in (1, 2):
         print(f"  ! kind={kind} 不合法（1=normal 2=effect）", file=sys.stderr)
@@ -316,6 +372,7 @@ def parse_manifest(blob: bytes, off: int, size: int, total: int):
         print("  ! 指令表超出檔案", file=sys.stderr)
         return False, None
     return True, {
+        "ver": 1,
         "kind": kind, "core": core, "layer": layer, "prio": prio,
         "fps": fps, "px": px, "stack": stack, "budget_us": budget,
         "mem": mem, "cmds_off": cmds_off, "ncmds": ncmds,
@@ -342,6 +399,8 @@ def main(argv=None) -> int:
                    help="可重複；例如 --cmd 0x3101")
     p.add_argument("--meta", help="meta.json（name / desc / usage / requires / provides）")
     p.add_argument("--aot", action="store_true")
+    p.add_argument("--abi", type=int, default=1, choices=(1, 2),
+                   help="manifest／payload 契約版本：1 = 舊、2 = 統一（region 介面）")
     p.add_argument("--target", default="wasm", choices=sorted(TARGETS))
     p.set_defaults(func=cmd_pack)
 
