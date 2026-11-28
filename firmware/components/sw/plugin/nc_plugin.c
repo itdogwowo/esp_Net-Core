@@ -12,6 +12,7 @@ static const char *TAG = "plugin";
 
 // 前置宣告（close 會 untrack v2 handle）
 static void v2_untrack(nc_plugin_t p);
+static bool v2_is_tracked(nc_plugin_t p);
 
 static const nc_plugin_backend_t *s_be;
 static bool s_init_ok;
@@ -83,12 +84,59 @@ esp_err_t nc_plugin_step(nc_plugin_t p, uint32_t frame_id)
     return s_be->step(p, frame_id);
 }
 
+// v2：由 guest region 表拿第 n 個 OUT region（region 表喺 +32，host 喺 bind 時填好）。
+esp_err_t nc_plugin_region_ptr(nc_plugin_t p, int n, const uint8_t **ptr, uint32_t *bytes)
+{
+    if (ptr == NULL || bytes == NULL || n < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!nc_plugin_ready() || p == NULL || s_be->linear == NULL || !v2_is_tracked(p)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint32_t lin = 0;
+    uint8_t *base = s_be->linear(p, &lin);
+    if (base == NULL || lin < NC_MOD_V2_DATA_OFF) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nc_mod_desc_v2_t d;
+    memcpy(&d, base + NC_MOD_V2_DESC_OFF, sizeof(d));
+    if (d.abi != NC_MOD_ABI_V2 || d.n_regions > NC_PLUGIN_REGION_MAX ||
+        NC_MOD_V2_TABLE_OFF + d.n_regions * NC_MOD_V2_REGION_BYTES > lin) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int seen = 0;
+    for (uint32_t i = 0; i < d.n_regions; i++) {
+        nc_mod_region_t r;
+        memcpy(&r, base + NC_MOD_V2_TABLE_OFF + i * NC_MOD_V2_REGION_BYTES, sizeof(r));
+        if (r.dir != NC_MOD_REGION_OUT) {
+            continue;
+        }
+        if (seen++ != n) {
+            continue;
+        }
+        if (r.offset > lin || r.bytes > lin - r.offset) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        *ptr = base + r.offset;
+        *bytes = r.bytes;
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_SUPPORTED;
+}
+
 esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes)
 {
     if (fb == NULL || bytes == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (!nc_plugin_ready() || p == NULL || s_be->frame == NULL) {
+    if (!nc_plugin_ready() || p == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    // v2：第一個 OUT region 就係效果輸出（同 v1 的固定 fb 同一個用途）。
+    if (v2_is_tracked(p)) {
+        return nc_plugin_region_ptr(p, 0, fb, bytes);
+    }
+    if (s_be->frame == NULL) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     return s_be->frame(p, fb, bytes);

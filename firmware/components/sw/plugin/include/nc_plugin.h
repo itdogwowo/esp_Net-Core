@@ -146,6 +146,9 @@ esp_err_t nc_plugin_tick_v2(nc_plugin_t p, uint32_t seq, uint32_t time_us);
 esp_err_t nc_plugin_step(nc_plugin_t p, uint32_t frame_id);
 // 效果插件的 framebuffer（0–255 × px × 4）。任務插件／冇 backend → ESP_ERR_NOT_SUPPORTED。
 esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes);
+// ABI v2：第 n 個 OUT region（0 起，按宣告次序）的指標＋大小。
+// 冇咁多個 OUT region／未綁定／唔係 v2 → ESP_ERR_NOT_SUPPORTED。
+esp_err_t nc_plugin_region_ptr(nc_plugin_t p, int n, const uint8_t **ptr, uint32_t *bytes);
 void      nc_plugin_close(nc_plugin_t p);
 void      nc_plugin_deinit(void);           // 所有實例已 close 之後才叫
 

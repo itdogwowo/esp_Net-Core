@@ -12302,3 +12302,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `nc_tick` 被叫；manifest abi=1 → `ERR_INVALID_ARG` 明示拒絕。run_all **31 支全綠**；
   16lane tests 建置綠。
 - 未做：`nc_px_nce` 用 region（T7）、modules 改 v2（T6/T8）、裝置 T6–T10。
+
+---
+
+### 7.386 2026-11-29（插件統一：效果輸出由 OUT region 拿，唔再固定 FB_OFF）
+
+- `nc_plugin`：加 `nc_plugin_region_ptr(p, n, &ptr, &bytes)` —— 由 guest region 表
+  （+32）搵第 n 個 OUT region，驗 offset/bytes 喺線性記憶體內。
+- `nc_plugin_frame()` 對 v2 handle 自動走第一個 OUT region（同 v1 固定 fb 同一個用途），
+  `ncm_nce_publish()` 一行都唔使改。
+- 測試：`pluginUnified_test` case 9 加 T7 —— `frame` 回 `guest+224`、`bytes=256`，
+  第二個 OUT region 唔存在 → `NOT_SUPPORTED`。run_all **31 支全綠**；16lane tests 建置綠。
+- 未做：modules 改 v2（T6/T8）、裝置 T6–T10。

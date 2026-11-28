@@ -262,6 +262,13 @@ int main(void)
         CHECK(s_ncalls >= 3 && strcmp(s_calls[2], NC_MOD_V2_EXPORT_INIT) == 0, "次序：init 第三");
         CHECK(nc_plugin_tick_v2(p, 5, 1234) == ESP_OK, "tick_v2 ok");
         CHECK(s_ncalls == 4 && strcmp(s_calls[3], NC_MOD_V2_EXPORT_TICK) == 0, "tick 叫 nc_tick");
+        // T7：效果輸出由 OUT region 拿（同 v1 的固定 fb 同一個用途）
+        const uint8_t *fb = NULL;
+        uint32_t fb_bytes = 0;
+        CHECK(nc_plugin_frame(p, &fb, &fb_bytes) == ESP_OK, "frame 由 OUT region 拿");
+        CHECK(fb_bytes == 256 && fb == s_guest + 224, "ptr=guest+224、bytes=256");
+        CHECK(nc_plugin_region_ptr(p, 1, &fb, &fb_bytes) == ESP_ERR_NOT_SUPPORTED,
+              "第二個 OUT region 唔存在 → NOT_SUPPORTED");
         nc_plugin_close(p);
         CHECK(s_closed == 1, "close 一次");
         CHECK(nc_plugin_tick_v2(p, 6, 1) != ESP_OK, "close 之後 tick 失敗");
