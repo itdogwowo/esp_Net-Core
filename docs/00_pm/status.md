@@ -12180,3 +12180,26 @@ mode 13 -> {"ok":1,"queued":13,"n":12}  layout px=600 jobs=12 runs=60  skipped=0
    加「顯示 frame」toggle（記 localStorage）；要除錯再勾。
 
 驗證：頁面正常（測試台 5/10）、`#terminal` 載入即有 `hide-frame`＋`hide-hb`。
+
+---
+
+### 7.379 2026-11-29（FILE_SCAN 爆棧：`/pixel` 終於入 manifest）
+
+**症狀**：WebMaster 檔案樹見唔到 `/pixel`；按「重建索引」之後裝置重啟，manifest
+仍然只有 `/config` 5 個檔。
+
+**根因**：`0x200B FILE_SCAN` 喺 decode0 handler 內**遞歸掃目錄＋逐檔 PSA SHA-256**，
+而 decode0 棧只剩 ~256 B 餘裕 → stack overflow（真機：`A stack overflow in task
+decode0 has been detected`、Backtrace `|<-CORRUPTED`、rst=4、重啟）。
+所以 `manifest_save()` 永遠冇跑到，manifest 停在舊版。
+
+**修法**：scan 丟去獨立 task（8 KB 棧、prio 3、`s_scan_running` 防重入）；
+handler 只負責開 task，decoder 期間照常收指令。
+
+**真機驗證**：
+```
+FILE_SCAN → FILE_SCAN 完成：27 個檔，manifest 已寫入
+up_s 12→17、rst=3（冇重啟）
+/manifest.json：27 個檔、其中 11 個 /pixel 條目
+IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
+```
