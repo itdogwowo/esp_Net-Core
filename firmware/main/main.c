@@ -2841,12 +2841,13 @@ static bool nc4_want_core1(void)
 
 static const nc_task_loop_t s_nc4_loops[] = {
     { .name = "decode0", .fn = nc4_bus_task_entry, .arg = (void *)0,
-      // 棧：全 handler 走遍實測 2,260 B（stack_cover），3072 留 812 B 餘裕。
-      // 以前是 4096，而 2,615 B 的回覆幀還住在棧上時 HWM 只剩 124 B。
-      .stack = 3072, .prio = NC_PRIO_DECODE, .core = 0, .layer = 1,
+      // 棧：全 handler 走遍實測 2,260 B（stack_cover）；但 FILE_SCAN 係遞歸掃目錄
+      // ＋逐檔 PSA SHA-256，3,072 B 會爆（2026-11-29 真機 rst=4）。
+      // 重建係 decoder 自己完成（唔另開 task）→ 棧加到 5,120 B。
+      .stack = 5120, .prio = NC_PRIO_DECODE, .core = 0, .layer = 1,
       .enabled = nc4_want_core0 },
     { .name = "decode1", .fn = nc4_bus_task_entry, .arg = (void *)1,
-      .stack = 3072, .prio = NC_PRIO_DECODE, .core = 1, .layer = 1,
+      .stack = 5120, .prio = NC_PRIO_DECODE, .core = 1, .layer = 1,
       .enabled = nc4_want_core1 },
 };
 

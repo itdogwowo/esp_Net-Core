@@ -12203,3 +12203,23 @@ up_s 12→17、rst=3（冇重啟）
 /manifest.json：27 個檔、其中 11 個 /pixel 條目
 IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 ```
+
+---
+
+### 7.380 2026-11-29（修正 7.379：重建返去 decoder 自己做，改為加大 decode 棧）
+
+- **用家定案**：重 build 索引要由解碼任務自己完成，唔可以另開 task（7.379 的做法撤回）。
+- 真正限制：`decode0` 任務棧本來 **3,072 B**（註解寫「全 handler 實測 2,260 B」），
+  但 `FILE_SCAN` 要遞歸掃目錄＋逐檔 PSA SHA-256，峰值 ~3.1 KB → 爆棧。
+- **修法**：decode0／decode1 棧 **3,072 → 5,120 B**；`FILE_SCAN` 返去 handler 內。
+- 真機（同一塊板、`0x200B` target=0）：
+  ```
+  FILE_SCAN 完成：27 個檔，manifest 已寫入
+  up_s 10→16、rst=3（冇重啟）
+  decode0 hwm = 2,036 B（峰值 ~3,084 B，剩 ~2 KB 餘裕）
+  manifest：27 個檔、11 個 /pixel 條目
+  ```
+- **冇任何快取**：WebMaster 的 `/api/manifest` 每次都即時由裝置讀 `/manifest.json`
+  （`files.fetch_manifest()` 直接 FILE_READ，冇 cache）；瀏覽器只喺記憶體持住份清單，
+  直到 reload／按「重建索引」。之前一直係舊清單，係因為每次 scan 都爆棧重啟、寫唔入。
+- UI 分工不變：連線／入檔案頁 → **下載 manifest**；要重建 → 另按「重建索引」（已唔會自動掃）。

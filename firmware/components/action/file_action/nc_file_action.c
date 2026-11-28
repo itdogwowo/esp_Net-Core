@@ -13,7 +13,6 @@
 #include "ff.h"                 // f_getfree：IDF 的 FATFS 沒有 statvfs
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/task.h"
 #include "psa/crypto.h"
 #include "nc_store.h"
 #include "nc_boot.h"            // fs_format：狀態一律經 state manager
@@ -490,46 +489,10 @@ static void manifest_scan_dir(const char *full, const char *rel, cJSON *root,
 // 0x200B FILE_SCAN（schema：target u8；0=local、1=SD）
 // schema 冇回覆 → UI 送完之後 poll FILE_QUERY(/manifest.json)。
 //
-// ⚠ 唔可以喺 decode0 handler 直接掃：decode0 棧只有 ~4 KB（實測餘裕 256 B），
-//   遞歸掃目錄＋逐檔 PSA SHA-256 會爆棧（2026-11-29 真機：rst=4、
-//   "A stack overflow in task decode0 has been detected"、Backtrace CORRUPTED）。
-//   所以丟去獨立 task（8 KB），掃完自己收工；期間 decoder 照常收指令。
-static volatile bool s_scan_running;
-
-static void scan_task(void *arg)
-{
-    (void)arg;
-    if (!lock_acquire()) {
-        s_scan_running = false;
-        vTaskDelete(NULL);
-        return;
-    }
-    if (!nc_store_app_ready()) {
-        ESP_LOGW(TAG, "FILE_SCAN：FAT 唔係 app mode");
-        lock_release();
-        s_scan_running = false;
-        vTaskDelete(NULL);
-        return;
-    }
-    const char *base = nc_store_fs_base();
-    cJSON *root = cJSON_CreateObject();
-    if (base == NULL || root == NULL) {
-        cJSON_Delete(root);
-        lock_release();
-        s_scan_running = false;
-        vTaskDelete(NULL);
-        return;
-    }
-    int count = 0;
-    manifest_scan_dir(base, "", root, 0, &count);
-    const bool ok = manifest_save(root);
-    cJSON_Delete(root);
-    ESP_LOGI(TAG, "FILE_SCAN 完成：%d 個檔，manifest %s", count, ok ? "已寫入" : "寫入失敗");
-    lock_release();
-    s_scan_running = false;
-    vTaskDelete(NULL);
-}
-
+// 掃描係 decode0 handler 內做（設計如此：重建就係 decoder 自己完成）。
+// 佢會遞歸掃目錄＋逐檔 SHA-256；decode0 棧由 3,072 加到 5,120 B（見 main.c
+// nc4 loops 的註解）就係為咗佢 —— 之前 3,072 B 會爆棧（真機 rst=4、
+// "A stack overflow in task decode0"）。
 static void on_file_scan(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)ctx;
@@ -538,15 +501,28 @@ static void on_file_scan(nc4_ctx_t *ctx, const nc4_frame_t *f)
         ESP_LOGW(TAG, "FILE_SCAN target=%u：SD 掃描 v1 未支援", (unsigned)target);
         return;
     }
-    if (s_scan_running) {
-        ESP_LOGW(TAG, "FILE_SCAN：busy（上一次未完成）");
+    if (!lock_acquire()) {
+        ESP_LOGW(TAG, "FILE_SCAN：busy");
         return;
     }
-    s_scan_running = true;
-    if (xTaskCreate(scan_task, "file_scan", 8192, NULL, 3, NULL) != pdPASS) {
-        s_scan_running = false;
-        ESP_LOGW(TAG, "FILE_SCAN：開 task 失敗");
+    if (!nc_store_app_ready()) {
+        ESP_LOGW(TAG, "FILE_SCAN：FAT 唔係 app mode");
+        lock_release();
+        return;
     }
+    const char *base = nc_store_fs_base();
+    cJSON *root = cJSON_CreateObject();
+    if (base == NULL || root == NULL) {
+        cJSON_Delete(root);
+        lock_release();
+        return;
+    }
+    int count = 0;
+    manifest_scan_dir(base, "", root, 0, &count);
+    const bool ok = manifest_save(root);
+    cJSON_Delete(root);
+    ESP_LOGI(TAG, "FILE_SCAN 完成：%d 個檔，manifest %s", count, ok ? "已寫入" : "寫入失敗");
+    lock_release();
 }
 
 // ── 0x2005 FILE_QUERY ──
