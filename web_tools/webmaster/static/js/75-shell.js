@@ -27,6 +27,9 @@ function switchView(name) {
   if (name === "mode" && typeof ModeSim !== "undefined" && ModeSim.onShow) {
     ModeSim.onShow();
   }
+  if (name === "test" && typeof TestLab !== "undefined" && TestLab.onShow) {
+    TestLab.onShow();
+  }
   if (name === "env") envLoad();
   if (name === "ide") {
     const cm = ideEnsureCM();

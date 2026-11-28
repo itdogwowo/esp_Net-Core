@@ -1019,6 +1019,10 @@ python3 tools/verify_checks.py --port /dev/cu.usbmodemXXXX \
     --board ESP32-S3-SuperMini --project ESP32-S3-SuperMini-16lane \
     --mode 1 --perf-lanes 16 --perf-px 600 --no-build
 
+# 測試台（人手逐項：送出 → 觀察 → 交接；計劃在 web_tools/testplans/）
+./web_tools/web.sh --no-open
+# 開 http://127.0.0.1:8011/#test
+
 # 中央示範設定（ports/presets）：狀態快照／驗過期
 python3 tools/preset_check.py --status
 python3 tools/preset_check.py --write-status    # 改 preset／schema 後重跑；run_all 會驗

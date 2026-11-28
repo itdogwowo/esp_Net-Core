@@ -1717,6 +1717,121 @@ def create_app(sim_root: str | Path | None = None,
         finally:
             state.clients.discard(ws)
 
+    # ── 測試台（人手驗收：一鍵送指令 → 觀察 → 交接報告）─────────────────
+    # 計劃檔（agent 寫）：<repo>/web_tools/testplans/*.json
+    # 報告（唔入 git）：<repo>/artifacts/qa/testlab/<plan>-<ts>.json|.md
+    testplan_dir = REPO_ROOT / "web_tools" / "testplans"
+    testreport_dir = REPO_ROOT / "artifacts" / "qa" / "testlab"
+
+    def _plan_files() -> list[tuple[Path, dict]]:
+        out: list[tuple[Path, dict]] = []
+        if not testplan_dir.is_dir():
+            return out
+        for f in sorted(testplan_dir.glob("*.json")):
+            try:
+                d = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(d, dict):
+                out.append((f, d))
+        return out
+
+    @app.get("/api/test/plans")
+    def api_test_plans():
+        out = []
+        for f, d in _plan_files():
+            out.append({
+                "file": f.name,
+                "id": d.get("id") or f.stem,
+                "title": d.get("title") or f.stem,
+                "board": d.get("board") or "",
+                "project": d.get("project") or "",
+                "steps": len(d.get("steps") or []),
+                "updated": time.strftime("%Y-%m-%dT%H:%M:%S",
+                                         time.localtime(f.stat().st_mtime)),
+            })
+        return {"ok": True, "data": out}
+
+    @app.get("/api/test/plan")
+    def api_test_plan(file: str = ""):
+        files = _plan_files()
+        if not files:
+            raise HTTPException(status_code=404, detail="web_tools/testplans/ 冇計劃檔")
+        pick = None
+        if file:
+            name = Path(file).name
+            pick = next(((f, d) for f, d in files if f.name == name), None)
+            if pick is None:
+                raise HTTPException(status_code=404, detail=f"揾唔到計劃：{name}")
+        else:
+            pick = max(files, key=lambda fd: fd[0].stat().st_mtime)
+        f, d = pick
+        return {"ok": True, "file": f.name, "data": d,
+                "updated": time.strftime("%Y-%m-%dT%H:%M:%S",
+                                         time.localtime(f.stat().st_mtime))}
+
+    @app.post("/api/test/report")
+    def api_test_report(body: dict = Body(...)):
+        plan = body.get("plan") if isinstance(body.get("plan"), dict) else {}
+        steps = body.get("steps") if isinstance(body.get("steps"), list) else []
+        device = body.get("device") if isinstance(body.get("device"), dict) else {}
+        ts = time.strftime("%Y%m%d-%H%M%S")
+        base = re.sub(r"[^0-9A-Za-z._-]+", "-", str(plan.get("id") or "test"))[:48] or "test"
+        testreport_dir.mkdir(parents=True, exist_ok=True)
+        jpath = testreport_dir / f"{base}-{ts}.json"
+        mpath = testreport_dir / f"{base}-{ts}.md"
+
+        summary = {"ok": 0, "bad": 0, "unsure": 0, "todo": 0}
+        for st in steps:
+            v = str((st or {}).get("verdict") or "")
+            if v == "ok":
+                summary["ok"] += 1
+            elif v == "bad":
+                summary["bad"] += 1
+            elif v == "unsure":
+                summary["unsure"] += 1
+            else:
+                summary["todo"] += 1
+
+        payload = {
+            "version": 1,
+            "plan": {"id": plan.get("id"), "title": plan.get("title"),
+                     "board": plan.get("board"), "project": plan.get("project")},
+            "device": {**device, "port": state.port, "sim": state.is_sim},
+            "startedAt": body.get("startedAt"),
+            "finishedAt": body.get("finishedAt") or time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "summary": summary,
+            "steps": steps,
+        }
+        jpath.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        label = {"ok": "✅ 正常", "bad": "❌ 異常", "unsure": "⚠️ 唔確定", "": "⬜ 未做"}
+        md = [f"# 測試交接：{plan.get('title') or plan.get('id') or '(無題)'}", ""]
+        md.append(f"- 計劃：`{plan.get('id')}`（{plan.get('board') or '—'}／{plan.get('project') or '—'}）")
+        if device:
+            md.append("- 裝置：" + "，".join(f"{k}={v}" for k, v in device.items() if v))
+        md.append(f"- 完成：{payload['finishedAt']}（port={state.port}）")
+        md.append(f"- 統計：正常 {summary['ok']}、異常 {summary['bad']}、"
+                  f"唔確定 {summary['unsure']}、未做 {summary['todo']}")
+        md += ["", "| # | 步驟 | 結果 | 自動 | 備註 |", "|---|---|---|---|---|"]
+        for i, st in enumerate(steps, 1):
+            notes = str(st.get("note") or "").replace("|", "\\|").replace("\n", " ")
+            auto = str(st.get("auto") or "—").replace("|", "\\|")
+            md.append(f"| {i} | {st.get('title') or st.get('id') or ''} | "
+                      f"{label.get(str(st.get('verdict') or ''), '⬜ 未做')} | {auto} | {notes} |")
+        bad = [st for st in steps if str(st.get("verdict") or "") in ("bad", "unsure")]
+        if bad:
+            md += ["", "## 要跟進", ""]
+            for st in bad:
+                md.append(f"- **{st.get('title') or st.get('id')}**："
+                          f"{st.get('note') or '（冇備註）'}")
+        mpath.write_text("\n".join(md) + "\n", encoding="utf-8")
+        return {"ok": True,
+                "json": str(jpath.relative_to(REPO_ROOT)),
+                "md": str(mpath.relative_to(REPO_ROOT)),
+                "summary": summary,
+                "text": "\n".join(md)}
+
     # ── 靜態 SPA ──
     if STATIC_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

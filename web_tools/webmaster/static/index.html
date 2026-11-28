@@ -534,6 +534,33 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .led-matrix-side { min-width: 220px; flex: 1 1 240px; display: flex; flex-direction: column; gap: 10px; }
 .led-matrix-side input[type="range"] { width: 100%; accent-color: var(--led); }
 .build-log { max-height: 300px; }
+/* ═══ 測試台（一鍵送指令 → 觀察 → 交接）═══ */
+.tstep { border: 1px solid var(--bench-700); border-radius: 8px; background: var(--bench-850); margin: 10px 0; }
+.tstep[data-v="ok"] { border-color: rgb(47 224 168 / .55); }
+.tstep[data-v="bad"] { border-color: rgb(255 90 95 / .6); }
+.tstep[data-v="unsure"] { border-color: rgb(240 165 60 / .55); }
+.tstep-h { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--bench-700); }
+.tstep-h .idx { font: 600 11px/1 var(--font-mono); color: var(--bench-400); }
+.tstep-h b { color: var(--bench-100); font-weight: 600; }
+.tstep-h .grow { flex: 1; }
+.twatch { padding: 10px 12px; color: var(--bench-200); font-size: 12.5px; line-height: 1.55; }
+.twatch .k { color: var(--amber); font-weight: 600; margin-right: 6px; }
+.tcmd { display: flex; gap: 8px; align-items: center; padding: 0 12px 10px; flex-wrap: wrap; }
+.tcmd code { background: var(--bench-900); border: 1px solid var(--bench-700); padding: 3px 8px; border-radius: 5px; }
+.tcmd .sub { color: var(--bench-400); font-size: 12px; }
+.tresult { margin: 0 12px 10px; padding: 8px 10px; background: var(--bench-900); border: 1px solid var(--bench-700); border-radius: 6px; font: 400 11.5px/1.55 var(--font-mono); color: var(--bench-200); max-height: 240px; overflow: auto; white-space: pre-wrap; }
+.tresult.hidden { display: none; }
+.trow { display: flex; gap: 8px; align-items: center; padding: 0 12px 12px; flex-wrap: wrap; }
+.tnote { flex: 1; min-width: 200px; height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--bench-700); background: var(--bench-900); color: var(--bench-100); font: 400 12px/1 var(--font-ui); }
+.tnote:focus { outline: none; border-color: var(--solder); }
+.tgroup { font: 600 10px/1 var(--font-display); letter-spacing: .08em; text-transform: uppercase; color: var(--bench-400); margin: 18px 0 2px; }
+.tverdict.ok { color: var(--led); border-color: rgb(47 224 168 / .5); }
+.tverdict.bad { color: var(--danger); border-color: rgb(255 90 95 / .55); }
+.tverdict.unsure { color: var(--amber); border-color: rgb(240 165 60 / .5); }
+.btn.on-ok { background: rgb(47 224 168 / .18); border-color: var(--led); color: var(--led); }
+.btn.on-bad { background: rgb(255 90 95 / .16); border-color: var(--danger); color: var(--danger); }
+.btn.on-unsure { background: rgb(240 165 60 / .16); border-color: var(--amber); color: var(--amber); }
+
 </style>
 </head>
 <body>
@@ -569,6 +596,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
     <button class="nav" data-view="monitor" aria-current="false" title="指令">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15h3l3-9 4 15 3-9h5"/></svg>
       <span>指令</span>
+    </button>
+    <button class="nav" data-view="test" aria-current="false" title="測試台：一鍵送指令 → 觀察 → 交接">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.8 3h10.4a2 2 0 0 0 1.8-3l-5-9V3"/><path d="M7.5 15h9"/></svg>
+      <span>測試</span>
     </button>
     <button class="nav" data-view="env" aria-current="false" title="環境（doctor／裝 ESP-IDF）">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>
@@ -1059,6 +1090,29 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
         </section>
 
         <!-- 環境：doctor ＋ 一鍵裝 ESP-IDF／deps／esptool -->
+        <!-- 測試台：計劃 → 一鍵送出 → 觀察 → 交接 -->
+        <section class="view" data-view="test">
+          <div class="pad wiz">
+            <h1>測試台 <span class="chip" id="testChip">未載入</span></h1>
+            <p class="sub">
+              計劃由 <code>web_tools/testplans/*.json</code> 提供。每一步：按「送出」→ 睇回覆／睇燈 →
+              剔「正常／異常／唔確定」＋寫備註；完成後按「全部完成 → 交接」，報告寫入
+              <code>artifacts/qa/testlab/</code>，agent 直接讀得到。
+            </p>
+            <div class="card"><div class="card-h">
+              <span class="label">計劃</span>
+              <select class="sel" id="testPlanFile"></select>
+              <span class="grow"></span>
+              <span class="chip" id="testProgress">0 / 0</span>
+              <button class="btn ghost" id="btnTestReload">重新載入</button>
+              <button class="btn primary" id="btnTestFinish">全部完成 → 交接</button>
+            </div><div class="card-b">
+              <pre id="testReport" class="tresult hidden"></pre>
+              <div id="testSteps"></div>
+            </div></div>
+          </div>
+        </section>
+
         <section class="view" data-view="env">
           <div class="pad wiz">
             <h1>環境</h1>
@@ -1215,6 +1269,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/90-env.js?v=20261120b"></script>
 <script src="/static/js/95-wave.js?v=20261120c"></script>
 <script src="/static/js/96-mode.js?v=20261122a"></script>
+<script src="/static/js/97-test.js?v=20261129b"></script>
 <script src="/static/js/99-app.js?v=20261120b"></script>
 </body>
 </html>

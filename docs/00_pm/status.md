@@ -12092,3 +12092,23 @@ px_paint: layout：px=600 jobs=3 runs=1800 aprog=3 skipped=0（mode 1 rgb_breath
    救回。之後單跑多次都正常；腳本已改成一次。
 
 **未完成**：`.nce`／ncm 項目（本機冇模組）；16 lane 的視覺確認（用戶肉眼）。
+
+---
+
+### 7.374 2026-11-29（WebMaster 測試台：一鍵送出 → 觀察 → 交接報告）
+
+- **問題**：`verify.html` 係靜態 checklist —— 指令要自己貼去終端、回覆要自己抄，
+  交接靠口述，agent 收到嘅係散裝文字。
+- **新增**：WebMaster 左欄「測試」頁（`static/js/97-test.js`）＋三個 API
+  （`/api/test/plans`、`/api/test/plan`、`/api/test/report`）；送指令重用既有
+  `POST /api/cmd`，即時 log 重用 `/ws/log`。
+- **計劃檔**：`web_tools/testplans/<name>.json`（每步：`send`／`check.regex`／
+  `watch`／`manual`）。首批 `supermini-16lane.json`：9 步＝狀態 3、燈（含 2 步純觀察）
+  3、邊界（0xF062 16×600、0xF081）2、收尾 1。
+- **交接報告**：`artifacts/qa/testlab/<plan>-<ts>.json|md`（device、逐步 verdict／
+  note／回覆摘要；md 尾段「要跟進」列 bad／unsure）。
+- **真機驗證**：頁面送出 `0x1101 sys` → 14 ms 回覆 196 B；9/9 剔完 →
+  `supermini-16lane-20261129-010216.md`（正常 9、異常 0）。WebMaster pytest：
+  **293 passed**（3 個既有環境 fail：python 執行檔名、pycparser 解析）。
+- **設計／P2 路線**：[`web-test-console-plan.md`](web-test-console-plan.md)
+  （下一步：由 verify.html 生成計劃、報告歷史對比、異常自動寫 status、截圖附件）。

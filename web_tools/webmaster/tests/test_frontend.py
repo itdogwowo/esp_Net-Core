@@ -39,6 +39,7 @@ EXPECTED = [
     "90-env.js",
     "95-wave.js",
     "96-mode.js",
+    "97-test.js",
     "99-app.js",
 ]
 
