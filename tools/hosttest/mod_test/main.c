@@ -205,6 +205,7 @@ static void fake_close(nc_plugin_t plugin)
 static uint8_t s_guest[4096] __attribute__((aligned(32)));
 static int s_v2calls;
 static int s_v2ticks;
+static int s_v2_slow;
 
 static uint8_t *fake_linear(nc_plugin_t p, uint32_t *bytes)
 {
@@ -233,6 +234,14 @@ static esp_err_t fake_call(nc_plugin_t p, const char *fn, int argc,
     }
     if (strcmp(fn, NC_MOD_V2_EXPORT_TICK) == 0) {
         s_v2ticks++;
+        if (s_v2_slow) {
+#ifdef _WIN32
+            Sleep(17);
+#else
+            struct timespec ts = { 0, 17 * 1000 * 1000 };   // 17 ms > 16 ms 預算
+            nanosleep(&ts, NULL);
+#endif
+        }
     }
     *ret = 0;
     return ESP_OK;
@@ -546,6 +555,21 @@ int main(void)
         CHECK(nc_res_check("fire26", why, sizeof(why)), "補 rmt → 通過");
         CHECK(nc_res_check("other", why, sizeof(why)), "沒有 requires 的 owner → 通過");
     }
+
+    case_begin("v2：連續 3 次超支 → bad（同 v1 同一套預算）");
+    CHECK(nc_mod_load(v2_good) == ESP_OK, "載入 v2");
+    s_v2_slow = 1;
+    nc_mod_tick();
+    CHECK(strstr(status(), "\"strikes\":1") != NULL, "第 1 次超支 → strike=1");
+    CHECK(nc_mod_live() != NULL, "第 1 次之後仍然在跑");
+    nc_mod_tick();
+    CHECK(strstr(status(), "\"strikes\":2") != NULL, "第 2 次 → strike=2");
+    nc_mod_tick();
+    CHECK(nc_mod_live() == NULL, "第 3 次 → 停用");
+    CHECK(strstr(status(), "\"bad\":1") != NULL, "標記 bad");
+    s_v2_slow = 0;
+    unload_all();
+    CHECK(count_modules() == 0, "卸載後清空");
 
     case_begin("v2 容器：manifest v2 → declare/bind/init，nc_tick(seq,time)");
     s_v2calls = 0;

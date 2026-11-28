@@ -105,7 +105,7 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | 裝置：`status nce` `v=[19,157,170,19]`（seq／time／0xAA／count） | ✅ |
 | T8 | task 走同一 region 表（px 由 in region 寫） | 裝置：同一份 wat 改 `kind=task` → live、`status nce` `v=[7,189,170,7]` | ✅ |
 | T9 | ABI 唔符要**明示拒絕**（唔好靜默） | 裝置：v2 manifest＋舊 payload → `nc_declare 失敗`、`開唔成`、標 bad | ✅ |
-| T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | fake backend + 裝置 | ⬜ |
+| T10 | 預算量測對兩個 kind 一致（超支 3 次 → bad） | host：v2 模組慢 tick → strike 1/2 → 第 3 次停用＋bad | ✅ host（裝置同代碼路徑） |
 
 對照 `module-buffer-interface.md §5` 五個「要改嘅位」：①manifest v2（T4）、
 ②ABI 加 region（T1–T3，✅）、③open 加 declare/bind（T5/T6）、④`nc_px_nce` 用 region

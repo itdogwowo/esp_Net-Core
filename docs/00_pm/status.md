@@ -12368,3 +12368,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   板回到乾淨狀態（up_s 6、rst 3）。
 - host：run_all **31 支全綠**。
 - 未做：T10（v2 超支 3 次 → bad 的真機驗證）。
+
+---
+
+### 7.390 2026-11-29（插件統一：v2 預算量測同 v1 同一套 —— 3 次超支即 bad）
+
+- `mod_test` 的假 backend 對 `nc_tick` 加「慢 tick」開關（17 ms > 16 ms 預算）；
+  載入 v2 容器後連續 3 次 tick：
+  ```
+  W ncm: v2good 超支 25564 µs（strike 1/3）
+  W ncm: v2good 超支 23635 µs（strike 2/3）
+  E ncm: v2good 連續 3 次超支 → 停用
+  ```
+  第 1、2 次只記 strike、仍然 live；第 3 次停用＋`bad:1`。**v2 同 v1 走同一段
+  量測／降級代碼**（`nc_mod_tick` 的 dt），冇分叉。
+- run_all **31 支全綠**；plugin-unified T10 → ✅（host；裝置同一代碼路徑）。
+- 未做：核心零件優化 —— task 模組 runner 政策（attach loops=0）、status 顯示 manifest
+  `ver`、收掉 v1 遺留分支。
