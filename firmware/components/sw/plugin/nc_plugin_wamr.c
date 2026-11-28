@@ -500,6 +500,57 @@ static esp_err_t engine_open(nc_plugin_t *out, const nc_plugin_src_t *src)
     return ESP_OK;
 }
 
+// ── ABI v2 的兩個 hook：線性記憶體 ＋ named export ──
+static uint8_t *wamr_linear(nc_plugin_t p, uint32_t *bytes)
+{
+    wamr_slot_t *slot = slot_of(p);
+    if (slot == NULL || slot->inst == NULL) {
+        return NULL;
+    }
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(slot->inst);
+    if (mem == NULL) {
+        return NULL;
+    }
+    const uint64_t pages = (uint64_t)wasm_memory_get_cur_page_count(mem);
+    const uint64_t bpp = (uint64_t)wasm_memory_get_bytes_per_page(mem);
+    uint8_t *base = (uint8_t *)wasm_memory_get_base_address(mem);
+    if (base == NULL || pages == 0 || bpp == 0 || pages * bpp > UINT32_MAX) {
+        return NULL;
+    }
+    if (bytes != NULL) {
+        *bytes = (uint32_t)(pages * bpp);
+    }
+    return base;
+}
+
+static esp_err_t wamr_call(nc_plugin_t p, const char *fn, int argc,
+                           uint32_t *argv, uint32_t *ret)
+{
+    wamr_slot_t *slot = slot_of(p);
+    if (slot == NULL || slot->inst == NULL || fn == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (argc < 0 || argc > 2) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    wasm_function_inst_t f = wasm_runtime_lookup_function(slot->inst, fn);
+    if (f == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint32_t args[2] = {0, 0};
+    for (int i = 0; i < argc; i++) {
+        args[i] = (argv != NULL) ? argv[i] : 0;
+    }
+    const esp_err_t err = call0_or_2(slot, f, (uint32_t)argc, args, fn);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (ret != NULL) {
+        *ret = args[0];               // WAMR：回傳值放喺 argv[0]
+    }
+    return ESP_OK;
+}
+
 static esp_err_t engine_step(nc_plugin_t p, uint32_t frame_id)
 {
     // OTA 進行中（BEGIN 抹分區 → END 驗證完）就跳過：WAMR 喺 flash 執行程式碼，
@@ -588,6 +639,8 @@ static const nc_plugin_backend_t s_wamr_backend = {
     .init = engine_init,
     .open = engine_open,
     .step = engine_step,
+    .linear = wamr_linear,   // ABI v2
+    .call = wamr_call,       // ABI v2
     .frame = engine_frame,
     .close = engine_close,
     .deinit = engine_deinit,

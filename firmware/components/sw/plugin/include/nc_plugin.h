@@ -76,6 +76,12 @@ typedef struct {
     // 可選：效果插件交 framebuffer（guest linear memory 內，位址固定到下一幀）。
     // 回非 0 = 冇 drawable（任務模組／未 instantiate）。
     esp_err_t (*frame)(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes);
+    // ── ABI v2（可選；兩個都係 NULL = 呢個 backend 未支援 v2）──
+    // guest 線性記憶體起點（host 寫 descriptor／讀 region 表用）。
+    uint8_t  *(*linear)(nc_plugin_t p, uint32_t *bytes);
+    // 叫一個 named export（argc 0..2；ret 回 i32 回傳值）。
+    esp_err_t (*call)(nc_plugin_t p, const char *fn, int argc,
+                      uint32_t *argv, uint32_t *ret);
     // 回收（deinstantiate／unload）。可以 NULL。
     void      (*close)(nc_plugin_t p);
     // 收工（destroy runtime）。可以 NULL。
@@ -129,6 +135,14 @@ const char *nc_plugin_backend_name(void);   // 冇 backend → "none"
 
 // ── 實例 ──
 esp_err_t nc_plugin_open(nc_plugin_t *out, const nc_plugin_src_t *src);
+// ABI v2：同一個 open，但行三階段 declare → bind → init（task／effect 同一條路）。
+//   · guest 在 nc_declare() 把 region 表寫入 +32；host 驗證＋排版＋寫返 descriptor
+//   · 任何一步失敗 → 明示回錯誤並且 close（唔會留半截插件）
+//   · backend 冇 linear／call → ESP_ERR_NOT_SUPPORTED
+esp_err_t nc_plugin_open_v2(nc_plugin_t *out, const nc_plugin_src_t *src);
+// ABI v2 的 tick：nc_tick(seq, time_us)。
+esp_err_t nc_plugin_tick_v2(nc_plugin_t p, uint32_t seq, uint32_t time_us);
+
 esp_err_t nc_plugin_step(nc_plugin_t p, uint32_t frame_id);
 // 效果插件的 framebuffer（0–255 × px × 4）。任務插件／冇 backend → ESP_ERR_NOT_SUPPORTED。
 esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes);

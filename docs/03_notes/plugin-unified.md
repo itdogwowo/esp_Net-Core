@@ -86,7 +86,7 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 | T2 | 放唔落要明示 false（唔縮、唔覆蓋） | 同上 | ✅ |
 | T3 | task／effect 同一組 region → 表逐 byte 一樣，只有 kind 唔同 | 同上 | ✅ |
 | T4 | manifest 解析：兩個 kind 同一份 parser，kind 只係標籤 | host `nc_ncd_parse` | ⬜ 下一步 |
-| T5 | 三階段次序：declare → bind → init，缺一即拒 | fake backend（host） | ⬜ |
+| T5 | 三階段次序：declare → bind → init，缺一即拒 | fake backend（host） | ✅ 6 case（pluginUnified_test） |
 | T6 | WAMR：同一個 wasm 改 export 名即可跑（task／effect 各一支） | 裝置 tests | ⬜ |
 | T7 | effect 走 out region（唔再固定 `NC_PLUGIN_FB_OFF`） | 裝置 + mode | ⬜ |
 | T8 | task 走同一 region 表（px 由 in region 寫） | 裝置 | ⬜ |
@@ -101,7 +101,12 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
 
 - `nc_mod_abi.h`：加 ABI v2 的 descriptor／region／export 名（additive；v0/v1 保留）。
 - `nc_plugin.h/.c`：`nc_plugin_v2_layout()` 純函式（region → table＋desc；放唔落回 false）。
-- `tools/hosttest/pluginUnified_test`：8 個 case（T1–T3），已入 `run_all.sh`（31 支全綠）。
+- `nc_plugin_open_v2()`／`nc_plugin_tick_v2()`：通用工具行三階段（declare → bind → init，
+  tick 叫 `nc_tick(seq,time)`）；任何一步失敗都 close（唔留半截）。backend 冇
+  `linear`／`call` → `ESP_ERR_NOT_SUPPORTED`。
+- `nc_plugin_wamr.c`：加 `linear`（`wasm_runtime_get_default_memory`＋pages×bpp）同
+  `call`（lookup＋call0_or_2）兩個 hook。
+- `tools/hosttest/pluginUnified_test`：13 個 case（T1–T3、T5），已入 `run_all.sh`（31 支全綠）。
 
 ## 5. 下一步（按次序）
 

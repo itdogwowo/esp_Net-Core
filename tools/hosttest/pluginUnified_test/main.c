@@ -30,6 +30,99 @@ static void case_begin(const char *name)
     printf("[%d] %s\n", s_case, name);
 }
 
+// ─────────────────── 假 backend：模擬 guest 線性記憶體 ───────────────────
+#define GUEST_BYTES 4096
+
+static uint8_t s_guest[GUEST_BYTES] __attribute__((aligned(32)));
+static const char *s_calls[16];
+static int s_ncalls;
+static uint32_t s_declare_n = 2;
+static uint32_t s_reg0_bytes = 64;
+static uint32_t s_reg1_bytes = 256;
+static uint32_t s_bind_ret;
+static int s_closed;
+
+static void put_region(int i, uint8_t dir, uint8_t align, uint16_t name, uint32_t bytes)
+{
+    nc_mod_region_t g;
+    memset(&g, 0, sizeof(g));
+    g.dir = dir;
+    g.align = align;
+    g.name_id = name;
+    g.bytes = bytes;
+    memcpy(s_guest + NC_MOD_V2_TABLE_OFF + i * NC_MOD_V2_REGION_BYTES, &g, sizeof(g));
+}
+
+static esp_err_t fx_init(void *arena, size_t bytes) { (void)arena; (void)bytes; return ESP_OK; }
+static esp_err_t fx_open(nc_plugin_t *out, const nc_plugin_src_t *src)
+{
+    (void)src;
+    memset(s_guest, 0, sizeof(s_guest));
+    s_ncalls = 0;
+    s_closed = 0;
+    *out = (void *)s_guest;
+    return ESP_OK;
+}
+static uint8_t *fx_linear(nc_plugin_t p, uint32_t *bytes)
+{
+    (void)p;
+    *bytes = GUEST_BYTES;
+    return s_guest;
+}
+static esp_err_t fx_call(nc_plugin_t p, const char *fn, int argc, uint32_t *argv, uint32_t *ret)
+{
+    (void)p;
+    if (s_ncalls < 16) {
+        s_calls[s_ncalls++] = fn;
+    }
+    if (strcmp(fn, NC_MOD_V2_EXPORT_DECLARE) == 0) {
+        if (s_declare_n >= 1) {
+            put_region(0, NC_MOD_REGION_IN, 0, 7, s_reg0_bytes);
+        }
+        if (s_declare_n >= 2) {
+            put_region(1, NC_MOD_REGION_OUT, 0, 9, s_reg1_bytes);
+        }
+        *ret = s_declare_n;
+        return ESP_OK;
+    }
+    if (strcmp(fn, NC_MOD_V2_EXPORT_BIND) == 0) {
+        // 驗 host 寫入的 descriptor／offset
+        nc_mod_desc_v2_t d;
+        memcpy(&d, s_guest + NC_MOD_V2_DESC_OFF, sizeof(d));
+        CHECK(d.abi == NC_MOD_ABI_V2 && d.n_regions == s_declare_n, "bind 見到 descriptor");
+        if (s_declare_n == 2 && s_reg1_bytes == 256) {
+            nc_mod_region_t t[2];
+            memcpy(t, s_guest + NC_MOD_V2_TABLE_OFF, sizeof(t));
+            CHECK(t[0].offset == 160 && t[1].offset == 224, "bind 見到 host 填的 offset");
+        }
+        *ret = s_bind_ret;
+        return ESP_OK;
+    }
+    if (strcmp(fn, NC_MOD_V2_EXPORT_INIT) == 0) {
+        *ret = 0;
+        return ESP_OK;
+    }
+    if (strcmp(fn, NC_MOD_V2_EXPORT_TICK) == 0) {
+        CHECK(argc == 2 && argv != NULL, "nc_tick 兩個參數");
+        if (argc == 2) {
+            CHECK(argv[0] == 5 && argv[1] == 1234, "nc_tick(seq=5, time=1234)");
+        }
+        *ret = 0;
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+static esp_err_t fx_step(nc_plugin_t p, uint32_t frame_id) { (void)p; (void)frame_id; return ESP_OK; }
+static void fx_close(nc_plugin_t p) { (void)p; s_closed++; }
+
+static const nc_plugin_backend_t FX = {
+    .name = "fake-v2", .init = fx_init, .open = fx_open, .step = fx_step,
+    .linear = fx_linear, .call = fx_call, .close = fx_close,
+};
+static const nc_plugin_backend_t FX_NO_V2 = {
+    .name = "fake-old", .init = fx_init, .open = fx_open, .step = fx_step, .close = fx_close,
+};
+
 int main(void)
 {
     printf("pluginUnified_test — ABI v2 descriptor ＋ region 表\n");
@@ -144,6 +237,79 @@ int main(void)
         CHECK(memcmp(t1, t2, sizeof(t1)) == 0, "region 表逐 byte 一樣");
         CHECK(d1.data_off == d2.data_off && d1.data_end == d2.data_end, "data 範圍一樣");
         CHECK(d1.kind != d2.kind, "只有 kind 標籤唔同");
+    }
+
+    // ── 9. ABI v2 三階段：declare → bind → init → tick ──
+    case_begin("v2 open：declare → bind → init 次序；tick(seq,time)");
+    {
+        nc_plugin_region_t r[2] = {
+            { .dir = NC_PLUGIN_REGION_IN,  .align = 0, .name_id = 7, .bytes = 64 },
+            { .dir = NC_PLUGIN_REGION_OUT, .align = 0, .name_id = 9, .bytes = 256 },
+        };
+        nc_mod_desc_v2_t d;
+        nc_mod_region_t t[2];
+        CHECK(nc_plugin_v2_layout(r, 2, NC_PLUGIN_KIND_EFFECT, 4096, &d, t), "layout 前置 ok");
+        CHECK(nc_plugin_set_backend(&FX) == ESP_OK, "backend 設定");
+        nc_plugin_src_t src = { .name = "u", .payload = (const uint8_t *)"x", .size = 1,
+                                .fmt = 0, .kind = NC_PLUGIN_KIND_EFFECT, .px = 0,
+                                .mem_bytes = GUEST_BYTES };
+        nc_plugin_t p = NULL;
+        s_declare_n = 2; s_reg0_bytes = 64; s_reg1_bytes = 256; s_bind_ret = 0;
+        CHECK(nc_plugin_open_v2(&p, &src) == ESP_OK, "open_v2 ok");
+        CHECK(s_ncalls == 3, "叫咗 3 個 export（declare/bind/init）");
+        CHECK(s_ncalls >= 1 && strcmp(s_calls[0], NC_MOD_V2_EXPORT_DECLARE) == 0, "次序：declare 先");
+        CHECK(s_ncalls >= 2 && strcmp(s_calls[1], NC_MOD_V2_EXPORT_BIND) == 0, "次序：bind 第二");
+        CHECK(s_ncalls >= 3 && strcmp(s_calls[2], NC_MOD_V2_EXPORT_INIT) == 0, "次序：init 第三");
+        CHECK(nc_plugin_tick_v2(p, 5, 1234) == ESP_OK, "tick_v2 ok");
+        CHECK(s_ncalls == 4 && strcmp(s_calls[3], NC_MOD_V2_EXPORT_TICK) == 0, "tick 叫 nc_tick");
+        nc_plugin_close(p);
+        CHECK(s_closed == 1, "close 一次");
+        CHECK(nc_plugin_tick_v2(p, 6, 1) != ESP_OK, "close 之後 tick 失敗");
+    }
+
+    // ── 10. declare 回超過上限 → 拒 ──
+    case_begin("declare 回 9 個 region（上限 8）");
+    {
+        nc_plugin_src_t src = { .name = "u2", .payload = (const uint8_t *)"x", .size = 1,
+                                .fmt = 0, .kind = NC_PLUGIN_KIND_TASK, .px = 0,
+                                .mem_bytes = GUEST_BYTES };
+        nc_plugin_t p = NULL;
+        s_declare_n = 9; s_bind_ret = 0;
+        CHECK(nc_plugin_open_v2(&p, &src) != ESP_OK, "open_v2 失敗");
+        CHECK(s_closed == 1, "失敗都要 close");
+    }
+
+    // ── 11. bind 回非 0 → 拒 ──
+    case_begin("bind 回 1 → 拒");
+    {
+        nc_plugin_src_t src = { .name = "u3", .payload = (const uint8_t *)"x", .size = 1,
+                                .fmt = 0, .kind = NC_PLUGIN_KIND_TASK, .px = 0,
+                                .mem_bytes = GUEST_BYTES };
+        nc_plugin_t p = NULL;
+        s_declare_n = 2; s_reg0_bytes = 64; s_reg1_bytes = 256; s_bind_ret = 1;
+        CHECK(nc_plugin_open_v2(&p, &src) != ESP_OK, "bind 非 0 → 失敗");
+    }
+
+    // ── 12. region 放唔落 → 拒 ──
+    case_begin("region 放唔落（out 5000、mem 4096）");
+    {
+        nc_plugin_src_t src = { .name = "u4", .payload = (const uint8_t *)"x", .size = 1,
+                                .fmt = 0, .kind = NC_PLUGIN_KIND_EFFECT, .px = 0,
+                                .mem_bytes = GUEST_BYTES };
+        nc_plugin_t p = NULL;
+        s_declare_n = 1; s_reg0_bytes = 5000; s_bind_ret = 0;
+        CHECK(nc_plugin_open_v2(&p, &src) != ESP_OK, "layout 失敗 → open_v2 失敗");
+    }
+
+    // ── 13. backend 冇 v2 能力 → NOT_SUPPORTED ──
+    case_begin("backend 冇 linear/call → NOT_SUPPORTED");
+    {
+        CHECK(nc_plugin_set_backend(&FX_NO_V2) == ESP_OK, "舊 backend 設定");
+        nc_plugin_src_t src = { .name = "u5", .payload = (const uint8_t *)"x", .size = 1,
+                                .fmt = 0, .kind = NC_PLUGIN_KIND_EFFECT, .px = 0,
+                                .mem_bytes = GUEST_BYTES };
+        nc_plugin_t p = NULL;
+        CHECK(nc_plugin_open_v2(&p, &src) == ESP_ERR_NOT_SUPPORTED, "回 NOT_SUPPORTED");
     }
 
     printf("\n%s（%d 個 case、%d 個 FAIL）\n", s_fail ? "FAIL" : "ALL PASS", s_case, s_fail);

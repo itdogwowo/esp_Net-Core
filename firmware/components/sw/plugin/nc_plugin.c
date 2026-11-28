@@ -10,6 +10,9 @@
 
 static const char *TAG = "plugin";
 
+// 前置宣告（close 會 untrack v2 handle）
+static void v2_untrack(nc_plugin_t p);
+
 static const nc_plugin_backend_t *s_be;
 static bool s_init_ok;
 static bool (*s_pause_fn)(void);
@@ -94,6 +97,7 @@ esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes)
 void nc_plugin_close(nc_plugin_t p)
 {
     if (p != NULL && s_be != NULL && s_be->close != NULL) {
+        v2_untrack(p);
         s_be->close(p);
     }
 }
@@ -165,6 +169,161 @@ bool nc_plugin_regions_bind(const nc_plugin_region_t *r, int n,
         off += r[i].bytes;
     }
     return true;
+}
+
+// ── ABI v2：三階段 open（declare → bind → init）──
+// 記住邊啲 handle 係 v2（step 要叫 nc_tick(seq,time) 而唔係舊 step）。
+static nc_plugin_t s_v2[NC_PLUGIN_MAX];
+
+static bool v2_track(nc_plugin_t p)
+{
+    for (int i = 0; i < NC_PLUGIN_MAX; i++) {
+        if (s_v2[i] == NULL) {
+            s_v2[i] = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void v2_untrack(nc_plugin_t p)
+{
+    for (int i = 0; i < NC_PLUGIN_MAX; i++) {
+        if (s_v2[i] == p) {
+            s_v2[i] = NULL;
+        }
+    }
+}
+
+static bool v2_is_tracked(nc_plugin_t p)
+{
+    for (int i = 0; i < NC_PLUGIN_MAX; i++) {
+        if (s_v2[i] == p) {
+            return true;
+        }
+    }
+    return false;
+}
+
+esp_err_t nc_plugin_open_v2(nc_plugin_t *out, const nc_plugin_src_t *src)
+{
+    if (out == NULL || src == NULL || src->payload == NULL || src->size == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = NULL;
+    if (!nc_plugin_ready()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_be->linear == NULL || s_be->call == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;       // backend 未支援 v2（例如舊引擎）
+    }
+
+    nc_plugin_t p = NULL;
+    esp_err_t err = s_be->open(&p, src);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (p == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    uint32_t lin_bytes = 0;
+    uint8_t *base = s_be->linear(p, &lin_bytes);
+    uint32_t ret = 0;
+
+    // ① declare：先清 descriptor＋表，guest 寫表，回 region 數
+    if (base != NULL && lin_bytes >= NC_MOD_V2_DATA_OFF) {
+        memset(base, 0, NC_MOD_V2_DATA_OFF);
+        err = s_be->call(p, NC_MOD_V2_EXPORT_DECLARE, 0, NULL, &ret);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "%s：%s 失敗", src->name, NC_MOD_V2_EXPORT_DECLARE);
+        } else if (ret > NC_PLUGIN_REGION_MAX) {
+            ESP_LOGE(TAG, "%s：declare 回 %u 個 region（上限 %u）",
+                     src->name, (unsigned)ret, (unsigned)NC_PLUGIN_REGION_MAX);
+            err = ESP_ERR_INVALID_SIZE;
+        }
+    } else {
+        ESP_LOGE(TAG, "%s：線性記憶體太細（%u B）", src->name, (unsigned)lin_bytes);
+        err = ESP_ERR_INVALID_SIZE;
+    }
+
+    // 讀 guest 寫的 region 表（dir/align/name_id/bytes）
+    nc_plugin_region_t regions[NC_PLUGIN_REGION_MAX];
+    if (err == ESP_OK) {
+        memset(regions, 0, sizeof(regions));
+        for (uint32_t i = 0; i < ret; i++) {
+            nc_mod_region_t g;
+            memcpy(&g, base + NC_MOD_V2_TABLE_OFF + i * NC_MOD_V2_REGION_BYTES, sizeof(g));
+            regions[i].dir = g.dir;
+            regions[i].align = g.align;
+            regions[i].name_id = g.name_id;
+            regions[i].bytes = g.bytes;
+        }
+        uint32_t limit = (src->mem_bytes != 0) ? src->mem_bytes : lin_bytes;
+        if (limit > lin_bytes) {
+            limit = lin_bytes;
+        }
+        nc_mod_desc_v2_t d;
+        nc_mod_region_t table[NC_PLUGIN_REGION_MAX];
+        if (!nc_plugin_v2_layout(regions, (int)ret, src->kind, limit, &d, table)) {
+            ESP_LOGE(TAG, "%s：region 放唔落（mem=%u、linear=%u）",
+                     src->name, (unsigned)src->mem_bytes, (unsigned)lin_bytes);
+            err = ESP_ERR_INVALID_SIZE;
+        } else {
+            memcpy(base + NC_MOD_V2_DESC_OFF, &d, sizeof(d));
+            memcpy(base + NC_MOD_V2_TABLE_OFF, table, sizeof(table[0]) * ret);
+        }
+    }
+
+    // ② bind：guest 讀 host 填好的 offset
+    if (err == ESP_OK) {
+        err = s_be->call(p, NC_MOD_V2_EXPORT_BIND, 0, NULL, &ret);
+        if (err != ESP_OK || ret != 0) {
+            ESP_LOGE(TAG, "%s：%s 失敗（回 %u）", src->name,
+                     NC_MOD_V2_EXPORT_BIND, (unsigned)ret);
+            err = (err != ESP_OK) ? err : ESP_FAIL;
+        }
+    }
+
+    // ③ init
+    if (err == ESP_OK) {
+        err = s_be->call(p, NC_MOD_V2_EXPORT_INIT, 0, NULL, &ret);
+        if (err != ESP_OK || ret != 0) {
+            ESP_LOGE(TAG, "%s：%s 失敗（回 %u）", src->name,
+                     NC_MOD_V2_EXPORT_INIT, (unsigned)ret);
+            err = (err != ESP_OK) ? err : ESP_FAIL;
+        }
+    }
+
+    if (err != ESP_OK) {
+        if (s_be->close != NULL) {
+            s_be->close(p);
+        }
+        return err;
+    }
+    if (!v2_track(p)) {
+        ESP_LOGE(TAG, "%s：v2 handle 表滿", src->name);
+        if (s_be->close != NULL) {
+            s_be->close(p);
+        }
+        return ESP_ERR_NO_MEM;
+    }
+    *out = p;
+    return ESP_OK;
+}
+
+esp_err_t nc_plugin_tick_v2(nc_plugin_t p, uint32_t seq, uint32_t time_us)
+{
+    if (!nc_plugin_ready() || p == NULL || s_be->call == NULL || !v2_is_tracked(p)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    uint32_t argv[2] = {seq, time_us};
+    uint32_t ret = 0;
+    const esp_err_t err = s_be->call(p, NC_MOD_V2_EXPORT_TICK, 2, argv, &ret);
+    if (err != ESP_OK) {
+        return err;
+    }
+    return (ret == 0) ? ESP_OK : ESP_FAIL;
 }
 
 // ABI v2：descriptor ＋ region 表（純算術，host 可測；唔碰 backend）。

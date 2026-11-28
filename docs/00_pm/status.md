@@ -12257,3 +12257,19 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   [plugin-unified.md](../03_notes/plugin-unified.md)。
 - 未做：WAMR backend declare→bind→init、manifest v2、`nc_px_nce` 用 region、
   modules 重 build、裝置 T6–T10。
+
+---
+
+### 7.383 2026-11-29（插件統一：三階段 open 入通用工具 ＋ WAMR hooks）
+
+- `nc_plugin`：新增 `nc_plugin_open_v2()`／`nc_plugin_tick_v2()` ——
+  declare（清表→guest 寫→回 N）→ 驗證／排版（`nc_plugin_v2_layout`）→ 寫 descriptor＋表
+  → bind（guest 讀 offset，回 0）→ init（回 0）；任何一步失敗都 `close`。
+  backend 冇 `linear`／`call` → `ESP_ERR_NOT_SUPPORTED`（舊引擎唔會靜默跑錯）。
+- backend 表加兩個 v2 hook：`linear(p,&bytes)`、`call(p,fn,argc,argv,&ret)`；
+  WAMR 版用 `wasm_runtime_get_default_memory()`（pages×bpp）同 lookup＋`call0_or_2`。
+- 測試：`pluginUnified_test` 13 case（T1–T3 佈局、T5 三階段次序／tick 參數／
+  declare>8／bind 非 0／region 放唔落／冇 v2 backend）；run_all **31 支全綠**；
+  firmware（16lane tests）建置綠。
+- 未做：manifest v2（T4/T9）、`nc_px_nce` 改 region（T7）、modules 改 v2（T6/T8）、
+  裝置 T6–T10。
