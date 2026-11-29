@@ -131,6 +131,9 @@ typedef struct {
 int nc_mod_scan_dir(const char *dir, nc_mod_scan_t *out);
 // 掃 /data/pixel/effects + /data/tasks，reset 後重新填。
 int nc_mod_scan_all(nc_mod_scan_t *out);
+// 分組掃描（2026-11-30：「任務管理器叫 ncm 掃 .nct；效果器叫 ncm 掃 .nce」）
+int nc_mod_scan_tasks(nc_mod_scan_t *out);     // /data/tasks + /data/lab/tasks
+int nc_mod_scan_effects(nc_mod_scan_t *out);   // /data/pixel/effects + /data/lab/effects
 // 把掃描結果合併進 tasks.json（只加不改），並把 level / affinity 寫回 entry。
 int nc_mod_merge_cfg(nc_mod_scan_t *scan);
 // 依掃描結果載入 payload（commit + start_all 之後）。

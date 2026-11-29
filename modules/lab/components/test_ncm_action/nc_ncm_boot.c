@@ -129,6 +129,12 @@ static int ncm_declare(nc_task_res_t *out, int max)
 }
 
 // ── ② 載入（start_all 之後；見 nc_task_post_run）──
+#if CONFIG_NETCORE_CONTENT
+static void ncm_load_tasks(void);    // post-start（任務管理器）叫：掃/載入 .nct
+static void ncm_effect_tick(void);   // 效果器每圈叫（見下面定義）
+static void ncm_effect_load(void);   // 效果器 loop 開始前叫一次：ncm 掃/載入 .nce
+#endif
+
 static void ncm_boot(void)
 {
     nc_plugin_set_pause_check(nc_ota_action_paused);   // OTA 期間唔跑插件
@@ -136,6 +142,11 @@ static void ncm_boot(void)
     if (berr == ESP_OK) {
         // 自己逐個載入：失敗原因要留住，等 loop 第一 tick 印返出嚟
         // （post-start 其實喺 nclog 起來之前，log 會掉失）。
+#if CONFIG_NETCORE_CONTENT
+        // 任務管理器（post-start）叫 ncm 掃描／載入任務插件（.nct）；
+        // 效果插件（.nce）由效果器喺 effect loop 開始前叫 ncm_effect_load()。
+        ncm_load_tasks();
+#else
         s_loaded = 0;
         for (int i = 0; i < s_scan.count; i++) {
             const nc_mod_entry_t *e = &s_scan.entries[i];
@@ -149,6 +160,7 @@ static void ncm_boot(void)
             }
         }
         ESP_LOGI(TAG, "ncm 模組載入：%d 個（%d 個被拒）", s_loaded, s_scan.bad);
+#endif
     } else {
         ESP_LOGW(TAG, "WAMR backend 起唔到（%s）→ 模組只登記、唔跑",
                  esp_err_to_name(berr));
@@ -183,10 +195,6 @@ static void ncm_post_start(void)
     s_boot_done = NULL;
 }
 
-#if CONFIG_NETCORE_CONTENT
-static void ncm_effect_tick(void);   // 效果器每圈叫（見下面定義）
-#endif
-
 // ── ③ 啟動：arena 交插件工具，登記 post-start 同 status ──
 static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
 {
@@ -209,6 +217,7 @@ static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
     // 有 pixel_effect_task（CONTENT）→ 插件 tick 交效果器驅動：佢喺自己 core 每圈
     // 叫 ncm_effect_tick()；ncm 唔再需要常駐 host loop（s_loops nloops=0）。
     nc_px_effect_set_tick_hook(ncm_effect_tick);
+    nc_px_effect_set_load_hook(ncm_effect_load);
 #endif
     (void)nc_task_post_register(ncm_post_start);
     // ⚠ 契約：nc_status 的 provider 只回「值」，key 由 status_add 補。
@@ -243,6 +252,39 @@ static void ncm_log_summary(void)
 }
 
 #if CONFIG_NETCORE_CONTENT
+// 任務管理器（post-start）叫：掃描＋載入任務插件（.nct）。load_all 會經
+// nc_task_attach 登記佢哋嘅 loop，之後佢哋自己獨立運作（唔經 ncm）。
+static void ncm_load_tasks(void)
+{
+    nc_mod_scan_t sc;
+    nc_mod_scan_tasks(&sc);
+    if (sc.count > 0) {
+        nc_mod_merge_cfg(&sc);              // tasks.json level／affinity
+    }
+    const int n = nc_mod_load_all(&sc);
+    s_loaded = n;
+    ESP_LOGI(TAG, "ncm 任務插件（.nct）：掃到 %d（bad=%d）、載入 %d",
+             sc.count, sc.bad, n);
+}
+
+// 效果器 loop 開始前叫一次：掃描＋載入效果插件（.nce），揀第一個做 live。
+// 之後效果器每圈叫 ncm_effect_tick()；ncm 唔再做常駐 host。
+static void ncm_effect_load(void)
+{
+    nc_mod_scan_t sc;
+    nc_mod_scan_effects(&sc);
+    const int n = nc_mod_load_all(&sc);
+    for (int i = 0; i < sc.count; i++) {
+        const nc_mod_entry_t *e = &sc.entries[i];
+        if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
+            nc_mod_select(e->probe.name) == ESP_OK) {
+            break;
+        }
+    }
+    ESP_LOGI(TAG, "ncm 效果插件（.nce）：掃到 %d（bad=%d）、載入 %d",
+             sc.count, sc.bad, n);
+}
+
 // 效果器每圈叫：按 manifest fps rate-limit 之後 tick live effect 模組。
 // 執行 context = pixel_effect_task（effect 自己嘅 core），nce publish 都喺同一 core。
 static void ncm_effect_tick(void)

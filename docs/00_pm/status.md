@@ -13947,3 +13947,45 @@ tick 由效果器驅動，ncm 退返做「掃描／載入／卸載」嘅載入�
 **仍然待決**：nce buffer（PSRAM）喺 effect 同 task 類模組之間嘅 coherency；以及
 task 類插件嘅 loop 仍由任務管理器管（core 由 tasks.json 決定）——effect 已經同
 效果器同 core，task 類本身 independent。
+
+
+---
+
+### 7.469 2026-11-30（完整模型：任務管理器叫 ncm 掃 .nct／效果器叫 ncm 掃 .nce；之後各自獨立，ncm 按需服務）
+
+**按用戶定案**：
+> 任務管理器叫 ncm 掃描任務插件 `.nct` → 處理（attach 任務）→ 效果器叫 ncm 掃描
+> 效果插件 `.nce` → 處理 → 之後各自獨立運作；有需要就找 ncm 執行一些東西。
+
+**實作（CONTENT 開時）**
+
+1. `nc_mod` 新增**分組掃描** API：
+   - `nc_mod_scan_tasks()`：`/data/tasks`＋`/data/lab/tasks`（`.nct`）
+   - `nc_mod_scan_effects()`：`/data/pixel/effects`＋`/data/lab/effects`（`.nce`）
+   - `nc_mod_scan_all()` 保留（declare 階段計 arena／legacy fallback）。
+2. **任務管理器（post-start）叫 ncm 掃任務插件**：
+   `ncm_post_start` → `ncm_load_tasks()`：掃 `.nct` → `nc_mod_merge_cfg()`（tasks.json
+   level／affinity）→ `nc_mod_load_all()` → 每個經 `nc_task_attach()` 登記自己 loop，
+   **之後獨立運作**（core 由 tasks.json 決定，唔經 ncm）。
+3. **效果器叫 ncm 掃效果插件**：
+   `pixel_effect_task` loop 開始前叫新的 load hook（`nc_px_effect_set_load_hook`）；
+   ncm 提供 `ncm_effect_load()`：掃 `.nce` → 載入 → `nc_mod_select()` 揀第一個做 live。
+   之後效果器每圈叫 tick hook（`ncm_effect_tick()`，按 manifest fps rate-limit →
+   `nc_mod_tick()`）；nce publish 喺效果器自己 core。
+4. **ncm 不再常駐**：CONTENT 開時 ncm task `nloops=0`；佢只係「一堆 API＋開機處理」
+   （load/unload/select/status），有需要先叫。CONTENT 關（本板）保留舊 fallback：
+   boot 一次過載入全部＋ncm loop tick。
+5. 記憶體：arena 仍然喺 declare（B06）掃全部檔案計大小；任務／效果載入共用 arena
+   （sequential alloc），單 live effect 模型不變。
+
+**驗證**
+
+- content-off（本板 tests 映像）：build rc=0、flash 後開機正常（app 59f4ec1c）、
+  9 tasks 全 pinned。
+- content-on compile check（另 build dir，PIXEL/CONTENT=y）：build rc=0，ELF 有
+  `nc_px_effect_set_load_hook` 等符號。
+- **未驗**：真機 `.nct`／`.nce` 模組（本板冇檔＋冇 pixel 板），所以「掃描→attach→
+  獨立跑→按需叫 ncm」全程未有實機數據；要驗就要 pixel 板＋模組檔。
+
+**仍然待決**：nce buffer coherency（PSRAM vs internal）；task 類插件 loop 由任務
+管理器按 tasks.json 派核（已獨立）。

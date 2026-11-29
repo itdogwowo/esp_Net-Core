@@ -16,9 +16,15 @@ extern "C" {
 #endif
 
 typedef void (*nc_px_effect_tick_fn_t)(void);
+// 「請 ncm 掃描／載入效果插件」鉤子：效果器喺 loop 開始前叫一次。
+// ncm 只喺呢一刻做掃描／載入（唔係常駐 host）。
+typedef void (*nc_px_effect_load_fn_t)(void);
 
 void nc_px_effect_set_tick_hook(nc_px_effect_tick_fn_t fn);
 nc_px_effect_tick_fn_t nc_px_effect_tick_hook(void);
+
+void nc_px_effect_set_load_hook(nc_px_effect_load_fn_t fn);
+nc_px_effect_load_fn_t nc_px_effect_load_hook(void);
 
 #ifdef __cplusplus
 }

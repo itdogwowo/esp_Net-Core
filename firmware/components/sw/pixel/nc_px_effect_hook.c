@@ -12,3 +12,15 @@ nc_px_effect_tick_fn_t nc_px_effect_tick_hook(void)
 {
     return s_hook;
 }
+
+static nc_px_effect_load_fn_t s_load;
+
+void nc_px_effect_set_load_hook(nc_px_effect_load_fn_t fn)
+{
+    s_load = fn;
+}
+
+nc_px_effect_load_fn_t nc_px_effect_load_hook(void)
+{
+    return s_load;
+}

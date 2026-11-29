@@ -354,6 +354,11 @@ static void effect_loop(void *arg)
     if (s_mtx == NULL) {
         s_mtx = xSemaphoreCreateMutex();
     }
+    // 效果器叫 ncm 掃描／載入效果插件（一次性；ncm 之後只提供 API）。
+    const nc_px_effect_load_fn_t load = nc_px_effect_load_hook();
+    if (load != NULL) {
+        load();
+    }
     while (!nc_task_exit_requested()) {
         // 效果插件由效果器驅動：ncm 只係載入器，喺 on_start 註冊一個 tick 函數；
         // 喺呢度（effect 自己核心、自己迴圈）叫，publish nce 都喺同一個 core。

@@ -869,6 +869,26 @@ int nc_mod_scan_all(nc_mod_scan_t *out)
 
 }
 
+int nc_mod_scan_tasks(nc_mod_scan_t *out)
+{
+    if (out == NULL) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    return nc_mod_scan_dir("/data/tasks", out) +
+           nc_mod_scan_dir("/data/lab/tasks", out);
+}
+
+int nc_mod_scan_effects(nc_mod_scan_t *out)
+{
+    if (out == NULL) {
+        return 0;
+    }
+    memset(out, 0, sizeof(*out));
+    return nc_mod_scan_dir("/data/pixel/effects", out) +
+           nc_mod_scan_dir("/data/lab/effects", out);
+}
+
 int nc_mod_merge_cfg(nc_mod_scan_t *scan)
 {
     if (scan == NULL) {
