@@ -49,7 +49,16 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 - 若果啟動器需要，可以照 nc4 decode 模式做**一條中央 runner**；但佢只負責
   「按 runtime 表叫 tick」，唔改變模組內部行為。
 
-## 4. v1 manifest 退役（用家：直接掉棄）
+## 4. 退役進度（2026-11-29）
+
+| 項目 | 狀態 |
+|---|---|
+| v1 manifest（40 B） | ✅ 已退役：loader 直接拒絕（`ERR_NOT_SUPPORTED`） |
+| v2 manifest（32 B） | ✅ 使用中（stack/core） |
+| **no-manifest 容器** | ⏳ **未退役**：loader 仍然接受（測試 `pluginTask`／`pluginEffect` 未遷移 v2，改動會令測試失敗；已加 TODO） |
+| 舊 payload（task_tick／nce_render） | 跟 no-manifest 一併處理 |
+
+## 4b. v1 manifest 退役（用家：直接掉棄）
 
 - 冇真實案例；v1 manifest（40 B，含 core/layer/prio/fps/px/stack/budget/cmds）**直接移除**。
 - 只收 v2（24 B）；v1 → 明示 `ERR_VERSION`（唔再嘗試相容）。

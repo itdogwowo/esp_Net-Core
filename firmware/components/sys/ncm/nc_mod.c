@@ -307,6 +307,7 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     *ncmds = 0;
 
     if ((h->flags & NCM_FLAG_MANIFEST) == 0) {
+        // TODO(2026-11-29)：no-manifest 舊容器預定退役；測試遷移未完成，暫時保留。
         return ESP_OK;
     }
     if (h->manifest_off < NCM_HDR_SIZE || h->manifest_size < 8 ||

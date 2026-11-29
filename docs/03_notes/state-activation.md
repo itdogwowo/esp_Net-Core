@@ -17,7 +17,7 @@
 | 形態 | 位置 | 內容 | 誰用 |
 |---|---|---|---|
 | **A. JSON** | FAT `/data/config/*.json` | key **路徑名**＋完整值（人改） | 用戶／WebMaster |
-| **B. NCSTATE** | FAT `/data/config/state.ncst` 或 NVS blob | sparse `(id varint, 值 varint)`＋CRC | 開機快速載入／落盤 |
+| **B. NCSTATE** | FAT `/data/state.ncst` 或 NVS blob | sparse `(id varint, 值 varint)`＋CRC | 開機快速載入／落盤 |
 | **C. RAM** | **internal RAM**（唔係 PSRAM） | `uint32_t val[NC_KEY_MAX]` ＋ valid bitmap | state manager／driver |
 
 ### 為什麼 C 放 internal 而唔係 PSRAM？

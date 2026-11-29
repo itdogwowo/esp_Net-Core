@@ -13,7 +13,7 @@
 
 | 用途 | 檔案 | magic（8 byte ASCII） | 內容 |
 |---|---|---|---|
-| **狀態／設定值**（state manager 唯一） | `/data/config/state.ncst` | `"NCSTATE"`＋`\0` | 所有 unit／裝置嘅值（sparse、self-describing） |
+| **狀態／設定值**（state manager 唯一） | `/data/state.ncst` | `"NCSTATE"`＋`\0` | 所有 unit／裝置嘅值（sparse、self-describing） |
 | **pixel layout 快取**（例外） | `/pixel/cache/<key>.layout` | `"NCLAYOUT"` | 編譯後嘅大 binary 表（aprog／job／runs） |
 
 - **冇第三個格式**。之前提過嘅 `NCB2`／`NCC2`／`PXA2`／`NCS1`／`NCLT` **全部作廢**，
@@ -36,7 +36,7 @@
 | 人改 config | `resources.json` | `resources[]`（provide／need） | `nc_cfg_apply_resources()`；**唔入 schema** | 直接讀 |
 | 人改 config | `network.json` | `wifi.*`（＋未實作 lan） | `nc_wifi.c` 自己讀；schema 3 key（全 struct） | 直接讀 |
 | 人改 pixel 內容 | `effects／map／modes／registry.json` | 四層 pixel JSON（program／group+sel／mode／list） | `nc_px_*` 掃描／編譯；**唔入 config schema** | pixel 自己的 `NCLAYOUT` 快取 |
-| **狀態值（machine）** | `/data/config/state.ncst` | **NCSTATE**：header＋TLV record（varint） | `nc_state_*` | 派生快取；可由 JSON 重建 |
+| **狀態值（machine）** | `/data/state.ncst` | **NCSTATE**：header＋TLV record（varint） | `nc_state_*` | 派生快取；可由 JSON 重建 |
 | **layout 快取（machine）** | `/pixel/cache/<key>.layout` | **NCLAYOUT**：aprog／job／runs | `nc_px_layout_*` | 純快取；刪咗自動重建 |
 | 模組容器 | `.nct`／`.nce` | manifest v1＋binary | `nc_mod`／`ncm` 工具 | 外掛任務／效果 |
 | 固件／分區 | `.bin`／`partitions.csv`／NVS | OTA image／build-time 分區／舊 NVS 世代 | `ota.py`／`make.py`／`nc_state.c`（v1） | 燒錄／build |

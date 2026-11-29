@@ -13117,3 +13117,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - release 建置（冇 `--tests`）→ **綠（53 s）**。
 - 待用家決定：① no-manifest 舊容器是否一併退役；② `state.ncst` 是否搬離
   `/data/config`；③ boot-loop guard（NVS）何時做。
+
+---
+
+### 7.443 2026-11-29（① no-manifest 退役未完成，已回滾；② state.ncst 搬遷完成）
+
+- ② **`state.ncst` 搬遷**：`NC_STATE_PATH` `/data/config/state.ncst` → **`/data/state.ncst`**
+  （二進位快取唔放 /config）；4 份 state 文件同步。舊檔仍留在 /data/config（無害，下次
+  boot 會寫新路徑）。
+- ① **no-manifest 退役**：嘗試拒絕，但 `pluginTask_test`／`pluginEffect_test` 的 fake
+  backend／step 語義未遷移 v2（tick 路徑改走 `nc_call`，`s_steps` 對不上），令 3 支測試紅。
+  **已回滾** loader 的拒絕，暫時保留 no-manifest（加 TODO 註解）；測試恢復全綠。
+  要完成退役，要先將兩個 plugin 測試遷移到 v2 tick 語義。
+- 驗證：`run_all` **31 支全綠**（回滾後）；`pytest` 之前 295 過 1 skip。
