@@ -13217,3 +13217,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 文件 `test-mode.md` 補「歷史」：測試模式原本係開更多狀態／診斷查詢（0xF0xx、RX 診斷、
   ncm 狀態），呢啲能力已住 lab 池。
 - 驗證：16lane tests 建置綠（52 s）；`run_all` 全綠。
+
+---
+
+### 7.450 2026-11-29（最終驗證：全綠；device lab pool 受 mkdir 限制；audit §6 更新）
+
+- 本地最終驗證：
+  - host `run_all` → **全綠**
+  - webmaster pytest → **295 passed、1 skipped**
+  - `lab_gate` → **OK**
+  - tests 建置 **23 s**、release 建置 **48 s** → 綠
+- 真機（lab pool）：
+  - **boot-loop guard 實測會觸發**（log「安全模式（連續 3 次早崩）：跳過 pixel／render／ncm」）；
+    安全模式下 **FILE_* 檔案 API 不可用**（FS 任務被跳過），要等 20 s uptime 重啟；
+    OTA 在安全模式下仍成功（111 s）。
+  - **裝置冇 mkdir**：`/data/lab` 目錄建唔到，`lab_pool.py deploy` 上傳 `err_write_fail`，
+    而且工具冇檢查回傳 → 已記錄為 audit §6-2（改用 data image 打包，或加 mkdir）。
+- audit §6 已重寫（復原體驗、lab 池打包、main.c 測試 block 等）。
