@@ -204,6 +204,18 @@ python3 tools/nc4.py --port <master> reboot
 
 ---
 
+### 5.3c 長時間浸泡（`soak.py`，唔需要 Slave）
+
+```bash
+python3 modules/lab/onewire_ota_lab/soak.py --port <master> --minutes 30
+```
+
+每 10 s 送 8 個 4,113 B（＝OTA WRITE）幀去死位址，之後讀 `status sys/net`；
+記錄 up_s／reboot、uart link drops、USB/UART CRC、echo_drop、heap。
+2026-11-30 真機 30 分鐘：1,440 幀（5.65 MB）、0 drop／0 CRC／0 reboot、heap 平。
+
+---
+
 ### 5.4 經 Master 做 Slave OTA
 
 ```bash

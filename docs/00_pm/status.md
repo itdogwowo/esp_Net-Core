@@ -14508,3 +14508,26 @@ Master 繼續等 Slave。
 
 **未做**：真 Slave 的路徑（Slave 回覆→master uart RX→usb0→PC）仍然要實板；
 loopback 只覆蓋「master 自己送、自己收」，唔覆蓋 Slave 的 TX 驅動時序／碰撞。
+
+---
+
+### 7.479 2026-11-30（bridge 30 分鐘浸泡：1,440 × 4,113 B＝5.65 MB、0 drop／0 CRC／0 reboot、heap 平）
+
+**工具**：`modules/lab/onewire_ota_lab/soak.py`——每 10 s 送 8 個 **4,113 B**
+（＝OTA WRITE 大小）幀去死位址 0x00F0（master 只轉寄），之後讀 `status sys/net`。
+
+**30 分鐘結果（Master、bridge 配置、冇 Slave）**
+
+| 指標 | 結果 |
+|---|---|
+| 輪數／幀數 | 180 輪、**1,440 幀（5,784 KiB）** |
+| `uart0` link | +1,778 幀、+5,838,714 B、**drops 0** |
+| USB `crc_err` | **+0**（每輪之間有 10 s 間隔，唔同 §7.476 的 80 幀連續洪水） |
+| UART bus `crc_err` | +0 |
+| `echo_drop` | +0（冇 echo 硬件） |
+| heap | 241,259 → 241,259（**無 leak**） |
+| status 失敗／reboot | **0／0**（`up_s` 一直增加） |
+
+**判讀**：USB→master→UART 轉寄在「每輪 8 幀 + 10 s 間隔」的節奏下 30 分鐘完全穩定；
+OTA 的 stop-and-wait（每個 chunk 等 ACK）就係更寬鬆的同類節奏。§7.476 的 USB CRC
+error 只在「80 幀一次過唔停」的洪水出現，唔影響實際 OTA。
