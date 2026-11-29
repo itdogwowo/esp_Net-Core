@@ -167,6 +167,13 @@ if(NC_STACK_ANALYSIS)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fstack-usage -fcallgraph-info=su")
 endif()
 
+# ncm 住喺 components/sys/ 之下 → IDF 一定會掃到（release 都係）。佢 REQUIRES
+# plugin（tests-only），所以 release 要用 IDF 官方機制排除，否則 configure 會
+# 「Failed to resolve component 'plugin' required by component 'ncm'」。
+if(NOT NC_ENABLE_TESTS)
+    list(APPEND EXCLUDE_COMPONENTS ncm)
+endif()
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 project(esp_net_core)
 

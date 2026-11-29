@@ -12499,3 +12499,24 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   tests 加入，唔放喺 `components/` 之下）；或者查清 `NC_ENABLE_TESTS` 喺 component
   CMakeLists 的可見性（為何 guard 行到 empty 分支）。
 - 現況：tests 建置綠（revert 後已驗）；**release 仍然建唔到**，要盡快修。
+
+---
+
+### 7.398 2026-11-29（release 建置修好：`EXCLUDE_COMPONENTS ncm`）
+
+- 承接 §7.397：`sys/ncm` 喺 `components/sys` 之下，IDF 一定掃到；release 因為
+  `ncm REQUIRES plugin`（tests-only）而 configure 失敗。
+- 修法：`firmware/CMakeLists.txt` 喺 `project()` 之前加
+  ```cmake
+  if(NOT NC_ENABLE_TESTS)
+      list(APPEND EXCLUDE_COMPONENTS ncm)
+  endif()
+  ```
+  IDF 官方機制：release 完全排除 ncm（唔編、唔 link、唔解析 plugin 依賴）；
+  tests 照舊包含。**唔使搬目錄**，ncm 繼續住 `components/sys/ncm`。
+- 驗證：
+  - `make.py build … --project …-16lane`（release，NC_ENABLE_TESTS=OFF）→ **建置完成**（40 s）
+  - `make.py build … --tests` → **建置完成**（42 s）
+  - `run_all` → **31 支全綠**
+- 審計 A6 → ✅ 已修。
+- 未做：A1（`sys/ncm`→`sw/plugin`，等用家選 (a)／(b)）。

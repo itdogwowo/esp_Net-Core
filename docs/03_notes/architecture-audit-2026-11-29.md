@@ -61,4 +61,4 @@
 
 | # | 級 | 發現 | 證據 |
 |---|---|---|---|
-| A6 | **P0** | **release 建置壞咗**：`make.py build`（NC_ENABLE_TESTS=OFF）configure 失敗 `Failed to resolve component 'plugin' required by component 'ncm'`。成因：`sys/ncm` 喺 `components/sys` 之下，IDF 自動掃描 → release 都會加 ncm，但 `plugin`（sw，tests-only）唔存在。 | `artifacts/logs/..._17_26_20.log`；已在 status §7.397 記錄，嘗試 guard 失敗後 revert。 |
+| A6 | ✅ **已修（2026-11-29）** | release 建置壞咗：`ncm REQUIRES plugin`（tests-only），而 `sys/ncm` 喺 `components/sys` 之下一定會被掃到。 | 修法：`firmware/CMakeLists.txt` 喺 `project()` 之前 `if(NOT NC_ENABLE_TESTS) list(APPEND EXCLUDE_COMPONENTS ncm) endif()`。release 建置完成（40 s）、tests 建置完成（42 s）、run_all 31 支全綠。status §7.398。 |
