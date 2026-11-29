@@ -21,10 +21,6 @@
 #include "esp_wifi.h"
 #endif
 #include "esp_heap_caps.h"
-#if SOC_LCD_I80_SUPPORTED && !CONFIG_IDF_TARGET_ESP32P4
-#include "esp_lcd_io_i80.h"
-#include "esp_lcd_panel_io.h"
-#endif
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "esp_system.h"
@@ -3560,140 +3556,6 @@ static void __attribute__((unused)) on_stress(nc4_ctx_t *ctx, const nc4_frame_t 
     reply_json(ctx, NC4_CMD_HUB_RSP, j);
 }
 
-// ── 0xF030 I80_DMA：I80 16-lane DMA 的 CPU 釋放／切片測試（合成，不需要 LED）──
-//
-// 目的：回答「I80 用 DMA、一塊一塊發、換緩衝，CPU 是否真的空出來」。
-// 用 16-bit I80 bus + 28,800 B frame（16 lane × 600 LED × 3 B）做時序；
-// 只 toggle 測試 GPIO，不驅動真 LED。量 submit（CPU）／wire（DMA）／fill（換緩衝）。
-#if SOC_LCD_I80_SUPPORTED && !CONFIG_IDF_TARGET_ESP32P4
-#define NC4_CMD_I80_DMA     0xF030
-#define I80_FRAME_BYTES     28800      /* 16 × 600 × 3 */
-#define I80_SLICES          4
-#define I80_PCLK_HZ         1000000    /* 1 MHz；28.8 KB → 14.4 ms wire */
-
-static volatile bool s_i80_done;
-static volatile int64_t s_i80_done_us;
-
-static bool i80_done_cb(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *ed, void *ctx)
-{
-    (void)io; (void)ed; (void)ctx;
-    s_i80_done_us = esp_timer_get_time();
-    s_i80_done = true;
-    return false;
-}
-
-static void __attribute__((unused)) on_i80_dma(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    uint16_t iters = 3;
-    if (f->len >= 2) iters = (uint16_t)(f->data[0] | (f->data[1] << 8));
-    if (iters < 1) iters = 1;
-    if (iters > 10) iters = 10;
-    uint32_t pclk_hz = 2000000;   // 1 MHz 被驅動拒絕（NOT_SUPPORTED），先由 2 MHz 起
-    if (f->len >= 4) {
-        const uint16_t mhz = (uint16_t)(f->data[2] | (f->data[3] << 8));
-        if (mhz >= 1 && mhz <= 20) pclk_hz = (uint32_t)mhz * 1000000u;
-    }
-
-    // 16 data pins：避開 SD(4-7/15/16)、USB(19/20)、八角 PSRAM(26-37)、strap(45/46)
-    // N16R8 的 octal PSRAM 用了 33-37；先前用 33-48 會直接打爛 PSRAM → reset。
-    static const int data_pins[16] = {1,2,3,8,9,10,11,12,13,14,17,18,21,38,39,40};
-    esp_lcd_i80_bus_config_t bus_cfg = {
-        .dc_gpio_num = 47,
-        .wr_gpio_num = 41,
-        .clk_src = LCD_CLK_SRC_DEFAULT,
-        .bus_width = 16,
-        .max_transfer_bytes = I80_FRAME_BYTES,
-        .dma_burst_size = 64,
-    };
-    for (int i = 0; i < 16; i++) bus_cfg.data_gpio_nums[i] = data_pins[i];
-    esp_lcd_i80_bus_handle_t bus = NULL;
-    esp_err_t e = esp_lcd_new_i80_bus(&bus_cfg, &bus);
-    if (e != ESP_OK) {
-        char j[96]; snprintf(j,sizeof(j),"{\"err\":\"bus\",\"e\":\"%s\"}",esp_err_to_name(e));
-        reply_json(ctx, NC4_CMD_HUB_RSP, j); return;
-    }
-
-    esp_lcd_panel_io_i80_config_t io_cfg = {
-        .cs_gpio_num = 42,
-        .pclk_hz = pclk_hz,
-        .trans_queue_depth = 2,
-        .on_color_trans_done = i80_done_cb,
-        .user_ctx = NULL,
-        .lcd_cmd_bits = 8,
-        .lcd_param_bits = 8,
-    };
-    esp_lcd_panel_io_handle_t io = NULL;
-    e = esp_lcd_new_panel_io_i80(bus, &io_cfg, &io);
-    if (e != ESP_OK) {
-        esp_lcd_del_i80_bus(bus);
-        char j[96]; snprintf(j,sizeof(j),"{\"err\":\"io\",\"e\":\"%s\"}",esp_err_to_name(e));
-        reply_json(ctx, NC4_CMD_HUB_RSP, j); return;
-    }
-
-    uint8_t *buf[2] = {0};
-    buf[0] = heap_caps_aligned_alloc(64, I80_FRAME_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    buf[1] = heap_caps_aligned_alloc(64, I80_FRAME_BYTES, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-    if (!buf[0] || !buf[1]) {
-        free(buf[0]); free(buf[1]);
-        esp_lcd_panel_io_del(io); esp_lcd_del_i80_bus(bus);
-        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"nomem\"}"); return;
-    }
-    memset(buf[0], 0x55, I80_FRAME_BYTES);
-    memset(buf[1], 0xAA, I80_FRAME_BYTES);
-
-    // 整幀：submit 回來後 CPU 做 busy loop，直到 DMA 完成 → 量 CPU 可用的時間
-    int64_t submit_total = 0, wire_total = 0;
-    uint32_t busy_total = 0;
-    for (uint16_t k = 0; k < iters; k++) {
-        s_i80_done = false;
-        const int64_t t0 = esp_timer_get_time();
-        const esp_err_t se = esp_lcd_panel_io_tx_color(io, 0, buf[k & 1], I80_FRAME_BYTES);
-        const int64_t t1 = esp_timer_get_time();
-        if (se != ESP_OK) { submit_total += t1 - t0; continue; }
-        uint32_t spin = 0;
-        while (!s_i80_done) { spin++; }
-        const int64_t t2 = esp_timer_get_time();
-        submit_total += t1 - t0;
-        wire_total += t2 - t0;
-        busy_total += spin;
-    }
-
-    // 切片：submit 一片後，CPU 立即 fill 下一片；量 fill 與 wire 是否重疊
-    const size_t slice = I80_FRAME_BYTES / I80_SLICES;
-    int64_t fill_total = 0, slice_wire_total = 0;
-    for (int s = 0; s < I80_SLICES; s++) {
-        s_i80_done = false;
-        const uint8_t *cur = buf[s & 1];
-        const esp_err_t se = esp_lcd_panel_io_tx_color(io, 0, cur, slice);
-        const int64_t t0 = esp_timer_get_time();
-        if (se != ESP_OK) continue;
-        // 換緩衝：fill 另一塊（不是 DMA 正在讀的那塊）
-        uint8_t *nxt = buf[(s + 1) & 1];
-        const int64_t f0 = esp_timer_get_time();
-        memset(nxt, (uint8_t)(0x30 + s), slice);
-        const int64_t f1 = esp_timer_get_time();
-        fill_total += f1 - f0;
-        while (!s_i80_done) { }
-        slice_wire_total += esp_timer_get_time() - t0;
-    }
-
-    char json[420];
-    snprintf(json, sizeof(json),
-             "{\"pclk\":%u,\"frame\":%u,\"iters\":%u,"
-             "\"whole\":{\"submit_us\":%lld,\"wire_us\":%lld,\"busy\":%u},"
-             "\"slice\":{\"n\":%u,\"len\":%u,\"fill_us\":%lld,\"wire_us\":%lld}}",
-             (unsigned)pclk_hz, (unsigned)I80_FRAME_BYTES, (unsigned)iters,
-             (long long)(submit_total / iters), (long long)(wire_total / iters), (unsigned)busy_total,
-             (unsigned)I80_SLICES, (unsigned)slice,
-             (long long)fill_total, (long long)slice_wire_total);
-
-    free(buf[0]); free(buf[1]);
-    esp_lcd_panel_io_del(io);
-    esp_lcd_del_i80_bus(bus);
-    reply_json(ctx, NC4_CMD_HUB_RSP, json);
-}
-#endif  // SOC_LCD_I80_SUPPORTED
-
 // ── 0xF033／0xF034 RX_BENCH：板內最高速的收／解析量測（**完全唔經 USB**）──
 //
 // 為什麼要這支：主機量到的 RTT 一定夾住 USB（1 ms 幀 ＋ OS 驅動），睇唔到 firmware 的成本。
@@ -6227,9 +6089,6 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_WIFI_CRED, on_wifi_cred, "test" },
 #endif  // WIFI_CRED
 
-#if SOC_LCD_I80_SUPPORTED && !CONFIG_IDF_TARGET_ESP32P4
-    { NC4_CMD_I80_DMA, on_i80_dma, "test" },
-#endif
 #if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
     { NC4_CMD_STRESS, on_stress, "test" },
 #endif  // STRESS

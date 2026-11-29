@@ -49,7 +49,7 @@
 | Level | 名稱 | 內容 | 污染面 |
 |---:|---|---|---|
 | **0** | release | 冇任何 test 組件 | — |
-| **1** | `measure` | 純量測指令：`0xF001` DEV_BENCH、`0xF003` HUB_BENCH、`0xF01C` MEM_BENCH、`0xF030` BUF_TEST、`0xF050` CPU_BURN…（唔碰網路、唔碰燈） | 只佔 static＋stack |
+| **1** | `measure` | 純量測指令：`0xF001` DEV_BENCH、`0xF003` HUB_BENCH、`0xF01C` MEM_BENCH、`0xF050` CPU_BURN…（`0xF030` BUF_TEST 已於 2026-11-30 移除：舊測試用 esp_lcd，production 改用 drv_i80 DIRECT）（唔碰網路、唔碰燈） | 只佔 static＋stack |
 | **2** | `network` | ＋`0xF02x` Wi-Fi/ESP-NOW 指令、`0xF04x` net bench、rawbench 線、`espnow_boot`／`netauto_boot` hook | **會初始化 WiFi／netif** |
 | **3** | `pixel` | ＋`0xF060`–`0xF062`（producer／render／PXBENCH） | **會起 pixel 後端、claim I80 腳** |
 | **4** | `ncm` | ＋`NC_ENABLE_NCM`（loader／WAMR／arena 512 KB） | **PSRAM 512 KB＋WAMR** |

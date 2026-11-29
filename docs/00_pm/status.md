@@ -13706,3 +13706,73 @@ wr 9,422 → **6,847**（−27%）、rd 15,778 → **10,191**（−35%）。
 - 現存跨核共享點：`nc4` bus 嘅 mutex（decode 同各 line 生產者共用）、IDF
   `ipc0/ipc1`、esp_timer callbacks（core0）。日後若開 decode1（core1）或 pixel
   pipeline（core1），要繼續守 bus mutex 同 buffer 擁有權契約。
+
+> **2026-11-30 更正（見 §7.464）**：nce 屬 pixel effect 任務（唔應該由 main 無條件引用）；
+> I80 已用自家 `drv_i80`、tests 映像舊 esp_lcd 測試已移除；hardware/wiring config 唔係
+> 資源緩衝 cache，亦同跨核心無關（跨核只指 task affinity）。
+
+
+---
+
+### 7.464 2026-11-30（按用戶指正修正：nce 歸屬、I80／esp_lcd、create 分解、資源 vs 跨核）
+
+**1. pixel nce 物件（用戶指正：佢係效果器一部分、應跟 pixel effect 任務，唔應由 main 引用）**
+
+之前 `main.c` 無條件 `#include "nc_px_nce.h"` ＋ `status_put_nce()` → 即使
+`CONFIG_NETCORE_PIXEL=n`，`libpixel.a` 嘅 nce/layout 物件都會被 pull 入 image。
+
+已改：
+- main 嘅 include／forward decl／status block／實作全部 gate 喺
+  `CONFIG_NETCORE_PIXEL`；pixel 關 → **ELF 0 個 `nc_px_*` 符號**、`status '?'` 冇
+  "nce" key（`status nce` 回 `{}`）。
+- `status_put_nce()` 由「copy 12 B payload」改成**只讀 `pub`／`px` 32-bit 計數**：
+  nce 係「單 writer（ncm 模組任務）／單 reader（pixel effect 任務）」雙緩衝契約，
+  decode 任務再 copy 一份就變第二個 reader（跨核競態）。
+- lab `test_ncm_action` 嘅 nce init／publish 同樣 gate 喺 `CONFIG_NETCORE_PIXEL`。
+
+**仍然存在、要你決定嘅跨核事實**：nce writer = `ncm` 模組任務（`NCM_TASK_CORE=1`），
+consumer = `pixel_effect_task` effect loop（`.core=0`）→ **nce 實際係 core1 → core0
+跨核**；buffer 先 alloc PSRAM（fallback internal），目前只有 compiler barrier、冇
+cache msync。要「跟隨 effect core」有三個做法：(a) `ncm` 任務改 pin core0（WAMR 會同
+decode 爭 core0）；(b) effect loop 改 core1（改 pipeline 排程）；(c) 保持跨核但 buffer
+改 internal／加 msync。**未改**，因為會影響 WAMR 執行同 pipeline 效能，等你揀。
+
+**2. I80／esp_lcd（用戶指正：我哋最後自己寫了驅動，應該完全離開 esp_lcd）**
+
+- Production 路徑：`drv_i80` 有兩個實作——`nc_i80_drv.c`（esp_lcd 版，未開 DIRECT 時
+  fallback）同 `nc_i80_drv_direct.c`（**自家直接寫 LCD_CAM**）。preset
+  `ports/presets/s3-generic-psram/sdkconfig.defaults`、`s3-generic-nopsram` 已開
+  `CONFIG_NETCORE_PIXEL_I80_DIRECT=y` → pixel 板 production 用自家驅動。
+- **tests 映像仲 link esp_lcd 嘅原因**：lab 舊 `0xF030 I80_DMA` 測試（2026-11 寫，
+  當時用 `esp_lcd_panel_io_i80`）仍然留喺 `test_action`，`#include "esp_lcd_io_i80.h"`
+  → pull IDF esp_lcd I80。
+- 已移除整個 0xF030 測試（連 include／table 項）。驗證：tests 映像
+  `esp_lcd_*` 符號 **0 個**、`esp_lcd_new_i80_bus`／`panel_io_i80` 全冇；map 只剩
+  linker `LOAD libesp_lcd.a`（冇 member pull，0 B）。
+- 注意：0xF030 嘅歷史數字仍喺註記（`buffer-patterns.md`、`led-controller-plan.md`、
+  `wifi-espnow-led-tests.md`）；要重測 I80 DMA 應該改用 `drv_i80` API（`nc_i80_drv_*`，
+  install→slot_buf→submit→slot_done），唔好再用 esp_lcd。
+
+**3. FAT 建立 2 MB 為何冇 4K／16K／32K／64K 分解（用戶問）**
+
+因為**協議上「建立」只量一種 chunk**：`0xF012` 建立 = `fopen("wb")` ＋ 64 KB
+`fwrite` 迴圈 ＋ `fclose`，一個數字；4K／16K／64K 係 `0xF018 WR_SWEEP` 量**覆寫**
+（唔係建立），32K 只有 `0xF019 STAGE` 有（而且 32／64 KB 因內部 DMA 限制跑唔到）。
+2026-11-07 基準表同樣只有一個 create 數字。要 create-per-chunk 可以加
+`0xF01x CREATE_SWEEP`（lab only）——未做，講聲就加。
+
+**4. hardware.json／wiring.json 係配置，唔係資源緩衝 cache，亦唔關跨核心（用戶問）**
+
+- 兩個 JSON 係**配置**：B02 parse 成 typed cfg（pins／sdio／spi／i2c／uart／pwm），
+  driver 據此 claim 腳位；boot `hwcheck` 12 條 claim（SDIO 6＋PIN 6）就係佢嘅產物。
+- **資源緩衝**係另一條路：component 用 `nc_res`／provides 宣告 → memory plan 統一
+  carve（`status mem.plan`：`nc4.reply0` 2,615 B PSRAM、`usb.rx` 4,128 B internal；
+  `status provides` 同 `status mem` 可查）。hardware.json 唔會產生 buffer。
+- **跨核心**只指 task affinity（`status rt` 嘅 `core` 欄；-1=unpinned）。hardware
+  config 冇 core 概念。之前 §7.463 把「SPI/I2C/ENC enable=1 但冇 driver」放喺
+  「未清乾淨」係指 **config 同 runtime 唔一致（冇 claim）**，唔係跨核；措辭已喺
+  §7.463 更正。
+
+**今次驗證**：build rc=0；tests 映像 `nm`：`esp_lcd_*`=0、`nc_px_*`=0；
+開機正常（B01–B11 ok、9 tasks 全部 pinned）；`status '?'` 冇 "nce"；
+host tests 全過；commit 未 push。

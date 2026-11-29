@@ -23,7 +23,10 @@
 #include "nc_plan.h"
 #include "nc_ota_action.h"
 #include "nc_plugin.h"
+// .nce 只喺 pixel 開啟時有意義（consumer = pixel effect 任務）；pixel 關就唔 link。
+#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
 #include "nc_px_nce.h"
+#endif
 #include "nc_res.h"
 #include "nc_status.h"
 #include "nc_task.h"
@@ -53,9 +56,15 @@ static void ncm_nce_publish(void *plugin)
                              ? ESP_ERR_INVALID_ARG
                              : nc_plugin_frame((nc_plugin_t)plugin, &fb, &bytes);
     if ((dbg_n++ % 2000u) == 0u) {
+#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
         ESP_LOGI(TAG, "pub: err=%s ready=%d p=%p fb=%p bytes=%u px=%u",
                  esp_err_to_name(fe), (int)nc_plugin_ready(), plugin,
                  (const void *)fb, (unsigned)bytes, (unsigned)nc_px_nce_bytes());
+#else
+        ESP_LOGI(TAG, "pub: err=%s ready=%d p=%p fb=%p bytes=%u（pixel 關，nce 停）",
+                 esp_err_to_name(fe), (int)nc_plugin_ready(), plugin,
+                 (const void *)fb, (unsigned)bytes);
+#endif
     }
     if (fe != ESP_OK) {
         return;
@@ -63,8 +72,10 @@ static void ncm_nce_publish(void *plugin)
     if (fb == NULL || bytes == 0) {
         return;
     }
+#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
     (void)nc_px_nce_init(bytes);           // 冪等：同一個大小唔會重新要記憶體
     (void)nc_px_nce_publish(fb, bytes);
+#endif
 }
 
 

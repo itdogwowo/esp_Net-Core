@@ -20,7 +20,7 @@ build 時只收允許的類別。
 | ID | 名稱 | 內容 | 誰會收 |
 |---:|---|---|---|
 | **0** | **public（公共）** | 身分、狀態、記憶體量測等**任何 build 都需要**的東西 | **所有 build 永遠收**（不用列） |
-| 1 | measure | CPU／記憶體／緩衝 bench（`0xF001`、`0xF01C`、`0xF030`、`0xF050`…） | 有列 `1` 才收 |
+| 1 | measure | CPU／記憶體／緩衝 bench（`0xF001`、`0xF01C`、`0xF050`…；`0xF030` 2026-11-30 移除） | 有列 `1` 才收 |
 | 2 | network | TCP／UDP／WS／HTTP 測試、WiFi／ESP-NOW、rawbench | 有列 `2` 才收 |
 | 3 | pixel | `0xF060`–`0xF062`（producer／render／PXBENCH） | 有列 `3` 才收 |
 | 4 | ncm | loader／WAMR／arena（外掛宿主測試） | 有列 `4` 才收 |
