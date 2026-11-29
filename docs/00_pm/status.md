@@ -12658,3 +12658,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 因為係 pixel 管線行為核心（畫面／CPU 曲線會變、golden 要重影＋肉眼驗收），
   留到最後一步連埋 slot 消費訊號一齊做。
 - 已完成：①–⑤（ncm、tools、frame 序號、`eff_frames`、`render_frames`）。
+
+---
+
+### 7.410 2026-11-29（FPS 移除 ⑥a：effect task 改緩衝驅動 —— 有空間就產、滿就等 ack）
+
+- `pixel_effect_task`：刪 `fps`／`period`／`vTaskDelayUntil`；loop 尾改成
+  - 兩格都未消化 → `ulTaskNotifyTake`（等 `nc_pipe_effect_ack` 叫醒，50 ms 保險）
+  - 有空間 → `taskYIELD()` 即刻再產下一格
+  - burn 模式照舊 `taskYIELD()`
+- `nc_pipe_effect_ack()`：更新 `s_ack` 之後 `xTaskNotifyGive(s_effect_task)`（生產者被叫醒）。
+- `s_effect_task` = loop 自己的 task handle（開 loop 時記低）。
+- 效果：唔再每秒 50 格硬限制；改由 pair 的消費速度決定（有空間就放、滿就停）。
+- 剩：`render_task` 的 `.fps = CONFIG_NETCORE_PIXEL_FPS` 仍未改（render 要系統間隔時間）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。

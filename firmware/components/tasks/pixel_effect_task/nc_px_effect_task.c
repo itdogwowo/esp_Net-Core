@@ -44,6 +44,7 @@ static uint32_t s_pool_n[2];
 static uint32_t s_slot_len;                // 每塊 pool 的 uint16 數目
 static volatile uint32_t s_slot_seq[2];    // 每個 slot 最新寫入的 seq
 static volatile uint32_t s_ack;            // pair 已消化的 seq
+static TaskHandle_t s_effect_task;         // 呢條 loop（ack 時叫醒它）
 static uint8_t s_next_slot;
 static uint32_t s_seq;
 static uint32_t s_step;
@@ -282,6 +283,9 @@ void nc_pipe_effect_ack(uint32_t seq)
 {
     if (seq > s_ack) {
         s_ack = seq;
+        if (s_effect_task != NULL) {
+            xTaskNotifyGive(s_effect_task);   // 有 slot 消化咗 → 生產者可以再產
+        }
     }
 }
 
@@ -339,9 +343,7 @@ static uint32_t cached_vals(uint32_t i, uint32_t step, uint16_t *out, uint32_t c
 static void effect_loop(void *arg)
 {
     (void)arg;
-    const uint32_t fps = (CONFIG_NETCORE_PIXEL_FPS > 0) ? CONFIG_NETCORE_PIXEL_FPS : 50;
-    const TickType_t period = pdMS_TO_TICKS(1000u / fps);
-    TickType_t last = xTaskGetTickCount();
+    s_effect_task = xTaskGetCurrentTaskHandle();
 
     if (s_mtx == NULL) {
         s_mtx = xSemaphoreCreateMutex();
@@ -366,7 +368,6 @@ static void effect_loop(void *arg)
         } else if (s_gen == 0) {
             nc_task_beat();
             vTaskDelay(pdMS_TO_TICKS(10));      // pair 未發佈 aprog
-            last = xTaskGetTickCount();
             continue;
         }
 
@@ -426,9 +427,12 @@ static void effect_loop(void *arg)
         }
         nc_task_beat();
         if (nc_pipe_stats_burn_active()) {
-            taskYIELD();                  // 極限：唔等 50 fps
+            taskYIELD();
+        } else if (!wait_slot(0) && !wait_slot(1)) {
+            // 兩格都未消化 → 等 pair ack（緩衝驅動；冇 fps、冇 period）
+            (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(50));
         } else {
-            vTaskDelayUntil(&last, period);
+            taskYIELD();                  // 有空間：即刻再產下一格
         }
     }
     pools_free();
