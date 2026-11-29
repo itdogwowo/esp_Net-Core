@@ -12818,3 +12818,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 所以「host 消失」的救援路徑係 **reboot 指令**（唔需要 USB / 硬件 reset）；
   `--abort` 喺 wedge 期間可能 no reply，但 reboot 仍然通。
 - 用家定案：只要 reboot 指令可以救，就唔需要另做 write timeout。
+
+---
+
+### 7.421 2026-11-29（FPS 收尾：Kconfig 移除；grep 閘上線）
+
+- `firmware/main/Kconfig.projbuild` 刪 `NETCORE_PIXEL_FPS`；`ports/.../Show2400/sdkconfig.defaults`
+  的 `CONFIG_NETCORE_PIXEL_FPS=200` 一併清走。build 綠（無 unknown symbol 警告）。
+- 新增 `tools/fps_gate.sh`：掃 `firmware/**/*.{c,h}` 的 `fps`，只准
+  v1 wire 欄位（`nc_ncd`／`nc_mod.c` header）、bench 觀測、同 **legacy 命名**
+  （`nc_fps_clock`／`fps_json`／`fps_reset`／`on_fps`／`NC4_CMD_FPS`／
+  `nc_px_engine_set_fps` 空 stub／test_action 量測）。
+- 剩：「fps」作為**名**仍然散落（render clock 模組、統計函式、測試量測）；
+  概念上已冇 fps，但命名未清 → 下一步（可選）一次過改名：
+  `nc_fps_clock` → `nc_render_clock`、`nc_render_fps_*` → `nc_render_stats_*`、
+  `on_fps` → `on_stats`、`NC4_CMD_FPS` → `NC4_CMD_RENDER_STATS`。

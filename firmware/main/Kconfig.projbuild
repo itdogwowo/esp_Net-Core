@@ -340,16 +340,6 @@ menu "esp_Net-Core"
             環是 px × 4 × 格數；9,600 px 3 格 = 115 KB（PSRAM）。
             用 4 子幀抖動時建議 5 格（4 格在飛 + 1 格緩衝）。
 
-    config NETCORE_PIXEL_FPS
-        int "後備幀率（實際以 system.json 的 frame_interval_ms 為準）"
-        depends on NETCORE_PIXEL
-        default 50
-        range 1 1000
-        help
-            送燈的節奏。這和「產生者更新畫面的節奏」是兩件事：內建效果 60 fps，
-            渲染器 450 fps 只會重播同一格（hold）。8×8 一幀 7,936 B ≈ 1.98 ms
-            ⇒ 450 fps 留 ~240 µs 給 reset 與排程。
-
     config NETCORE_PIXEL_CORE
         int "渲染器跑哪一核（-1 = 不綁）"
         depends on NETCORE_PIXEL
