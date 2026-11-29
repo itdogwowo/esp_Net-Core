@@ -12466,3 +12466,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - host：run_all **31 支全綠**；16lane tests 建置綠。
 - 測試檔已由裝置刪除（`/manifest.json` 確認 `/tasks` 冇檔），並已送硬重置。
 - 未做：A1（`sys/ncm`→`sw/plugin`，等用家選）、`wave`／`solid`／`ramp` 確認、A2–A4。
+
+---
+
+### 7.396 2026-11-29（審計修正：A4 誤判、A2／A3 建議列例外、wave／solid／ramp 保留）
+
+- **A4 更正**：`nc_mod.c` 的 `mod_host.h` include 本來就喺 `#ifdef NC_MOD_HOST_TEST` 裡面，
+  device build 唔會見到 → 之前「無條件 include」係誤判，報告已改。
+- **A2（sw/plugin → driver gpio/soc）**：建議列 **approved exception** —— 佢係沙箱
+  `nc_gpio_*` 白名單 import 的實作點，經多一層 sys 只會多 hop／stack；條件係白名單
+  程式碼寫明只准安全腳位。
+- **A3（bus_net → sys/nc4）**：建議列 **approved exception** —— 線路要交幀去 decoder
+  係本質；條件係只經 `nc4_link_register`／bus API 交 bytes，唔 include nc4 私有 header。
+- **wave／solid／ramp 保留**：三者係引擎原語（常量／漸變／波形），port 資料零引用但
+  屬可重用積木；`breath`／`zone1`（示範）已移出（§7.394）。
+- 未做：A1（等用家選 (a) 下沉＋ops 反轉／(b) 列例外）。

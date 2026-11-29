@@ -20,9 +20,9 @@
 | # | 級 | 位置 | 證據 | 為什麼違反 | 建議 |
 |---|---|---|---|---|---|
 | A1 | **P0** | `sys/ncm` → `sw/plugin` | `sys/ncm/CMakeLists.txt` `REQUIRES … plugin`；`nc_mod.c` include `nc_plugin.h`／`nc_ncd.h` | 分層規則 5／箭頭：sys 只可以依賴 driver／bus／`esp_*`；而家系統層直接 call 共用工具（sw），方向倒轉。**2026-11-29 搬 ncm 入 sys 之後新引入**。 | 兩個做法：(a) 把容器解碼（`nc_ncd`／`nc_meta`，純 C）下沉到 `sys/ncd`，引擎用 ops 表由 `sw/plugin` 開機註冊（依賴反轉）；(b) 正式列為 approved exception（loader 本質上要 call 引擎）並寫入判準。 |
-| A2 | P2 | `sw/plugin` → `driver`／`soc` | `REQUIRES … esp_driver_gpio soc`（`nc_gpio_*` 直接寫 GPIO） | sw 應該經 sys 落 driver，而家跳層直接碰硬體。 | gpio import 改經 `sys/hw` 的白名單 API；或列例外（guest import 要低延遲）。 |
-| A3 | P2 | `bus/bus_net` → `sys/nc4` | `REQUIRES nc4`；線路層 include 系統層 | 箭頭由 sys→bus，反向依賴。 | bus 只交 raw bytes，由 nc4 側 `nc4_link_register` 接（已有機制，檢查是否可完全去掉 include）。 |
-| A4 | P3 | `sys/ncm` → `mod_host.h` | `nc_mod.c:17` 無條件 include | 測試 shim 滲入生產碼（host 測試用）。 | 用 `#ifdef NC_MOD_HOST_TEST` 包住，或分 `nc_mod_host.c`。 |
+| A2 | 🟡 建議列 approved exception | `sw/plugin` → `driver`／`soc` | `REQUIRES … esp_driver_gpio soc`（`nc_gpio_*` 直接寫 GPIO） | sw 應該經 sys 落 driver，而家跳層直接碰硬體；但呢個係**沙箱白名單 import** 的實作點（每個 call 都要過 validate，多一層只會多 hop／stack） | 列 approved exception；白名單程式碼寫明只准安全腳位 |
+| A3 | 🟡 建議列 approved exception | `bus/bus_net` → `sys/nc4` | `REQUIRES nc4`；TCP／UDP／WS link 用 `nc4_bus` 把 bytes 交去 decoder | 箭頭由 sys→bus，反向；但線路要交幀去 decoder 係本質，除非再多一層 callback 登記 | 列 approved exception；只經 `nc4_link_register`／bus API 交 bytes，唔 include nc4 私有 header |
+| A4 | ✅ 已核實無問題 | `sys/ncm` → `mod_host.h` | `mod_host.h` 的 include 喺 `#ifdef NC_MOD_HOST_TEST` 裡面（第 13 行開始），device build 唔會見到 | 之前報告誤判為「無條件 include」→ 已更正 | 冇需改 |
 | A5 | P3 | 同層互 include（sys 內部：`nc4`→`mem`／`task`，`task_manager`→`config`／`task`／`core`） | 多個 `REQUIRES` | 文件規則 5 寫「同層唔互相 include」，但 sys 係平台層，實際一直咁做。 | 在 component-layout 寫明「sys 內部互相依賴係平台層例外」，免得每次審計再討論。 |
 
 **已批核／合理例外**（文件已有依據）：
