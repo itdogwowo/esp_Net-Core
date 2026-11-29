@@ -12712,3 +12712,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 審計 §2 三行改為「✅ 用家定案：接受」。
 - WebMaster：`85-container.js` 的 `fps` → `manifest ver`；`96-mode.js` 的 `fps_x10` →
   `rendered`（`render_frames`）。跟 FPS 移除後的新 status 欄位。
+
+---
+
+### 7.414 2026-11-29（真機：FPS 改動首次上板 → 發現 log format 崩潰，已修並重新 USB flash）
+
+- 首次 OTA 後板子 **boot loop**（5 s 8 次、Guru ×8）；addr2line 定位：
+  `px_start()`（`nc_render_task.c:1083`）→ `esp_log` → `vfprintf` LoadProhibited。
+- 根因：⑦b 改 log 時**刪咗 fps 參數但 format 仍留 `%u fps`** → 參數對不上，
+  `%s` 讀到垃圾指標。修正 format（`"%d 道 lane（frame_interval_ms=%u）；lane0 = %s（環 %s）"`）。
+- OTA 失敗（板子喺 boot loop，BEGIN 冇回覆）→ 改用 **USB 直接 flash**
+  （`esptool write_flash 0x0 bootloader.bin 0x8000 partition-table.bin 0xf000 ota_data_initial.bin 0x20000 esp_net_core.bin`）成功。
+- 修好後真機：`up_s 11`、`status` 正常；`0xF071` pipe stats：
+  `render frames=535、render_frames=535、frame_us=20129、late=0`（約 50 Hz，系統間隔）。
+- 未做：`eff_frames` 的 status 讀法（引擎 JSON 經 hub op）未接；視覺／高負載仍要用人眼驗。

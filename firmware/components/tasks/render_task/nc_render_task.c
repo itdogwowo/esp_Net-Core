@@ -1080,7 +1080,7 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
     nc_fps_clock_init(&s_clock, esp_timer_get_time(), (int64_t)s_px.period_us,
                       (int64_t)CONFIG_NETCORE_PIXEL_SLACK_MS * 1000);
     s_px.started = true;
-    ESP_LOGI(TAG, "輸出層就緒：%d 道 lane、%u fps（frame_interval_ms=%u）；lane0 = %s（環 %s）",
+    ESP_LOGI(TAG, "輸出層就緒：%d 道 lane（frame_interval_ms=%u）；lane0 = %s（環 %s）",
              s_px.nlane, (unsigned)interval_ms, s_px.lane[0].be->name,
              nc_px_ring_name(s_px.lane[0].q));
     return ESP_OK;
