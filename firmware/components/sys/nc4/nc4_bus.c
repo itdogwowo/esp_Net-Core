@@ -629,6 +629,11 @@ void nc4_bus_task_entry(void *arg)
     // 2026-11-30 真機實測：OTA 114.8 s（6.0 KB/s），個注釋寫嘅 1 ms 邏輯
     // 因為變數 lifetime 失效而從來冇生效。
     int64_t last_data_us = 0;
+    // 持續有資料時 taskYIELD() 只會讓同／更高 priority；IDLE(prio 0) 永遠輪唔到。
+    // UART 4 KB 洪水／bridge 轉寄可以令 decode0 連續忙幾秒 → IDLE0 5 s 內冇跑 →
+    // task WDT（2026-11-30 真機：IDLE0 not reset、decode0 喺 nc4_bus_task_entry）。
+    // 每 256 輪讓 1 tick：成本 = 0.4% 時間，換返 IDLE 有機會餵 WDT。
+    uint32_t busy_spins = 0;
     for (;;) {
         nc_task_beat();     // 長跑 loop：自己報心跳（停滯偵測靠它）
         if (s_tick_hook != NULL) {
@@ -751,7 +756,13 @@ void nc4_bus_task_entry(void *arg)
         }
 
         if (busy) {
-            taskYIELD();       // 有資料就繼續解，不要睡（HZ=100 時 1 tick = 10 ms 會鎖死在 1.6 MB/s）
+            // 有資料就繼續解，不要睡（HZ=100 時 1 tick = 10 ms 會鎖死在 1.6 MB/s）；
+            // 但每 256 輪一定要 vTaskDelay(1)，否則 IDLE 永遠冇機會跑（task WDT）。
+            if ((++busy_spins & 0xFFu) == 0u) {
+                vTaskDelay(1);
+            } else {
+                taskYIELD();
+            }
         } else if (bus_has_ready(my_core)) {
             // 仲有已 commit 的格：唔好睡（唔靠 kick 也不怕 kick 遺失）
             continue;
