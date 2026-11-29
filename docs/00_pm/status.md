@@ -14555,3 +14555,23 @@ error 只在「80 幀一次過唔停」的洪水出現，唔影響實際 OTA。
 **之後**：已上回 `master.json` 並 reboot → cid `0x0001`、uart0 echo=1＋usb0、
 `rst=3`。即係三份角色配置都已經在同一塊板上開過機，唔使等到三塊板齊才發現
 配置打錯。
+
+---
+
+### 7.481 2026-11-30（負向對照：loopback ＋ echo=0 → broadcast 指令執行兩次、FILE session 壞；已 fs_format 回復）
+
+**目的**：想用 loopback 驗「UART→usb0 轉寄」分支，故意把 `echo=0`（抑制關）。
+
+**結果（真機）**：
+
+- 每條 **broadcast** 指令會被執行兩次（USB 直接一次 ＋ loopback 回音再一次）：
+  `FILE_BEGIN` 第一次的回覆收不到、第二次回 `err_busy`；`STATUS_GET` 回覆數唔穩定。
+- `usb0` link 開始 drop（回覆／轉寄塞住）；board 仲答 status，但 FILE 用唔到。
+- 呢個就係「冇回音抑制 = 每條 broadcast 做兩次」的真機證據；**echoing 線一定要
+  `links[].echo=1`**。
+
+**回復**：esptool hard reset → `nc4_file.py set '{"System":{"fs_format":1}}' 1` →
+reboot（重新 seed）→ 上 `hardware-uart.json`＋`master.json` → `cid=0x0001`、
+`uart0 echo=1`、loopback off、`rst=3`。`/pixel` 資產被 fs_format 清走（pixel 階段再上）。
+
+**未完成**：UART→usb0 轉寄分支未乾淨驗到（負向實驗污染咗）；留待真 Slave 回覆。
