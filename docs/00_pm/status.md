@@ -12560,3 +12560,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   唔用時間、唔用 fps。
 - 計劃文件已按此補正（[fps-removal-plan.md](../03_notes/fps-removal-plan.md) §1／§2）。
 - 未開始改 code；下一步由 ① sys/ncm＋plugin 契約開始。
+
+---
+
+### 7.402 2026-11-29（FPS 只係觀測：效果層＋渲染層兩個計數器，固件唔存 fps）
+
+- 用家：就算要知 FPS，只會看「效果產出咗幾多」同「效果顯示咗幾多」兩個指標，
+  喺**效果層**同**渲染層**驗證；唯一會有波動只會係呢兩層（其餘已做極端測試）。
+- 設計：全系統只留兩個單調遞增計數器 —— `eff_frames`（效果層產出格數）、
+  `render_frames`（渲染層顯示／送出格數）；FPS 由主機／工具用 Δcounter/Δt 自己算，
+  固件唔存、唔用、唔回 fps 參數。
+- [fps-removal-plan.md](../03_notes/fps-removal-plan.md) §2 已補「觀測」一節。

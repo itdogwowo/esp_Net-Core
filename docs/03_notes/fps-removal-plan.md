@@ -31,7 +31,12 @@
 - **任務 loop**：由緩衝事件驅動（ring space、DMA done、pipe 訊號），唔再用 `vTaskDelay(1000/fps)`。
 - **容器**：`.ncd` 的 header／manifest v1 仍有一個 fps 欄位（wire 格式），**解析但丟棄**，
   標明 legacy；v2 manifest 已經冇。
-- **統計**：`frames`、`frame_us`、`fps_x10` → 改名 `rate_x10`（如果真係要）或者刪。
+- **觀測（唔係系統概念）**：全系統只保留兩個**單調遞增計數器**，用嚟由外面推算 FPS：
+  - **效果層**：`eff_frames`（效果產出咗幾多格；每效果＋總計）
+  - **渲染層**：`render_frames`（顯示／送出咗幾多格）
+  FPS 係「Δcounter / Δt」，由主機／工具自己算（或者用家肉眼對錶），
+  **固件唔會存、唔會用、唔會回一個 fps 參數**。
+  驗證波動只看呢兩層；其餘層已經做過極端測試，唔應該有波動。
 
 ## 3. 執行次序（每步都要 build＋host 測試）
 
