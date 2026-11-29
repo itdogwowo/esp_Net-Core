@@ -90,6 +90,8 @@ typedef struct {
     int      ncmds;
 } nc_mod_decl_t;
 bool nc_mod_decl(const nc_mod_t *ncm, nc_mod_decl_t *out);
+// 按名查已載入模組的宣告（state／stack／core 診斷用）
+bool nc_mod_decl_of(const char *name, nc_mod_decl_t *out);
 bool nc_mod_cmd_at(const nc_mod_t *ncm, int i, uint16_t *cmd);
 
 // ── 掃描階段：只讀檔頭 + manifest，不碰 payload / arena ──

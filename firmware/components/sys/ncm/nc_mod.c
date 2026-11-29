@@ -1250,6 +1250,16 @@ size_t nc_mod_info_json(char *buf, size_t cap)
 }
 
 // ── 生命週期 ──
+bool nc_mod_decl_of(const char *name, nc_mod_decl_t *out)
+{
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used || out == NULL) {
+        return false;
+    }
+    *out = m->decl;
+    return true;
+}
+
 nc_mod_state_t nc_mod_state(const char *name)
 {
     nc_mod_t *m = find_mod(name);

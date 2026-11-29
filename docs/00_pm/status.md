@@ -13049,3 +13049,21 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `0x2A03 MOD_CLOSE`／`0x2A04 MOD_STATE`，放 `test_ncm_action`（tests-only），
   只轉呼叫 `nc_mod_start/stop/close/state`。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.438 2026-11-29（生命週期 NC4 指令實作＋真機驗證）
+
+- `test_ncm_action` 加指令表（`NC_ACTION_TABLE_DEF`，"ncm"）：
+  `0x2A01 MOD_START`（name＋core i8）、`0x2A02 MOD_STOP`（name＋wait_ms）、
+  `0x2A03 MOD_CLOSE`、`0x2A04 MOD_STATE`；回覆 `0x2A81–0x2A84` JSON。
+- `nc_mod` 加 `nc_mod_decl_of(name, &decl)`（按名查 stack／core）。
+- 真機（292 B v2 task 模組）：
+  ```
+  MOD_STATE  → {ok:1, state:1, stack:4096, core:-1}
+  MOD_START  → {ok:1, state:1}
+  MOD_STOP   → {ok:1, state:3}
+  MOD_CLOSE  → {ok:1, state:4, stack:0}
+  ```
+  （`core:-1` 係舊 tasks.json 條目 affinity [0,0] 的**有效**值；模組自述為 -2。）
+- 驗證後已刪除測試模組、板重啟。
