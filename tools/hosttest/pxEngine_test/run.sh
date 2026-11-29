@@ -18,8 +18,10 @@ mkdir -p "$OUT"
 
 FXE=firmware/components/effects/pixel_effects
 SRCS=("$PXF/engine/nc_px_engine_core.c" "$PXF/engine/nc_px_engine_tables.c"
-      "$FXE/nc_effect_zone1.c" "$FXE/nc_effect_breath.c" "$FXE/nc_effect_wave.c"
-      "$FXE/nc_effect_solid.c" "$FXE/nc_effect_ramp.c" "$FXE/nc_effect_table.c")
+      "$FXE/nc_effect_wave.c"
+      "$FXE/nc_effect_solid.c" "$FXE/nc_effect_ramp.c" "$FXE/nc_effect_table.c"
+      "modules/lab/native_effects_lab/nc_effect_breath.c"
+      "modules/lab/native_effects_lab/nc_effect_zone1.c")
 INCS=(-I"$PXF/include" -I"$FXE/include")
 
 "$CC" -std=c17 -D_DEFAULT_SOURCE -Wall -Wextra -Wno-unused-parameter \

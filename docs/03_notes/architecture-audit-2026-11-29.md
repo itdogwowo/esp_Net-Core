@@ -43,7 +43,7 @@
 
 | 位置 | 內容 | 現時 gate | 判斷 |
 |---|---|---|---|
-| `components/effects/pixel_effects/` | `breath`、`zone1`、`wave`、`solid`、`ramp`（5 支 C 效果） | **永遠編入** | `ports/*/data` **冇任何** 引用這 5 個名（用 `"name"` 掃過）；資料面的效果全部係 `effects.json` 的 JSON 效果 → 呢 5 支係引擎示範／遺留。**建議搬去 `modules/effects/*_effects/`（`.nce`）或刪**；`breath` 係用戶點名的例子。 |
+| `components/effects/pixel_effects/` | ~~`breath`、`zone1`~~（**2026-11-29 已移出** → `modules/lab/native_effects_lab/`）；`wave`、`solid`、`ramp` 仍在 | 永遠編入 | `ports/*/data` **冇任何** 引用這 5 個名（用 `"name"` 掃過）；資料面的效果全部係 `effects.json` 的 JSON 效果 → 引擎示範／遺留。**breath／zone1 已移出主線**（`modules/lab/native_effects_lab/`，唔會 build，只作參考）；`wave`／`solid`／`ramp` 待逐支確認。真正的外掛版用 `.nce`（ABI v2），等 px 由 in region 寫的接線完成再放 `modules/effects/`。 |
 | `components/action/test_action`（0xF0xx） | 量測指令 | `test_` 前綴 → 只喺 `NC_ENABLE_TESTS` 編 | 已 gate；長遠可搬 `modules/lab`（但要保留 native 量測能力，屬 approved 例外）。 |
 | `components/action/test_ncm_action` | ncm 宿主／boot | 同上 | 同上。 |
 | `components/bench/effect_bench` | 效果量測 | 只喺 `NC_PROJECT=EffectPerf` 編 | 已 gate，可留。 |

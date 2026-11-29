@@ -150,6 +150,14 @@ int main(void)
 {
     nc_px_test_cfg_t c;
 
+    // 2026-11-29：breath／zone1 已移出主線（modules/lab/native_effects_lab/），
+    // 但引擎測試仍然要覆蓋佢哋 → 測試自己按舊次序登記（zone1、breath、wave…）。
+    {
+        extern const nc_px_engine_desc_t nc_effect_zone1;
+        extern const nc_px_engine_desc_t nc_effect_breath;
+        nc_px_engine_register(&nc_effect_zone1);
+        nc_px_engine_register(&nc_effect_breath);
+    }
     nc_px_test_register();            // 實作 → 引擎 registry（引擎唔知道有邊幾個效果）
 
     base(&c);

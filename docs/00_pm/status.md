@@ -12431,3 +12431,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   → 建議搬去 `modules/effects/`（`.nce`）或刪；`breath` 係用戶點名的例子。
   `test_*`／bench 已由 `NC_ENABLE_TESTS`／`NC_PROJECT` gate。
 - 下一步（按報告 §5）：B1（task runner）→ A1（ncm 依賴）→ pixel_effects 搬 modules。
+
+---
+
+### 7.394 2026-11-29（架構檢查第一步：breath／zone1 移出主線 firmware）
+
+- `firmware/components/effects/pixel_effects/` 的 `nc_effect_breath.c`、`nc_effect_zone1.c`
+  係示範效果（`ports/*/data` 零引用）→ `git mv` 去
+  **`modules/lab/native_effects_lab/`**（只作參考，唔會 build）；
+  內建表／CMake／header 同步移除。剩 `wave`／`solid`／`ramp`（待確認）。
+- `pxEngine_test`：breath／zone1 唔再由生產表登記，但引擎測試仍要覆蓋 →
+  測試自己按舊次序登記（extern + `nc_px_engine_register`），golden 一致。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**（pxEngine golden OK）。
+- 未做（按審計 §5）：task runner（B1）、`sys/ncm`→`sw/plugin` 依賴（A1，等用家選）、
+  `wave`／`solid`／`ramp` 逐一確認。

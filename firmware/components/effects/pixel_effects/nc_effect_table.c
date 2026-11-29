@@ -12,8 +12,6 @@ void nc_pixel_effects_register(void)
         return;                         // 冪等：任務重啟／多次呼叫都安全
     }
     s_done = true;
-    nc_px_engine_register(&nc_effect_zone1);
-    nc_px_engine_register(&nc_effect_breath);
     nc_px_engine_register(&nc_effect_wave);
     nc_px_engine_register(&nc_effect_solid);
     nc_px_engine_register(&nc_effect_ramp);
