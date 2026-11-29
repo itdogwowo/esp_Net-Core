@@ -174,6 +174,10 @@ def main() -> int:
         cur = dict(found).get(p)
         if not args.force_ota and cur is not None and ver and cur["fw"] == ver:
             print(f"  2) fw 已經係 {ver} → 跳過 OTA（--force-ota 可強制）")
+            # 配置啱啱上咗 FAT，但未 reboot 就未生效；呢個分支一定要 reboot，
+            # 否則之後「按 cID 驗證」會失敗（用廣播：新 cID 未生效前舊 cID 會過濾單播）。
+            run([sys.executable, str(TOOLS / "nc4.py"), "--port", p, "reboot"])
+            time.sleep(4)
             continue
         print("  2) OTA")
         if run([sys.executable, str(TOOLS / "ota.py"), "--port", p, str(img)]) != 0:

@@ -47,6 +47,32 @@ CMD_MODE_GET = 0x3103
 RSP_MODE_GET = 0x3104      # mode_type u8, mode_id u8, elapsed_ms u32, total_ms u32, running u8
 
 
+# 同一個 port 可能有多個 ADDR（經 1-wire 橋）。macOS 唔准同一個 tty 開兩次，
+# 所以每個 port 只開一條 Serial＋一個 Reader，所有 Dev 共用（查詢是順序的）。
+_PORTS: dict[str, tuple] = {}
+
+
+def _port_open(port: str):
+    ent = _PORTS.get(port)
+    if ent is not None:
+        return ent
+    import serial
+    s = serial.Serial(port, 115200, timeout=0.05)
+    time.sleep(0.35)
+    ent = (s, Reader(s))
+    _PORTS[port] = ent
+    return ent
+
+
+def _ports_close_all() -> None:
+    for s, _ in list(_PORTS.values()):
+        try:
+            s.close()
+        except Exception:                                   # noqa: BLE001
+            pass
+    _PORTS.clear()
+
+
 class Dev:
     """一塊板 = (port, addr)。同一個 port 可以有多個 addr（經橋）。"""
 
@@ -68,10 +94,7 @@ class Dev:
         if self.ser is not None:
             return True
         try:
-            import serial
-            self.ser = serial.Serial(self.port, 115200, timeout=0.05)
-            time.sleep(0.35)
-            self.rd = Reader(self.ser)
+            self.ser, self.rd = _port_open(self.port)
             return True
         except Exception as e:                              # noqa: BLE001
             print(f"{self.label}: 開 port 失敗 {e}", flush=True)
@@ -79,11 +102,7 @@ class Dev:
             return False
 
     def close(self) -> None:
-        try:
-            if self.ser is not None:
-                self.ser.close()
-        except Exception:                                   # noqa: BLE001
-            pass
+        # port 由 _PORTS 共用；真正 close 喺程式結束時做（_ports_close_all）。
         self.ser = None
 
     def query(self, reset: bool = False, timeout: float = 3.0):
@@ -344,8 +363,7 @@ def main() -> int:
     elapsed = time.time() - t0
     if rows:
         summary(rows, alive, elapsed, target_us)
-    for d in alive:
-        d.close()
+    _ports_close_all()
     return 0
 
 
