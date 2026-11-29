@@ -51,6 +51,30 @@ const char *nc_drv_sd_drive(void);     // 未掛 VFS 時回 "-"
 unsigned nc_drv_sd_bus_width(void);
 // 卡片 sector 總數（CSD capacity）；未 attach 時回 0
 uint32_t nc_drv_sd_sector_count(void);
+
+// 卡身份／能力（診斷「卡體質」用；未 attach 回 false）
+typedef struct {
+    int  mfg_id;          // manufacturer id
+    int  oem_id;          // OEM/product id
+    char name[9];         // product name（CID 8 chars + NUL）
+    int  revision;
+    int  serial;
+    int  date;            // 製造日期（CID 編碼，見 lab 0xF05E 解碼）
+    int  tr_speed;        // CSD 最大 transfer speed 欄位
+    int  cmd_class;       // CSD card command class
+    int  csd_ver;
+    int  max_freq_khz;    // 卡支援最高頻率
+    int  real_freq_khz;   // 實際工作頻率
+    bool is_uhs1;
+    int  log_bus_width;   // log2(支援 bus width)
+    uint32_t ssr_alloc_unit_kb;
+    uint32_t ssr_erase_size_au;
+    uint32_t ssr_erase_timeout;
+    uint32_t ssr_erase_offset;
+    bool ssr_discard;
+    bool ssr_fule;
+} nc_drv_sd_id_t;
+bool nc_drv_sd_id(nc_drv_sd_id_t *out);
 int nc_drv_sd_freq_khz(void);
 
 // ── raw sector 存取（繞過 FATFS；量測分辨「卡慢」定「FATFS 慢」）──

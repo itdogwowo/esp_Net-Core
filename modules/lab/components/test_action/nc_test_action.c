@@ -2514,6 +2514,96 @@ static bool gpio_pin_ok(int pin)
 // 用嚟同外掛 wasm 模組做「同 workload」對照（見 docs/03_notes/module-adoption.md）。
 // payload: iters(u32)；回 0xF004 {"iters":N,"us":X,"sum":Y}
 #define NC4_CMD_CPU_BURN 0xF050
+// ── 0xF05E SD_ID：卡身份＋能力（CID／CSD／SSR；診斷「卡體質」）──
+#define NC4_CMD_SD_ID 0xF05E
+static void __attribute__((unused)) on_sd_id(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    nc_drv_sd_id_t id;
+    if (!nc_drv_sd_id(&id)) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    // CID 產品名 8 chars（可能含空格）；只保留 printable ASCII 落 JSON。
+    char name[9];
+    for (int i = 0; i < 8; i++) {
+        const char c = id.name[i];
+        name[i] = (c >= 0x20 && c <= 0x7E && c != '"' && c != '\\') ? c : '?';
+    }
+    name[8] = 0;
+    const int month = id.date & 0x0F;            // SD_CID_MDT: [11:8] month
+    const int year = 2000 + (id.date >> 4);      //             [19:12] year-2000
+    char js[448];
+    snprintf(js, sizeof(js),
+             "{\"mfg\":%d,\"oem\":%d,\"name\":\"%s\",\"rev\":%d,\"serial\":%d,"
+             "\"mfg_date\":\"%04d-%02d\",\"tr_speed\":%d,\"cmd_class\":%d,"
+             "\"csd_ver\":%d,\"max_freq_khz\":%d,\"real_freq_khz\":%d,"
+             "\"uhs1\":%d,\"bus_log2\":%d,"
+             "\"ssr\":{\"au_kb\":%u,\"erase_au\":%u,\"erase_to_s\":%u,"
+             "\"erase_off_s\":%u,\"discard\":%d,\"fule\":%d}}",
+             id.mfg_id, id.oem_id, name, id.revision, id.serial,
+             year, month, id.tr_speed, id.cmd_class, id.csd_ver,
+             id.max_freq_khz, id.real_freq_khz, id.is_uhs1 ? 1 : 0,
+             id.log_bus_width, (unsigned)id.ssr_alloc_unit_kb,
+             (unsigned)id.ssr_erase_size_au, (unsigned)id.ssr_erase_timeout,
+             (unsigned)id.ssr_erase_offset, id.ssr_discard ? 1 : 0,
+             id.ssr_fule ? 1 : 0);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// ── 0xF05F CPU_LOAD：背景 spinner 搶 CPU（量「資源被搶」對 SD 速度嘅影響）──
+// payload（全部可省）：[core:u8 0/1][secs:u8][duty_pct:u8 1-100]
+// 用嚟回答「SD 慢係唔係有其他 task 搶資源」：故意喺指定 core 加負載再量 SD。
+// 唔會霸死 IDLE（每 ~1 ms 讓一次），避免 TWDT panic；到時自動刪 task。
+#define NC4_CMD_CPU_LOAD 0xF05F
+static volatile bool     s_load_run;
+static volatile int      s_load_core = 1;
+static volatile int64_t  s_load_end_us;
+
+static void cpu_load_task(void *arg)
+{
+    const uint32_t duty = (uint32_t)(uintptr_t)arg;   // 1..100
+    const int64_t busy_us = (int64_t)duty * 10;       // duty% of 1 ms
+    volatile uint32_t v = 1;
+    while (s_load_run) {
+        if (esp_timer_get_time() >= s_load_end_us) {
+            break;
+        }
+        const int64_t t0 = esp_timer_get_time();
+        while (s_load_run && (esp_timer_get_time() - t0) < busy_us) {
+            v = v * 1664525u + 1013904223u;
+            __asm__ volatile("" : "+r"(v));
+        }
+        vTaskDelay(1);           // 每 1 ms 讓一次，唔好霸死 IDLE（撞 TWDT）
+    }
+    s_load_run = false;
+    vTaskDelete(NULL);
+}
+
+static void __attribute__((unused)) on_cpu_load(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    const int core = (f->len >= 1) ? (f->data[0] ? 1 : 0) : 1;
+    const uint32_t secs = (f->len >= 2 && f->data[1] > 0) ? f->data[1] : 5u;
+    const uint32_t duty = (f->len >= 3 && f->data[2] >= 1 && f->data[2] <= 100)
+                              ? f->data[2] : 80u;
+    s_load_run = false;
+    vTaskDelay(pdMS_TO_TICKS(3));    // 等上一個 spinner 收工
+    s_load_run = true;
+    s_load_core = core;
+    s_load_end_us = esp_timer_get_time() + (int64_t)secs * 1000000;
+    BaseType_t ok = xTaskCreatePinnedToCore(cpu_load_task, "cpuload", 4096,
+                                            (void *)(uintptr_t)duty, 9, NULL, core);
+    if (ok != pdPASS) {
+        s_load_run = false;
+        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"task\"}");
+        return;
+    }
+    char js[96];
+    snprintf(js, sizeof(js), "{\"started\":1,\"core\":%d,\"secs\":%u,\"duty\":%u}",
+             core, (unsigned)secs, (unsigned)duty);
+    reply_json(ctx, NC4_CMD_HUB_RSP, js);
+}
+
 static void __attribute__((unused)) on_cpu_burn(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     uint32_t iters = 50000;
@@ -5457,6 +5547,9 @@ static void on_sd_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     s_sd_fresh = (f->len >= 1 && f->data[0] == 1);
     const bool want_psram = (f->len >= 2 && f->data[1] == 1);
+    // payload[2] = bench task pin 去邊個 core（預設 0，同 production／基準一致）；
+    // =1 用來做「唔受 core0 任務（decode0／hw_gpio）影響」對照。
+    const int bench_core = (f->len >= 3 && f->data[2] == 1) ? 1 : 0;
     const esp_err_t berr = sd_bench_buf_get(want_psram);
     if (berr != ESP_OK) {
         s_sd_state = 3;
@@ -5464,7 +5557,8 @@ static void on_sd_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
         return;
     }
     s_sd_state = 1;
-    if (xTaskCreatePinnedToCore(sd_bench_task, "sdbench", 8192, NULL, 2, NULL, 0) != pdPASS) {
+    if (xTaskCreatePinnedToCore(sd_bench_task, "sdbench", 8192, NULL, 2, NULL,
+                                bench_core) != pdPASS) {
         s_sd_state = 3;
         reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"task\"}");
         return;
@@ -6007,6 +6101,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_SD_RD_SWEEP,  on_sd_read_sweep,   "test" },
     { NC4_CMD_SD_WR_SWEEP,  on_sd_write_sweep,  "test" },
     { NC4_CMD_SD_STAGE,     on_sd_stage,        "test" },
+    { NC4_CMD_SD_ID,        on_sd_id,           "test" },
 #endif  // SD bench
 #endif  // CONFIG_SOC_SDMMC_HOST_SUPPORTED
 #if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
@@ -6079,6 +6174,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_GPIO_SET, on_gpio_set, "test" },
     { NC4_CMD_GPIO_GET, on_gpio_get, "test" },
     { NC4_CMD_CPU_BURN, on_cpu_burn, "test" },
+    { NC4_CMD_CPU_LOAD, on_cpu_load, "test" },
     { NC4_CMD_HW_GPIO, on_hw_gpio, "test" },
     { NC4_CMD_HW_SNAP, on_hw_snap, "test" },
     { NC4_CMD_HW_INFO, on_hw_info, "test" },

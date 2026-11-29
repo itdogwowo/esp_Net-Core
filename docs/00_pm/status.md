@@ -13561,3 +13561,61 @@ raw 寫 −13%；但 raw 讀持平（15,977 vs 15,981 KB/s），handler 同 prod
 **教訓（寫落嚟避免下次又撞）**：SD 吞吐量測必須記錄 **cluster 大小、data-area 對齊、
 fresh format（TRIM/erase）狀態**；否則同一塊板可以差 25%。舊 `0xF015` 用 MBR 空隙
 量 raw 寫，喺有 partition 嘅卡上會量到「未 TRIM」區域，數字唔可比。
+
+---
+
+### 7.462 2026-11-30（SD 慢係「資源被搶」定「卡體質」？實驗：卡寫入體質，正常冇資源搶奪）
+
+**問題**：使用者問「係唔係有嘢一直搶資源令 SD 變慢，定係 SD 卡體質」。
+
+**結論**：正常運作下**冇資源搶奪**；限制喺**卡嘅寫入體質（尤其細 chunk）**。
+
+**A. 正常任務集冇搶 CPU／bus／log**
+- 只有 9 個 task：decode0（prio 8）、hw_gpio（6）、nc_log（2）、main（1）、
+  esp_timer（22）、ipc0/1（24）、IDLE0/1（0）。冇 loader／spinner／pipeline 任務
+  （WiFi 關、LED/SPI/TFT 未起）。
+- `status log`：`prepare`＋`bench` 全程 produced **23 → 23（0 條新 log）**、dropped 0、
+  used 0 → 冇 log flood、冇 USB TX 阻塞。
+- 冇其他 DMA 使用者（SDMMC 自己一套 DMA；PSRAM 唔喺 SD 路徑）；bench 全程 task 數 9。
+
+**B. core0 嘅任務冇偷走吞吐（bench task pin core A/B）**
+每發之前 fresh prepare：
+
+| bench pin | create（2 發） | wr（2 發） | rd（2 發） |
+|---|---:|---:|---:|
+| core0（同 production） | 9,283／9,544 | 9,422／9,784 | 15,778／15,676 |
+| core1（冇 decode0／hw_gpio） | 9,380／9,749 | 8,803／9,238 | 15,847／15,694 |
+
+→ 搬去 core1 **冇變快**（wr 仲稍低，屬卡狀態 noise）→ core0 嘅 decode0（每 10 ms
+poll）同 hw_gpio loop **冇偷走** SD 吞吐。
+
+**C. 真係搶 CPU 會慢（敏感度對照）**
+新 `0xF05F CPU_LOAD`（背景 spinner prio 9、duty 80%、pin core0）：
+wr 9,422 → **6,847**（−27%）、rd 15,778 → **10,191**（−35%）。
+→ 若現實有嘢搶 CPU 會量到；現實冇。**注意**：spinner prio 9 會餓死 decode0，
+`load` 指令本身回覆會 timeout（實測）——係測試 artifact。
+
+**D. 卡體質（同一張卡、raw 繞過 FATFS，已 erase 區）**
+- 讀：raw 讀 15.98 MB/s（40 MHz×4-bit 理論 20 MB/s 嘅 80%）、FAT 讀 15.6–15.9 →
+  **bus／卡讀路徑正常**。
+- 寫（每次 4 MB）：
+
+  | chunk | raw 寫 |
+  |---|---:|
+  | 4 KB | 2,131 KB/s |
+  | 16 KB | 5,359 KB/s |
+  | 64 KB | 10,209 KB/s（基準 10,282，−0.7%） |
+
+  → 64 KB 追平基準；細 chunk 係卡自己慢（4 KB 上限低過基準卡 FAT 4 KB 2,317）。
+- 連跑：rd 穩定 15.6–15.9，wr 9.4–10.5 波動＋越寫越慢（卡 write cache／GC），
+  讀唔受影響 → 係卡寫入路徑。
+- **卡身份**（新 `0xF05E SD_ID`，CID/CSD/SSR）：mfg **3（SanDisk）**、OEM `0x5344`("SD")、
+  name **"SD32G"**、製造 **2025-04**、CSD `tr_speed` 50 MHz（S3 SDMMC host 上限 40 MHz，
+  50 MHz 配置實測 `ESP_ERR_NOT_SUPPORTED`）、非 UHS-I、AU 4 MB、
+  支援 discard＋FULE（所以 format TRIM 快）→ 主流 class 10 卡，細寫慢係控制器／
+  FLASH page 行為。
+
+**所以**：唔使再搵「邊個搶資源」；main metrics 已同基準平手／更好，唯一 4 KB chunk
+寫入係卡體質。要再快只有換卡（或者接受）。今次新增診斷工具：`0xF05E SD_ID`、
+`0xF05F CPU_LOAD`、`0xF012` payload[2]＝bench task core；host 側
+`tools/sd_bench.py id／load／bench --core`。

@@ -138,6 +138,22 @@ boot[B01] 7.89 | B02 148.00 | B03 0.58 | B04 1.73 | B05 0.88 | B06 15.19
   **32 KB／64 KB 配唔到第二塊內部 DMA**（`{"err":"mem"}`）——64 KB SD bench 緩衝已在
   B07 預約，tests 映像開機後最大連續 internal 只剩 31,744 B。
 
+**卡身份與「資源 vs 卡體質」**（2026-11-30 追查）
+
+- `0xF05E SD_ID`（CID/CSD/SSR）：mfg **3＝SanDisk**、OEM `0x5344`("SD")、name **"SD32G"**、
+  製造 **2025-04**、CSD `tr_speed` 50 MHz（S3 SDMMC host 上限 40 MHz；50 MHz 配置實測
+  `ESP_ERR_NOT_SUPPORTED`）、非 UHS-I、AU 4 MB、支援 discard＋FULE → 主流 class 10 卡。
+- **冇發現資源搶奪**：正常只得 9 個 task（decode0 prio 8／hw_gpio 6／nc_log 2／main／
+  esp_timer／ipc0-1／IDLE0-1），`status log` 喺 prepare＋bench 全程 produced 23 → 23
+  （0 條新 log、dropped 0），冇其他 DMA 使用者。bench task 由 core0 搬去 core1 **冇變快**
+  （wr 8.8–9.2 vs 9.4–9.8 MB/s，反而稍低＝卡狀態 noise）→ core0 任務冇偷吞吐。
+- **對照：真係搶 CPU 會慢**——`0xF05F CPU_LOAD`（spinner prio 9、duty 80%、core0）之下
+  wr 9,422→6,847、rd 15,778→10,191 KB/s；現實冇呢個情況。
+- **限制喺卡寫入體質**：raw 讀 15.98 MB/s（40 MHz 4-bit 理論 20 MB/s 的 80%，正常）；
+  raw 寫（已 erase 區）4 KB→2,131、16 KB→5,359、64 KB→10,209 KB/s——64 KB 追平基準，
+  細 chunk 係卡自己慢（4 KB 上限低過基準卡 FAT 4 KB 2,317）。連跑時 rd 穩定、wr 隨卡
+  狀態波動（write cache／GC）→ 卡側，非系統。
+
 **調查與修正（2026-11-29，−25% → −3～6%）**
 
 原先量到 FAT 覆寫 −25%，追到三個「卡＋檔案系統」原因（**SD driver／production

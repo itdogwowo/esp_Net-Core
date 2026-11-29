@@ -32,7 +32,9 @@ CMD_SD_BENCH = 0xF012
 CMD_SD_RESULT = 0xF013
 CMD_SD_READ = 0xF014
 CMD_SD_RAW_WB = 0xF015
-CMD_SD_FORMAT = 0xF016
+CMD_SD_FORMAT    = 0xF016
+CMD_SD_ID         = 0xF05E
+CMD_CPU_LOAD      = 0xF05F
 CMD_SD_RD_SWEEP = 0xF017
 CMD_SD_WR_SWEEP = 0xF018
 CMD_SD_STAGE = 0xF019
@@ -71,8 +73,9 @@ def _rsp_json(resp) -> dict:
         return {"err": "bad_json", "raw": text[:120]}
 
 
-def _sd_bench(s, rd: Reader, fresh: bool, psram: bool, verbose: bool) -> dict:
-    payload = bytes([1 if fresh else 0, 1 if psram else 0])
+def _sd_bench(s, rd: Reader, fresh: bool, psram: bool, verbose: bool,
+              core: int = 0) -> dict:
+    payload = bytes([1 if fresh else 0, 1 if psram else 0, 1 if core else 0])
     r = _request(s, rd, CMD_SD_BENCH, payload)
     j = _rsp_json(r)
     if "started" not in j:
@@ -151,9 +154,21 @@ def cmd_bench(args) -> int:
     """單次 0xF012（唔跑 sweeps／stage），用嚟做「乾淨卡第一發」量測。"""
     with _open(args.port, args.baud) as s:
         rd = Reader(s)
-        r = _sd_bench(s, rd, fresh=args.fresh, psram=args.psram, verbose=args.verbose)
+        r = _sd_bench(s, rd, fresh=args.fresh, psram=args.psram,
+                      verbose=args.verbose, core=args.core)
     print(json.dumps(r, indent=2, ensure_ascii=False))
     return 0 if r.get("state") == 2 else 1
+
+
+def cmd_load(args) -> int:
+    """0xF05F：喺指定 core 開背景 CPU spinner（搶資源測試；到期自動收）。"""
+    payload = bytes([1 if args.core else 0, max(1, min(60, args.secs)),
+                     max(1, min(100, args.duty))])
+    with _open(args.port, args.baud) as s:
+        rd = Reader(s)
+        r = _rsp_json(_request(s, rd, CMD_CPU_LOAD, payload, timeout=10.0))
+    print(json.dumps(r, indent=2, ensure_ascii=False))
+    return 0 if r.get("started") else 1
 
 
 def cmd_sweep(args) -> int:
@@ -208,6 +223,15 @@ def cmd_prepare(args) -> int:
             time.sleep(5.0)
             return 0
     return 1
+
+
+def cmd_id(args) -> int:
+    """0xF05E：SD 卡身份／能力（CID/CSD/SSR；診斷卡體質）。"""
+    with _open(args.port, args.baud) as s:
+        rd = Reader(s)
+        r = _rsp_json(_request(s, rd, CMD_SD_ID, timeout=15.0))
+    print(json.dumps(r, indent=2, ensure_ascii=False))
+    return 0 if "mfg" in r else 1
 
 
 def cmd_fs(args) -> int:
@@ -368,7 +392,15 @@ def main() -> int:
     p.add_argument("--fresh", action="store_true", help="先刪檔再建立（fresh=1）")
     p.add_argument("--psram", action="store_true", help="緩衝放 PSRAM（對照）")
     p.add_argument("--verbose", action="store_true")
+    p.add_argument("--core", type=int, choices=(0, 1), default=0,
+                   help="bench task pin 去邊個 core（預設 0，同 production 一致）")
     p.set_defaults(fn=cmd_bench)
+
+    p = sub.add_parser("load", help="0xF05F 背景 CPU spinner（搶資源對照）")
+    p.add_argument("--core", type=int, choices=(0, 1), default=1)
+    p.add_argument("--secs", type=int, default=6)
+    p.add_argument("--duty", type=int, default=80, help="1-100%% 忙碌比例")
+    p.set_defaults(fn=cmd_load)
 
     p = sub.add_parser("sweep", help="單獨跑 0xF017 讀／0xF018 寫 chunk sweep")
     p.add_argument("--write", action="store_true", help="跑 0xF018（寫）；預設 0xF017（讀）")
@@ -384,6 +416,9 @@ def main() -> int:
     p.add_argument("--yes", action="store_true")
     p.add_argument("--timeout", type=float, default=300.0)
     p.set_defaults(fn=cmd_prepare)
+
+    p = sub.add_parser("id", help="0xF05E SD 卡身份／能力（CID/CSD/SSR；安全）")
+    p.set_defaults(fn=cmd_id)
 
     p = sub.add_parser("fs", help="看 SD 卡 FAT 資訊（容量／free／cluster；安全）")
     p.set_defaults(fn=cmd_fs)
