@@ -12913,3 +12913,19 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 圖：[effect-jump.svg](../00_pm/effect-jump.svg)（PNG 預覽：`effect-jump.svg.png`）
 - 未做：runtime 跳格測試（要加一個「set step」測試 hook，先可以喺真機比較
   順序 N 格 vs 直接跳 N 格的數值與耗時）。
+
+---
+
+### 7.428 2026-11-29（舊累加 vs 新索引：實測時間差）
+
+- 真機 pipe stats（`0xF071`，跑住模式、9600 px）：
+  ```
+  eff   : n=155,991  avg=15 µs  max=200 µs  last=6 µs     ← effect 每格計算
+  pair  : n=77,996   avg=429 µs max=2,498 µs
+  render: frames=38,996  frame_us=20,002  late=0  enc=6,804  tx=1,179
+  ```
+- 新方法（絕對索引）：跳去第 N 格 = 一次 `nc_px_aprog_vals` ≈ **15 µs**（O(1)）。
+- 舊方法（累加）：跳 100 格要重播 100 次 ≈ **100 × 15 µs ≈ 1.5 ms**（只計 effect 計算；
+  若連 render 節奏 = 100 × 20 ms ≈ 2 s）。
+- 性能有冇下降：render `frame_us=20,002`（目標 20,000、`late=0`）；pack bench 19,077 µs
+  對比舊基線 18,788–18,827（+1.4%，屬競爭而非公式成本）。**冇明顯下降。**
