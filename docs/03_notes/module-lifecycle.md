@@ -22,6 +22,9 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 ## 2. 模組自我描述（除了 buffers，仲要講 stack）
 
 - **buffers**：v2 region 表（`nc_declare` → host bind），已有。
+  - **OUT region 係單一緩衝**：consumer（host）只可以喺「guest 下一次 tick 之前」讀完；
+    host 側（`nc_px_nce_publish`）已有 double-buffer＋flip，所以值流安全。
+    如果將來 consumer 要直接讀 region，必須加 copy API 或 double-buffer 契約。
 - **stack**：模組應該可以自己講要幾多（guest 遞歸深度／wasm 呼叫棧）。
   做法：v2 manifest 加 `stack` 欄位（u32，0 = 用預設 6 KB），launcher 照它開 task。
 - **核心偏好（可選）**：v2 manifest 的 `core` 只有三個合法值：

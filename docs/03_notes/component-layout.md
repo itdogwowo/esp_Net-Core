@@ -38,6 +38,9 @@
 3. `action` 不准被 `sys` / `sw` include（反向觸發走 `disp` service）。
 4. `ui` 與 `tasks` 不准 include `action`（同上，走 service）。
 5. 同層唔互相 include；要共用就落 `sw/`。
+   例外：**sys 內部**（`nc4`、`task`、`task_manager`、`config`、`store`…）互相依賴係平台層
+   設計（解碼器要 buffer／task／config），唔當違反；審計時只在 sys → 上層（sw／action）
+   才算問題。
 
 ---
 

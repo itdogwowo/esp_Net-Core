@@ -494,6 +494,7 @@ const ModeSim = (function () {
       "  apply=" + a.avg_us + "/" + a.max_us + "us  white=" + w.avg_us + "/" + w.max_us +
       "us  commit=" + c.avg_us + "/" + c.max_us + "us  lat=" + l.avg_us + "/" + l.max_us + "us\n" +
       "render  frames=" + r.frames + "  rendered=" + (r.render_frames != null ? r.render_frames : r.frames) +
+      "  eff=" + (d.eff_frames != null ? d.eff_frames : "?") +
       "  frame=" + r.frame_us + "us  enc=" + r.enc_us + "us  tx=" + r.tx_us + "us\n" +
       "full=" + d.full;
   }

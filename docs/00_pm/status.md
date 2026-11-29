@@ -13084,3 +13084,12 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 未來若真要 runtime 起停，應經**狀態管理（STATE_SET）加 key**，而非新指令。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
 - 註：板上的 image 仍然係加指令版；下一次 OTA 會同步成撤回版。
+
+---
+
+### 7.440 2026-11-29（板同步撤回版；WebMaster 顯示 eff_frames；B2／A5 文件）
+
+- OTA 撤回版成功（122.7 s、END 驗證）→ 板重啟後 `ncm modules: None`（0x2Axx 已由板上消失）。
+- WebMaster `96-mode.js`：render 行加 `eff=…`（`eff_frames`）。
+- B2：`module-lifecycle.md` §2 寫明 OUT region 單一緩衝的讀取窗口（host 已有 double-buffer）。
+- A5：`component-layout.md` 規則 5 加註「sys 內部互相依賴係平台層例外」。
