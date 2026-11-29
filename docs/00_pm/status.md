@@ -12941,3 +12941,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   effect 每格 15 µs（實測）佔 **<2%**，render `frame_us=20,002`（late=0）冇影響。
 - 浮點：frame path（engine core／layout aprog／effect task）**0 個 float/double**；
   相位 uint32、值 uint16、公式全整數；只有 JSON 載入時解析數字（唔喺每幀路徑）。
+
+---
+
+### 7.430 2026-11-29（生命週期／自我描述定案；v1 manifest 直接退役；boot guard 放緩）
+
+- 用家定案：[module-lifecycle.md](../03_notes/module-lifecycle.md)
+  - 狀態：啟動 → 運行 → 停止 → 關閉；外部只叫停／關／換核，**唔干涉內部執行**。
+  - 模組自我描述：buffers（region）＋ **stack**（v2 manifest 加欄位）＋可選 core 偏好；
+    **冇 period／fps**。
+  - 啟動器：邊度註冊邊度啟動（照 nc4 link），核心由啟動器設定，唔係插件自己。
+  - **v1 manifest 直接退役**（冇真實案例）：只收 v2；v1／冇 manifest → 明示拒絕。
+  - boot-loop guard 放緩：參考 mp_Net-Core/slave 的 `boot_strict`／`soft_reboot`／
+    lazy-arm watchdog，未來跟進。
+- 未開始改 code；下一步 ① v1 退役（parser／loader／工具／測試遷移）。
