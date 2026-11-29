@@ -331,13 +331,10 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
         return ESP_ERR_INVALID_ARG;
     }
 
-    // v1 manifest 已棄用（2026-11-29 定案）：只提醒一次，唔影響載入。
-    if (m.ver == NC_NCD_VERSION) {
-        static bool s_v1_warned;
-        if (!s_v1_warned) {
-            s_v1_warned = true;
-            ESP_LOGW(TAG, "v1 manifest 已棄用（建議 rebuild 成 v2；退役日待定）");
-        }
+    // v1 manifest 已退役（2026-11-29 用家定案）：直接拒絕，唔再載入。
+    if (m.ver != NC_NCD_VERSION_V2) {
+        ESP_LOGE(TAG, "%s：v1 manifest 已退役 → 要 rebuild 成 v2（kind/mem）", path);
+        return ESP_ERR_NOT_SUPPORTED;
     }
 
     // 一份真相：manifest 與檔頭講同一件事時必須一致，不一致 = 工具鏈壞了。

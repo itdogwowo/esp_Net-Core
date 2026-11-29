@@ -12955,3 +12955,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - boot-loop guard 放緩：參考 mp_Net-Core/slave 的 `boot_strict`／`soft_reboot`／
     lazy-arm watchdog，未來跟進。
 - 未開始改 code；下一步 ① v1 退役（parser／loader／工具／測試遷移）。
+
+---
+
+### 7.431 2026-11-29（v1 manifest 退役：loader 直接拒絕；tools 預設 v2）
+
+- `nc_mod.c`：manifest 版本唔係 2 → `ESP_ERR_NOT_SUPPORTED`，log「v1 manifest 已退役，
+  要 rebuild 成 v2」。（parser 仍可解 v1，方便工具／診斷。）
+- `ncm.py` 預設 `--abi 2`；`ncm_build` 預設 `"abi": 2`。
+- `ncm_test` 遷移到 v2（header manifest 24 B、ver=2、abi=2、meta off 72／size 540）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 下一步（module-lifecycle §6）：v2 manifest 加 `stack`＋可選 `core`（寫入 tasks.json，
+  預設 -1 關閉，用家設定為準）；移除模組 loop 固定 10 ms；生命週期 API。

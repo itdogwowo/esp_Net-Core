@@ -397,7 +397,7 @@ def main(argv=None) -> int:
                    help="可重複；例如 --cmd 0x3101")
     p.add_argument("--meta", help="meta.json（name / desc / usage / requires / provides）")
     p.add_argument("--aot", action="store_true")
-    p.add_argument("--abi", type=int, default=1, choices=(1, 2),
+    p.add_argument("--abi", type=int, default=2, choices=(1, 2),
                    help="manifest／payload 契約版本：1 = 舊、2 = 統一（region 介面）")
     p.add_argument("--target", default="wasm", choices=sorted(TARGETS))
     p.set_defaults(func=cmd_pack)

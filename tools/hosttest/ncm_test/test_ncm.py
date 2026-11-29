@@ -47,7 +47,7 @@ def main() -> int:
     # ── 1. pack .nce ──
     nce = os.path.join(tmp, "fire.nce")
     rc = quiet(["pack", "--payload", p, "--out", nce, "--kind", "effect",
-                "--px", "64", "--cmd", "0x3101"])
+                "--px", "64"])
     check(rc == 0, "pack .nce 回 0")
     blob = open(nce, "rb").read()
     check(len(blob) >= 48 + 40, "檔案至少 88 B")
@@ -63,17 +63,15 @@ def main() -> int:
     check(target == 0, "target = wasm")
     check(px == 64, "px = 64")
     check(fps == 0, "fps(legacy) = 0")
-    check(moff == 48 and msize == 40, "manifest @48 / 40 B")
+    check(moff == 48 and msize == 24, "manifest @48 / 24 B（v2）")
 
-    (mmagic, ver, kind, core, layer, prio, mfps, mpx, mflags,
-     stack, budget, mmem, cmds_off, ncmds, r1, r2) = struct.unpack_from(
-        "<IHBbBBHHHIIIIHHI", blob, moff)
+    (mmagic, ver, kind, mabi, mflags, rsv, mmem, moff2, msize2, rsv2) = struct.unpack_from(
+        "<IHBBHHIIHH", blob, moff)
     check(mmagic == 0x3144434E, "manifest magic = NCD1")
-    check(ver == 1, "manifest version = 1")
+    check(ver == 2, "manifest version = 2（v2）")
     check(kind == 2, "kind = effect(2)")
-    check(ncmds == 1, "ncmds = 1")
-    check(cmds_off == 88, "cmds_off = 88")
-    check(struct.unpack_from("<H", blob, cmds_off)[0] == 0x3101, "cmd[0] = 0x3101")
+    check(mabi == 2, "payload abi = 2")
+    check(mmem == 65536, "mem_bytes = 65536")
 
     # ── 2. pack .nct ──
     nct = os.path.join(tmp, "worker.nct")
@@ -82,6 +80,7 @@ def main() -> int:
     blob2 = open(nct, "rb").read()
     mmagic2, ver2, kind2 = struct.unpack_from("<IHB", blob2, 48)
     check(mmagic2 == 0x3144434E, "manifest magic = NCD1（.nct）")
+    check(ver2 == 2, "manifest version = 2（.nct）")
     check(kind2 == 1, "kind = task(1)")
 
     # ── 2.5 meta 區塊 ──
@@ -104,10 +103,10 @@ def main() -> int:
                 "--px", "64", "--meta", meta_path])
     check(rc == 0, "pack --meta 回 0")
     blob3 = open(nce_meta, "rb").read()
-    meta_size = struct.unpack_from("<H", blob3, 48 + 34)[0]
-    meta_off = struct.unpack_from("<I", blob3, 48 + 36)[0]
+    meta_size = struct.unpack_from("<H", blob3, 48 + 20)[0]     # v2: size @ +20
+    meta_off = struct.unpack_from("<I", blob3, 48 + 16)[0]      # v2: off @ +16
     check(meta_size == 540, "meta_size = 540")
-    check(meta_off == 88, "meta_off = 88")
+    check(meta_off == 72, "meta_off = 72（v2 layout）")
     check(blob3[meta_off:meta_off + 6] == b"fire26", "meta name = fire26")
     check(blob3[meta_off + 152] == 2, "n_requires = 2")
     check(blob3[meta_off + 153] == 1, "n_provides = 1")
