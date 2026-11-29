@@ -12845,3 +12845,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 移除 `nc_px_engine_set_fps` 的空 stub（非 pixel 分支）。
 - test_action 量測欄位 `fps` → `rate`、`ring_fps/lin_fps` → `ring_rate/lin_rate`。
 - 驗證：16lane tests 建置綠；`run_all` 31 支全綠；`fps_gate.sh` OK。
+
+---
+
+### 7.423 2026-11-29（A 項進度：`eff_frames` 入 pipe stats；v1 退役期待定；效果逐格未做）
+
+- **A2 完成**：`0xF071` pipe stats 加 `"eff_frames"`（`nc_px_engine_stats()` 的單調計數），
+  同 `render_frames` 放喺同一個 reply；WebMaster 可以一次看到兩個觀測指標。
+  （build 綠；真機驗證待下一次 OTA。）
+- **A3**：v1 wire（manifest／payload）退役期未定 —— 需要用家拍板（建議：下一個 major
+  版本，例如 2026-12-31），文件會寫入 fps-removal-plan §7。
+- **A1 未做**：效果引擎仍然係時間基準；要改成「逐格（frame）」推進。影響畫面
+  （golden 要重影＋肉眼驗收），所以唔可以同其他改動一齊盲做。
