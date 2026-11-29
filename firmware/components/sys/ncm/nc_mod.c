@@ -112,9 +112,14 @@ struct nc_mod {
     bool     ok;               // 驗證通過、且有執行引擎
     bool     bad;              // trap 或連續超支 → 不再選用
     bool     attached;         // 已登記到 module registry（裝置端才有）
+    bool     self_tick;        // 已經有自己嘅 loop（task 模組按 fps 跑）
     uint8_t  strikes;          // 連續超支次數
 
     nc_mod_decl_t decl;                   // 解碼後的 manifest（沒 manifest 就是預設值）
+#ifndef NC_MOD_HOST_TEST
+    nc_task_loop_t loop;                  // task 模組自己的 loop（fps 節奏）
+#endif
+    uint32_t seq;                         // 模組自己的 tick 序號
     nc_meta_t     meta;                   // 自我描述（name / desc / requires / provides）
     uint16_t     cmds[NC_MOD_MAX_CMDS];
     uint8_t      ncmds;
@@ -415,6 +420,10 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     return ESP_OK;
 }
 
+#ifndef NC_MOD_HOST_TEST
+static void module_loop(void *arg);   // 前置：attach_module 要填 loop 表
+#endif
+
 // 把解碼結果變成一個任務，登記到任務管理器。
 static esp_err_t attach_module(nc_mod_t *slot)
 {
@@ -424,6 +433,17 @@ static esp_err_t attach_module(nc_mod_t *slot)
     if (slot->decl.kind == NC_NCD_KIND_EFFECT) {
         return ESP_OK;
     }
+    const uint32_t fps = slot->fps ? slot->fps : 100;      // 100 Hz 上限（10 ms）
+    slot->loop = (nc_task_loop_t){
+        .name = "mod",
+        .fn = module_loop,
+        .arg = slot,
+        .stack = 6144,
+        .prio = 3,
+        .core = s_task_core,
+        .layer = slot->level,
+        .period_ms = (fps >= 1000u) ? 1u : (1000u / fps),
+    };
     slot->task = (nc_task_t){
         .name = slot->name,
         .kind = (nc_task_kind_t)slot->decl.kind,
@@ -431,7 +451,7 @@ static esp_err_t attach_module(nc_mod_t *slot)
         .mem = NULL, .nmem = 0, // 記憶體來自 ncm.arena，不進 plan
         .claims = NULL, .nclaims = 0,
         .provides = NULL, .nprovides = 0,
-        .loops = NULL, .nloops = 0,
+        .loops = &slot->loop, .nloops = 1,
         .declare = NULL,
         .on_start = NULL,
         .on_stop = NULL,
@@ -442,6 +462,7 @@ static esp_err_t attach_module(nc_mod_t *slot)
         return e;
     }
     slot->attached = true;
+    slot->self_tick = (slot->loop.fn != NULL);
 #else
     (void)slot;                            // host 測試沒有 registry
 #endif
@@ -1022,6 +1043,66 @@ uint32_t nc_mod_period_ms(void)
 
 // 一幀的工作：先處理退休、再 render、量預算。
 // 抽出來是為了讓 host 測試能確定性地驅動（不需要 FreeRTOS）。
+// 一個模組的 tick：叫插件、量預算、連續超支就停用。effect（ncm 拖）同
+// task（自己 loop）都經呢個 function，量測／降級只有一份。
+static bool slot_tick(nc_mod_t *m, bool publish_hook)
+{
+    if (m == NULL || !m->ok || m->plugin == NULL || m->bad) {
+        return false;
+    }
+    m->seq++;
+    const int64_t t0 = mod_now_us();
+    // v2 插件用 nc_tick(seq, time_us)；v1 用舊 step(frame_id)。
+    const esp_err_t err = (m->decl.ver == NC_NCD_VERSION_V2)
+                              ? nc_plugin_tick_v2(m->plugin, m->seq, (uint32_t)t0)
+                              : nc_plugin_step(m->plugin, m->seq);
+    if (err == ESP_OK && publish_hook && s_tick_hook != NULL) {
+        s_tick_hook(m->plugin);            // 例如把 .nce framebuffer 交去值流信箱
+    }
+    const int64_t dt = mod_now_us() - t0;
+
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "%s render 失敗（%s）→ 標記 bad", m->name, esp_err_to_name(err));
+        m->bad = true;
+        m->ok = false;
+        if (s_live == m) {
+            s_live = NULL;
+        }
+        return false;
+    }
+    const uint32_t budget = m->decl.budget_us ? m->decl.budget_us : NC_MOD_FRAME_BUDGET_US;
+    if (dt > budget) {
+        if (++m->strikes >= NC_MOD_BUDGET_STRIKES) {
+            ESP_LOGE(TAG, "%s 連續 %u 次超支（%lld µs > %u）→ 停用",
+                     m->name, (unsigned)m->strikes, (long long)dt, (unsigned)budget);
+            m->bad = true;
+            m->ok = false;
+            if (s_live == m) {
+                s_live = NULL;
+            }
+            return false;
+        }
+        ESP_LOGW(TAG, "%s 超支 %lld µs（strike %u/%u）", m->name,
+                 (long long)dt, (unsigned)m->strikes, (unsigned)NC_MOD_BUDGET_STRIKES);
+    } else {
+        m->strikes = 0;
+    }
+    return true;
+}
+
+#ifndef NC_MOD_HOST_TEST
+// task 模組的 loop：由任務管理器按 period_ms 每輪叫一次（自己按 fps 跑，
+// 唔再由 ncm 的 live 選擇拖住跑）。
+static void module_loop(void *arg)
+{
+    nc_mod_t *m = (nc_mod_t *)arg;
+    if (m == NULL || !m->used || m->bad || m->plugin == NULL) {
+        return;
+    }
+    (void)slot_tick(m, false);
+}
+#endif
+
 uint32_t nc_mod_tick(void)
 {
     s_frame++;
@@ -1040,41 +1121,11 @@ uint32_t nc_mod_tick(void)
         return s_frame;
     }
 
-    const int64_t t0 = mod_now_us();
-    // v2 插件用 nc_tick(seq, time_us)；v1 用舊 step(frame_id)。
-    const esp_err_t err = (ncm->decl.ver == NC_NCD_VERSION_V2)
-                              ? nc_plugin_tick_v2(ncm->plugin, s_frame, (uint32_t)t0)
-                              : nc_plugin_step(ncm->plugin, s_frame);
-    if (err == ESP_OK && s_tick_hook != NULL) {
-        s_tick_hook(ncm->plugin);          // 例如把 .nce framebuffer 交去值流信箱
-    }
-    const int64_t dt = mod_now_us() - t0;
-
-    if (err != ESP_OK) {
-        // trap / 模組自報錯誤：立刻停用，但不影響核心
-        ESP_LOGE(TAG, "%s render 失敗（%s）→ 標記 bad", ncm->name, esp_err_to_name(err));
-        ncm->bad = true;
-        ncm->ok = false;
-        s_live = NULL;
+    // task 模組有自己 attach 的 loop（按 fps 跑），唔好再由 ncm 拖住 tick 一次。
+    if (ncm->decl.kind == NC_NCD_KIND_TASK && ncm->self_tick) {
         return s_frame;
     }
-
-    // 預算：manifest 宣告的 budget_us 優先，沒宣告才用 ABI 的預設。
-    const uint32_t budget = ncm->decl.budget_us ? ncm->decl.budget_us : NC_MOD_FRAME_BUDGET_US;
-    if (dt > budget) {
-        if (++ncm->strikes >= NC_MOD_BUDGET_STRIKES) {
-            ESP_LOGE(TAG, "%s 連續 %u 次超支（%lld µs > %u）→ 停用",
-                     ncm->name, (unsigned)ncm->strikes, (long long)dt, (unsigned)budget);
-            ncm->bad = true;
-            ncm->ok = false;
-            s_live = NULL;
-        } else {
-            ESP_LOGW(TAG, "%s 超支 %lld µs（strike %u/%u）", ncm->name,
-                     (long long)dt, (unsigned)ncm->strikes, (unsigned)NC_MOD_BUDGET_STRIKES);
-        }
-    } else {
-        ncm->strikes = 0;
-    }
+    (void)slot_tick(ncm, true);
     return s_frame;
 }
 

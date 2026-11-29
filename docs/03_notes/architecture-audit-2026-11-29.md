@@ -34,7 +34,7 @@
 
 | # | 級 | 發現 | 證據 | 建議 |
 |---|---|---|---|---|
-| B1 | **P0** | **task 模組唔係真正獨立任務** | `sys/ncm/nc_mod.c` `attach_module()` 登記 tenant 但 `.loops = NULL, .nloops = 0`；實際由 `nc_mod_tick()`（ncm 的 live 選擇）每 tick 叫 | 模組應該「自己按 fps 跑、自己收緩衝」，而家係被 loader 拖住跑 —— 同「獨立 CPU」理念相反。做法：attach 時給它一條 loop（fps 節奏，呼叫 `nc_plugin_tick_v2`），live 選擇只留俾 effect 的消費。 |
+| B1 | ✅ **已修（2026-11-29）** | `sys/ncm/nc_mod.c` `attach_module()` 而家俾 task 模組一條 loop（`mod`，`period_ms` 由 fps 算，stack 6 KB、core=ncm core、prio 3）；`nc_mod_tick()` 見到 `self_tick` 就跳過，唔會 double tick。 | 真機：`tm: start [plugin_v2_task_lab] … loops=1`、loop `mod@c1/L3`、`status tasks` `loops=1/started=1`（以前 `loops=0`）。量測／降級（strike→bad）只有一份 `slot_tick()`，effect 同 task 共用。 |
 | B2 | P2 | OUT region 係**單一緩衝** | `nc_plugin_region_ptr()` 直接回 guest linear memory 指標；consumer 讀、guest 寫，冇 double-buffer | 現時 effect 值流有雙緩衝（`nc_px_nce_publish` memcpy＋flip，見 `nc_px_nce.c`），所以實際安全；但契約要寫明「consumer 必須喺 tick 之間讀完」或提供 copy API。 |
 | B3 | P3 | 契約版本並存 | `nc_mod.c` 有 `decl.ver` 分支、WAMR 有 `is_task`／`v2`、工具同時有 `open`／`open_v2`、status 同時有 px／fps | 遷移期設計，但要有「幾時收 v1」的期限，否則兩套契約長期並存。 |
 | B4 | ✅ | 效果值流（資料面） | guest OUT region → `ncm_nce_publish` → `nc_px_nce_publish`（雙緩衝＋seq）→ effect task | 符合「只經緩衝」：consumer 只依賴 bytes 格式，唔知模組內部。 |

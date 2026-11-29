@@ -12445,3 +12445,24 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**（pxEngine golden OK）。
 - 未做（按審計 §5）：task runner（B1）、`sys/ncm`→`sw/plugin` 依賴（A1，等用家選）、
   `wave`／`solid`／`ramp` 逐一確認。
+
+---
+
+### 7.395 2026-11-29（架構檢查：task 模組終於自己跑 —— attach 一條 fps loop）
+
+- `sys/ncm`：`attach_module()` 而家填 `slot->loop`（`mod`，`period_ms = 1000/fps`、
+  stack 6 KB、core = ncm core、prio 3、layer = 模組 level）並交 `loops=&loop` 俾任務管理器；
+  `nc_mod_tick()` 見到 `self_tick`（task 模組已有自己 loop）就跳過 → 唔會 double tick。
+- 量測／降級抽成 `slot_tick()`：effect（ncm 拖）同 task（自己 loop）共用同一份
+  strike／bad 邏輯；`self_tick` 放喺 `#ifndef NC_MOD_HOST_TEST` 之外，host 測試照編。
+- 真機（`plugin_v2_task_lab.nct`，kind=task、fps=1）：
+  ```
+  tm: register [plugin_v2_task_lab] kind=normal level=3（runtime）
+  tm: start [plugin_v2_task_lab] kind=normal mem=0 loops=1 prov=0
+  plugin_v2_task_lab normal 3 0  mod@c1/L3
+  status tasks: {"name":"plugin_v2_task_lab",...,"started":1,"loops":1}
+  ```
+  以前係 `loops=0`（唔會跑）；而家有一條自己嘅 loop（1 Hz）。
+- host：run_all **31 支全綠**；16lane tests 建置綠。
+- 測試檔已由裝置刪除（`/manifest.json` 確認 `/tasks` 冇檔），並已送硬重置。
+- 未做：A1（`sys/ncm`→`sw/plugin`，等用家選）、`wave`／`solid`／`ramp` 確認、A2–A4。
