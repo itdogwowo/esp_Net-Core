@@ -598,11 +598,16 @@ static void append_missing_to_cfg(void)
         if (!s->used || s->cfg_seen || s->def->kind == NC_TASK_SYSTEM) {
             continue;
         }
+        // prio = 固件原本設計（loop 宣告值），唔係硬編 3；用家之後改 tasks.json 有最終決定權。
+        uint32_t prio = 3u;
+        if (s->def->nloops > 0 && s->def->loops != NULL) {
+            prio = (uint32_t)s->def->loops[0].prio;
+        }
         char obj[160];
         snprintf(obj, sizeof(obj),
                  "{ \"name\": \"%s\", \"level\": -1, \"affinity\": [0, 0], "
                  "\"prio\": %u }",
-                 s->name, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);
+                 s->name, (unsigned)prio);
         if (nc_cfg_append_obj("tasks", "tasks", obj)) {
             s->cfg_seen = true;          // 補過就唔好再補
             ESP_LOGI(TAG, "cfg 補寫 %s", s->name);

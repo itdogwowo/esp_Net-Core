@@ -14182,3 +14182,42 @@ Slave 的 OTA；(b) 三塊 MCU 超長時間同步跑，看 render 有冇忠實�
 - baud 115200／460800／921600 對比；兩塊 Slave 同時回覆碰撞率；
 - 本機有 4 MB SuperMini 在 `/dev/cu.usbmodem1401`（上輪留下），但被兩個 python
   程式佔住、且 sandbox 唔准開 tty → 未驗；要用時先關掉佔 port 的程式。
+
+
+---
+
+### 7.472 2026-11-30（tasks.json 自動模板嘅 prio 跟原本設計；兩塊板重新連上並驗證）
+
+**1. 任務管理器自動補 tasks.json：prio 用固件原本 loop 宣告（唔再硬編 3）**
+
+- 用戶澄清：`{ "name": "pixel_*_task", "level": -1, "affinity": [0,0], "prio": 3 }`
+  入面嘅 **prio 3 只係例子**；實際應該跟原本設計（loop 宣告值）。
+- `nc_task.c append_missing_to_cfg()`：`prio = s->def->loops[0].prio`（fallback 3）。
+  實際值：`pixel_effect_task`／`pixel_paint_task` = `NC_PRIO_OTHERS_MAX-1` = **5**；
+  `pixel_encode_task`／`render_task` = `NC_PRIO_OTHERS_MAX` = **6**。
+  → 自動補出嚟嘅模板例如
+  `{ "name": "pixel_effect_task", "level": -1, "affinity": [0,0], "prio": 5 }`。
+- `nc_mod` 任務插件：`attach_module()` 嘅 loop prio 同 `nc_mod_merge_cfg()` 補寫
+  cfg 嘅 prio 都改跟 manifest `decl.prio`（冇宣告 fallback 3，同舊行為一致）。
+- 用戶仍然有最終決定權：改 tasks.json 嘅 level／affinity／prio 即生效（reboot）。
+
+**2. 順手修 build warning（WS）**
+
+- `bus_net/nc4_line_net.c`：`s_ws_http`／`ws_producer` 喺 `CONFIG_HTTPD_WS_SUPPORT`
+  關閉時定義但未用（2 個 warning）→ 加同一 guard；content-off build **0 warnings**。
+
+**3. 兩塊板重新連上（識別清楚，避免再撈亂）**
+
+- `/dev/cu.usbmodem11401` = **Control-Panel-F**（esptool：Flash **16 MB**、
+  `h_ps = 8,371,968`、`cid=0x9830`）。
+- `/dev/cu.usbmodem1401` = **SuperMini**（Flash **4 MB**、無 PSRAM；上次誤燒
+  Control-Panel-F app 後已用 SuperMini build 完整 image 恢復，boot/NC4 正常）。
+- 已把最新 tests 映像 flash 去 11401：`fw=49cfab6`、`app=1eb8698e`、`up_s=6`；
+  `status rt` 9 tasks、`hw_gpio core=-1`；`status cfg.act` match=1
+  （build_en 6：pin,sdio,usb,spi,i2c,enc；run_en 4：pin,sdio,spi,usb）。
+- 驗證：content-off build rc=0/warnings=0（已 flash）；content-on compile check
+  rc=0/warnings=0；host/board/sync_hw/sync_drv/preset gates 全綠。
+
+**4. 下一輪（不變）**
+
+- `status tasks` block_too_big UX；真機 `.nct/.nce` plugin 流程驗證。

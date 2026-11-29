@@ -444,7 +444,8 @@ static esp_err_t attach_module(nc_mod_t *slot)
         .fn = module_loop,
         .arg = slot,
         .stack = slot->decl.stack ? slot->decl.stack : 6144,
-        .prio = 3,
+        // prio 跟 manifest 宣告（原本設計）；冇寫就跟舊行為 3。
+        .prio = (slot->decl.prio > 0) ? (uint32_t)slot->decl.prio : 3u,
         .core = s_task_core,
         .layer = slot->level,
         .period_ms = 0,                       // 唔設節奏：模組自己決定內部執行
@@ -923,10 +924,12 @@ int nc_mod_merge_cfg(nc_mod_scan_t *scan)
             const int pc = e->probe.decl.core;
             const char *aff = (pc == 1) ? "[0, 1]" : (pc == 0) ? "[1, 0]" : "[0, 0]";
             char obj[192];
+            const uint32_t prio = (e->probe.decl.prio > 0)
+                                      ? (uint32_t)e->probe.decl.prio : 3u;
             snprintf(obj, sizeof(obj),
                      "{ \"name\": \"%s\", \"level\": -1, \"affinity\": %s, "
                      "\"prio\": %u }",
-                     e->probe.name, aff, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);
+                     e->probe.name, aff, (unsigned)prio);
             if (nc_cfg_append_obj("tasks", "tasks", obj)) {
                 ESP_LOGI(TAG, "cfg 補寫 %s（level -1，affinity %s，prio %u）",
                          e->probe.name, aff, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);

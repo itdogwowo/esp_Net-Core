@@ -53,7 +53,9 @@ static struct sockaddr_in s_udp_peer;
 static volatile bool s_udp_has_peer;
 static SemaphoreHandle_t s_udp_tx;
 
-static httpd_handle_t s_ws_http;
+#if CONFIG_HTTPD_WS_SUPPORT
+static httpd_handle_t s_ws_http;   // 只有 WS 支援時才用
+#endif
 static volatile int s_ws_fd = -1;
 static QueueHandle_t s_ws_q;
 static SemaphoreHandle_t s_ws_tx;
@@ -449,6 +451,7 @@ static void udp_producer(void *arg)
     }
 }
 
+#if CONFIG_HTTPD_WS_SUPPORT
 static void ws_producer(void *arg)
 {
     (void)arg;
@@ -481,6 +484,7 @@ static void ws_producer(void *arg)
         }
     }
 }
+#endif  // CONFIG_HTTPD_WS_SUPPORT
 
 static esp_err_t start_tcp(void)
 {
