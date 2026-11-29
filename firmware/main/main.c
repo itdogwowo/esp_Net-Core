@@ -1426,10 +1426,20 @@ static size_t status_put_rt(char *buf, size_t cap)
     size_t off = 0;
     jappend(buf, cap, &off, "\"rt\":[");
     for (UBaseType_t i = 0; i < n && off < cap; i++) {
+        // xCoreID = affinity（-1 = 冇 pin／可遷移；0/1 = 固定）；
+        // 需要 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y（本板已開）。
+#if (configTASKLIST_INCLUDE_COREID == 1)
+        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"core\":%d,\"hwm\":%u}",
+                (i != 0) ? "," : "", st[i].pcTaskName,
+                (unsigned)st[i].uxCurrentPriority,
+                (int)st[i].xCoreID,
+                (unsigned)st[i].usStackHighWaterMark);
+#else
         jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"hwm\":%u}",
                 (i != 0) ? "," : "", st[i].pcTaskName,
                 (unsigned)st[i].uxCurrentPriority,
                 (unsigned)st[i].usStackHighWaterMark);
+#endif
     }
     jappend(buf, cap, &off, "]");
     return off;

@@ -25,3 +25,7 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # 舊專案這塊板用 ESP-NOW 當面板生命線；新 firmware 要開就在 project 層
 # ports/project/<chip>/<board>/sdkconfig.defaults 加 CONFIG_NETCORE_WIFI=y。
 # 冇寫 = default n（esp_wifi 完全唔 link）。
+
+# 診斷：status rt 顯示每個 task 嘅 core affinity（跨核心檢查用）。
+CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
+CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y

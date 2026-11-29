@@ -1,9 +1,11 @@
 // NCSTATE 檔案層實作：stdio（ESP-IDF VFS FAT 同 host 都用得）。
 #include "nc_state_file.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #include "esp_log.h"
 
@@ -22,6 +24,28 @@ static uint32_t crc32_update(uint32_t crc, const void *data, size_t n)
         }
     }
     return crc;
+}
+
+// 寫入前確保父目錄存在：NC_STATE_PATH = /data/cache/state.ncst，但 /data 嘅
+// FAT 映像冇 cache/（空目錄唔會入 image）→ 每次開機 self-heal 寫檔都 E log：
+// "NCSTATE 寫入開檔失敗"。呢度自己建一次（EEXIST 當成功）。
+// 只處理 path 內一層父目錄（"foo.ncst" 冇 slash → 唔動作）。
+static void ensure_parent_dir(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    if (slash == NULL || slash == path) {
+        return;
+    }
+    char dir[64];
+    const size_t n = (size_t)(slash - path);
+    if (n >= sizeof(dir)) {
+        return;
+    }
+    memcpy(dir, path, n);
+    dir[n] = 0;
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
+        ESP_LOGW(TAG, "cache 目錄建立失敗 %s（errno=%d）", dir, errno);
+    }
 }
 
 static const char *basename_of(const char *path)
@@ -135,6 +159,7 @@ esp_err_t nc_state_file_save(const char *path, const nc_state_meta_t *meta,
     if (path == NULL || meta == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    ensure_parent_dir(path);
     const size_t need = nc_state_blob_size(recs, nrec);
     if (need == 0) {
         return ESP_ERR_INVALID_ARG;

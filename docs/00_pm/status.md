@@ -13619,3 +13619,90 @@ wr 9,422 → **6,847**（−27%）、rd 15,778 → **10,191**（−35%）。
 寫入係卡體質。要再快只有換卡（或者接受）。今次新增診斷工具：`0xF05E SD_ID`、
 `0xF05F CPU_LOAD`、`0xF012` payload[2]＝bench task core；host 側
 `tools/sd_bench.py id／load／bench --core`。
+
+---
+
+### 7.463 2026-11-30（全面身體檢查：誠實效能分佈＋跨核心清單＋未清乾淨的線路）
+
+**A. 效能完整分佈（唔再只報最好一次）**
+
+25–26 個「fresh prepare 後第一發」樣本（同 §7.16 協議）：
+
+| 指標 | median | 最好 | 最差 | vs 基準（median） |
+|---|---:|---:|---:|---:|
+| FAT 建立 2 MB | 9,544 | 10,083 | 7,599 | **−7.2%**（最好 −1.9%） |
+| FAT 覆寫 2 MB | 9,589 | 10,512 | 8,445 | **−7.8%**（最好 **+1.0%**） |
+| FAT 讀 2 MB | 15,676 | 15,976 | 15,508 | −0.0% |
+
+→ 誠實講：**median 係 −7～8%，唔係 +1%**；+1.0% 係 25 個樣本中最靚一次。全部仍在
+「≤10%」之內，讀取一直係基準水平（15.5–16.0 MB/s，做對照組）。
+
+**逐項歸因（受控對照，唔係猜）**
+
+| 改動 | 證據 |
+|---|---|
+| FS cluster 32→64 KB | FATFS `disk_write` 139 calls→81 calls／2 MB（基準 83）；FAT 寫 7.8→8.9–9.5 MB/s（+14～20%） |
+| data area 4 KB 對齊 | align=0 → align=8：8.84→9.53 MB/s（+7～9%），最好 10.0–10.5 |
+| fresh format 協議 | dirty 卡連跑 10.5→9.0→4.2 MB/s；fresh 後 9.4–10.5。raw MBR-gap（未 TRIM）4.5–9.1 vs erase 區 10.1–10.2 |
+
+合計：首測 7,806 → median 9,589（**+22.8%**）、最好 10,512（+34.7%）。所以「回升」
+係：**cluster 設定（最大）+ data 對齊（中）+ 量測協議/卡 erase 狀態（大、但屬量測條件）**，
+唔係 production driver 改動。
+
+**B. Runtime 健康**
+
+- boot B01–B11 全 ok（fresh 149.95 ms；B02 storage+cfg 149.9 ms 几乎全係 SD init＋mount）。
+- `hwcheck` 12 條 claim（SDIO 6＋PIN 6）、**零 GPIO conflict**；WDT 5 s panic 兩個
+  IDLE 都有檢查；heap 87,375 B、PSRAM 8,371,968 B；static bss 177,968／data 40,779。
+- 9 個 task（見 C）；log 喺 prepare+bench 全程 produced 23→23（0 新行、dropped 0）；
+  動作表 81 條。
+- SD：4-bit 40 MHz、30,436 MB、64 KB cluster、4 KB aligned、discard+FULE。
+
+**今次修好嘅問題**
+
+- **`/data/cache` 從來冇人建** → 每次開機 `state` 都 `E NCSTATE 寫入開檔失敗`
+  （`NC_STATE_PATH=/data/cache/state.ncst`，但 FAT 映像冇空目錄）。已喺
+  `nc_state_file.c` 寫入前 `ensure_parent_dir()`（EEXIST 當成功）；實測之後
+  `NCSTATE hit：11 筆、89 B`、`/cache/state.ncst` 89 B 存在，B02 由 410 ms（首次建
+  cache）→ 149.9 ms（之後）。
+- `status rt` 加 **`core`** 欄（task affinity）：本板開
+  `CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS`＋`CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID`
+  （只係 task list 幾 byte，診斷用）。
+
+**未清乾淨清單（已確認，未改）**
+
+1. **tests 映像仍然 link I80**：lab test_action 有 `0xF030 I80_DMA` 測試指令
+   （`#include "esp_lcd_io_i80.h"`）→ IDF `esp_lcd` I80 bus driver 入 image
+   （`esp_lcd_new_i80_bus`…）。**release 冇 lab 就唔會**；要清就 gate 呢個測試指令。
+2. **pixel nce 物件（~0.6 KB）**：`main.c status_put_nce()` 無條件引用
+   `nc_px_nce_last/seq/bytes`，即使 `CONFIG_NETCORE_PIXEL=n` 都 pull 一小塊 pixel；
+   可 gate 喺 `CONFIG_NETCORE_PIXEL || NC_ENABLE_TESTS`。
+3. **`drv_i80` 組件仍然編譯**（archive 16 個符號）但 final ELF **冇 pull**（0 B，
+   死代碼）；建議 component CMakeLists `if(CONFIG_NETCORE_PIXEL)` 排除。
+4. **hardware.json/wiring.json 有 enable=1 但冇 driver**：SPI×2、I2C、ENC（PIN 有
+   claim）；runtime 只有 12 條 claim → 呢啲腳位唔會初始化（文件化用途，但 config 同
+   runtime 唔一致）。
+5. **ncm 噪音**：冇 module 時 ncm task 照宣告 → `on_start 失敗 ESP_ERR_NOT_FOUND`
+   一行 E log；建議 0 module 時唔宣告。
+6. **config hash 唔一致**：`FAT 的 hardware/driver.json 同 build-time 預置唔同
+   （fat=0x1f41f8f7 build=0xeb60e55e）`→ activation 表屬舊 build；enable 類改動要
+   rebuild。要清就重生 `/data/config` 對齊 build preset。
+7. SD_HOST `input line delay not supported` ×2（S3 host 無 input delay，fallback 0）
+   ——無害但每次開機兩行 W。
+8. esptool 直燒後要 `--after watchdog-reset`（§7.460 已記）。
+
+**C. 跨核心清單（runtime 實測，`status rt` core 欄）**
+
+| core | tasks（prio） |
+|---|---|
+| **core0** | main(1)、decode0(8)、hw_gpio(6)、nc_log(2)、esp_timer(22)、ipc0(24)、IDLE0(0) |
+| **core1** | ipc1(24)、IDLE1(0) —— **冇工作** |
+
+- 9 個 task **全部 pinned**，冇任何 `core=-1`（unpinned）→ 現時**冇任務喺兩個 core
+  之間遷移**。
+- 任務管理器仍支援 `CORE_ANY`（`xTaskCreate` 浮動）；`tasks.json` 嘅 affinity 可以
+  把 hw_gpio／net 派去 core1（router 現時只有 usb0→core0、nctx→core0，所以 decode1
+  未開）。
+- 現存跨核共享點：`nc4` bus 嘅 mutex（decode 同各 line 生產者共用）、IDF
+  `ipc0/ipc1`、esp_timer callbacks（core0）。日後若開 decode1（core1）或 pixel
+  pipeline（core1），要繼續守 bus mutex 同 buffer 擁有權契約。
