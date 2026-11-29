@@ -12520,3 +12520,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - `run_all` → **31 支全綠**
 - 審計 A6 → ✅ 已修。
 - 未做：A1（`sys/ncm`→`sw/plugin`，等用家選 (a)／(b)）。
+
+---
+
+### 7.399 2026-11-29（設計：照 nc4 link／decode 模式，把 ncm 的「登記」同「啟動器」分家）
+
+- 用家指示：中央一條任務專門跑模組；掃描／註冊／緩衝留開機路徑，啟動器可分開。
+- 設計 [`ncm-runner-split.md`](../03_notes/ncm-runner-split.md)：
+  ① 掃描／註冊（boot，sys/ncm，唯一接觸 sw/plugin）→ 寫 runtime 表（ops＋period＋budget）；
+  ② 啟動器（一條中央任務）只識 runtime 表 → tick／預算／strike；
+  ③ 消費者（值流）不變。
+- 好處：A1 的 runtime 反向依賴消失（剩開機註冊，同 transport 登記 link 同性質）；
+  per-module loop（每模組 6 KB stack）可以收掉，改為一條中央 runner。
+- 未實作：`nc_mod_rt_t` 契約、`mod_runner_task`、把 `slot_tick()` 搬去 runner、
+  host 排程測試。
