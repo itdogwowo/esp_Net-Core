@@ -60,16 +60,17 @@
 | C5 | **state.ncst** | `/data/config` → **`/data/cache/state.ncst`**（同 `.ncc` 一齊放 derived cache） |
 | C6 | **真機驗證** | 292 B v2 模組載入（ver=2、ok=1）；`tasks.json` 新格式（level -1／affinity／prio 3）；`status ncm` 有 state／stack |
 
-## 6. 仍未做（按優先）
+## 6. 狀態總表（2026-11-30 更新）
 
-| # | 項目 | 級 | 說明 |
+| # | 項目 | 狀態 | 證據／備註 |
 |---|---|---|---|
-| 1 | **boot-loop guard（NVS）** | 高 | RTC 版未證實觸發；參考 `mp_Net-Core/slave` 的 `boot_strict`／`soft_reboot`／lazy-arm watchdog；依用家指示放緩 |
-| 2 | **測試內容搬 modules** | ✅ **完成框架** | `test_action`／`test_ncm_action`／`effect_bench` → `modules/lab/components/`；`diag*.json` → `modules/lab/data/`（registry 移除）；`tools/lab_gate.sh` 把關；AGENTS.md 加鐵律。**例外**：`main.c` 內 `#ifdef NC_ENABLE_TESTS` 量測 block 未搬（release 唔編，下一階段） |
-| 3 | **v1 parser 清理** | 低 | `nc_ncd_parse` 仍可解 v1（只作診斷）；`NC_NCD_MAX_FPS`／`ERR_FPS` 可刪 |
-| 4 | **板上舊 state 檔** | 低 | `/data/config/state.ncst`、`/data/state.ncst` 舊檔未清（無害，不再寫入） |
-| 5 | **新 image 上板** | — | 今次改動（state 路徑、no-manifest 退役）要下一次 OTA 才生效 |
-| 6 | **WebMaster 全面核對** | 低 | 除了 container／eff_frames，其他頁面未逐一審 |
+| 1 | **安全模式復原體驗** | ⚠️ **部分**（NVS 版未做） | RTC 版**實測會觸發**（log「安全模式（連續 3 次早崩）」）；但安全模式跳 FS 任務 → FILE_* 不可用，要等 20 s uptime 或斷電。待做：安全模式保留 file／store；或 NVS 版＋明確清除路徑 |
+| 2 | **測試內容搬 modules** | ✅ **完成框架** | lab 分家＋`lab_gate`＋`FILE_MKDIR`＋`lab_pool`；真機驗證 lab 模組載入。**main 只剩 SD bench**（見 7） |
+| 3 | **v1 parser 清理** | ✅ **完成** | `nc_ncd_parse` 只收 v2；`NC_NCD_MAX_FPS`／`ERR_FPS` 已刪；`ncd_test` 遷移（status §7.452） |
+| 4 | **板上舊 state 檔** | ✅ **已清** | 已刪 `/data/config/state.ncst`、`/data/state.ncst`（status §7.445） |
+| 5 | **新 image 上板** | ✅ **已上** | 多次 OTA（最近含 `FILE_MKDIR`／lab 池）；`status ok` |
+| 6 | **WebMaster 全面核對** | ✅ **完成** | 掃過所有 `static/js/*.js`：只有 `96-mode.js` 用 `render_frames`／`eff_frames`，冇殘留 fps；container 支援 v2；pytest 295 過 1 skip |
+| 7 | **SD bench 搬 lab（drv_sd）** | ⏳ **下一步** | 見 §7；CDC 部分已完成（`drv_usb`，main 無 CDC） |
 
 ## 7. 下一步（drv_sd）詳細計劃
 
