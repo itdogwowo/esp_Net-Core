@@ -49,6 +49,10 @@ Master 由 `uart0` 收到，route `uart0 → [decode0, usb0]` 把它轉去 USB�
 
 - 配置層規矩：`ports/project/.../data/config/*.json` 只是出廠預置；`/data` 上的
   live 檔永遠最高優先（只建立、不覆蓋）。本 lab 用 `nc4_file.py put` 直接寫 live 檔。
+  ⚠ **FILE API 的路徑是 store-relative**：要寫 `/data/config/system.json` 就上傳去
+  `/config/system.json`。寫成 `/data/config/system.json` 會落到
+  `/data/data/config/system.json`（上傳／FILE_QUERY 都成功，但開機 cfg 仍然讀舊檔；
+  2026-11-30 真機踩過）。
 - 好處：同一支 firmware 可以互換角色；改 baud／位址不用重 build，也不會污染
   `ports/`（`board.py check`／`sync_* --check` 的閘門不用動）。
 - 代價：換板／`fs_format` 之後要重新上傳角色配置（見 §5.1）。

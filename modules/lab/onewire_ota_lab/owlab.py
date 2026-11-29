@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import struct
@@ -112,17 +113,27 @@ def reboot(port: str, addr: int) -> None:
         time.sleep(0.3)
 
 
-def wait_board(port: str, addr: int, timeout: float = 20.0):
-    """等板子重啟完、新 cID 起到為止。回 status dict 或 None。"""
+def wait_board(port: str, addr: int, timeout: float = 25.0):
+    """等板子重啟完、新 cID 起到為止。回 (status, 實際 port) 或 (None, None)。
+
+    重啟之後 macOS 的 usbmodem 號可能變（USJ 重新枚舉），所以原 port 開唔到時
+    會掃 /dev/cu.usbmodem* 逐個試（lab 用：一次只插一塊板做角色設定）。
+    """
     t_end = time.time() + timeout
     while time.time() < t_end:
-        st = status(port, "sys", addr, timeout=1.0, verbose=False)
-        if st is not None:
-            return st
+        cands = [port] + [p for p in sorted(glob.glob("/dev/cu.usbmodem*")) if p != port]
+        for p in cands:
+            st = status(p, "sys", addr, timeout=0.8, verbose=False)
+            if st is not None:
+                return st, p
         time.sleep(1.0)
-    return None
+    return None, None
 
 
+# ⚠ FILE API 的 remote path 是 **store-relative**（nc4_file.py 的慣例）：
+#   "/config/system.json" → 裝置 /data/config/system.json
+#   寫 "/data/config/system.json" 會變成 /data/data/config/system.json（實測踩過：
+#   上傳成功、FILE_QUERY 讀得返，但開機 cfg 仍然讀舊檔）。
 def _put(port: str, local: Path, remote: str) -> bool:
     r = subprocess.run([sys.executable, str(TOOLS / "nc4_file.py"),
                         "--port", port, "put", str(local), remote],
@@ -160,15 +171,15 @@ def cmd_role(args) -> int:
         sys_path.write_text(json.dumps(sysdoc, ensure_ascii=False, indent=2) + "\n",
                             encoding="utf-8")
         if args.dry_run:
-            _say(f"[dry-run] 會上傳 {hw_path} → /data/config/hardware.json")
-            _say(f"[dry-run] 會上傳 {sys_path} → /data/config/system.json")
+            _say(f"[dry-run] 會上傳 {hw_path} → /config/hardware.json")
+            _say(f"[dry-run] 會上傳 {sys_path} → /config/system.json")
             _say("[dry-run] 唔會 reboot")
             return 0
         else:
             # 次序：hardware 先（UART 起唔到頂多冇 uart0，USB 仍然在），system 後。
-            if not _put(args.port, hw_path, "/data/config/hardware.json"):
+            if not _put(args.port, hw_path, "/config/hardware.json"):
                 return 1
-            if not _put(args.port, sys_path, "/data/config/system.json"):
+            if not _put(args.port, sys_path, "/config/system.json"):
                 return 1
 
     if args.no_reboot:
@@ -176,16 +187,20 @@ def cmd_role(args) -> int:
         return 0
     _say("reboot…")
     try:
-        reboot(args.port, addr)
+        # ⚠ 一定要廣播：reboot 喺新 config 生效**之前**送，板子仍然是舊 cID；
+        # 單播去新 cid 會被 ADDR 過濾掉（呢個坑實際撞過）。
+        reboot(args.port, ADDR_BROADCAST)
     except Exception as e:                                   # noqa: BLE001
         _say(f"  reboot 送出失敗（可能已經 reset）：{e}")
-    st = wait_board(args.port, addr)
+    st, port_new = wait_board(args.port, addr)
     if st is None:
-        _say("重啟後 20 s 內冇回覆（檢查 USB port／addr／config）")
+        _say("重啟後 25 s 內冇回覆（檢查 USB port／addr／config）")
         return 1
     s = st.get("sys", st)
     _say(f"OK 已起：cid=0x{int(s.get('cid', 0)):04X} fw={s.get('fw', '?')} "
          f"app={s.get('app', '?')} rst={s.get('rst', '?')}")
+    if port_new != args.port:
+        _say(f"port 已變成 {port_new}（之後的命令用這個）")
     return 0
 
 

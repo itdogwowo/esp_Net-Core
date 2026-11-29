@@ -74,7 +74,8 @@ python3 modules/lab/fps_sync_lab/fps_sync.py \
 python3 modules/lab/fps_sync_lab/fpslab_assets.py \
     --port /dev/cu.usbmodemA \
     --src ports/project/S3/ESP32-S3-SuperMini-16lane/data/pixel
-# → 上傳 effects/map/modes/registry 到 /data/pixel，最後送 0xF06F reload
+# → 上傳 effects/map/modes/registry 到 /pixel（store-relative ⇒ 裝置 /data/pixel），
+#   最後送 0xF06F reload
 ```
 
 三塊板都要做一次（或做一次之後用 bridge 的 FILE？目前 FILE 只走 USB，逐一插）。

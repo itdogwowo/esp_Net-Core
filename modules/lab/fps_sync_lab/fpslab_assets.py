@@ -33,7 +33,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="用 NC4 FILE 上傳 pixel 資產（lab）")
     ap.add_argument("--port", required=True)
     ap.add_argument("--src", required=True, help="project 的 data/pixel 目錄")
-    ap.add_argument("--base", default="/data/pixel", help="裝置上的目的地（預設 /data/pixel）")
+    # ⚠ store-relative（nc4_file.py 慣例）："/pixel" → 裝置 /data/pixel
+    ap.add_argument("--base", default="/pixel", help="裝置上的目的地（store-relative；預設 /pixel）")
     ap.add_argument("--no-reload", action="store_true")
     args = ap.parse_args()
 
