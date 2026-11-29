@@ -61,7 +61,7 @@ endif()
 #   · 測試「指令」（0xF0xx 量測）→ components/action/test_action（名字帶 test_）；
 #   · 效能任務（bench_a/b/c、tcp_sink/src）2026-11-19 已刪 —— 量測改用 0xF0xx
 #     指令＋nc_net_raw（rawbench）；
-#   · 宿主能力（ncm loader／WAMR）→ components/sys/ncm（暫時跟 tests 開）。
+#   · 宿主能力（ncm loader／WAMR）→ components/sys/ncm（自己喺 CMakeLists gate tests）。
 option(NC_ENABLE_TESTS "測試元件（components/<層>/test_*）" OFF)
 # 測試 ID（分類；**只在 NC_ENABLE_TESTS=ON 時有意義**）：
 #   0 = 公共（所有 build 都收，永遠允許）

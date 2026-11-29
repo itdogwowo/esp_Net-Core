@@ -56,3 +56,9 @@
 3. **第 4 節**：`pixel_effects` 5 支示範效果搬去 `modules/`（先 `breath`，用 `.nce` v2；再 `zone1`／`wave`／`solid`／`ramp` 逐支確認）。
 4. **A2／A3**：sw→driver、bus→sys 的跳層，逐個評估（可能係 approved exception）。
 5. **A4／B3**：測試 shim 收進 `#ifdef`；文件寫明 v1 契約退役期。
+
+## 6. 追加發現（2026-11-29 晚）
+
+| # | 級 | 發現 | 證據 |
+|---|---|---|---|
+| A6 | **P0** | **release 建置壞咗**：`make.py build`（NC_ENABLE_TESTS=OFF）configure 失敗 `Failed to resolve component 'plugin' required by component 'ncm'`。成因：`sys/ncm` 喺 `components/sys` 之下，IDF 自動掃描 → release 都會加 ncm，但 `plugin`（sw，tests-only）唔存在。 | `artifacts/logs/..._17_26_20.log`；已在 status §7.397 記錄，嘗試 guard 失敗後 revert。 |

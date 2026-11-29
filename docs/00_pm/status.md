@@ -12481,3 +12481,21 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - **wave／solid／ramp 保留**：三者係引擎原語（常量／漸變／波形），port 資料零引用但
   屬可重用積木；`breath`／`zone1`（示範）已移出（§7.394）。
 - 未做：A1（等用家選 (a) 下沉＋ops 反轉／(b) 列例外）。
+
+---
+
+### 7.397 2026-11-29（審計發現：release 建置壞咗 —— ncm 搬入 sys 之後冇 gate 到）
+
+- **症狀**：`make.py build … --project …-16lane`（冇 `--tests`）configure 失敗：
+  `Failed to resolve component 'plugin' required by component 'ncm'`。
+- **根因**：`components/sys` 係 `EXTRA_COMPONENT_DIRS` 之下，IDF 會掃佢所有子目錄 →
+  `sys/ncm` 喺 **release 都會被當成 component**；舊的 `if(NC_ENABLE_TESTS)` gate 係喺
+  `firmware/CMakeLists` 用「加唔加 extra dir」做，但 sys 掃描唔受佢控制。
+- **試過**：喺 `sys/ncm/CMakeLists.txt` 頂加
+  `if(NOT NC_ENABLE_TESTS) idf_component_register(); return() endif()` —— release 建得成，
+  但 tests build 失敗（`nc_cfg.h`／`nc_meta.h` 找唔到；空註冊會自動 glob 源碼但冇 REQUIRES）。
+  已 **revert**，回到 tests build 綠的狀態。
+- **未修**（下一步）：把 ncm 的 component 目錄搬出自動掃描樹（例如獨立 extra-dir 只在
+  tests 加入，唔放喺 `components/` 之下）；或者查清 `NC_ENABLE_TESTS` 喺 component
+  CMakeLists 的可見性（為何 guard 行到 empty 分支）。
+- 現況：tests 建置綠（revert 後已驗）；**release 仍然建唔到**，要盡快修。
