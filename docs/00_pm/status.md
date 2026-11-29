@@ -14296,3 +14296,55 @@ reboot 亦改廣播（新 config 生效前板子仍是舊 cID），重啟後會�
 - artifacts：SuperMini **709,824 B**（sha256 `f4412735…`）、16lane **803,536 B**
   （sha256 `693aed87…`），兩者 `git_dirty=false`、`idf=v6.1.1`；
 - 未 push。
+
+---
+
+### 7.474 2026-11-30（按用家指定：用 mp schema 既有指令；加 MODE_*／flash3；Master 已到 f08dbdf）
+
+**背景**：用家指定 `mp_Net-Core/slave/schema/*.json` 係唯一指令表，**尽量唔好加新
+指令**；三機同步「設置模式」就夠；OTA 已經做好。要求：準備好三塊板 → 叫用家連線 →
+開始測試；将来另外兩塊由我 OTA 更新。
+
+**A. 加到 mp 既有指令（payload 完全跟 `slave/schema/pixel.json`）**
+
+| 指令 | ID | 行為 |
+|---|---|---|
+| MODE_LIST_QUERY → RSP | 0x3101／0x3102 | `type,count,entries u16 LE`；LED type=1，內部 id = mode JSON id |
+| MODE_GET → RSP | 0x3103／0x3104 | `type,id,elapsed_ms,total_ms,running`（binary LE，11 B） |
+| MODE_SET | 0x3105 | `type,id,start_delay_ms u16,brightness u8`；**無 ACK**（mp 語義） |
+| MODE_STOP | 0x3106 | `action u8`；下一個幀邊界轉黑 |
+
+- `start_delay_ms` 喺 paint loop 嘅幀邊界等（`mode_request()` 最後才寫 pending，
+  decode／paint 兩個任務唔會睇到半套）；三塊板同一個 delay → 同一刻起播。
+- brightness：255 = 不改（mp 約定）；其他值**明確 log 未支援**（show 12-bit 零拷貝
+  冇 per-pixel 亮度乘），唔會靜靜當冇事。
+- 0xF06D（內部測試）改為經同一個 `mode_request()`，行為不變。
+- **冇新增任何新指令**；MODE_* 只在 pixel 映像（`CONFIG_NETCORE_CONTENT`）。
+
+**B. 三塊板一次過準備：`modules/lab/onewire_ota_lab/flash3.py`**
+
+- 掃 `/dev/cu.usbmodem*` → probe `STATUS_GET sys` → 派角色：
+  cID=0x0001 的板 = Master，其餘按 port → slave-a(0x0011)／slave-b(0x0012)；
+  可用 `--master/--slave-a/--slave-b` 覆寫。
+- 每塊板：**先上角色配置（不 reboot）、後 OTA**（配置寫 FAT，OTA APPLY 後即生效，
+  唔需要 OTA 後再搵改名 port）→ 最後按 cID 掃返三塊驗證。
+- 預設乾跑；`--go` 才做。空白板會標「冇 NC4 回應」→ 要 BOOT+download mode。
+
+**C. 產物（commit `f08dbdf`，`git_dirty=false`）**
+
+- bridge／plain：`ESP32-S3-SuperMini.bin` **709,824 B**（sha256 `a0d4abd3…`）
+- pixel／16lane：`ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin` **805,344 B**
+  （sha256 `0b934723…`）
+
+**D. 板上現況**
+
+- Master 已 OTA 到 **`f08dbdf`**（`app=e4d5f18a`、cid=0x0001、rst=3），
+  `uart0`（IO1/IO2 921600、echo=1）＋`usb0` 正常；4 KB 轉寄／OTA 54.1 KB/s 已驗。
+- Slave 未接。
+
+**E. 接線後流程（等用家）**
+
+1. 三塊插 USB → `flash3.py --go`（Master＋兩塊 Slave，bridge 映像與角色）。
+2. `owlab scan` 3/3 → `echo` → 經橋 OTA 去 0x0011（量 KB/s）→ 兩塊 Slave 回覆。
+3. 之後換 pixel 映像（16lane）＋上 `/pixel` 資產 → `MODE_SET`（同一 delay）→
+   `fps_sync.py --mode … --delay …` 小時級長跑。MODE_* 未上板（要 pixel 映像）。

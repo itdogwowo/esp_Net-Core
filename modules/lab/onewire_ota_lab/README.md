@@ -198,6 +198,53 @@ python3 modules/lab/onewire_ota_lab/owlab.py scan --port /dev/cu.usbmodemM
 #  0x0011 的 app hash 要變、up_s 重新計
 ```
 
+### 5.5 三塊板一次過準備（`flash3.py`）
+
+```bash
+# 三塊板插 USB（可同一 hub）；先乾跑看計劃（唔會改任何東西）
+python3 modules/lab/onewire_ota_lab/flash3.py
+
+# 真的做：派角色 → 上配置 → OTA → 按 cID 驗證
+python3 modules/lab/onewire_ota_lab/flash3.py --go
+```
+
+- 派角色：**已經 cID=0x0001 的板 = Master**（用家講現在接着那塊是 Master）；
+  其餘兩塊按 port 名 → `slave-a`（0x0011）／`slave-b`（0x0012）。也可以用
+  `--master PORT`／`--slave-a PORT`／`--slave-b PORT` 明確指定。
+- 每塊板的次序是 **先上角色配置、後 OTA**：配置寫入 FAT，OTA 的 APPLY reboot
+  之後即刻生效；咁就唔需要在 OTA 後再搵返可能改名的 port。
+- 未回答 NC4 的板（空白／Arduino）會標「冇 NC4 回應」：要 download mode
+  （拔 USB → 按住 BOOT → 插 USB 2–3 s → 放開），再
+  `make.py flash ESP32-S3-SuperMini --project … --port <ROM port> --full`。
+- `--skip-ota` 只上配置；`--force-ota` 連 fw 一樣都照推。
+
+---
+
+## 5.6 可用指令（mp_Net-Core 的 schema；**唔另開新指令**）
+
+用家 2026-11-30 指定：指令表以 `mp_Net-Core/slave/schema/*.json` 為準，尽量不加新
+指令；三機同步「設置模式」就夠。本 firmware 用到／實作了的既有指令：
+
+| 指令 | ID | 用途 | 在哪個映像 |
+|---|---|---|---|
+| STATUS_GET／RSP | 0x1101／0x1102 | 板上狀態（cid／fw／net／tasks…） | 全部 |
+| REBOOT | 0x100F | 重啟（delay_ms u32） | 全部 |
+| SET_MASTER | 0x1016 | 設定回覆位址（master_cid u16） | 全部 |
+| OTA_BEGIN…APPLY | 0x2201–0x2220 | OTA（`tools/ota.py --addr`） | 全部 |
+| MODE_LIST_QUERY | 0x3101 → 0x3102 | 模式清單（type,count,entries u16 LE） | **pixel 映像** |
+| MODE_GET | 0x3103 → 0x3104 | 目前模式／elapsed／running | **pixel 映像** |
+| MODE_SET | 0x3105 | 設定模式＋`start_delay_ms`（同步起播）＋brightness | **pixel 映像** |
+| MODE_STOP | 0x3106 | 停模式（下一個幀邊界轉黑） | **pixel 映像** |
+| RENDER_STATS | 0xF081 → 0xF082 | 逐幀間隔／overrun／starved（量測） | **pixel 映像** |
+
+- `MODE_SET` **冇 ACK**（mp 語義）；要確認就發 `0x3103`，睇 `running=1`。
+- `mode_type`：0=全部、1=LED（我們只有 LED）；`mode_id` 係 `modes/*.json` 的 id。
+- `brightness`：255 = 不改；其他值 **明確 log 未支援**（show 走 12-bit 零拷貝，
+  冇 per-pixel 亮度乘），唔會靜靜當冇事。
+- 兩個映像：**bridge**（plain `ESP32-S3-SuperMini`，冇 pixel，做 UART／OTA 測試）／
+  **pixel**（`ESP32-S3-SuperMini-16lane`，有 MODE_*／0xF081，做 FPS／同步測試）。
+  換測試用 OTA 換 image；MODE_* 只在 pixel 映像存在。
+
 ---
 
 ## 6. 驗收標準（第一次跑要逐項填）
