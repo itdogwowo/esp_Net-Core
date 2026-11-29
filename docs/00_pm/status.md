@@ -13278,3 +13278,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - main/CMake：移除 lab include path hack（main 唔再 include lab）。
 - 仍未搬：main 的 **0xF00B–0xF019 測試指令表**、CDC／SD bench（需要 USB／SD raw API）。
 - 驗證：tests 建置綠（23 s）、release 建置綠（48 s）、`run_all` 全綠。
+
+---
+
+### 7.454 2026-11-29（4 的剩餘部分：需要先開 production driver API）
+
+- 檢查過：`firmware/components/driver/` 只有 `drv_i80／drv_pwm／drv_spi_led／drv_uart`，
+  **冇 drv_usb** —— USB 由 main 直接操作 TinyUSB；SD bench 亦用 main 的 mount handle。
+- 所以 CDC／SD bench（main 內約 660 行：`s_bench_pat`、`cdc_stream_task`、`sd_bench_task`、
+  0xF00B–0xF019 表）**唔可以純搬**，要先有 production API：
+  1. `driver/drv_usb`：`nc_usb_raw_write(data,len)`／`nc_usb_raw_flush(ms)`；
+  2. `driver/drv_sd` 或 sys：`nc_sd_bench_run(bytes, &wr_kbs, &rd_kbs)`；
+  3. 之後把 bench handlers／表搬去 `modules/lab/components/test_action`。
+- 今次只完成 main 與 lab 的解耦（hooks／boot 經 `nc4_diag`）；bench 搬遷列為下一步。
