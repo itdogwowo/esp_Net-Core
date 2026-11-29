@@ -13205,3 +13205,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - 固件只掃描池（附件）→ 有就開、冇就唔開；冇「測試」標籤、冇 runtime 分支；
   - `NC_ENABLE_TESTS`／`NC_TEST_IDS` 只係建置期選擇（映像大小／污染）。
 - 未做：lab 池打包／部署去 `/data/lab/` 的工具步驟（現時手動上傳）。
+
+---
+
+### 7.449 2026-11-29（lab 池：loader 掃 /data/lab；lab_pool 部署工具；測試模式歷史）
+
+- `nc_mod_scan_all()` 加掃 `/data/lab/effects`、`/data/lab/tasks`（ncm 只喺 tests 映像，
+  所以 production 完全唔受影響）；固件唔分辨測試／正式——池入面有就開。
+- 新工具 `tools/lab_pool.py`：`list`／`deploy --port`（`modules/out/*.nce|.nct` →
+  `/data/lab/effects|tasks`）。
+- 文件 `test-mode.md` 補「歷史」：測試模式原本係開更多狀態／診斷查詢（0xF0xx、RX 診斷、
+  ncm 狀態），呢啲能力已住 lab 池。
+- 驗證：16lane tests 建置綠（52 s）；`run_all` 全綠。

@@ -34,9 +34,22 @@
   （**唔會**混入正式 `/data/tasks`、`/data/pixel/effects`）。
 - loader 照平常掃描；見到就開、見唔到就乜都唔做——唔需要「呢個係測試」嘅標籤。
 
-## 4. 現況
+## 4. 歷史：測試模式原本係「開多啲狀態查詢」
+
+以前開測試模式＝**開更多狀態／診斷查詢**（0xF0xx 量測、RX 診斷、ncm 狀態…），
+方便追查問題。呢啲能力而家全部住 **lab 池**：
+
+- `modules/lab/components/test_action`（0xF0xx 量測、status 診斷）
+- `modules/lab/components/test_ncm_action`（ncm 狀態／掃描）
+- `modules/lab/components/effect_bench`（effect/pipe bench）
+
+固件唔分辨佢哋係測試；**建置時放咗入池就存在，冇放就唔存在**。
+
+## 5. 現況
 
 - ✅ firmware 已乾淨（lab 全部住 `modules/lab/`；release 完全唔掃）。
 - ✅ 建置 profile：`--tests` 收 `modules/lab/components`；production 唔收。
-- ⏳ 未做：**把 lab 池打包／部署去 `/data/lab/`** 嘅工具步驟（現時要手動上傳）；
-  loader 對 `/data/lab` 的掃描（如果 pool 要由 loader 掃，而唔係編入映像）。
+- ✅ loader 掃埋 lab 池：`nc_mod_scan_all()` 加 `/data/lab/effects`、`/data/lab/tasks`。
+- ✅ 部署工具：`python3 tools/lab_pool.py deploy --port …`（`modules/out/*.nce|.nct`
+  → `/data/lab/`）；`list` 可先睇會放咩。
+- ⏳ 未做：把 lab 產物**打包入映像**（而唔係 runtime 部署）—— 現時用部署工具放入池。

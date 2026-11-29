@@ -855,6 +855,10 @@ int nc_mod_scan_all(nc_mod_scan_t *out)
     int n = 0;
     n += nc_mod_scan_dir("/data/pixel/effects", out);
     n += nc_mod_scan_dir("/data/tasks", out);
+    // lab 池（2026-11-29）：建置時放去 /data/lab 的測試／實驗模組。
+    // 固件唔分辨測試／正式 —— 池入面有就掃到、冇就唔會啟動。
+    n += nc_mod_scan_dir("/data/lab/effects", out);
+    n += nc_mod_scan_dir("/data/lab/tasks", out);
     return n;
 
 }
