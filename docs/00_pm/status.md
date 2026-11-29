@@ -12584,3 +12584,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 未做（接住）：② tools `--fps` 移除；③ action／status 的 fps 欄位；④ 效果引擎逐格
   `step(frame)`；⑤ tasks 改緩衝驅動；⑥ render 用間隔時間；⑦ 兩個計數器
   `eff_frames`／`render_frames`。
+
+---
+
+### 7.404 2026-11-29（FPS 移除補正：模組 loop 改緩衝驅動、冇 period、frame 序號全域單一 writer）
+
+- 用家補正：① 模組係「自己申請的緩衝填滿就停、被消費就返嚟排隊」→ **唔係固定 tick**；
+  ② task loop 的 `period_ms` 未必需要；③ frame 序號係**全域值**（大家讀），
+  **只有效果引擎可以做 writer**（每步 +1）。
+- 影響：`module_loop` 要改成「等緩衝空間 → 生產一格 → 通知」；`period_ms` 移除；
+  `nc_px_engine_frame_seq()` 對外唯讀；`eff_frames`＝引擎步數、`render_frames`＝硬件真送出幀數。
+- 現時 `.period_ms = MOD_DEFAULT_PERIOD_MS` 係臨時值，下一步換成 buffer 等待。

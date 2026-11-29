@@ -57,3 +57,15 @@
   而且要肉眼確認（用家之前要求視覺驗收）。
 - 任務節奏改事件驅動：paint／encode 的 CPU 佔用曲線會變，要重量 `status` 的 frames／frame_us。
 - 容器 header 的 fps 欄位唔可以即刻刪（wire 相容），只能標 legacy＋寫 0。
+
+## 5. 用家補正（2026-11-29 晚）—— 緩衝驅動、無 period、全域 frame 序號
+
+1. **唔係固定 tick**：模組自己申請的緩衝**填滿就停**、被消費就返嚟繼續排隊。
+   → module loop **唔用 `period_ms`**（= 0，自己阻塞）；loop 內容係
+   `等緩衝有空間 → 生產一格 → 通知消費者`，即 module-buffer-interface 的生產者模型。
+   （現時 `.period_ms = MOD_DEFAULT_PERIOD_MS` 只係臨時；要換成 buffer 等待。）
+2. **`period_ms` 未必需要**：task 模組 loop 唔應該有節奏參數；排程由緩衝狀態決定。
+3. **frame 序號係全域值**：所有層（效果／render／計數器）都讀；**只有一個 writer
+   —— 效果引擎**每步 +1。其他層只讀，唔可以自己推進。
+   → `nc_px_engine_frame_seq()`（read-only）＋引擎內部 `step()` 時 +1；
+   `eff_frames` 就係「引擎推進了幾多步」，`render_frames` 係「硬件真的送出了幾多幀」。
