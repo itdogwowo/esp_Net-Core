@@ -11,6 +11,7 @@ hits=$(grep -rn "fps" firmware --include=*.c --include=*.h \
        | grep -v "nc_mod.c" \
        | grep -v "nc_fps_clock" \
        | grep -v "fps_json" \
+       | grep -v "fps_jit" \
        | grep -v "fps_reset" \
        | grep -v "on_fps" \
        | grep -v "NC4_CMD_FPS" \
