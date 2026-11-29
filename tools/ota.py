@@ -244,6 +244,14 @@ def main() -> int:
                 sent += len(chunk)
             off_sent, clen = pending.pop(0)
             f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
+            # 2026-11-29：USB CDC 偶發掉 ACK（線路 hiccup）→ 同一個 offset 重送，
+            # 最多 3 次；裝置係 idempotent（offset 對就得）。真係死咗先至報錯。
+            retries = 0
+            while f is None and retries < 3:
+                retries += 1
+                print(f"\n  WRITE @ {off_sent} 冇 ACK → 重送（{retries}/3）", flush=True)
+                ser.write(pack(CMD_WRITE, struct.pack("<I", off_sent) + data[off_sent:off_sent+clen]))
+                f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
             if f is None or f[0] == CMD_ERROR_RSP:
                 print(f"\nWRITE 失敗 @ {off_sent}:", f[1].hex() if f else "no reply")
                 return 1

@@ -12743,3 +12743,23 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   （`/data/config/state.ncst`，可由 6 個 config JSON 重建）；
   `frame_interval_ms:20` → `period_us=20,000`，實測 `frame_us=20,129` 係量到的
   實際 loop 間隔（0.6% overhead），唔係漂移。
+
+---
+
+### 7.416 2026-11-29（OTA 修復：stale session 用 --abort 清；WRITE 掉 ACK 自動重送）
+
+- 重現：失敗後 `state: writing`（OTA session 冇清）→ 下一次 BEGIN 直接
+  `err_begin_partition_conflict`。所以第一次「no reply」之後，**唔清 session 就冇得再試**。
+- 修法：
+  1. `tools/ota.py --abort` 先把 session 清返 idle（已有功能，流程要用）。
+  2. WRITE 等 ACK 超時 → **同一個 offset 重送**（最多 3 次；裝置 offset 對就 idempotent）。
+- 實測（完整一輪）：
+  ```
+  ABORT ok → idle
+  BEGIN：ACK 未收到，但裝置已在 ota_1 writing（等 19.4 s）→ 當作已開始，繼續
+  WRITE ok（151.1 s，6.0 KB/s，全程冇 retry）
+  END ok（驗證通過）→ APPLY → 板重啟
+  ```
+- 板子重啟後 status 正常（見回覆）。
+- 教訓：BEGIN 的 ACK 偶爾收唔到（裝置已經開始寫），要靠 state 查詢補救；
+  WRITE 掉 ACK 由重送兜底；**失敗之後一定要先 --abort**。
