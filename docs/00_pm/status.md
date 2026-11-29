@@ -13144,3 +13144,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - **`state.ncst` 再搬**：`/data/state.ncst` → **`/data/cache/state.ncst`**（同 `.ncc` 一齊放
   derived cache；`NC_CACHE_ROOT=/data/cache`）；4 份 state 文件同步。
 - 驗證：`run_all` **全綠**（plugin 兩支已移除）；16lane tests 建置綠。
+
+---
+
+### 7.445 2026-11-29（4 舊 state 檔已清、5 新 image 上板、6 WebMaster 初步核對）
+
+- **4**：刪除 `/data/config/state.ncst`、`/data/state.ncst`（OTA 前）；新路徑
+  `/data/cache/state.ncst` 目前 **0 B**（未有狀態變更，未寫入；首次 persist 才建檔）。
+- **5**：OTA 新 image 成功（110.0 s、END 驗證）；板重啟 `status ok, up_s 9, rst 7`。
+  新 image 包含：state 路徑 `/data/cache`、no-manifest 退役、manifest 32 B。
+- **6**：WebMaster JS 掃過，**冇殘留 `fps` 欄位**（只有 `render_frames`／`eff_frames`）；
+  container.py 已支援 v2（§7.441）。其他頁面未逐一肉眼審，暫記「無明顯殘留」。
+- 未做：**2** 測試內容搬 modules（需設計：native 量測組件唔可以真搬去做 `.nce`）、
+  **3** v1 parser 清理（要先遷移 ncd_test 的 v1 cases）。
