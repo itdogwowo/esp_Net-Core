@@ -19,7 +19,7 @@
 extern "C" {
 #endif
 
-#define NC_STATE_PATH      "/data/state.ncst"   // 2026-11-29：二進位快取搬離 /config
+#define NC_STATE_PATH      "/data/cache/state.ncst"   // 派生快取：同 .ncc 一齊放 cache
 #define NC_STATE_PATH_BAK  NC_STATE_PATH ".bak"
 
 typedef struct {

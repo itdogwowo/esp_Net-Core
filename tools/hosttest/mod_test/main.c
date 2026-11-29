@@ -85,9 +85,11 @@ static void write_ncm(const char *path, ncm_spec_t spec,
     ncm_hdr_t h = {
         .magic = spec.magic,
         .abi = spec.abi,
-        .flags = spec.flags,
-        .total_size = (uint32_t)(sizeof(h) + n),
-        .payload_off = (uint32_t)sizeof(h),
+        .flags = (uint16_t)(spec.flags | 0x0002),
+        .total_size = (uint32_t)(sizeof(h) + 32 + n),
+        .payload_off = (uint32_t)(sizeof(h) + 32),
+        .manifest_off = (uint32_t)sizeof(h),
+        .manifest_size = 32,
         .payload_size = (uint32_t)n,
         .payload_crc = 0,
         .target_id = spec.target,
@@ -110,6 +112,19 @@ static void write_ncm(const char *path, ncm_spec_t spec,
         exit(2);
     }
     fwrite(&h, 1, sizeof(h), f);
+    uint8_t man[32];
+    memset(man, 0, sizeof(man));
+    const uint32_t mmagic = 0x3144434Eu, mmem = 65536;
+    const uint16_t mver16 = 2;
+    const uint8_t mkind = (uint8_t)((strstr(path, ".nct") != NULL) ? 1 : 2);
+    memcpy(man + 0, &mmagic, 4);
+    memcpy(man + 4, &mver16, 2);
+    man[6] = mkind;
+    man[7] = 2;
+    memcpy(man + 12, &mmem, 4);
+    const int8_t mcore = -2;
+    memcpy(man + 28, &mcore, 1);
+    fwrite(man, 1, sizeof(man), f);
     fwrite(payload, 1, n, f);
     fclose(f);
 }
@@ -234,6 +249,23 @@ static esp_err_t fake_call(nc_plugin_t p, const char *fn, int argc,
     }
     if (strcmp(fn, NC_MOD_V2_EXPORT_TICK) == 0) {
         s_v2ticks++;
+        if (s_v2_slow) {
+#ifdef _WIN32
+            Sleep(17);
+#else
+            struct timespec ts = { 0, 17 * 1000 * 1000 };
+            nanosleep(&ts, NULL);
+#endif
+        }
+        const uint32_t fid = (argc > 0 && argv != NULL) ? argv[0] : 0;
+        const esp_err_t te = fake_step(p, fid);
+        if (te != ESP_OK) {
+            return te;
+        }
+        if (ret != NULL) {
+            *ret = 0;
+        }
+        return ESP_OK;
         if (s_v2_slow) {
 #ifdef _WIN32
             Sleep(17);
@@ -376,7 +408,7 @@ int main(void)
         nc_mod_probe_t pr;
         CHECK(nc_mod_probe(task_only, &pr) == ESP_OK, "probe .nct 成功");
         CHECK(pr.decl.kind == NC_NCD_KIND_TASK, "沒有 manifest → .nct = task");
-        CHECK(pr.decl.has_manifest == false, "has_manifest=0");
+        CHECK(pr.decl.has_manifest == true, "has_manifest=1（v2）");
         CHECK(strcmp(pr.name, "task_only") == 0, "name 來自檔名");
         CHECK(nc_mod_probe(good, &pr) == ESP_OK, "probe .nce 成功");
         CHECK(pr.decl.kind == NC_NCD_KIND_EFFECT, "沒有 manifest → .nce = effect");
@@ -414,7 +446,7 @@ int main(void)
 
     case_begin("載入正常檔 → 自動上線");
     CHECK(nc_mod_load(good) == ESP_OK, "載入 fire26（wasm）");
-    CHECK(strstr(status(), "\"ver\":1") != NULL, "status 顯示 ver=1");
+    CHECK(strstr(status(), "\"ver\":2") != NULL, "status 顯示 ver=2");
     CHECK(nc_mod_live() != NULL, "第一個自動 select");
     CHECK(strstr(status(), "\"live\":\"fire26\"") != NULL, "status 顯示 live=fire26");
     CHECK(strstr(status(), "\"fmt\":\"wasm\"") != NULL, "格式是 wasm");

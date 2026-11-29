@@ -55,8 +55,8 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 |---|---|
 | v1 manifest（40 B） | ✅ 已退役：loader 直接拒絕（`ERR_NOT_SUPPORTED`） |
 | v2 manifest（32 B） | ✅ 使用中（stack/core） |
-| **no-manifest 容器** | ⏳ **未退役**：loader 仍然接受（測試 `pluginTask`／`pluginEffect` 未遷移 v2，改動會令測試失敗；已加 TODO） |
-| 舊 payload（task_tick／nce_render） | 跟 no-manifest 一併處理 |
+| **no-manifest 容器** | ✅ 已退役（loader 拒絕；舊 plugin 測試已移除，mod_test 遷移 v2） |
+| 舊 payload（task_tick／nce_render） | 跟 no-manifest 一併退役（不再走 legacy open） |
 
 ## 4b. v1 manifest 退役（用家：直接掉棄）
 

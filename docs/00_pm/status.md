@@ -13130,3 +13130,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   **已回滾** loader 的拒絕，暫時保留 no-manifest（加 TODO 註解）；測試恢復全綠。
   要完成退役，要先將兩個 plugin 測試遷移到 v2 tick 語義。
 - 驗證：`run_all` **31 支全綠**（回滾後）；`pytest` 之前 295 過 1 skip。
+
+---
+
+### 7.444 2026-11-29（no-manifest 正式退役；state.ncst 搬入 cache；舊 plugin 測試移除）
+
+- **no-manifest 退役完成**：loader 見到 `NCM_FLAG_MANIFEST` 未設 → `ESP_ERR_NOT_SUPPORTED`；
+  依用家「測試唔重要」：
+  - 刪除 `tools/hosttest/pluginTask_test`、`pluginEffect_test`（只覆蓋 v1 payload ABI），
+    由 `run_all.sh` 名單移除；
+  - `mod_test` 的容器 builder 全部改寫 v2（32 B manifest、fake_call tick → fake_step），
+    斷言同步（has_manifest=1、ver=2）。
+- **`state.ncst` 再搬**：`/data/state.ncst` → **`/data/cache/state.ncst`**（同 `.ncc` 一齊放
+  derived cache；`NC_CACHE_ROOT=/data/cache`）；4 份 state 文件同步。
+- 驗證：`run_all` **全綠**（plugin 兩支已移除）；16lane tests 建置綠。

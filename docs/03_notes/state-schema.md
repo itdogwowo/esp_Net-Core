@@ -126,7 +126,7 @@ src_hash = **值集**（將寫入的 records）嘅 CRC32；開機：
 state：  nc_state（RAM：id → value；schema 表查型別/範圍）
           │  commit：只 encode dirty → NCSTATE blob
           ▼
-落盤：  NVS blob（或 /data/state.ncst；header+id/值，sparse）
+落盤：  NVS blob（或 /data/cache/state.ncst；header+id/值，sparse）
           │  開機：blob 優先；壞／版本唔夾 → 由 JSON（再壞 → L0 出廠）
 ```
 

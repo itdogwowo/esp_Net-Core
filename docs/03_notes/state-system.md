@@ -25,7 +25,7 @@ FAT JSON（L1，人改；硬件／driver／system／tasks／resources）
    ▼
 cfg structs（RAM）──┐
                     ├─→ nc_state_boot_sync()：
-                    │     1. peek /data/state.ncst
+                    │     1. peek /data/cache/state.ncst
                     │     2. load 舊 blob → RAM store，同 cfg records 對拍
                     │     3. 判斷：
                     │        hash 對 + 值全中      → hit（唔寫）

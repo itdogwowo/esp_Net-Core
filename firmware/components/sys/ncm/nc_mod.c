@@ -307,8 +307,9 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     *ncmds = 0;
 
     if ((h->flags & NCM_FLAG_MANIFEST) == 0) {
-        // TODO(2026-11-29)：no-manifest 舊容器預定退役；測試遷移未完成，暫時保留。
-        return ESP_OK;
+        // 2026-11-29：no-manifest 舊容器正式退役（用家：測試唔重要，直接退役）。
+        ESP_LOGE(TAG, "%s：冇 manifest（v1 世代容器已退役；要 rebuild 成 v2）", path);
+        return ESP_ERR_NOT_SUPPORTED;
     }
     if (h->manifest_off < NCM_HDR_SIZE || h->manifest_size < 8 ||
         (uint64_t)h->manifest_off + h->manifest_size > h->total_size) {
