@@ -146,54 +146,71 @@ def parse_container(blob: bytes, filename: str = "") -> dict:
 
     # ── manifest ──
     if flags & FLAG_MANIFEST:
-        if m_off < NCM_HDR or m_off + m_size > len(blob) or m_size < NCD_HDR:
+        if m_off < NCM_HDR or m_off + m_size > len(blob) or m_size < 8:
             errors.append(f"manifest 區塊長度不對（off={m_off} size={m_size}）")
         else:
-            (mmagic, ver, kind, core, layer, prio, mfps, mpx, mflags,
-             stack, budget, mmem, cmds_off, ncmds, rsvd, rsvd2) = struct.unpack_from(
-                "<IHBbBBHHHIIIIHHI", blob, m_off)
-            if mmagic != NCD_MAGIC:
-                errors.append(f"manifest magic 不對（0x{mmagic:08X}）")
-            if ver != 1:
-                errors.append(f"manifest 版本 {ver}（只認 1）")
-            if kind not in (1, 2):
-                errors.append(f"manifest kind={kind} 不合法（1=task 2=effect）")
-            cmds = []
-            if ncmds:
-                if cmds_off < NCM_HDR or cmds_off + ncmds * 2 > len(blob):
-                    errors.append(f"指令表超出檔案（off={cmds_off} n={ncmds}）")
+            mver = struct.unpack_from("<H", blob, m_off + 4)[0]
+            if mver == 2:
+                if m_size < 32:
+                    errors.append(f"v2 manifest 太短（{m_size} B）")
                 else:
-                    cmds = [struct.unpack_from("<H", blob, cmds_off + i * 2)[0]
-                            for i in range(ncmds)]
-            res["manifest"] = {
-                "magic": f"0x{mmagic:08X}",
-                "version": ver,
-                "kind": kind,
-                "kind_name": KIND_NAMES.get(kind, f"?{kind}"),
-                "core": core,
-                "layer": layer,
-                "prio": prio,
-                "fps": mfps,
-                "px": mpx,
-                "stack": stack,
-                "budget_us": budget,
-                "mem": mmem,
-                "cmds_off": cmds_off,
-                "ncmds": ncmds,
-                "cmds": cmds,
-                "flags": f"0x{mflags:04X}",
-                "reserved": f"{rsvd}/{rsvd2}",
-            }
-            # meta（manifest 尾 34/36 有 meta_size/meta_off）
-            meta_size = struct.unpack_from("<H", blob, m_off + 34)[0]
-            meta_off = struct.unpack_from("<I", blob, m_off + 36)[0]
-            if meta_off and meta_size >= META_SIZE:
-                if meta_off + META_SIZE > len(blob):
-                    errors.append(f"meta 超出檔案（off={meta_off}）")
-                else:
-                    res["meta"] = _parse_meta(blob, meta_off)
-            elif meta_off:
-                warnings.append(f"meta_size={meta_size} < {META_SIZE}，忽略")
+                    (mmagic, ver, kind, abi, mflags2, rsvd,
+                     mmem, meta_off2, meta_size2, rsvd2) = struct.unpack_from(
+                        "<IHBBHHIIHH", blob, m_off)
+                    stack, core = struct.unpack_from("<Ib", blob, m_off + 24)
+                    if mmagic != NCD_MAGIC:
+                        errors.append(f"manifest magic 不對（0x{mmagic:08X}）")
+                    if kind not in (1, 2):
+                        errors.append(f"manifest kind={kind} 不合法（1=task 2=effect）")
+                    if abi != 2:
+                        errors.append(f"v2 manifest abi={abi}（要 2）")
+                    res["manifest"] = {
+                        "magic": f"0x{mmagic:08X}", "version": ver, "kind": kind,
+                        "kind_name": KIND_NAMES.get(kind, f"?{kind}"),
+                        "abi": abi, "core": core, "stack": stack,
+                        "mem": mmem, "flags": f"0x{mflags2:04X}",
+                        "meta_off": meta_off2, "meta_size": meta_size2,
+                    }
+                    if meta_off2 and meta_size2 >= META_SIZE:
+                        if meta_off2 + META_SIZE > len(blob):
+                            errors.append(f"meta 超出檔案（off={meta_off2}）")
+                        else:
+                            res["meta"] = _parse_meta(blob, meta_off2)
+            elif mver == 1:
+                (mmagic, ver, kind, core, layer, prio, mfps, mpx, mflags,
+                 stack, budget, mmem, cmds_off, ncmds, rsvd, rsvd2) = struct.unpack_from(
+                    "<IHBbBBHHHIIIIHHI", blob, m_off)
+                if mmagic != NCD_MAGIC:
+                    errors.append(f"manifest magic 不對（0x{mmagic:08X}）")
+                if kind not in (1, 2):
+                    errors.append(f"manifest kind={kind} 不合法（1=task 2=effect）")
+                cmds = []
+                if ncmds:
+                    if cmds_off < NCM_HDR or cmds_off + ncmds * 2 > len(blob):
+                        errors.append(f"指令表超出檔案（off={cmds_off} n={ncmds}）")
+                    else:
+                        cmds = [struct.unpack_from("<H", blob, cmds_off + i * 2)[0]
+                                for i in range(ncmds)]
+                res["manifest"] = {
+                    "magic": f"0x{mmagic:08X}", "version": ver, "kind": kind,
+                    "kind_name": KIND_NAMES.get(kind, f"?{kind}"),
+                    "core": core, "layer": layer, "prio": prio,
+                    "fps": mfps, "px": mpx, "stack": stack,
+                    "budget_us": budget, "mem": mmem,
+                    "cmds_off": cmds_off, "ncmds": ncmds, "cmds": cmds,
+                    "flags": f"0x{mflags:04X}", "reserved": f"{rsvd}/{rsvd2}",
+                }
+                meta_size = struct.unpack_from("<H", blob, m_off + 34)[0]
+                meta_off = struct.unpack_from("<I", blob, m_off + 36)[0]
+                if meta_off and meta_size >= META_SIZE:
+                    if meta_off + META_SIZE > len(blob):
+                        errors.append(f"meta 超出檔案（off={meta_off}）")
+                    else:
+                        res["meta"] = _parse_meta(blob, meta_off)
+                elif meta_off:
+                    warnings.append(f"meta_size={meta_size} < {META_SIZE}，忽略")
+            else:
+                errors.append(f"manifest 版本 {mver}（只認 1/2）")
     else:
         warnings.append("冇 manifest（flags bit1 未設）：裝置會用副檔名當 kind 預設")
 

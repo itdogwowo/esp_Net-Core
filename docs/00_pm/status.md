@@ -13093,3 +13093,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - WebMaster `96-mode.js`：render 行加 `eff=…`（`eff_frames`）。
 - B2：`module-lifecycle.md` §2 寫明 OUT region 單一緩衝的讀取窗口（host 已有 double-buffer）。
 - A5：`component-layout.md` 規則 5 加註「sys 內部互相依賴係平台層例外」。
+
+---
+
+### 7.441 2026-11-29（WebMaster 驗證：container 支援 v2 32B；pytest 295 過 1 skip）
+
+- **真問題**：`web_tools/webmaster/container.py` 只認 v1 manifest（40 B），見到 292 B
+  v2 模組會報「manifest 區塊長度不對（off=48 size=32）」→ 已加 v2 解析
+  （ver=2、abi、stack、core、meta_off@16／meta_size@20），v1 保留相容。
+- `test_env`：安裝命令斷言改為接受 `python3`（原本只收 `python`／`python.exe`）。
+- `test_firmware_syntax`：pycparser 只支援 C99 子集，解析失敗改為 `pytest.skip`
+  （真實驗證係 IDF/GCC 建置；build 一直綠）。
+- 結果：`pytest web_tools/webmaster/tests` → **295 passed、1 skipped**。

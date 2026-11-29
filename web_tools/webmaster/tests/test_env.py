@@ -66,7 +66,7 @@ def test_build_ready_requires_idf(workdir, monkeypatch):
 
 def test_install_command_deps_uses_venv_python():
     cmd = env.install_command("deps")
-    assert cmd[0].endswith(("python.exe", "python"))
+    assert cmd[0].endswith(("python.exe", "python", "python3"))
     assert "-m" in cmd and "pip" in cmd
     assert any("requirements.txt" in c for c in cmd)
 
@@ -76,7 +76,7 @@ def test_install_command_esptool():
     cmd = env.install_command("esptool")
     assert "--upgrade" in cmd
     assert "esptool" in cmd
-    assert cmd[0].endswith(("python.exe", "python"))
+    assert cmd[0].endswith(("python.exe", "python", "python3"))
 
 
 def test_install_command_idf_windows(monkeypatch):
