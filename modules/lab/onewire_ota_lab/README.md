@@ -177,6 +177,33 @@ python3 modules/lab/onewire_ota_lab/owlab.py show --port /dev/cu.usbmodemM
 | 0x0001 有、slave 冇 | Slave 有冇電？IO1/IO2 有冇對調？baud 一樣？`hardware.json` 上到未？ |
 | 時得時唔得 | 線太長／冇共地／TX 搶線；降到 115200 再試（`role --baud 115200`） |
 
+### 5.3b 未有 Slave 時：內部 loopback 自測 RX／回音
+
+冇 Slave 都可以驗 bridge 的 RX 路徑同回音抑制（UART TX 內部回 RX）：
+
+```bash
+# 1) 上 loopback 配置（loopback=1）＋reboot
+python3 tools/nc4_file.py --port <master> put \
+    modules/lab/onewire_ota_lab/config/hardware-uart-loopback.json /config/hardware.json
+python3 tools/nc4.py --port <master> reboot
+
+# 2) 送一個自己位址的 status：正常只會回 1 個（echo 被抑制）
+python3 tools/nc4.py --port <master> --addr 0x0001 status sys
+
+# 3) 睇 RX／回音計數
+python3 tools/nc4.py --port <master> status net   # uart0 bus max_ok/max_dlen、links.echo_drop
+
+# 4) 測完還原（loopback=0）＋reboot
+python3 tools/nc4_file.py --port <master> put \
+    modules/lab/onewire_ota_lab/config/hardware-uart.json /config/hardware.json
+python3 tools/nc4.py --port <master> reboot
+```
+
+2026-11-30 真機：42 B payload 收到 `max_ok=42`、`echo_drop=4`、自己 status 只回 1 個；
+還原後 `uart bus frames=0`。詳細數字見 status §7.478。
+
+---
+
 ### 5.4 經 Master 做 Slave OTA
 
 ```bash

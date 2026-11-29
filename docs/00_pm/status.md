@@ -14479,3 +14479,32 @@ Python buffer 未滿 → 檔案空白；SIGKILL 會冇數據）。commit 連長�
 
 **之後**：已還原 bridge 映像＋master 配置（`f08dbdf`、cid 0x0001、uart0 echo=1），
 Master 繼續等 Slave。
+
+---
+
+### 7.478 2026-11-30（UART 內部 loopback 驗證：RX／parser／轉寄／回音抑制全部通過；Master 到 f13cc82）
+
+**背景**：未有 Slave，bridge 的 **RX→parser→轉寄** 同 **echo 抑制** 從未在真機行過。
+做法：`hardware.json` 的 `UART.list[].loopback=1`（`uart_set_loop_back`，TX 內部回 RX，
+唔需要外接線）；一個配置同時驗 RX 路徑、轉寄、回音表。production 預設 0。
+
+**真機結果（Master、bridge 配置、loopback=1）**
+
+| 測試 | 結果 |
+|---|---|
+| 自己位址 `STATUS_GET sys` | **replies = 1**（冇抑制會係 2 → 證明唔會重複執行／重複回覆） |
+| RX／parser | `uart bus max_dlen=42、max_ok=42、crc_err=0、bad_hdr=0`（42 B payload 完整收到） |
+| 回音表 | `echo_drop=4`（3 個死位址幀 ＋ 1 個自己命令；讀取查詢自己的 echo 喺統計快照之後） |
+| 轉寄 | `uart0 link frames=5、drops=0` |
+| 還原 loopback=0 | `uart bus frames=0、echo_drop=0`（冇外接線、冇回音） |
+
+**產物**（commit `f13cc82`，`git_dirty=false`）：
+
+- bridge／plain **710,128 B**（0xad5f0，sha256 `3e99b58c…`）
+- pixel／16lane **806,160 B**（0xc4b10）
+
+**板上現況**：Master `f13cc82`／`app=5a5ed8a1`／cid 0x0001、uart0（loopback=0、echo=1）
+＋usb0、`rst=3`。
+
+**未做**：真 Slave 的路徑（Slave 回覆→master uart RX→usb0→PC）仍然要實板；
+loopback 只覆蓋「master 自己送、自己收」，唔覆蓋 Slave 的 TX 驅動時序／碰撞。
