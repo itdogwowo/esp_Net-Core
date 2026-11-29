@@ -13067,3 +13067,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   ```
   （`core:-1` 係舊 tasks.json 條目 affinity [0,0] 的**有效**值；模組自述為 -2。）
 - 驗證後已刪除測試模組、板重啟。
+
+---
+
+### 7.439 2026-11-29（撤回 0x2Axx 生命週期指令：外部控制用設定，唔亂加指令）
+
+- 用家指正：舊版本係**透過設置狀態／設定**控制，唔應該為生命週期另開 0x2Axx 指令；
+  「如果沒有就不要輕易添加」。
+- 已由 `test_ncm_action` 撤回 `0x2A01–0x2A04` 指令表；`nc_mod_decl_of()` 內部 API 保留。
+- 外部控制回到既有機制（`tasks.json`）：
+  - `level: -1`（預設關）／>=0（開）；
+  - `affinity`：`[1,0]` core0、`[0,1]` core1、`[0,0]` 唔跑；
+  - `prio`：1..6 租戶頻帶；
+  - 改完重啟生效。
+- `nc_mod_start/stop/close/state` 只係內部 API（loader／測試用）。
+- 未來若真要 runtime 起停，應經**狀態管理（STATE_SET）加 key**，而非新指令。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 註：板上的 image 仍然係加指令版；下一次 OTA 會同步成撤回版。

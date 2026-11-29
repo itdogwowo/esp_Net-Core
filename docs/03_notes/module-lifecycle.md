@@ -71,17 +71,19 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 3. 拿掉模組 loop 的固定 10 ms `period_ms`（改 0，由模組自己決定）。
 4. 生命週期 API：`start/run/stop/close` + 核心切換。
 
-## 7. 生命週期指令（設計，未實作）
+## 7. 外部控制：用設定（tasks.json），唔加新指令
 
-放喺 `test_ncm_action`（tests-only，已 REQUIRES ncm），用 `NC_ACTION_TABLE_DEF` 加表：
+用家定案（2026-11-29）：「我應該是透過設置狀態來設定的；如果沒有就不要輕易添加。」
+所以**唔新增 0x2Axx 指令**；外部控制一律經現有設定：
 
-| cmd | 名稱 | payload | 回覆 |
-|---|---|---|---|
-| `0x2A01` | MOD_START | `name`（str_u16）＋ `core` i8 | `{ok, state}` |
-| `0x2A02` | MOD_STOP | `name` ＋ `wait_ms` u16 | `{ok, state}` |
-| `0x2A03` | MOD_CLOSE | `name` | `{ok, state}` |
-| `0x2A04` | MOD_STATE | `name` | `{state, stack, core, prio}` |
+| 動作 | 做法 |
+|---|---|
+| 開／關模組 | `tasks.json` 的 `level`（-1 = 關；>=0 = 開） |
+| 用哪個核 | `tasks.json` 的 `affinity`（`[1,0]` core0、`[0,1]` core1；`[0,0]` 唔跑） |
+| FreeRTOS 優先權 | `tasks.json` 的 `prio`（1..6 租戶頻帶） |
+| 掃描／載入 | 開機掃描；新模組預設 `level: -1`，用家改設定後重啟生效 |
 
-- `core`：-2 = 用模組建議、-1 = 唔改、0／1 = 指定（換核 = stop→改→start）。
-- 命令只轉呼叫 `nc_mod_start/stop/close/state`；**唔干涉模組內部**。
-- 注意：release 唔含 ncm（`EXCLUDE_COMPONENTS`），所以呢個表只喺 tests 映像。
+- 模組內部的 `nc_mod_start／stop／close／state` 只係**內部 API**（loader／測試用），
+  唔對外開新指令。
+- 如果將來真係要 runtime 起停，應該經**狀態管理**（STATE_SET）加 key，
+  而唔係逐條新指令。
