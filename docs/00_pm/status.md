@@ -13105,3 +13105,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - `test_firmware_syntax`：pycparser 只支援 C99 子集，解析失敗改為 `pytest.skip`
   （真實驗證係 IDF/GCC 建置；build 一直綠）。
 - 結果：`pytest web_tools/webmaster/tests` → **295 passed、1 skipped**。
+
+---
+
+### 7.442 2026-11-29（收尾驗證：host 31 綠、webmaster 295 過 1 skip、release 建置綠）
+
+- `nc_ncd.c` 加註：v1 解析只留給工具／診斷，loader 已拒絕 v1（退役完成）。
+- 驗證：
+  - `bash tools/hosttest/run_all.sh` → **31 支全綠**；
+  - `pytest web_tools/webmaster/tests` → **295 passed、1 skipped**；
+  - release 建置（冇 `--tests`）→ **綠（53 s）**。
+- 待用家決定：① no-manifest 舊容器是否一併退役；② `state.ncst` 是否搬離
+  `/data/config`；③ boot-loop guard（NVS）何時做。

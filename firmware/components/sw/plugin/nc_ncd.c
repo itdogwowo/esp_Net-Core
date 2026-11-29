@@ -114,6 +114,8 @@ const char *nc_ncd_err_name(nc_ncd_err_t err)
     }
 }
 
+// v1 解析保留做工具／診斷（loader 已拒絕 v1；2026-11-29 退役）。
+// 真正載入只會行 v2。
 nc_ncd_err_t nc_ncd_parse(const void *buf, size_t len, uint32_t file_size, nc_ncd_t *out)
 {
     if (buf == NULL || out == NULL) {
