@@ -14348,3 +14348,54 @@ reboot 亦改廣播（新 config 生效前板子仍是舊 cID），重啟後會�
 2. `owlab scan` 3/3 → `echo` → 經橋 OTA 去 0x0011（量 KB/s）→ 兩塊 Slave 回覆。
 3. 之後換 pixel 映像（16lane）＋上 `/pixel` 資產 → `MODE_SET`（同一 delay）→
    `fps_sync.py --mode … --delay …` 小時級長跑。MODE_* 未上板（要 pixel 映像）。
+
+---
+
+### 7.475 2026-11-30（單板驗證 pixel 映像＋mp MODE_* 指令＋fps_sync；之後還原 Master bridge）
+
+**目的**：Slave 未接，先用唯一一塊（Master）驗證第二階段（FPS／同步）的 firmware
+同工具，避免到時三塊板一齊試才發現指令有問題。做完已還原 bridge 映像＋master 配置。
+
+**A. pixel 映像上板**
+
+- 上 16lane 的 `/config/{hardware,system,tasks}.json` ＋ `/pixel` 資產（effects、
+  map/textkit、modes×3、registry，store-relative）。
+- OTA `ESP32-S3-SuperMini-16lane.bin`（805,344 B）→ `f08dbdf`、`app=b9d01248`、
+  cid=0x5960（MAC 推導）。
+- 四條 pixel 任務（用 mp 既有 `0x1005 SYS_TASK_QUERY`，唔用 `status tasks` 因為
+  它會回 `block_too_big`）：`render`／`pixel_encode_task`／`pixel_paint_task`／
+  `pixel_effect_task` 全部 `level=4, started=1, loops=1`。
+
+**B. MODE_*（mp schema）真機結果**
+
+| 測試 | 結果 |
+|---|---|
+| `0x3101 MODE_LIST_QUERY` type=1 | `(1, [0x0101,0x0102,0x0103])`（rgb_breath/rainbow/white_breath） |
+| `0x3103 MODE_GET`（未設定） | `id=0, elapsed=0, total=0, running=0` |
+| `0x3105 MODE_SET id=2 delay=500` | +0.3 s：`running=0`（delay 未到）；+0.8 s：`running=1, elapsed=332 ms`；+1.8 s：`elapsed=1343 ms` |
+| `0x3106 MODE_STOP` | `id=0, running=0`（下一個幀邊界轉黑） |
+| `0x3105 MODE_SET id=1 delay=0` | `running=1, elapsed=306 ms` |
+
+→ **start_delay_ms 真機有效**：三塊板同一個 delay 就可以同一刻起播（FPS／同步測試
+的核心）。MODE_SET 冇 ACK 亦同 mp 一致。
+
+**C. `0xF081`＋`fps_sync.py`（單板 smoke）**
+
+- `0xF081`：`target_us=20000, n=501, avg=20000, sd=6 µs, min=19958, max=20063,
+  frames=501`（reset 之後）；`overrun/starved` 由 reset 起計 0。
+- `fps_sync.py --mode 2 --delay 300 --seconds 12 --interval 2`：
+  `n=501, frames=501, expected=500, missing=-1, overrun=0, bad=0`。
+- 修了工具兩個偏差：①摘要用最後樣本時間計 expected（之前用 loop 後 elapsed，
+  短跑會假報 +100 步）；②`overrun/catchup/starved/late/bad` 改由 reset 起計 delta
+  （`0xF081` 的 reset 只清 jit，唔清累計值）。commit `1a78951`。
+
+**D. 還原**
+
+- 上回 `hardware-uart.json`＋`master.json`＋plain 的 `tasks.json`，OTA 回 bridge
+  映像 → `f08dbdf`、`app=e4d5f18a`、cid=0x0001、`uart0`（echo=1）＋`usb0` 正常。
+- `/pixel` 資產留在 FAT（bridge 映像冇 pixel，無害）；Master 保持待接 Slave 狀態。
+
+**E. 未做**
+
+- MODE_* 經三塊板同時設定（要 Slave）＋3 板 FPS 長跑；
+- `brightness` 未支援（非 255 會 log；255 = 不改）。

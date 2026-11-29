@@ -147,6 +147,21 @@ starved, late, phase_ms, missing_steps`
 
 ---
 
+## 5.1 已驗證流程（2026-11-30 單板）
+
+pixel 映像（16lane）上板＋`/pixel` 資產之後，實測：
+
+```bash
+# 設模式（三塊板同一個 delay = 同一個時間起播）+ 清零 + 取樣
+python3 modules/lab/fps_sync_lab/fps_sync.py --dev /dev/cu.usbmodemX \
+    --mode 2 --delay 300 --seconds 12 --interval 2
+```
+
+- `MODE_SET`（0x3105）無 ACK；工具之後用 `MODE_GET`（0x3103）確認：
+  真機 `id=2, running=1, elapsed` 隨時間增加。
+- 單板 50 fps：`n=501, frames=501, avg=20000 µs, sd=6 µs, overrun=0`。
+- `0xF081` 的 reset 只清 jit；`overrun/starved` 係累計值 → 工具已改為由 reset 起計 delta。
+
 ## 6. 驗收標準（第一次跑要逐項填）
 
 - [ ] 三塊板 `status tasks`：`render`／`pixel_encode_task`／`pixel_paint_task`／
