@@ -181,6 +181,18 @@ python3 modules/lab/fps_sync_lab/fps_sync.py --dev /dev/cu.usbmodemX \
   同一刻比較三塊板就係起播對齊＋晶振漂移。
 - 檔案每輪 flush，長跑中途 kill 都唔會冇數據。
 
+## 5.3 長跑 CSV 摘要（`summarize.py`）
+
+```bash
+python3 modules/lab/fps_sync_lab/summarize.py --csv /tmp/fps_sync_8h.csv \
+    --title "3 板 8 h"
+```
+
+- 逐板：intervals／frames／expected／missing／ppm／avg·sd／min·max／overrun／
+  starved／ring drops／MODE elapsed；多板再加相對 ppm、MODE 相位差、各板相位。
+- 只讀 CSV，唔連板；累計值會減第一個樣本（等同「由 reset 起計」）。
+- 45 分鐘單板基線就是它出的（missing +3、-22.7 ppm、overrun 0、ring drops 0）。
+
 ## 6. 驗收標準（第一次跑要逐項填）
 
 - [ ] 三塊板 `status tasks`：`render`／`pixel_encode_task`／`pixel_paint_task`／

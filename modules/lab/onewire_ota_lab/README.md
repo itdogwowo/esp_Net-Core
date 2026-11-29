@@ -105,7 +105,8 @@ TX 空閒時會把線拉高（UART idle high），Slave 一樣拉高 → 不會�
 |---|---|
 | `config/hardware-uart.json` | UART0 腳位／baud／ring |
 | `config/master.json`、`slave-a.json`、`slave-b.json` | system 層（cID／links／routes） |
-| `owlab.py` | `role`（上傳角色配置）、`scan`（按 ADDR 掃）、`echo`（回音量測）、`show`（讀 net/sys） |
+| `owlab.py` | `role`／`scan`／`echo`／`show`／**`ota`**（經橋 OTA＋驗 fw/app） |
+| `flash3.py` | 三塊板一次過準備（派角色→先配置後 OTA→按 cID 驗證） |
 
 ---
 
@@ -182,6 +183,10 @@ python3 modules/lab/onewire_ota_lab/owlab.py show --port /dev/cu.usbmodemM
 # 推去 Slave A（cID 0x0011）；Master 只做轉寄
 python3 tools/ota.py --port /dev/cu.usbmodemM --addr 0x0011 \
     artifacts/ESP32-S3-SuperMini.bin
+
+# 或者用 owlab 的薄包裝：自動 OTA → 失敗 abort → 重啟後驗 fw/app
+python3 modules/lab/onewire_ota_lab/owlab.py ota --port /dev/cu.usbmodemM \
+    --addr 0x0011 --image artifacts/ESP32-S3-SuperMini.bin
 ```
 
 預期：`caps` 回 `max_chunk=4096` → `BEGIN` 抹分區（幾秒）→ `WRITE` →
