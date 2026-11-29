@@ -12726,3 +12726,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 修好後真機：`up_s 11`、`status` 正常；`0xF071` pipe stats：
   `render frames=535、render_frames=535、frame_us=20129、late=0`（約 50 Hz，系統間隔）。
 - 未做：`eff_frames` 的 status 讀法（引擎 JSON 經 hub op）未接；視覺／高負載仍要用人眼驗。
+
+---
+
+### 7.415 2026-11-29（OTA 救援第一步：boot-loop guard＋安全模式；未證實觸發）
+
+- 新增 `RTC_NOINIT_ATTR s_boot_guard`（main.c）：每次開機 ++，20 秒後由 timer 清 0；
+  連續 >= 3 次就 `nc_task_set_safe_mode(true)` —— task manager 跳過 **level >= 3**
+  （pixel／render／ncm），只留 nc4／net／hw_gpio，令 USB OTA 仲救得返。
+- build 綠、USB flash 成功、板子正常開機（tasks 齊）。
+- **未通過測試**：用 esptool 連續 reset 3 次，**冇**見到「安全模式／跳過」log
+  → 懷疑 `RTC_NOINIT` 計數冇跨 reset 保留（USB-JTAG reset 可能清 RTC RAM），
+  或者 magic 每次都被當成「未初始化」。下一步：改用 **NVS 計數＋開機 20 秒清除**，
+  或用 RTC 域加 CRC／magic 驗證，再實測三段式 reset。
+- 另外兩個用家問題的答案（見回覆）：`state.ncst`＝NCSTATE 狀態快取
+  （`/data/config/state.ncst`，可由 6 個 config JSON 重建）；
+  `frame_interval_ms:20` → `period_us=20,000`，實測 `frame_us=20,129` 係量到的
+  實際 loop 間隔（0.6% overhead），唔係漂移。

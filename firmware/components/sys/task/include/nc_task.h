@@ -180,6 +180,9 @@ int nc_task_declare_all(void);
 
 // ③ 資源到手 → on_start → 準備 loop（還不開 loop）
 int nc_task_start_all(void);
+// 安全模式（boot-loop guard）：跳過 level >= 3 的重任務（pixel／render／ncm），
+// 只留 nc4／net／hw_gpio，令 USB OTA 仍然救得返。
+void nc_task_set_safe_mode(bool on);
 
 // ④ 依 layer 開 loop（0 先）。可重複呼叫，已開的跳過。
 int nc_task_boot(void);

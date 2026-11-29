@@ -771,10 +771,22 @@ static esp_err_t start_slot(tm_slot_t *s, bool start_now)
     return ESP_OK;
 }
 
+static bool s_safe_mode;
+
+void nc_task_set_safe_mode(bool on)
+{
+    s_safe_mode = on;
+}
+
 int nc_task_start_all(void)
 {
     int started = 0;
     for (int i = 0; i < s_count; i++) {
+        if (s_safe_mode && s_slots[i].def->level >= 3) {
+            ESP_LOGW(TAG, "安全模式：跳過 %s（level %d）", s_slots[i].name,
+                     s_slots[i].def->level);
+            continue;
+        }
         if (s_slots[i].used && slot_will_run(&s_slots[i]) &&
             start_slot(&s_slots[i], false) == ESP_OK) {
             started++;

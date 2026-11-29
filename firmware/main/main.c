@@ -5004,6 +5004,20 @@ static esp_err_t ph_account(void)
     return ESP_OK;
 }
 
+// ── boot-loop guard（2026-11-29）──
+// 連續 3 次「開機 20 秒內就死」→ 安全模式：只起 nc4／net／hw_gpio，
+// pixel／render／ncm 全部跳過，保證 USB NC4 仲活住、可以 OTA 救返。
+// 開機 20 秒冇死就清 guard。
+#define BOOT_GUARD_MAGIC 0xB0070000u
+RTC_NOINIT_ATTR static uint32_t s_boot_guard;
+static esp_timer_handle_t s_guard_timer;
+
+static void boot_guard_ok(void *arg)
+{
+    (void)arg;
+    s_boot_guard = BOOT_GUARD_MAGIC;
+}
+
 void app_main(void)
 {
 #ifdef NETCORE_MINIMAL
@@ -5016,6 +5030,21 @@ void app_main(void)
         prev = now;
     }
 #endif
+
+    if ((s_boot_guard & 0xFFFF0000u) != BOOT_GUARD_MAGIC) {
+        s_boot_guard = BOOT_GUARD_MAGIC;
+    }
+    s_boot_guard++;
+    const bool safe_mode = ((s_boot_guard & 0xFFFFu) >= 3u);
+    nc_task_set_safe_mode(safe_mode);
+    if (safe_mode) {
+        ESP_LOGW(TAG, "安全模式（連續 %u 次早崩）：跳過 pixel／render／ncm，等 OTA",
+                 (unsigned)(s_boot_guard & 0xFFFFu));
+    }
+    const esp_timer_create_args_t guard_args = { .callback = boot_guard_ok };
+    if (esp_timer_create(&guard_args, &s_guard_timer) == ESP_OK) {
+        (void)esp_timer_start_once(s_guard_timer, 20ULL * 1000ULL * 1000ULL);
+    }
 
     // ── ⓪ 晶片能力 → 預設形狀（**一定要早過任何 config 讀取**）──
     // 真正讀 config 是 ph_storage；但「缺檔／缺欄位時用什麼」是在第一次
