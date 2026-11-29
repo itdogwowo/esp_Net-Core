@@ -1,4 +1,6 @@
 #include "nc_ota_action.h"
+
+#include "nc_task.h"   // OTA 專心模式：pause check
 #include "nc_action.h"
 
 #include <string.h>
@@ -12,6 +14,8 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "psa/crypto.h"
+
+static bool ota_pausing_cb(void);
 
 static const char *TAG = "nc_ota_action";
 
@@ -68,6 +72,11 @@ typedef struct {
 } ota_state_t;
 
 static ota_state_t s_ota;
+
+static bool ota_pausing_cb(void)
+{
+    return s_ota.pausing;
+}
 
 // ───────────────────────── payload 組裝 ─────────────────────────
 
@@ -453,6 +462,7 @@ bool nc_ota_action_paused(void)
 
 void nc_ota_action_init(void)
 {
+    nc_task_set_pause_check(ota_pausing_cb);
     memset(&s_ota, 0, sizeof(s_ota));
     if (s_ota_lock == NULL) {
         s_ota_lock = xSemaphoreCreateMutex();

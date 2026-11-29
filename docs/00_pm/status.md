@@ -12763,3 +12763,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 板子重啟後 status 正常（見回覆）。
 - 教訓：BEGIN 的 ACK 偶爾收唔到（裝置已經開始寫），要靠 state 查詢補救；
   WRITE 掉 ACK 由重送兜底；**失敗之後一定要先 --abort**。
+
+---
+
+### 7.417 2026-11-29（OTA 專心模式：BEGIN..END 期間所有 loop 收慢 10 ms）
+
+- 用家提議：OTA 時讓其他任務暫停／讓路。做法（分層乾淨）：
+  - `nc_task_set_pause_check(fn)`（sys/task）：所有 loop 每圈 `nc_task_beat()` 時，
+    如果 callback 回 true → `vTaskDelay(10 ms)`，全部任務自動收慢、唔會 block 死。
+  - `ota_action` init 註冊 callback（`s_ota.pausing`）：BEGIN 一入就 true（erase 都算），
+    END／ABORT／錯誤清 false。
+- 實測（pause gate 生效下完整 OTA）：
+  `WRITE ok（147.3 s、6.2 KB/s、零重送）→ END ok → APPLY → 板重啟`。
+- 板重啟後 status 正常（見回覆）。
+- 呢個機制同時解釋咗之前「掉 ACK」的可疑來源：effect task 改緩衝驅動後會 busy 生產，
+  OTA 期間同 decoder 爭 CPU；而家 OTA 期間全部 loop 收慢，ACK 穩定。

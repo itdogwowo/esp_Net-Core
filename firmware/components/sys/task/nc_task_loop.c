@@ -144,11 +144,22 @@ esp_err_t nc_task_rt_stop(nc_task_rt_t *rt, uint32_t wait_ms)
     return ESP_OK;
 }
 
+static bool (*s_pause_fn)(void);
+
+void nc_task_set_pause_check(bool (*fn)(void))
+{
+    s_pause_fn = fn;
+}
+
 void nc_task_beat(void)
 {
     nc_task_rt_t *rt = active_by_handle(xTaskGetCurrentTaskHandle());
     if (rt != NULL) {
         rt->beats++;
+    }
+    // OTA 專心模式：全部 loop 收慢到 10 ms/圈（唔會 block 死，只係讓路）。
+    if (s_pause_fn != NULL && s_pause_fn()) {
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
 

@@ -183,6 +183,10 @@ int nc_task_start_all(void);
 // 安全模式（boot-loop guard）：跳過 level >= 3 的重任務（pixel／render／ncm），
 // 只留 nc4／net／hw_gpio，令 USB OTA 仍然救得返。
 void nc_task_set_safe_mode(bool on);
+// OTA 專心模式：所有 loop 每圈 nc_task_beat() 時，如果 pause check 回 true，
+// 就 vTaskDelay(10 ms) —— 全部任務自動收慢，把 CPU／USB 讓俾 OTA。
+// 註冊者係 sys 之上層（action: ota_action），符合分層。
+void nc_task_set_pause_check(bool (*fn)(void));
 
 // ④ 依 layer 開 loop（0 先）。可重複呼叫，已開的跳過。
 int nc_task_boot(void);
