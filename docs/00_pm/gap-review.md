@@ -159,7 +159,7 @@ OTA）確實冇基礎功能缺陷；但「支援的晶片都用得」未成立 �
 
 | 項 | 值 |
 |---|---|
-| 位置 | `firmware/components/host/ncm/`（`nc_mod.c` 1,199 行、`nc_mod_engine.c` 536 行、其餘 4 檔；合計 2,683 行 C／5 個 header） |
+| 位置 | `firmware/components/sys/ncm/`（`nc_mod.c` 1,199 行、`nc_mod_engine.c` 536 行、其餘 4 檔；合計 2,683 行 C／5 個 header） |
 | 做咩 | 掃 `/data/**/*.nct|.nce` → 解容器 → 由 `ncm.arena` 切 linear memory → WAMR 執行 → 效果 `nce_render()`、任務 `task_tick()`（白名單 import：`nc_gpio_*`／`nc_print*`／`nc_now_us`）→ 掛入 `task_manager` |
 | 對外 API | `nc_mod_init/scan/load/select/tick/status_json`；backend 用 vtable `nc_mod_backend_t`（5 hooks） |
 | 有幾個 backend | **1 個**：`nc_mod_wamr_backend()`（`nc_mod_engine.c:524`）。用家講「只有一個沙盒驅動」——確認正確 |
@@ -317,7 +317,7 @@ tasks/...            .nct → nc_task_t 的 wrapper
 
 - `firmware/CMakeLists.txt`、`firmware/main/main.c`、`firmware/main/nc_wifi.c`、
   `firmware/main/Kconfig.projbuild`
-- `firmware/components/host/ncm/*`、`firmware/components/tasks/render_task/*`、
+- `firmware/components/sys/ncm/*`、`firmware/components/tasks/render_task/*`、
   `firmware/components/sys/config/nc_cfg_load.c`、`firmware/components/driver/*`
 - 效果／模式：`firmware/components/sw/pixel/{engine,asset}/*`、
   `firmware/components/effects/pixel_effects/*`、

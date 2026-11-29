@@ -12399,3 +12399,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - run_all **31 支全綠**；16lane tests 建置綠。
 - 刻意未做（記錄在案）：task 模組的 runner 政策（attach 時 loops=0，靠 ncm live
   選擇 tick）；v1 分支移除（等兼容期結束再收）。
+
+---
+
+### 7.392 2026-11-29（ncm loader 由 `components/host/` 搬入 `components/sys/`）
+
+- 位置：`firmware/components/host/ncm/` → **`firmware/components/sys/ncm/`**
+  （loader 係系統層：掃描／arena／live／預算／attach；「怎麼跑」仍在 `sw/plugin/`）。
+  `components/host/` 整個層已移除。
+- 跟住改：`firmware/CMakeLists.txt`（EXTRA_COMPONENT_DIRS）、三個 hosttest 的
+  `run.sh` include／source 路徑、`sw/plugin` 與 `test_ncm_action` 的註解、
+  現行文件路徑（status／handoff 的歷史記錄保持原樣）。
+- 驗證：16lane tests 建置綠；`run_all.sh` **31 支全綠**。
+- 文件加「**兩種格式**」提醒（`modules/README.md`）：wasm＝通用（S3 實測 ~15× 慢過 C）、
+  aot＝更快更專用（預期 2–4×、綁架構、target 要對）；真機目前只驗過 wasm。

@@ -135,7 +135,7 @@
 | `decode0` | 0 | 任務管理器 | `ulTaskNotifyTake(10 ms)` | 逾時喺 core0 本地處理 → I1 冇事；**同 core1 共用 decoder mutex**（I2） | 🔄 per-core decoder |
 | `decode1` | 1 | 任務管理器 | 同上 | 逾時由 **core0 的 tick** 處理 → **I1 違反，100 次/秒** | 🔄 改 poll；或者索性唔開 |
 | ~~`slow_worker`~~ | — | — | — | **已刪（2026-11-04）**：指令一問一答，慢工作佇列唔需要 | 🗑️ |
-| `ncm`（**POC／原始形態**） | 1 | 任務管理器 | `vTaskDelay(幀期)` [nc_mod.c:778](../../firmware/components/host/ncm/nc_mod.c#L778) | **I1 違反**（每幀一次）；運作方式未定義 | 🔄 重新規劃（核心、幀來源、buffer 接口） |
+| `ncm`（**POC／原始形態**） | 1 | 任務管理器 | `vTaskDelay(幀期)` [nc_mod.c:778](../../firmware/components/sys/ncm/nc_mod.c#L778) | **I1 違反**（每幀一次）；運作方式未定義 | 🔄 重新規劃（核心、幀來源、buffer 接口） |
 | ~~`monitor`~~ | — | — | — | **已刪（2026-11-04）**：只係一行 log，`epoch`／`STATUS_GET` 已可即時查 | 🗑️ |
 | `hello` | 0（S3 `tasks.json`） | 任務管理器 | `vTaskDelay(1000)` | 本地 | ✅ |
 | ~~`bench_a/b/c`~~ | — | — | — | **已刪（2026-11-19）**：預設 `(0,0)` 從來唔跑；量測用 `0xF0xx` 指令 | 🗑️ |

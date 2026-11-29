@@ -113,7 +113,7 @@ pixel_task（core1）：playlist → mode → generator → array('H') 畫布
 | **引擎**（engine／工具） | 提供能力：契約、registry、program interpreter、波表快取、layout | `sw/pixel/engine/` | `include/nc_px_engine.h`、`nc_px_engine_core.c`、`nc_px_engine_program.c` | 拿掉所有實作，它依然可編、可測、可跑 |
 | **實作**（implementation／內容） | 用引擎做出嚟嘅具體效果 | `components/effects/<域>_effects/` | `pixel_effects/nc_effect_breath.c` | 加／刪一個效果，引擎一行都唔使改 |
 | **資產**（asset／DATA） | 一個效果的**宣告**：波形段＋參數（JSON），或一個 `.nce` 指標 | 讀取器 `sw/pixel/asset/`；檔案在裝置 FAT `/data/pixel/` | `nc_px_asset_t`、`nc_px_seg_t` | 刪掉所有資產，引擎照跑（只係冇效果可播） |
-| **呼叫方**（caller） | 用引擎嘅節奏、指令、載入器 | `tasks/`／`action/`／`host/` | `pixel_task`（show runner）、`pixel_action`、`host/ncm` | 有核、有 fps、有生命週期 |
+| **呼叫方**（caller） | 用引擎嘅節奏、指令、載入器 | `tasks/`／`action/`／`sys/ncm` | `pixel_task`（show runner）、`pixel_action`、`sys/ncm` | 有核、有 fps、有生命週期 |
 
 > **一條規則**：`sw/` **只放工具**。任何「用工具做出嚟嘅嘢」（效果實作、task、action）都唔准住 `sw/`。
 > 命名亦分開：引擎 `nc_px_engine_*`（`sw/pixel/engine/`）；實作 `nc_effect_<name>.c`（`effects/`）；
@@ -169,7 +169,7 @@ pixel_task（core1）：playlist → mode → generator → array('H') 畫布
 | **effect**（實作／資產） | `effects/<域>_effects/`（內建效果，`nc_effect_*.c`） | `modules/effects/<name>_effects/` → `.nce` | `pixel/effects/{effects.json,*.json,*.nce}`、`pixel/map/`、`pixel/modes/`、`pixel/registry.json` |
 | **task** | `tasks/*_task/` | `modules/tasks/<name>_tasks/` → `.nct` | `config/tasks.json`（開關／核心） |
 | **action** | `action/*_action/` | `modules/actions/<name>_actions/` → `.nct`（`cmds`） | `schema/*.json`（build 時生成，唔入 FAT） |
-| **host** | `host/ncm/`（loader＋WAMR） | ❌ 永遠唔准 | — |
+| **sys** | `sys/ncm/`（loader；「怎麼跑」在 `sw/plugin/`） | ❌ 永遠唔准 | — |
 | **ui** | `ui/*`（未落地） | 未來可做 view 插件 | `ui.json`（未落地） |
 | **schema** | 生成物 | ❌ | 來源 JSON（build 時） |
 

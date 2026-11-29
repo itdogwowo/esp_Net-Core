@@ -244,7 +244,7 @@ tools/ota.py --port /dev/cu.usbmodem* --abort      # 清掉中斷／超時留下
 ### 外部任務（ncm / WAMR）
 
 只有開 `NC_ENABLE_NCM`（測試映像自動開）的建置才會拉入 `espressif/wasm-micro-runtime`；
-依賴寫在 `firmware/components/host/ncm/idf_component.yml`（`target == esp32s3`），
+依賴寫在 `firmware/components/sys/ncm/idf_component.yml`（`target == esp32s3`），
 release 建置完全唔會 fetch／build WAMR。上游 2.4.0 對 **IDF 6 + picolibc** 有四個位
 編唔過／跑唔起，所以倉庫唔 vendor 上游，而係用 `tools/patch_wamr.py`：
 `firmware/CMakeLists.txt` 喺 `project()` 之後自動套（`managed_components/` 每次重新

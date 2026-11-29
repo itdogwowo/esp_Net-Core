@@ -154,7 +154,7 @@ symbol table 同 `esp_elf_register_symbol()`；配套 examples：
 - **2026-11-17 重組**：功能測試（hello／probe）已由固件移出（刪 component，改外掛
   `.nct` 驗證）；效能測試留固件，住 `components/action/test_action`＋
   `components/tasks/test_*_tasks`（2026-11-19 起同正式碼同層，唔再另開 `dev/`）；
-  宿主 ncm 搬到 `components/host/ncm` 並有 `NC_ENABLE_NCM` 開關
+  宿主 ncm 搬到 `components/sys/ncm` 並有 `NC_ENABLE_NCM` 開關
   （release 預設唔開、唔 fetch WAMR）。
 - **API 成本實測**：`nc_now_us` ≈2.0 µs/call、`nc_gpio_read` ≈2.4 µs/call
   （S3、N=2000，空迴圈底 0.36 µs/iter）→ 每 tick／每 frame 叫幾次可忽略；

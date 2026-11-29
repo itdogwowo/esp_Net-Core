@@ -49,7 +49,7 @@
 | 組件 | 位置 | 處置 |
 |---|---|---|
 | `hw_gpio` | `components/tasks/hw_gpio` | 正式（留固件） |
-| ncm（前 `test_mod_tasks`：loader／WAMR engine） | `components/host/ncm` | 外掛宿主；`NC_ENABLE_NCM` 開關（tests 自動開；release 預設冇、亦唔 fetch WAMR） |
+| ncm（前 `test_mod_tasks`：loader／WAMR engine） | `components/sys/ncm` | 外掛宿主；`NC_ENABLE_NCM` 開關（tests 自動開；release 預設冇、亦唔 fetch WAMR） |
 | `test_action`（0xF0xx 55 條＋0xF050） | `components/action/test_action` | 留測試固件（開發／量測工具，唔係任務） |
 | `test_bench_a/b/c` | **已刪（2026-11-19）** | 預設 `(0,0)` 從來唔跑；native 基準對照由 `0xF050 CPU_BURN`／`0xF0xx` 指令提供 |
 | `test_rgb_led_matrix` | **已刪（2026-11-18）** | 由 pixel 生產者／渲染器取代（`components/sw/pixel`＋`tasks/render_task`；量測走 `0xF060`／`0xF061`） |

@@ -2,7 +2,7 @@
 //
 // 2026-11-28 由 main.c 搬出來（見 docs/00_pm/gap-review.md §6.4.1）：
 //   · 插件工具（解碼＋運行）住 `sw/plugin`，完全唔識 main／task；
-//   · 載入器政策住 `host/ncm`（掃描／arena／live／預算／attach）；
+//   · 載入器政策住 `sys/ncm`（掃描／arena／live／預算／attach）；
 //   · 「接去開機框架」這一段（任務登記、arena 宣告、載入時機、status 區塊）
 //     就住這裡 —— 全部用「元件自己現身」的方式，所以 main 完全唔知有 ncm：
 //       NC_TASK_AUTO_REG      任務登記

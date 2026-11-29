@@ -61,7 +61,7 @@ endif()
 #   · 測試「指令」（0xF0xx 量測）→ components/action/test_action（名字帶 test_）；
 #   · 效能任務（bench_a/b/c、tcp_sink/src）2026-11-19 已刪 —— 量測改用 0xF0xx
 #     指令＋nc_net_raw（rawbench）；
-#   · 宿主能力（ncm loader／WAMR）→ components/host/ncm（暫時跟 tests 開）。
+#   · 宿主能力（ncm loader／WAMR）→ components/sys/ncm（暫時跟 tests 開）。
 option(NC_ENABLE_TESTS "測試元件（components/<層>/test_*）" OFF)
 # 測試 ID（分類；**只在 NC_ENABLE_TESTS=ON 時有意義**）：
 #   0 = 公共（所有 build 都收，永遠允許）
@@ -129,7 +129,7 @@ if(DEFINED ENV{NC_PROJECT} AND "$ENV{NC_PROJECT}" MATCHES "EffectPerf")
     list(APPEND _nc_extra_dirs
          "${CMAKE_CURRENT_LIST_DIR}/components/bench/effect_bench")
 endif()
-# 外部任務宿主：插件工具（sw/plugin）＋載入器（host/ncm）。只喺 NC_ENABLE_TESTS 編，
+# 外部任務宿主：插件工具（sw/plugin）＋載入器（sys/ncm）。只喺 NC_ENABLE_TESTS 編，
 # 唔編譯、唔 link、唔 fetch WAMR 依賴（components/sw/plugin/idf_component.yml）。
 # 注意：一定要放喺 components 之下第二層（components/*/...）—— IDF 會自動把
 # components/ 第一層有 CMakeLists.txt 的目錄當 component，放第一層會連 release
@@ -138,7 +138,7 @@ if(NC_ENABLE_TESTS)
     # 先插件工具（解碼＋運行），再載入器（政策）。
     list(APPEND _nc_extra_dirs
          "${CMAKE_CURRENT_LIST_DIR}/components/sw/plugin"
-         "${CMAKE_CURRENT_LIST_DIR}/components/host/ncm")
+         "${CMAKE_CURRENT_LIST_DIR}/components/sys/ncm")
 endif()
 # 測試元件：唔逐一列出 —— 名字 `test_` 開頭就係登記。
 # 位置由後綴決定（test_*_action 在 action/、test_*_tasks 在 tasks/），

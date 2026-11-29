@@ -6,10 +6,10 @@ OUT="${TMPDIR:-/tmp}/pluginEffect_test"
 cc -std=c11 -Wall -Wextra -Werror -D_POSIX_C_SOURCE=200809L \
    -DNC_MOD_HOST_TEST \
    -I "$ROOT/tools/hosttest/hostshim" \
-   -I "$ROOT/firmware/components/host/ncm/include" \
+   -I "$ROOT/firmware/components/sys/ncm/include" \
    -I "$ROOT/firmware/components/sw/plugin/include" \
-   "$ROOT/firmware/components/host/ncm/nc_mod.c" \
-   "$ROOT/firmware/components/host/ncm/nc_res.c" \
+   "$ROOT/firmware/components/sys/ncm/nc_mod.c" \
+   "$ROOT/firmware/components/sys/ncm/nc_res.c" \
    "$ROOT/firmware/components/sw/plugin/nc_plugin.c" \
    "$ROOT/firmware/components/sw/plugin/nc_ncd.c" \
    "$ROOT/firmware/components/sw/plugin/nc_meta.c" \

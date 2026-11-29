@@ -26,7 +26,7 @@
 | **effects** | 效果實作 | （時間, 參數, 幾何）→ canonical 畫面（引擎在 `sw/pixel/engine/`） | sw（只 include 契約 header） |
 | **action** | 政策 | 參數怎麼驗、選哪個機制、回什麼 | sys、sw、effects（只設參數） |
 | **tasks** | 迴圈 | 誰在什麼核心上、跑多久 | sys、sw、effects（＋後端轉接例外） |
-| **host** | 載入器（政策） | 掃描／arena／live／預算／attach 租戶（`host/ncm/`）；「怎麼跑」已搬到 `sw/plugin/` | sys |
+| ~~host~~（已併入 sys） | 載入器（政策） | 掃描／arena／live／預算／attach 租戶（**`sys/ncm/`**，2026-11-29 由 `host/ncm` 搬入）；「怎麼跑」在 `sw/plugin/` | sys |
 | **ui** | 介面 | 頁面、觸控 | sys、sw（觸發指令走 service） |
 | **schema** | 契約 | 指令表（build 時生成） | 無 |
 

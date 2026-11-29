@@ -228,7 +228,7 @@ firmware/components/
 │   └── test_action/                        0xF0xx 開發／量測指令（test_* = 測試）
 ├── tasks/
 │   └── hw_gpio/  pixel_task/  render_task/ 生產任務（*_tasks）
-└── host/ncm/                               外部任務宿主（loader＋WAMR；NC_ENABLE_NCM）
+└── sys/ncm/                                 外部任務宿主（loader；NC_ENABLE_NCM；2026-11-29 由 host/ 搬入）
 ```
 
 **規則**
@@ -252,7 +252,7 @@ firmware/components/
 - `NC_ENABLE_TESTS` 只係「加唔加入 `EXTRA_COMPONENT_DIRS`」嘅開關：ON 時 CMake
   自動收 `components/*/test_*`；OFF = 唔編譯、唔 link、唔註冊。現時只剩
   `action/test_action` 一個。
-- `components/host/ncm` 由 `NC_ENABLE_NCM` gate（tests 自動開）；release 預設唔加入，
+- `components/sys/ncm` 由 `NC_ENABLE_NCM` gate（tests 自動開）；release 預設唔加入，
   WAMR 依賴只喺呢個 component 的 `idf_component.yml`（唔使靠 linker 唔拉)。
 
 **指令分類（15 條 → 7 真 + 8 測試）**

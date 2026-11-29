@@ -399,7 +399,7 @@ esp_Net-Core/
 │  ├─ components/sys/nc4/    framing、decoder、bus、router、link
 │  ├─ components/sys/task*/  任務模型＋管理器
 │  ├─ components/sys/mem/    nc_buf、plan arena
-│  ├─ components/host/ncm/   載入器政策：掃描／arena／live／預算／attach（test-only）
+│  ├─ components/sys/ncm/   載入器政策：掃描／arena／live／預算／attach（test-only）
 │  ├─ components/action/test_ncm_action/  ncm 的開機接線：declare/post-start/status（test-only）
 │  ├─ components/action/     file／ota／test 指令表
 │  ├─ components/sw/pixel/   環、codec、layout、engine（純 C）

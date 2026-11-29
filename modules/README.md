@@ -68,6 +68,22 @@ python3 tools/ncm_build.py --clean                  # 清空 build/ 同 out/
 > 量測「外掛路徑」本身（interp/AOT、API 成本）只係一次性實驗，放 `lab/`，
 > 量完就可以移除，唔會收納入固件。
 
+## 兩種格式：通用（wasm）vs 更快更專用（aot）
+
+同一個 `.nct`／`.nce` 容器，payload 可以係兩種格式 —— **用户要知**：
+
+| | **wasm**（通用） | **aot**（更快、綁架構） |
+|---|---|---|
+| 容器旗標 | `fmt=wasm`、`target=0` | `fmt=aot`、`target=xtensa(S3)`／`rv32f(P4)` |
+| 速度（S3） | 直譯，約 **15×** 慢過 C（實測） | 預期 **2–4×**（官方數字；本專案未上板實測） |
+| 可攜性 | 任何晶片都跑 | **綁架構**：target 必須等於執行晶片，loader 會擋錯的 |
+| 幾時用 | 先寫、先驗、要可攜 | 量到 budget 爆、但又要部署後可換模組 |
+| 建置 | `python3 tools/ncm_build.py <name>` | 同上加 `--aot --target xtensa`（`ncm.py pack`） |
+
+⚠️ 現時**真機只驗過 wasm**；aot 的容器／loader 驗證（target 檢查）已實作，
+但未有一支 aot 模組上板實測。要用 aot 之前，先確認 WAMR 的 AOT loader 真係編咗入去，
+再照 `docs/03_notes/module-adoption.md` 的 L1 流程量速度。
+
 ## 對外 ABI（v2：`.nct`／`.nce` 同一個契約）
 
 見 `firmware/components/sw/plugin/include/nc_mod_abi.h`。**兩個 kind 用同一組

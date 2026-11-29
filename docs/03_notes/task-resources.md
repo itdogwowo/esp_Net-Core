@@ -2,7 +2,7 @@
 
 > 回答三個問題：**任務要什麼（declare）→ 同邊個配對（match）→ 交咩出去（provide）**。
 > 相關：[hw-ownership](hw-ownership.md)、[execution-rules](execution-rules.md)、
-> [nc_res.h](../../firmware/components/host/ncm/include/nc_res.h)、
+> [nc_res.h](../../firmware/components/sys/ncm/include/nc_res.h)、
 > [nc_task.h](../../firmware/components/sys/task/include/nc_task.h)。
 
 ---
