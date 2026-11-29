@@ -96,3 +96,15 @@ firmware 內剩下的 `fps`（非註解）只准呢幾類：
 | `nc_pixel_bench.c`：`fps10`／`max_fps_x10` | bench 一次性量測（觀測值，唔係系統概念） | 觀測 |
 
 `CONFIG_NETCORE_PIXEL_FPS` 已經冇 C 用家（Kconfig 定義可留，等下一次 sdkconfig 清理）。
+
+## 8. v1 wire 退役（A3）—— 待用家定日期
+
+- 現況：v1 manifest／payload 仍然可載入（相容期）；loader 第一次見到 v1 會 log 一次
+  「v1 manifest 已棄用」。
+- 建議退役日：**2026-12-31**（或下一個 major 版本）。
+- 退役清單（到時一次過做）：
+  1. `nc_ncd` v1 解析、`NC_NCD_MAX_FPS`、`NC_NCD_ERR_FPS` 刪除；
+  2. `nc_mod.c` 的 `decl.ver` 分支、header `fps` 欄位標記移除；
+  3. `nc_plugin_open`（v1）與 WAMR 舊 export 分支刪除；
+  4. `ncm.py` 的 `--abi 1` 預設改 2、`ncm_build` 預設 `"abi": 2`；
+  5. gate 收緊：`fps` 只准 bench 觀測。
