@@ -45,6 +45,9 @@ RSP_FPS = 0xF082
 CMD_MODE_SET = 0x3105      # mode_type u8, mode_id u8, start_delay_ms u16, brightness u8；冇 ACK
 CMD_MODE_GET = 0x3103
 RSP_MODE_GET = 0x3104      # mode_type u8, mode_id u8, elapsed_ms u32, total_ms u32, running u8
+# 管線統計（pixel_paint_task 的 0xF071／0xF072 JSON；含 ring drops/full）
+CMD_PIPE = 0xF071
+RSP_PIPE = 0xF072
 
 
 # 同一個 port 可能有多個 ADDR（經 1-wire 橋）。macOS 唔准同一個 tty 開兩次，
@@ -87,6 +90,7 @@ class Dev:
         self.frames0 = 0
         self.last = None
         self.base = None          # reset 之後第一次讀數：overrun 等係累計值，要減
+        self.pipe0 = None         # 0xF071 baseline（ring puts/drops/full）
         self.fail = 0
         self.first_phase_us = None
 
@@ -166,6 +170,30 @@ class Dev:
         }
 
 
+    def pipe(self, timeout: float = 2.0):
+        """0xF071 管線統計（0xF072 JSON）；唔支援（bridge 映像）回 None。"""
+        if not self.open():
+            return None
+        try:
+            self.ser.reset_input_buffer()
+            self.ser.write(pack(CMD_PIPE, b"", self.addr))
+            f = self.rd.wait_for({RSP_PIPE}, timeout)
+        except Exception:                                   # noqa: BLE001
+            self.close()
+            return None
+        if f is None:
+            return None
+        p = f[1]
+        if len(p) < 2:
+            return None
+        n = struct.unpack_from("<H", p)[0]
+        try:
+            obj = json.loads(p[2:2 + n].decode("utf-8", "replace"))
+        except json.JSONDecodeError:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+
 def parse_dev(spec: str, idx: int) -> Dev:
     """`PORT[@ADDR]` → Dev。addr 省略 = 廣播。"""
     if "@" in spec:
@@ -213,8 +241,31 @@ def summary(rows, devs, elapsed, target_us):
               f"starved={delta('starved')}  late={delta('late')}  bad={delta('bad')}"
               f"（由 reset 起計；0xF081 的 reset 只清 jit，唔清這些累計值）")
         print(f"  速率 {rate_ppm:+.1f} ppm（對主機時鐘）；相位 {phase_ms/1000:.3f} s")
+        if last.get("mode_elapsed_ms") is not None:
+            first = rr[0]
+            print(f"  MODE elapsed={last['mode_elapsed_ms']} ms"
+                  f"（第一個樣本 {first.get('mode_elapsed_ms')} ms）")
+        if last.get("ring_drops") is not None:
+            print(f"  ring drops={last['ring_drops']}  full={last['ring_full']}"
+                  f"（0xF071，由 reset 起計）")
         if d.fail:
             print(f"  ⚠ 查詢失敗 {d.fail} 次（重連／掉線）")
+
+    # MODE elapsed 的板間差 = 起播對齊 + 之後的晶振漂移（同一刻取樣）
+    per_dev_last = {}
+    per_dev_first = {}
+    for r in rows:
+        if r.get("mode_elapsed_ms") is None:
+            continue
+        per_dev_last[r["dev"]] = r["mode_elapsed_ms"]
+        per_dev_first.setdefault(r["dev"], r["mode_elapsed_ms"])
+    if len(per_dev_last) >= 2:
+        spread0 = max(per_dev_first.values()) - min(per_dev_first.values())
+        spread1 = max(per_dev_last.values()) - min(per_dev_last.values())
+        print(f"\nMODE elapsed 板間差：第一個樣本 {spread0} ms → 最後 {spread1} ms"
+              f"（start_delay 對齊＋晶振漂移）")
+        for k, v in sorted(per_dev_last.items()):
+            print(f"  {k}: {v} ms")
 
     if len(rates) >= 2:
         print("\n板間相對速率（ppm，正 = 這塊比對方快）:")
@@ -244,6 +295,8 @@ def main() -> int:
                     help="MODE_SET 的 start_delay_ms（同一刻送 → 同一個時間起播）")
     ap.add_argument("--brightness", type=int, default=255,
                     help="MODE_SET brightness 0-255；255=不改（本管線未支援，非 255 會 log）")
+    ap.add_argument("--no-pipe", action="store_true",
+                    help="唔讀 0xF071 管線統計（ring drops/full）")
     args = ap.parse_args()
 
     if not args.dev:
@@ -301,6 +354,7 @@ def main() -> int:
     for d in alive:
         d.t0 = t0
         d.base = d.last
+        d.pipe0 = None if args.no_pipe else d.pipe()
         d.n0 = int(d.last.get("n", 0))
         d.frames0 = int(d.last.get("frames", 0))
     t_end = t0 + duration
@@ -313,7 +367,8 @@ def main() -> int:
         w = csv.writer(fh)
         w.writerow(["t_s", "dev", "addr", "n", "frames", "avg_us", "sd_us", "min_us",
                     "max_us", "bad", "overrun", "catchup", "starved", "late",
-                    "phase_ms", "missing_steps"])
+                    "phase_ms", "missing_steps", "ring_drops", "ring_full",
+                    "mode_elapsed_ms", "mode_running"])
         while True:
             now = time.time()
             if now >= t_end:
@@ -332,6 +387,9 @@ def main() -> int:
                 frames = int(st.get("frames", 0)) - d.frames0
                 expected = t_rel * 1e6 / target_us
                 phase_ms = n * target_us / 1000.0
+                pp = None if args.no_pipe else d.pipe()
+                mg = d.mode_get()
+                base_pipe = d.pipe0 or {}
                 row = {
                     "t_s": round(t_rel, 1),
                     "dev": d.label,
@@ -349,12 +407,22 @@ def main() -> int:
                     "late": st.get("late"),
                     "phase_ms": round(phase_ms, 2),
                     "missing_steps": round(expected - n, 1),
+                    "ring_drops": (pp.get("drops", 0) - base_pipe.get("drops", 0))
+                                  if pp else None,
+                    "ring_full": (pp.get("full", 0) - base_pipe.get("full", 0))
+                                 if pp else None,
+                    "mode_elapsed_ms": mg.get("elapsed_ms") if mg else None,
+                    "mode_running": (1 if (mg and mg.get("running")) else 0) if mg else None,
                 }
                 w.writerow([row[k] for k in ("t_s", "dev", "addr", "n", "frames",
                                              "avg_us", "sd_us", "min_us", "max_us",
                                              "bad", "overrun", "catchup", "starved",
-                                             "late", "phase_ms", "missing_steps")])
+                                             "late", "phase_ms", "missing_steps",
+                                             "ring_drops", "ring_full",
+                                             "mode_elapsed_ms", "mode_running")])
                 rows.append(row)
+            # 長跑時程式可能被 SIGKILL／拔線；每輪 flush，CSV 唔會只留在 Python 緩衝
+            fh.flush()
             if rows:
                 tail = "  ".join(f"{r['dev']}: n={r['n']} miss={r['missing_steps']:+.0f}"
                                  for r in rows[-len(alive):])
