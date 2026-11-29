@@ -69,3 +69,18 @@
    —— 效果引擎**每步 +1。其他層只讀，唔可以自己推進。
    → `nc_px_engine_frame_seq()`（read-only）＋引擎內部 `step()` 時 +1；
    `eff_frames` 就係「引擎推進了幾多步」，`render_frames` 係「硬件真的送出了幾多幀」。
+
+## 6. 餘下的根：`CONFIG_NETCORE_PIXEL_FPS`
+
+`grep -rn CONFIG_NETCORE_PIXEL_FPS firmware` → 只剩兩個用家：
+
+| 檔案 | 行 | 用途 | 要改成 |
+|---|---|---|---|
+| `tasks/pixel_effect_task/nc_px_effect_task.c` | 342–343 | `period = pdMS_TO_TICKS(1000/fps)`，loop 尾 `vTaskDelayUntil` | **等消費者拿走上一格**（double-buffer 的 slot 被讀完）才生產下一格；冇 fps、冇 delay |
+| `tasks/render_task/nc_render_task.c` | 113 | `.fps = CONFIG_NETCORE_PIXEL_FPS` → 計 `period_us` | **系統間隔時間**：由 DMA/timer 的實際完成時間決定下一拍的 deadline（唔再由 fps 換算） |
+
+呢兩個係 pixel 管線的**行為核心**，改動會影響畫面／CPU 曲線（要重影 golden＋肉眼驗收），
+所以留到最後一步，而且要連埋：
+- effect task 的 slot 消費訊號（paint task 讀完 → give semaphore）；
+- render 的 period 由 `esp_timer` 的 interval 統計（`s_px.st.frame_us`／DMA done）推導，
+  而唔係 `1000000 / fps`。

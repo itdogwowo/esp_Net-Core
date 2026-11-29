@@ -12645,3 +12645,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 保留：`max_fps_x10`（bench 的一次性量測，屬觀測，唔係系統概念）。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
 - 未做：⑥ render 用系統間隔時間（目前 timer 節拍仍在）、⑦ tasks 緩衝驅動、⑧ grep 閘。
+
+---
+
+### 7.409 2026-11-29（FPS 移除：鎖定最後根 `CONFIG_NETCORE_PIXEL_FPS`）
+
+- 全 firmware 只剩兩個用家：`pixel_effect_task`（`period = 1000/fps` + `vTaskDelayUntil`）
+  同 `render_task`（`.fps = CONFIG_NETCORE_PIXEL_FPS`）。
+- 改法已寫入 [fps-removal-plan.md](../03_notes/fps-removal-plan.md) §6：
+  effect → 等 slot 被消費才生產下一格（buffer 驅動）；render → 由系統間隔時間／DMA
+  完成時間推 deadline，唔再 `1000000/fps`。
+- 因為係 pixel 管線行為核心（畫面／CPU 曲線會變、golden 要重影＋肉眼驗收），
+  留到最後一步連埋 slot 消費訊號一齊做。
+- 已完成：①–⑤（ncm、tools、frame 序號、`eff_frames`、`render_frames`）。
