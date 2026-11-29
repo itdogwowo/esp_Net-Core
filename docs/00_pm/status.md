@@ -12413,3 +12413,21 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：16lane tests 建置綠；`run_all.sh` **31 支全綠**。
 - 文件加「**兩種格式**」提醒（`modules/README.md`）：wasm＝通用（S3 實測 ~15× 慢過 C）、
   aot＝更快更專用（預期 2–4×、綁架構、target 要對）；真機目前只驗過 wasm。
+
+---
+
+### 7.393 2026-11-29（架構身體檢查：獨立 CPU／只經緩衝 —— 5 項發現）
+
+- 依分層表＋include／REQUIRES＋資料平面引用掃一次；報告：
+  [architecture-audit-2026-11-29.md](../03_notes/architecture-audit-2026-11-29.md)。
+- **P0-1** `sys/ncm` → `sw/plugin`：搬入 sys 之後系統層直接 call 共用工具（箭頭反轉）；
+  建議把 `nc_ncd`／`nc_meta` 下沉 sys＋引擎 ops 依賴反轉，或正式列例外。
+- **P0-2** task 模組唔係獨立任務：`attach_module()` `loops=0`，實際由 ncm live 選擇
+  每 tick 拖住跑；建議 attach 一條 fps loop，live 只留俾 effect 消費。
+- P2：`sw/plugin`→driver/soc 跳層、`bus_net`→`nc4` 反向、OUT region 單一緩衝（值流
+  已有雙緩衝，暫安全）；P3：`nc_mod.c` 無條件 include `mod_host.h`、v1/v2 契約並存。
+- **測試／示範內容**：`effects/pixel_effects/` 的 `breath`／`zone1`／`wave`／`solid`／
+  `ramp` 5 支 C 效果**永遠編入**，但 `ports/*/data` 冇任何引用（資料面全部 JSON 效果）
+  → 建議搬去 `modules/effects/`（`.nce`）或刪；`breath` 係用戶點名的例子。
+  `test_*`／bench 已由 `NC_ENABLE_TESTS`／`NC_PROJECT` gate。
+- 下一步（按報告 §5）：B1（task runner）→ A1（ncm 依賴）→ pixel_effects 搬 modules。
