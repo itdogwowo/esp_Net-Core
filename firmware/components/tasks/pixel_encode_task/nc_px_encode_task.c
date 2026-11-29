@@ -52,7 +52,7 @@ static const nc_task_loop_t s_loops[] = {
         .fn = encode_loop,
         .stack = CONFIG_NETCORE_PIXEL_STACK,
         .prio = NC_PRIO_OTHERS_MAX,   // 租戶上限；寫更高會被管理器夾回來
-        .core = CONFIG_NETCORE_PIXEL_CORE,
+        .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（唔寫死）
         .layer = 5,
         .period_ms = 0,               // 節拍由 render 的 timer 給
     },

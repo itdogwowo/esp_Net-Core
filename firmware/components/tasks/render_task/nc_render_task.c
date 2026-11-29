@@ -891,7 +891,6 @@ void nc_render_encode_tick(void)
 
     const int64_t span = after - s_px.mark_us;
     if (span >= 1000000) {
-        const uint32_t n = s_px.st.frames - s_px.mark_frames;
         s_px.mark_us = after;
         s_px.mark_frames = s_px.st.frames;
         uint32_t drop = 0;
@@ -1105,7 +1104,7 @@ static const nc_task_loop_t s_push_loops[] = {
         .fn = px_push_loop,
         .stack = 3072,                // 只 call submit／reclaim，唔使畫波咁大
         .prio = NC_PRIO_OTHERS_MAX,
-        .core = CONFIG_NETCORE_PIXEL_CORE,
+        .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（唔寫死）
         .layer = 5,
         .period_ms = 0,
     },

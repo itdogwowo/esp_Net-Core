@@ -14057,3 +14057,65 @@ preset／build warnings）。
 - config：改檔＋reboot 生效（PIN.enable 實測 12↔6 claims）；FAT mirror==build preset
   （act.match=1）。
 - 文件：README 加「config 係生成 mirror＋未型別段會 W」；AGENTS 維護表更新。
+
+
+---
+
+### 7.471 2026-11-30（按用戶定案：pixel pipeline 核心全部交 tasks.json；SYSTEM 任務輕量化檢視；三項「接受/不做」；兩項下一輪）
+
+**1. pixel pipeline 核心：全部交任務管理器（唔寫死）**
+
+- 四個 pipeline task 嘅 loop `.core` 由硬編碼改 **`NC_TASK_CORE_ANY`**：
+  - `pixel_effect_task`（effect）本來 `.core = 0`
+  - `pixel_paint_task`（pair）本來 `.core = 1`
+  - `pixel_encode_task`（wave）本來 `CONFIG_NETCORE_PIXEL_CORE`
+  - `render_task`（push）本來 `CONFIG_NETCORE_PIXEL_CORE`
+- NORMAL task 核心一直由 **tasks.json affinity** 決定；冇 config 條目 = `(0,0)` = 唔跑；
+  任務管理器 `append_missing_to_cfg()` 會自動補**用戶指定嘅同一格式**：
+  `{ "name": "pixel_paint_task", "level": -1, "affinity": [0, 0], "prio": 3 }`
+  → 「任務管理器有鐵（entry）但唔啟動，用戶決定點用、喺邊個核跑」。
+- 現在 production 嘅 **NORMAL task 冇任何 `.core = 0/1`**（grep 證據）；
+  `CONFIG_NETCORE_PIXEL_CORE` 已完全冇人用 → **Kconfig 符號＋兩個 project override 一併移除**
+  （避免死 config 靜靜無效）。
+- 驗證：content-off／content-on build 都 rc=0、warnings=0（content-on 另外修咗
+  `nc_render_task.c` 一個 unused variable warning）。Runtime 驗證見下面「意外」。
+
+**2. SYSTEM 任務（房東）輕量檢視**
+
+- 用戶定案：SYSTEM 係房東、config 管不到可以接受，但應該係**超輕量啟動器／基礎服務**：
+  - `nc4`：兩個 per-core decoder（decode0 core0；decode1 只有 router 有 core1 路線才開）
+    → 解碼器行為由雙核處理，符合。
+  - `net`：**loops = 0**，只做開機線路／路由註冊（boot log `tm cfg net level=1
+    affinity=(-1,-1)`）；實際收發由 decoder／buffer 合作。
+  - `ncm`：CONTENT 開時 `nloops = 0`，只剩 functions（tm 掃 `.nct`、效果器掃 `.nce`）；
+    冇模組 → `on_start ESP_ERR_NOT_FOUND` → `W 未啟動：冇工作／缺資源`。
+  - `hw_gpio`：SYSTEM 但已改 `NC_TASK_CORE_ANY`（唔寫死）。
+- 仍然由 C 宣告核心嘅 SYSTEM 任務（nc4/net 等）＝房東契約，已接受；不再另行改 config。
+
+**3. 三項「接受／不做」（用戶定案，記錄不再當違規）**
+
+- **ncm 單一 arena**：可以拆但非必要——arena 只係資源，同核心／任務運作無關 → **不做**。
+- **ncm 冇模組仍宣告一輪**（on_start NOT_FOUND → W）：無論如何都會執行一輪，冇問題 →
+  **保留現狀**（只係 W，唔再係 E）。
+- **dead component 仍編譯**（pixel／pixel_*_task／render_task／effect_bench／drv_i80）：
+  用戶定義佢哋係**核心常用、性能要求高嘅單元**，正式屬**底層任務**；臨時性嘅才用模組形態
+  → **唔當問題、唔加 CMake gate**。
+
+**4. 下一輪處理（已寫入文件）**
+
+- `status tasks` 回 `block_too_big`（hint `0x1005`）→ status UX 小不一致，下一輪修。
+- 真機 `.nct/.nce` plugin 流程驗證（掃描→attach→獨立跑→按需叫 ncm；要 pixel 板＋模組檔），
+  下一輪做。
+
+**5. 驗證與意外（重要）**
+
+- content-off／content-on build rc=0、warnings=0；host tests、board check（0 errors，
+  23 個其他板 pre-existing warnings）、sync_hw/sync_drv 0 drift、preset_check OK。
+- **意外**：做 runtime 驗證時，原 Control-Panel-F 嘅 USJ port 消失，macOS 只剩另一塊
+  **4 MB SuperMini 板**（`/dev/cu.usbmodem1401`，PSRAM 未接）；我誤將 Control-Panel-F
+  app 燒落 SuperMini（boot loop：`octal_psram: PSRAM chip is not connected`）→ 已用
+  `artifacts/build/S3_ESP32-S3-SuperMini` 嘅完整 image（bootloader/partition/
+  ota_data/app）恢復，boot log／NC4 正常起返。
+- **Control-Panel-F 今次冇重新連上**，所以最新 firmware（pixel core CORE_ANY 等）嘅
+  runtime 驗證未做，只有 build＋gates 證據；下次要用 16 MB flash／8 MB PSRAM 嗰塊板確認
+  （可用 esptool chip_id＋flash size 分辨）。

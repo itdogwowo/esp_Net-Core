@@ -1723,7 +1723,7 @@ static const nc_task_loop_t s_loops[] = {
         .fn = content_loop,
         .stack = 4096,
         .prio = NC_PRIO_OTHERS_MAX - 1,
-        .core = 1,
+        .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（唔寫死）
         .layer = 5,
         .period_ms = 0,               // 環滿自己延遲，有空間就填
     },

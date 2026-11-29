@@ -462,7 +462,9 @@ static const nc_task_loop_t s_loops[] = {
         .fn = effect_loop,
         .stack = 4096,
         .prio = NC_PRIO_OTHERS_MAX - 1,
-        .core = 0,
+        // 核心交任務管理器：NORMAL task 由 tasks.json affinity 決定；
+        // 冇 config 條目 = (0,0) = 唔跑（同 append_missing_to_cfg 的模板一致）。
+        .core = NC_TASK_CORE_ANY,
         .layer = 5,
         .period_ms = 0,
     },
