@@ -63,7 +63,6 @@ static int64_t  s_demo_t0;
 static int64_t  s_demo_blank_until;
 
 static nc_px_engine_stat_t s_stat;
-static int64_t s_mark_us;
 
 // ═══════════════════════ 效果註冊表 ═══════════════════════
 #define PX_FX_MAX 16
@@ -389,15 +388,9 @@ bool nc_px_engine_frame(uint8_t *dst, void *hdr, int64_t now_us)
     s_last_hdr = *s_hdr;
     s_last_valid = true;
     s_stat.render_us = (uint32_t)(esp_timer_get_time() - t0);
-    s_stat.frames++;
+    s_stat.eff_frames++;
     s_frame++;
 
-    const int64_t span = now_us - s_mark_us;
-    if (span >= 1000000) {
-        s_stat.fps_x10 = (uint32_t)(((int64_t)s_stat.frames * 10 * 1000000) / span);
-        s_stat.frames = 0;
-        s_mark_us = now_us;
-    }
     return true;
 }
 
@@ -593,8 +586,8 @@ size_t nc_px_engine_json(char *out, size_t cap)
     }
     const int n = snprintf(
         out, cap,
-        "{\"ready\":%d,\"eff\":%u,\"dither\":%u,\"gain\":%u,\"fps\":%u,\"fps_x10\":%lu"
-        ",\"frames\":%lu,\"render_us\":%lu,\"late\":%lu"
+        "{\"ready\":%d,\"eff\":%u,\"dither\":%u,\"gain\":%u,\"eff_frames\":%lu"
+        ",\"render_us\":%lu,\"late\":%lu"
         ",\"bits\":%u,\"bits_z\":[%u,%u,%u,%u,%u,%u,%u,%u]"
         ",\"frac\":%u,\"sim6\":%u,\"zdither\":[%u,%u,%u,%u,%u,%u,%u,%u]"
         ",\"speed\":%u,\"wspeed\":%u,\"demo\":%u,\"stage\":%u"
@@ -602,7 +595,7 @@ size_t nc_px_engine_json(char *out, size_t cap)
         ",\"rate\":[%u,%u,%u,%u,%u,%u,%u,%u]"
         ",\"phase\":[%u,%u,%u,%u,%u,%u,%u,%u],\"zmask\":%u,\"gen\":%u,\"px\":%lu}",
         s_bound ? 1 : 0, s_cfg.effect, (unsigned)s_cfg.dither, s_cfg.gain,
-        (unsigned)s_cfg.fps, (unsigned long)s_stat.fps_x10, (unsigned long)s_stat.frames,
+        (unsigned long)s_stat.eff_frames,
         (unsigned long)s_stat.render_us, (unsigned long)s_stat.late,
         s_cfg.bits, s_cfg.zone_bits[0], s_cfg.zone_bits[1], s_cfg.zone_bits[2],
         s_cfg.zone_bits[3], s_cfg.zone_bits[4], s_cfg.zone_bits[5], s_cfg.zone_bits[6],
@@ -651,7 +644,6 @@ void nc_px_engine_defaults(void)
     }
     s_demo = false;
     s_prev_us = esp_timer_get_time();
-    s_mark_us = s_prev_us;
 }
 
 #else   // !CONFIG_NETCORE_PIXEL ── 這塊板冇開 pixel → 全部 no-op（main 仍然可以登記）

@@ -12622,3 +12622,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 未改：`s_stat.frames`／`fps_x10`（一秒統計）同 `set_fps` 仍然存在 → 下一步（④）
   改成 `eff_frames`（引擎步數）＋ `render_frames`（硬件真送出），刪 fps 統計。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.407 2026-11-29（FPS 移除 ④：效果引擎統計 → `eff_frames`）
+
+- `nc_px_engine_stat_t`：刪 `frames`＋`fps_x10`，改成 **`eff_frames`**（單調遞增，
+  效果層總共產出幾多格）；引擎內部唔再每秒計一次 fps。
+- `nc_px_engine_json()`：`"fps"`／`"fps_x10"`／`"frames"` → **`"eff_frames"`**；
+  `s_cfg.fps` 仍然存在（引擎相位步進用，屬下一階段），但唔再出現在統計。
+- `pixel_paint_task` 的 render 統計 `fps_x10` 保留（render 層，階段 ⑥ 一齊改）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。

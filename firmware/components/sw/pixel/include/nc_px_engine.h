@@ -112,8 +112,7 @@ typedef struct {
 } nc_px_engine_cfg_t;
 
 typedef struct {
-    uint16_t frames;
-    uint32_t fps_x10;
+    uint32_t eff_frames;     // 效果層產出咗幾多格（單調遞增；FPS 由外面 Δ/Δt 算）
     uint32_t render_us;
     uint32_t late;
 } nc_px_engine_stat_t;
