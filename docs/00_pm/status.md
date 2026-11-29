@@ -13833,3 +13833,42 @@ production 用自家 `drv_i80` DIRECT（preset 已開）。歷史數字保留在
 
 **驗證**：build rc=0；開機 ncm 只餘 W「未啟動：冇工作／缺資源」、冇 E；
 `status rt` 9 tasks 全 pinned；`0xF043` 量到上面數字；host tests 全過；未 push。
+
+
+---
+
+### 7.466 2026-11-30（config 也走「runtime 生效」：實測 enable 改檔案＋reboot 就得；status act 分 build/run；nce 只餵效果器）
+
+**1. config 設定：同 `.ncc`／state 一樣係 runtime 行為（實測）**
+
+- 我哋嘅 `hardware.json`／`driver.json` **型別化段**（ETH／SDIO／PIN／PWM／UART／I80��SPI、
+  LED）一直係 runtime parse＋覆蓋；**enable 改完 reboot 即生效、唔使重 build**。
+- **實測**（2026-11-30）：`/data/config/hardware.json` 將 `PIN.enable` 由 1 改 0 → 上傳
+  ＋reboot（冇 rebuild）→ boot log `hwcheck` claims **12 → 6**（只剩 SDIO 6 條）；
+  改回 1 → reboot → claims 回復 12。證明 runtime 生效。
+- 之前句「改 enable 要重 build」係**講錯／過時**：真相係——
+  * **已型別＋有 driver** 嘅段：改檔案＋reboot 即生效；
+  * **未型別段**（I2C／I2S／ENC／XL9555…，`nc_cfg_types.h` 明寫只計 unknown）：
+    寫 `enable=1` 都**唔會生效**，要加型別＋driver（rebuild）先得；
+  * build-time `s_act[]` 表只係**診斷對照**，唔係開機決策。
+- `status cfg` 已改：`act.build_en`（build 表）同 `act.run_en／act.run`（今次真正生效，
+  由 typed cfg 計）並列；警告文字改成上面嗰套。實例：build = `pin,sdio,spi,i2c,enc,usb`
+  （6），run = `pin,sdio,spi,usb`（4）——i2c／enc 因為未型別所以唔生效。
+- 同 `.ncc`／state 模式一致：**未啟用／未支援 → 唔宣告、唔生效、唔入 cache**；
+  state 係派生 cache（`state.ncst`，key = cfg src_hash），config 就直接 parse
+  （`status cfg.t.cfg_us` 實測 ~28 ms；如果之後想省呢 28 ms，可照 state 做一個
+  「cfg 派生快取」——未有需要，未做）。
+
+**2. nce 只餵效果器，之後係配對→畫波→reader（更正我之前嘅講法）**
+
+- 全 firmware 只有 `pixel_effect_task` 讀 nce（`nc_px_nce_latest`／`to_vals`），
+  冇第二條 reader 路徑。正確資料流：
+  `插件效果（ncm task tick 內嘅 WAMR 模組）→ publish nce → 效果器 pixel_effect_task
+  → 配對層 pixel_paint_task（舊名 pair；抖動已併入）→ 畫波層 pixel_encode_task
+  （舊名 wave）→ reader／推送 render_task（push）`。
+- 所以 nce 嘅跨核問題只存在「ncm task（writer）→ pixel_effect_task（consumer）」
+  一段；effect 之後嘅階段全部係 ring／buffer 契約，冇 nce。之前我把成條 pipeline
+  講成 writer→reader 係唔準，已更正。
+
+**驗證**：build rc=0；`status cfg` JSON 合法（`act.build_en`/`run_en` 同時出現）；
+PIN toggle 實測 12↔6 claims；host tests 全過；未 push。

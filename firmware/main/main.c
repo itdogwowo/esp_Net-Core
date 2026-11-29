@@ -1586,32 +1586,65 @@ static size_t status_put_cfg(char *buf, size_t cap)
     char cj[288];
     nc_cfg_json(cj, sizeof(cj));
     jappend(buf, cap, &off, "\"cfg\":%s", cj);
+    {
+        // act：build-time 表只作對照；**run**=今次開機真正生效（由 typed cfg 計）。
+        size_t act_n = 0;
+        const nc_port_act_t *act = nc_port_activation(&act_n);
+        size_t build_en = 0;
+        for (size_t i = 0; act != NULL && i < act_n; i++) {
+            if (act[i].enabled) {
+                build_en++;
+            }
+        }
+        const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+        const nc_devices_cfg_t *dev = nc_cfg_devices();
+        bool rt_eth = false, rt_spi = false, rt_uart = false, rt_led = false;
+        size_t rt_pin = 0, rt_sdio = 0, rt_pwm = 0, rt_i80 = 0;
+        if (hw != NULL) {
+            rt_eth = hw->eth.enable;
+            rt_pin = hw->n_pin;
+            rt_sdio = hw->n_sdio;
+            rt_pwm = hw->n_pwm;
+            rt_i80 = hw->n_i80;
+            for (uint8_t i = 0; i < hw->n_spi; i++) rt_spi = rt_spi || hw->spi[i].enable;
+            for (uint8_t i = 0; i < hw->n_uart; i++) rt_uart = rt_uart || hw->uart[i].enable;
+        }
+        if (dev != NULL && dev->present && dev->led_decl) {
+            rt_led = dev->led.enable;
+        }
+        char run_units[80] = {0};
+        size_t rl = 0, run_en = 0;
+#define RT_UNIT(on, name)                                                       \
+        do {                                                                    \
+            if (on) {                                                           \
+                run_en++;                                                       \
+                const int w_ = snprintf(run_units + rl, sizeof(run_units) - rl,  \
+                                        "%s%s", (rl > 0) ? "," : "", name);     \
+                if (w_ > 0 && (size_t)w_ < sizeof(run_units) - rl) {            \
+                    rl += (size_t)w_;                                           \
+                }                                                               \
+            }                                                                   \
+        } while (0)
+        RT_UNIT(rt_pin > 0, "pin");
+        RT_UNIT(rt_sdio > 0, "sdio");
+        RT_UNIT(rt_eth, "eth");
+        RT_UNIT(rt_spi, "spi");
+        RT_UNIT(rt_uart, "uart");
+        RT_UNIT(rt_pwm > 0, "pwm");
+        RT_UNIT(rt_i80 > 0, "i80");
+        RT_UNIT(rt_led, "led");
+        RT_UNIT(true, "usb");
+#undef RT_UNIT
+        jappend(buf, cap, &off,
+                ",\"act\":{\"src\":%u,\"n\":%u,\"build_en\":%u,"
+                "\"run_en\":%u,\"run\":\"%s\",\"fat\":%u,\"match\":%d}",
+                (unsigned)nc_port_activation_src_hash(), (unsigned)act_n,
+                (unsigned)build_en, (unsigned)run_en, run_units,
+                (unsigned)s_cfg_fat_hash, s_cfg_fat_match);
+    }
     jappend(buf, cap, &off,
             ",\"t\":{\"cfg_us\":%u,\"state_us\":%u}",
             (unsigned)s_cfg_parse_us, (unsigned)s_state_sync_us);
-    {
-        size_t act_n = 0;
-        const nc_port_act_t *act = nc_port_activation(&act_n);
-        size_t en = 0;
-        char units[96] = {0};
-        size_t ul = 0;
-        for (size_t i = 0; act != NULL && i < act_n; i++) {
-            if (!act[i].enabled) {
-                continue;
-            }
-            en++;
-            const int w = snprintf(units + ul, sizeof(units) - ul, "%s%s",
-                                   (ul > 0) ? "," : "", act[i].unit);
-            if (w > 0 && (size_t)w < sizeof(units) - ul) {
-                ul += (size_t)w;
-            }
-        }
-        jappend(buf, cap, &off,
-                ",\"act\":{\"src\":%u,\"n\":%u,\"en\":%u,\"units\":\"%s\","
-                "\"fat\":%u,\"match\":%d}",
-                (unsigned)nc_port_activation_src_hash(), (unsigned)act_n,
-                (unsigned)en, units, (unsigned)s_cfg_fat_hash, s_cfg_fat_match);
-    }
     if (nc_cfg_system() != NULL) {
         uint32_t fmv = 0;
         const bool fm_ok = nc_state_get_u32(NC_KEY_SYS_FRAME_MS, &fmv);
@@ -3509,8 +3542,9 @@ static void cfg_fat_hash_sync(void)
     s_cfg_fat_match = (h == nc_port_config_hash()) ? 1 : 0;
     if (s_cfg_fat_match == 0) {
         ESP_LOGW(TAG, "config：FAT 的 hardware/driver.json 同 build-time 預置唔同"
-                      "（fat=0x%08x build=0x%08x）→ activation 表係舊 build；"
-                      "改 enable 要重 build，其餘值改完 reboot 生效",
+                      "（fat=0x%08x build=0x%08x）→ 值同已型別 driver 嘅 enable "
+                      "改完 reboot 即生效（唔使重 build）；未型別段（I2C／I2S／"
+                      "ENC／XL9555…）要加型別＋driver 先會生效",
                  (unsigned)h, (unsigned)nc_port_config_hash());
     }
 }
