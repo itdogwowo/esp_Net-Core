@@ -847,6 +847,7 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         e.rx = get_pin_opt(g, "rx", st);
         e.en = get_pin_opt(g, "en", st);
         e.en_settle_ms = (uint16_t)get_int(it, "en_settle_ms", 1, 0, 1000, st);
+        e.loopback = get_bool(it, "loopback", false, st);
         if (e.tx < 0 || e.rx < 0) {
             st->defaulted++;     // 未接線 → 這條不建立
             continue;

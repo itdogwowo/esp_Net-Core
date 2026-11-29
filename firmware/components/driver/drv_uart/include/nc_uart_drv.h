@@ -28,6 +28,7 @@ typedef struct {
     int tx_ring;       // driver TX 環大小
     int en_pin;        // RS485 DE/RE；-1 = 純 UART
     uint16_t en_settle_ms;
+    bool loopback;     // 測試用：UART 內部 TX→RX loopback（驗 RX／回音）
 } nc_uart_drv_cfg_t;
 
 // 安裝（idempotent：已安裝就回 ESP_OK）。

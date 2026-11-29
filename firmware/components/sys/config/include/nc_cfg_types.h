@@ -207,6 +207,9 @@ typedef struct {
     int8_t   rx;
     int8_t   en;               // RS485 DE/RE；-1 = 純 UART
     uint16_t en_settle_ms;
+    // 測試用：UART 內部 loopback（TX 直接回到 RX，唔需要外接線）。
+    // 用嚟驗半雙工回音抑制／RX 路徑；production 預設 0。
+    bool     loopback;
 } nc_uart_cfg_t;
 
 // I80（LCD_CAM 8080）：舊專案原形狀 `{enable, data[], wr, cs, freq}`。

@@ -2325,6 +2325,7 @@ static esp_err_t uart_owner_init(void *arg)
         .port = port, .tx_pin = tx, .rx_pin = rx,
         .rx_ring = rx_ring, .tx_ring = tx_ring,
         .en_pin = en, .en_settle_ms = settle,
+        .loopback = (u != NULL) ? u->loopback : false,
     };
     return nc_uart_drv_install(&ucfg, baud);
 }

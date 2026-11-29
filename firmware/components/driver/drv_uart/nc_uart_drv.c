@@ -39,6 +39,12 @@ esp_err_t nc_uart_drv_install(const nc_uart_drv_cfg_t *cfg, uint32_t baud)
     ESP_RETURN_ON_ERROR(uart_set_pin(cfg->port, cfg->tx_pin, cfg->rx_pin,
                                      UART_PIN_NO_CHANGE, UART_PIN_NO_CHANGE),
                         TAG, "uart pins");
+    if (cfg->loopback) {
+        // 測試用：內部 loopback（TX 直接入 RX，唔需要外接線）。
+        // 用嚟驗 bridge 的 RX→parser→轉寄 同半雙工回音抑制。
+        const esp_err_t le = uart_set_loop_back(cfg->port, true);
+        ESP_LOGW(TAG, "UART 內部 loopback：%s（測試用）", esp_err_to_name(le));
+    }
     if (cfg->en_pin >= 0) {
         gpio_config_t io = {
             .pin_bit_mask = (1ULL << cfg->en_pin),
