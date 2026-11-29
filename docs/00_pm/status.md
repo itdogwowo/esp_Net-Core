@@ -14233,3 +14233,66 @@ Slave 的 OTA；(b) 三塊 MCU 超長時間同步跑，看 render 有冇忠實�
 **4. 下一輪（不變）**
 
 - `status tasks` block_too_big UX；真機 `.nct/.nce` plugin 流程驗證。
+
+---
+
+### 7.473 2026-11-30（真機首跑：Master 上板、bridge 配置生效；修 USJ poll＋IDLE WDT；未有 Slave）
+
+**硬件**：SuperMini（4 MB flash／2 MB PSRAM，MAC `24:ec:4a:2c:59:60`）插喺 macOS。
+用家只接咗**一塊（Master）**，Slaves 未接；一線接 IO1=TX／IO2=RX（硬件用家已處理），
+GPIO48 係板載 RGB。用家已入睡，本節全部係先跑嘅真機結果。
+
+**A. 兩個 firmware bug（真機撞到、已修、已 commit）**
+
+1. **USJ PULL 每 10 ms 只讀 64 B（6.4 KB/s）**（`95dcebf`）
+   - `nc4_bus_task_entry()` 把 `last_data_us` 宣告喺 `for(;;)` **裡面**，每輪重設 0 →
+     「有資料就 1 ms 再讀」永遠唔成立 → PULL 永遠等 `DEFAULT_POLL_MS`=10 ms。
+   - 實測（同一個 port、同一支 pyserial、只換 firmware）：OTA WRITE **114.7 s＝6.0 KB/s**
+     → **13.6 s＝50.8 KB/s（8.5×）**。
+   - **更正舊講法**：AGENTS §0.5／§8.1 以前把 6.4 KB/s 歸因「macOS 主機側排程」；
+     今次證明係 firmware。USJ 上限 ≈64 KB/s（64 B／1 ms），實測 51–55 KB/s；
+     CDC（TinyUSB）映像仍 ~158 KB/s。
+2. **持續資料令 IDLE 餓死 → task WDT（`rst=6`）**（`2886e5b`）
+   - decode loop 的 busy 分支只用 `taskYIELD()`，prio 0 的 IDLE0 永遠輪唔到。
+   - 真機：UART 4 KB×24 幀洪水 → `task_wdt: IDLE0 (CPU 0) did not reset…`、
+     `CPU 0: decode0`、backtrace `nc4_bus_task_entry`（`nc4_bus.c:645`）→ 重啟；
+     之前另一次同一測試令板子**90 s 完全唔答 status**（esptool hard reset 救返）。
+   - 修法：busy 分支每 256 輪 `vTaskDelay(1)`（HZ=100 → 10 ms；成本 0.4%）。
+   - 修後同一個洪水（98 KB／1.44 s＝68 KB/s）**冇 WDT**、status 正常。
+
+**B. FILE 路徑 bug（lab 工具，`9dbd869`）**
+
+`nc4_file.py` 的 remote path 係 store-relative（base=`/data`）。`owlab role` 以前寫
+`/data/config/system.json` → 實際落 **`/data/data/config/system.json`**；上傳與
+FILE_QUERY 都成功，但開機 cfg 仍然讀舊預置 → 上完 role、reboot 之後 **cid 冇變**。
+改寫 `/config/hardware.json`、`/config/system.json` 之後一次 OK；`owlab role` 的
+reboot 亦改廣播（新 config 生效前板子仍是舊 cID），重啟後會掃 port 改名。
+
+**C. 上板驗證（Master，fw `2886e5b`）**
+
+| 項 | 結果 |
+|---|---|
+| 角色配置 | `cid=0x0001`；boot log `cfg: system: links=2 routes=2` |
+| UART | `uart_drv: port=0 TX=1 RX=2 baud=921600（ring 16384/16384）` |
+| 路由 | `usb0→[decode0,uart0]`、`uart0→[decode0,usb0]`；`轉寄：2 條可用、0 條冇出口` |
+| 回音抑制 | `link uart0：半雙工回音抑制 ESP_OK`；`links.uart0.echo=1` |
+| 4 KB 轉寄（OTA WRITE 4,115 B） | host write 35.3 ms（113.9 KB/s）；link **+4,115 B**、drops 0 |
+| 回音量測 | `echo_drop` 0 → **冇觀察到回音**（RX 冇接 TX／硬件有方向控制）；UART bus RX frames=0、crc/bad=0 |
+| OTA（USB-only 配置） | 13.6 s＝**50.9 KB/s** |
+| OTA（master 配置，forward＋decode，`--addr 0x0001`） | 12.7 s＝**54.8 KB/s**，冇 WDT |
+| 洪水（24×4 KB，1.44 s） | 冇 WDT；之後 `status sys` 正常（`rst=3`） |
+
+**D. 未做（要 Slave 板）**
+
+- `owlab scan` 3/3、經橋 OTA 去 `0x0011`／`0x0012`（UART 邊界 92 KB/s，PC→UART→Slave
+  預計 ~50 KB/s）；
+- Slave 回覆經 `uart0→usb0` 回到 PC；
+- 兩塊 Slave 同時回覆的碰撞（半雙工冇仲裁）；
+- 三塊板 FPS 長跑（16lane 映像＋`/pixel` 資產）。
+
+**E. 現況**
+
+- 板上：fw **`2886e5b`**（`app=9bc5af3e`）、**master 配置**、`cid=0x0001`、`rst=3`；
+- artifacts：SuperMini **709,824 B**（sha256 `f4412735…`）、16lane **803,536 B**
+  （sha256 `693aed87…`），兩者 `git_dirty=false`、`idf=v6.1.1`；
+- 未 push。

@@ -107,10 +107,12 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
 
 - 預期：`BEGIN` 2–4 s（同步抹分區）→ `WRITE` 約 150 KB/s → `END` 驗 SHA →
   `APPLY` 重啟；`status sys` 的 `app` hash 會變、`rst=3`。
-- **速度睇主機／埠**：Windows 側 150–174 KB/s；macOS 側曾量到只有 ~6.4 KB/s（＝64 B／10 ms），
-  729 KB image 要 ~110 s（status §7.290）。**2026-11-27 同一部 Mac、Zero 板再測係 145.9 KB/s**
-  （777,904 B／5.2 s，status §7.304）——所以 macOS 慢唔係必然，同 USB 埠／hub／主機狀態有關；
-  兩個數字都留，量測時記錄 `port=`。`--window 4` 幫唔到 6.4 KB/s 嗰次（113.0 s vs 108.8 s）。
+- **速度睇 transport（唔再係「macOS 慢」）**：CDC（TinyUSB）映像 ~158 KB/s；
+  **USJ（USB-Serial-JTAG）PULL** 上限 ≈64 KB/s（64 B／1 ms），2026-11-30 修完
+  decode-loop poll bug 後實測 **51–55 KB/s**（709,824 B／12.7–13.6 s，status §7.473）。
+  以前 macOS 側量到 ~6.4 KB/s（64 B／10 ms）已追到係 **firmware** `last_data_us`
+  變數 lifetime（每輪重設）令 1 ms 快速輪詢失效，唔係主機排程——舊講法已撤回。
+  量測記錄要寫 `port=`、`transport=`（cdc／usj）。
 - OTA 失敗先 `tools/ota.py --port <PORT> --abort`，再重推。
 - **唔好**因為 `esptool` 連不上就叫用家按 BOOT；見 §1 鐵律 1。
 
@@ -597,8 +599,8 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 1. `caps`／`state`：`idle=1`、`max_chunk=4096`。
 2. `BEGIN`：裝置先 `esp_ota_begin()` **同步抹目標分區**，663 KB 約 2.9 s；
    工具 timeout = `10 s + size/100 KB`。
-3. `WRITE`：4 KB chunk，stop-and-wait；Windows **150–174 KB/s**、macOS 曾 **~6.4 KB/s**，
-   但 2026-11-27 Zero 實測 **145.9 KB/s**（同埠／hub／主機狀態有關；見 status §7.290／§7.304）。
+3. `WRITE`：4 KB chunk，stop-and-wait；CDC ~158 KB/s、**USJ 51–55 KB/s**（2026-11-30
+   修完 poll bug 之後；以前 macOS 的 6.4 KB/s 係 firmware bug，見 status §7.473）。
 4. `END`：`esp_ota_end()` 驗 SHA-256＋image；失敗回 `err_end_validate_fail`。
 5. `APPLY`：設 boot 分區＋重啟；`rst=3`。
 6. 驗證：`status sys` 的 `app` hash 變了、`up_s` 重新計、`status tasks` 正常。
@@ -912,7 +914,8 @@ python3 tools/nc4.py --port <PORT> status mem
 | port busy | 另一程式（monitor／screen／WebMaster）佔住 | 關掉；`make.py ports` 看空閒 |
 | OTA `err_begin_partition_conflict` | 上次中斷，state=writing | `tools/ota.py --abort` |
 | 板重啟、`rst=4` | panic（爆棧／assert／heap） | 看 log；`CONSOLE_NONE` 冇 backtrace，改用 USJ console build |
-| `rst=6` | task WDT（卡住 >5 s） | 找哪個 loop 卡住；`status tasks` |
+| `rst=6` | task WDT（卡住 >5 s） | 找哪個 loop 卡住；`status tasks`。2026-11-30 實測：decode0 持續忙（bridge 轉寄 4 KB 洪水）令 **IDLE0 冇機會餵 WDT** → 已修（每 256 輪 `vTaskDelay(1)`，commit `2886e5b`） |
+| 板子**完全唔答**（port 仍在） | decode 被長期阻塞／WDT 後 USJ 卡住（2026-11-30 撞過 90 s） | `esptool --before default_reset --after hard_reset --no-stub chip_id`（USJ 的 RTS hard reset），唔使 BOOT／唔使重燒 |
 | pixel 任務 `level=-1` | `/data/config/tasks.json` 舊 | `fs_format` 重 seed（alias 已可讀舊名） |
 | 板起但唔點燈 | render 未跑／腳位錯／I80 未 enable | `status tasks`、`0xF061`、hardware config |
 | 換 project 後行為舊 | `/data` 仍是舊 preset | `fs_format`；確認 `status tasks` |
@@ -1152,6 +1155,7 @@ commit message 說明。
 | 2026-11-30 | **ncm 完整模型：tm 掃 .nct／效果器掃 .nce、之後各自獨立**：nc_mod 加 `nc_mod_scan_tasks()`／`nc_mod_scan_effects()`；post-start（tm）→ `ncm_load_tasks()` 掃 .nct＋merge tasks.json＋`nc_task_attach()`（各自 loop 獨立）；pixel_effect_task loop 前叫 load hook → `ncm_effect_load()` 掃 .nce＋select live，之後每圈 tick hook（rate-limit `nc_mod_tick()`）。CONTENT 開時 ncm 冇常駐 loop（只 API＋開機處理）；CONTENT 關保留舊 fallback。驗證：兩 config build rc=0、content-off flash 開機正常（app 59f4ec1c）。未驗：真機 .nct/.nce（需 pixel 板＋模組檔）。status §7.469 | lead（AI） |
 | 2026-11-30 | **最終身體檢查（對設計理念逐條審計）**：修 7 項——status rt affinity 映射（tskNO_AFFINITY→-1）、hw_gpio 去掉硬編 core0（CORE_ANY）、未型別 hardware 段 enable=1 加大聲 W、移除 port driver.json stale USB＋重生 project mirrors（board 0 warn、sync 0 drift、cfg.act.match=1）、build warnings 0、stale 註解、覆核前輪（nce/I80/ncm/config）。待決 8 項：pixel pipeline 默認 core 寫死、SYSTEM task 不可 config、nc_mod 無鎖、ncm 單 arena、沒模組仍宣告、dead component 編譯（不入 ELF）、status tasks block_too_big、真機 plugin 流程未驗。driver 層純淨 0、release 0 lab symbols（712,912 B）、host/board/sync/preset/build gates 全綠。status §7.470 | lead（AI） |
 | 2026-11-30 | **測試環境就緒（一線半雙工 bridge／按 ADDR OTA／3 板 FPS 長跑；未上板）**：`links[].echo` 回音抑制（opt-in；指紋＝長度＋尾 4 B CRC，parser 在轉寄／ADDR 過濾前丟棄；`status net.links.echo_drop`）；`tools/ota.py --addr`；新 lab `modules/lab/onewire_ota_lab`（IO1=TX／IO2=RX、Master 轉寄＋按 ADDR 做 Slave OTA）與 `modules/lab/fps_sync_lab`（0xF081 多板長跑、missing steps／ppm／相位）。host 30/30、兩個 image build 綠（709,888 B／803,632 B，`--fresh`）。status §7.472 | lead（AI） |
+| 2026-11-30 | **真機首跑（Master）＋兩個 firmware bug**：USJ PULL 每 10 ms 只讀 64 B（`last_data_us` 喺 `for(;;)` 內宣告，1 ms 快速輪詢失效）→ OTA 6.0→50.8 KB/s（8.5×，`95dcebf`）；持續資料令 IDLE0 餓死 → task WDT（`rst=6`，backtrace `nc4_bus_task_entry`）→ busy 分支每 256 輪 `vTaskDelay(1)`（`2886e5b`）。另修 lab 的 FILE store-relative 路徑（`/config`，寫 `/data/config` 會落 `/data/data/config`，`9dbd869`）。上板：cid 0x0001、uart0 IO1/IO2 921600、4 KB 轉寄 +4,115 B/0 drop、OTA 54.8 KB/s（經 master 配置）、回音量測 0。**未有 Slave**。status §7.473 | lead（AI） |
 | 2026-11-30 | **pixel pipeline 核心全部交 tasks.json**：effect/paint/encode/render 四個 loop `.core` 改 `NC_TASK_CORE_ANY`（NORMAL task 由 tasks.json affinity 決定；冇 entry = (0,0) 唔跑；tm 自動補模板 `level:-1, affinity:[0,0], prio:3`）；移除已無用 `CONFIG_NETCORE_PIXEL_CORE`（Kconfig＋2 project override）。SYSTEM 輕量檢視：nc4=per-core decoder、net loops=0、ncm CONTENT 開 nloops=0、hw_gpio CORE_ANY。接受/不做：ncm 單 arena 不拆、ncm 冇模組宣告一輪保留、dead core component 不 gate。下一輪：status tasks block_too_big UX、真機 .nct/.nce 流程。意外：Control-Panel-F USJ 消失時誤燒 SuperMini（4MB）→ 已用 SuperMini build 完整 image 恢復；Control-Panel-F 今次未重新連上，最新 firmware runtime 未驗（只有 build+gates）。status §7.471 | lead（AI） |
 | 2026-11-30 | **tasks.json 自動模板 prio 跟原本設計**：`append_missing_to_cfg()` 用 `def->loops[0].prio`（effect/paint=5、encode/render=6）；ncm 模組 attach loop 同 cfg 補寫跟 manifest `decl.prio`（fallback 3）。順手修 `nc4_line_net.c` WS unused warnings（CONFIG_HTTPD_WS_SUPPORT guard）→ content-off/on build 0 warnings。兩塊板重新連上：11401=Control-Panel-F（16MB/8MB PSRAM/cid 0x9830，已 flash app 1eb8698e，9 tasks、hw_gpio core=-1、cfg.act match=1）；1401=SuperMini（4MB，已恢復）。host/board/sync/preset gates 全綠。下一輪：status tasks UX、真機 .nct/.nce 流程。status §7.472 | lead（AI） |
 
