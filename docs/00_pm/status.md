@@ -12686,3 +12686,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - `grep fps` 白名單（firmware 非註解）：`nc_ncd` v1 wire 欄位（legacy）、
   `nc_px_engine_set_fps`／`cfg.fps`（效果相位步進，待 ④b）、`nc_pixel_bench` 的
   `max_fps_x10`（觀測）。已寫入 fps-removal-plan §7。
+
+---
+
+### 7.412 2026-11-29（FPS 移除 ④b：效果引擎再無 `fps`／`set_fps`）
+
+- `nc_px_engine_cfg_t` 刪 `fps`；`nc_px_engine_set_fps()` 刪除（原本只係存值，
+  相位步進其實用 frame/time，冇實際計算依賴）；reset 的 `s_cfg.fps = 0` 亦刪。
+- `test_action` 的 0xF0xx 子命令 5（舊「設 fps」）保留做 **no-op**（舊主機送過嚟唔會壞）。
+- 效果引擎只剩 **frame 序號**（`s_frame`，全域唯讀 `nc_px_engine_frame_seq()`）＋
+  `eff_frames`；冇 fps、冇每秒統計。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 剩：Kconfig `CONFIG_NETCORE_PIXEL_FPS` 定義（冇 C 用家，可留待 sdkconfig 清理）；
+  `nc_ncd` v1 wire 欄位（legacy，按計劃保留）。

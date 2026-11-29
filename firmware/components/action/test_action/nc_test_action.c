@@ -4012,8 +4012,9 @@ static void __attribute__((unused)) on_matrix(nc4_ctx_t *ctx, const nc4_frame_t 
         nc_px_engine_set_gain(f->data[1]);
         break;
     case 5:
+        // 2026-11-29：fps 已唔係系統概念（效果逐格推進）→ 呢個子命令保留做 no-op，
+        // 舊主機送過嚟唔會壞，但唔會改變任何嘢。
         if (f->len < 3) { goto bad_args; }
-        nc_px_engine_set_fps((uint16_t)((uint16_t)f->data[1] | ((uint16_t)f->data[2] << 8)));
         break;
     case 6:                                    // 第 idx 區：rate、phase、[bits]
         if (f->len < 4) { goto bad_args; }

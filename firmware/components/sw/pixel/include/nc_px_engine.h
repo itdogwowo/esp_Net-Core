@@ -106,7 +106,6 @@ typedef struct {
     uint8_t  zone_on;                    // bit k = 第 k 區有輸出
     uint16_t breath_ms;
     uint16_t wave_ms;
-    uint16_t fps;                        // 生產者更新率（唔係送燈幀率）
     uint8_t  sim6;                       // 1 = 左右 × 3 橫帶（旁證用）
     uint8_t  sim_rate[6];
 } nc_px_engine_cfg_t;
@@ -141,7 +140,6 @@ void    nc_px_engine_set_effect(uint8_t effect);
 void    nc_px_engine_set_dither_mode(uint8_t mode);      // 0/1/2；也接受舊的 bool
 void    nc_px_engine_set_color(uint8_t r, uint8_t g, uint8_t b);
 void    nc_px_engine_set_gain(uint8_t gain);
-void    nc_px_engine_set_fps(uint16_t fps);
 // 全域 frame 序號（唯讀）：每一步由效果引擎 +1（唯一 writer），
 // 其他層（render／計數器／模組）只可以讀。2026-11-29。
 uint32_t nc_px_engine_frame_seq(void);

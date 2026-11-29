@@ -428,7 +428,6 @@ void nc_px_engine_set_cfg(const nc_px_engine_cfg_t *cfg)
     if (c.dither > 2) { c.dither = 1; }
     if (c.breath_ms < 200) { c.breath_ms = 200; }
     if (c.wave_ms < 200) { c.wave_ms = 200; }
-    if (c.fps == 0) { c.fps = 60; }
     s_cfg = c;
     s_gen++;
 }
@@ -475,12 +474,6 @@ void nc_px_engine_set_gain(uint8_t gain)
 uint32_t nc_px_engine_frame_seq(void)
 {
     return s_frame;
-}
-
-void nc_px_engine_set_fps(uint16_t fps)
-{
-    manual();
-    s_cfg.fps = (fps == 0) ? 60 : fps;
 }
 
 void nc_px_engine_set_zone(int idx, uint8_t rate, uint8_t phase)
@@ -632,7 +625,6 @@ void nc_px_engine_defaults(void)
     s_cfg.bits = 8;
     s_cfg.breath_ms = 4000;
     s_cfg.wave_ms = 3000;
-    s_cfg.fps = 0;            // 0 = 自由填環（節奏由 render 任務控制）
     s_cfg.zone_on = 0xFF;
     memset(s_cfg.zone_eff, 0xFF, sizeof(s_cfg.zone_eff));
     memset(s_cfg.zone_dither, 0xFF, sizeof(s_cfg.zone_dither));
