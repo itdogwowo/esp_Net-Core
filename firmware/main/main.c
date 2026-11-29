@@ -4233,8 +4233,9 @@ static esp_err_t ph_channels(void)
                 nc4_bus_set_cfg_src(uart_handle, uapplied);   // STATUS 的 cfg_src
                 const esp_err_t lerr = nc4_link_register(s_uart_name,
                                                      nc_uart_link_adapter, NULL);
-                ESP_LOGI(TAG, "link %s 出口：%s（TX 環 %d B）", s_uart_name,
-                         esp_err_to_name(lerr), UART_TEST_TX_BUF);
+                // 環大小由 uart_drv 自己的日誌講（佢知道實際值）；呢度以前印
+                // UART_TEST_TX_BUF（1024）—— config 寫 16384 都照印 1024，誤導。
+                ESP_LOGI(TAG, "link %s 出口：%s", s_uart_name, esp_err_to_name(lerr));
             }
             ESP_LOGI(TAG, "UART bus: %s", esp_err_to_name(uerr));
         } else {

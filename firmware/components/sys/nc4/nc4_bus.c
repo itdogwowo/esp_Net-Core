@@ -624,6 +624,11 @@ void nc4_bus_task_entry(void *arg)
         }
     }
 
+    // ⚠ 一定要喺 for(;;) **外面**：以前喺里面宣告，每輪重設做 0 →
+    // 「剛剛有資料」永遠唔成立 → PULL（USJ）每 10 ms 只讀 64 B = 6.4 KB/s。
+    // 2026-11-30 真機實測：OTA 114.8 s（6.0 KB/s），個注釋寫嘅 1 ms 邏輯
+    // 因為變數 lifetime 失效而從來冇生效。
+    int64_t last_data_us = 0;
     for (;;) {
         nc_task_beat();     // 長跑 loop：自己報心跳（停滯偵測靠它）
         if (s_tick_hook != NULL) {
@@ -633,8 +638,7 @@ void nc4_bus_task_entry(void *arg)
         // 跨核轉寄：目的核每輪先清 queue（唔靠 producer kick）
         bool busy = (nc4_fwd_poll(my_core) > 0);
         // PULL（USB USJ）：資料通常 64 B 一個 USB 包；剛剛有資料就 1 ms 再讀，
-        // 否則 OTA 會變 64 B / 10 ms ≈ 6 KB/s（實測）。
-        int64_t last_data_us = 0;
+        // 否則 OTA 會變 64 B / 10 ms ≈ 6 KB/s（實測）。last_data_us 在 loop 外。
 
         for (size_t i = 0; i < NC4_MAX_BUSES; i++) {
             struct nc4_bus *b = &s_buses[i];
