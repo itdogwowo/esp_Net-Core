@@ -24,8 +24,12 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 - **buffers**：v2 region 表（`nc_declare` → host bind），已有。
 - **stack**：模組應該可以自己講要幾多（guest 遞歸深度／wasm 呼叫棧）。
   做法：v2 manifest 加 `stack` 欄位（u32，0 = 用預設 6 KB），launcher 照它開 task。
-- **核心偏好（可選）**：v2 manifest 加 `core`（-2 = 唔講、-1 = 不限、0/1 = 偏好）；
-  只係「要求」，啟動器可以否決（同 tasks.json 一樣）。
+- **核心偏好（可選）**：v2 manifest 的 `core` 只有三個合法值：
+  **-2 = 唔講、0 = 建議 core0、1 = 建議 core1**（冇「-1 不限」—— 系統唔接受兩個核）。
+  只係「要求」；掃描時寫入 tasks.json 的 `affinity`（0→[1,0]、1→[0,1]、-2→[0,0]），
+  用家改 level／affinity 有最終決定權。
+- **FreeRTOS 優先權**：tasks.json 每個模組都寫 `"prio"`（預設 3），用家可改；
+  模組 manifest 不再帶 prio。
 - **period／fps：唔再存在**。之前 `period_ms = 10` 係我硬加嘅 host 節奏；
   應該由模組自己決定（例如 tick 入面自己計 time_us，或者 buffer 滿就早退）。
 

@@ -889,14 +889,15 @@ int nc_mod_merge_cfg(nc_mod_scan_t *scan)
             //   建議 1 → [0,1]；建議 0 → [1,0]；不限 → [1,1]；不講 → [0,0]。
             // 用家之後改 level／affinity 就有最終決定權。
             const int pc = e->probe.decl.core;
-            const char *aff = (pc == 1) ? "[0, 1]" : (pc == 0) ? "[1, 0]"
-                            : (pc == -1) ? "[1, 1]" : "[0, 0]";
-            char obj[160];
+            const char *aff = (pc == 1) ? "[0, 1]" : (pc == 0) ? "[1, 0]" : "[0, 0]";
+            char obj[192];
             snprintf(obj, sizeof(obj),
-                     "{ \"name\": \"%s\", \"level\": -1, \"affinity\": %s }",
-                     e->probe.name, aff);
+                     "{ \"name\": \"%s\", \"level\": -1, \"affinity\": %s, "
+                     "\"prio\": %u }",
+                     e->probe.name, aff, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);
             if (nc_cfg_append_obj("tasks", "tasks", obj)) {
-                ESP_LOGI(TAG, "cfg 補寫 %s（level -1，affinity %s）", e->probe.name, aff);
+                ESP_LOGI(TAG, "cfg 補寫 %s（level -1，affinity %s，prio %u）",
+                         e->probe.name, aff, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);
             }
 #endif
         }

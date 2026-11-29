@@ -600,8 +600,9 @@ static void append_missing_to_cfg(void)
         }
         char obj[160];
         snprintf(obj, sizeof(obj),
-                 "{ \"name\": \"%s\", \"level\": -1, \"affinity\": [0, 0] }",
-                 s->name);
+                 "{ \"name\": \"%s\", \"level\": -1, \"affinity\": [0, 0], "
+                 "\"prio\": %u }",
+                 s->name, (unsigned)3u   /* 預設 FreeRTOS prio，用家可改 */);
         if (nc_cfg_append_obj("tasks", "tasks", obj)) {
             s->cfg_seen = true;          // 補過就唔好再補
             ESP_LOGI(TAG, "cfg 補寫 %s", s->name);

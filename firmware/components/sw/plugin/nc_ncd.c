@@ -60,8 +60,8 @@ static nc_ncd_err_t parse_v2(const uint8_t *p, size_t len, uint32_t file_size, n
         return NC_NCD_ERR_STACK;          // 模組自述 stack：0 = 預設
     }
     const int8_t core_pref = (int8_t)p[V2_OFF_CORE];
-    if (core_pref < -2 || core_pref > 1) {
-        return NC_NCD_ERR_CORE;           // -2 不講、-1 不限、0／1 建議
+    if (core_pref != -2 && core_pref != 0 && core_pref != 1) {
+        return NC_NCD_ERR_CORE;           // -2 不講、0／1 建議（-1 不存在）
     }
     if (p[V2_OFF_ABI] != NC_MOD_ABI_V2) {
         return NC_NCD_ERR_ABI;            // payload 一定要 ABI v2（兩個 kind 同一契約）

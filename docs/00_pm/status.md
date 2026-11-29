@@ -12999,3 +12999,13 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - 用家改 `level`／`affinity` 就有最終決定權。
 - ncm 與 task_manager 兩處補寫都改；task_test 同步。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.434 2026-11-29（修正：core 冇 -1「不限」；tasks.json 加回 `prio`）
+
+- 用家指正：`affinity [1,1]` 系統本來就唔接受；core 只可以 **-2（唔講）／0／1（建議）**。
+  - parser 驗證改為 `-2 / 0 / 1`；`-1` 直接 `ERR_CORE`。
+  - tasks.json 寫入：建議 1 → `[0,1]`、建議 0 → `[1,0]`、唔講 → `[0,0]`。
+- 用家要求交回 **FreeRTOS 優先權**：tasks.json 每個補寫條目加 `"prio"`（預設 3，可改）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
