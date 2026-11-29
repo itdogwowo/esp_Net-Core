@@ -47,7 +47,7 @@ def main() -> int:
     # ── 1. pack .nce ──
     nce = os.path.join(tmp, "fire.nce")
     rc = quiet(["pack", "--payload", p, "--out", nce, "--kind", "effect",
-                "--px", "64", "--fps", "30", "--cmd", "0x3101"])
+                "--px", "64", "--cmd", "0x3101"])
     check(rc == 0, "pack .nce 回 0")
     blob = open(nce, "rb").read()
     check(len(blob) >= 48 + 40, "檔案至少 88 B")
@@ -62,7 +62,7 @@ def main() -> int:
     check(pcrc == (zlib.crc32(payload) & 0xFFFFFFFF), "payload crc 相符")
     check(target == 0, "target = wasm")
     check(px == 64, "px = 64")
-    check(fps == 30, "fps = 30")
+    check(fps == 0, "fps(legacy) = 0")
     check(moff == 48 and msize == 40, "manifest @48 / 40 B")
 
     (mmagic, ver, kind, core, layer, prio, mfps, mpx, mflags,
@@ -77,7 +77,7 @@ def main() -> int:
 
     # ── 2. pack .nct ──
     nct = os.path.join(tmp, "worker.nct")
-    rc = quiet(["pack", "--payload", p, "--out", nct, "--kind", "task", "--fps", "0"])
+    rc = quiet(["pack", "--payload", p, "--out", nct, "--kind", "task"])
     check(rc == 0, "pack .nct 回 0")
     blob2 = open(nct, "rb").read()
     mmagic2, ver2, kind2 = struct.unpack_from("<IHB", blob2, 48)

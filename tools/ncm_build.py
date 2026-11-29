@@ -53,7 +53,6 @@ EXT_BY_KIND = {"task": ".nct", "normal": ".nct", "effect": ".nce"}
 DEFAULTS = {
     "kind": None,       # None = 由 role 決定
     "abi": 1,           # 1 = 舊（task_tick／nce_render）；2 = 統一（nc_* + region）
-    "fps": 1,
     "core": -1,
     "layer": 4,
     "prio": 3,
@@ -134,7 +133,7 @@ def load_spec(task_dir: Path):
             raw = json.load(f)
         if not isinstance(raw, dict):
             die(f"{path} 必須是 JSON object")
-        unknown = set(raw) - set(DEFAULTS)
+        unknown = set(raw) - set(DEFAULTS) - {"fps"}   # fps = legacy，接受但忽略
         if unknown:
             die(f"{path} 有未知欄位：{sorted(unknown)}")
         spec.update(raw)
@@ -205,7 +204,6 @@ def build_one(entry, out_dir: Path, build_dir: Path,
         "--payload", str(wasm), "--out", str(out),
         "--kind", kind,
         "--abi", str(spec["abi"]),
-        "--fps", str(spec["fps"]),
         "--core", str(spec["core"]),
         "--layer", str(spec["layer"]),
         "--prio", str(spec["prio"]),

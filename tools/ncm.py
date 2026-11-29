@@ -78,8 +78,6 @@ def build_manifest(args) -> bytes:
         die(f"--prio {args.prio} 不合法（1–24；0 是 idle）")
     if args.stack != 0 and not 1024 <= args.stack <= MAX_STACK:
         die(f"--stack {args.stack} 不合法（0 或 1024–{MAX_STACK}）")
-    if not 0 <= args.fps <= MAX_FPS:
-        die(f"--fps {args.fps} 不合法（0–{MAX_FPS}）")
     if not 0 <= args.px <= MAX_PX:
         die(f"--px {args.px} 不合法（0–{MAX_PX}）")
     if not 0 <= args.mem <= MAX_MEM:
@@ -94,7 +92,7 @@ def build_manifest(args) -> bytes:
     return struct.pack(
         "<IHBbBBHHHIIIIHHI",
         NCD_MAGIC, 1, kind, args.core, args.layer, args.prio,
-        args.fps, args.px, 0,                       # flags
+        0, args.px, 0,                              # fps 恆 0（唔再係系統概念）、px、flags
         args.stack, args.budget_us, args.mem,
         0,                                          # cmds_off（稍後填）
         len(args.cmd), 0, 0,
@@ -237,7 +235,7 @@ def cmd_pack(args) -> int:
     header = struct.pack(
         "<IHHIIIIIIIIII",
         NCM_MAGIC, ABI, flags, total, payload_off, len(payload), crc,
-        target, args.mem, args.px, args.fps,
+        target, args.mem, args.px, 0,          # header fps 恆 0（wire 遺留）
         NCM_HDR, ncd_hdr,
     )
     if len(header) != NCM_HDR:
@@ -355,7 +353,7 @@ def parse_manifest(blob: bytes, off: int, size: int, total: int):
             "ver": 2, "kind": kind, "abi": abi, "mem": mem,
             "meta_off": meta_off, "meta_size": meta_size,
         }
-    (magic, ver, kind, core, layer, prio, fps, px, mflags,
+    (magic, ver, kind, core, layer, prio, fps, px, mflags,   # fps = wire 遺留
      stack, budget, mem, cmds_off, ncmds, rsvd, rsvd2) = struct.unpack_from(
         "<IHBbBBHHHIIIIHHI", blob, off)
     print(f"  manifest magic=0x{magic:08X} ver={ver} flags=0x{mflags:04X} rsvd={rsvd}/{rsvd2}")
@@ -390,7 +388,7 @@ def main(argv=None) -> int:
     p.add_argument("--core", type=int, default=-1, help="-1 / 0 / 1")
     p.add_argument("--layer", type=int, default=3)
     p.add_argument("--prio", type=int, default=3)
-    p.add_argument("--fps", type=int, default=30)
+    # --fps 已移除：時間節奏唔再係系統概念（2026-11-29）
     p.add_argument("--px", type=int, default=0)
     p.add_argument("--mem", type=int, default=65536, help="線性記憶體 bytes")
     p.add_argument("--stack", type=int, default=4096)

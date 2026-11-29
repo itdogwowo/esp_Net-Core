@@ -12595,3 +12595,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 影響：`module_loop` 要改成「等緩衝空間 → 生產一格 → 通知」；`period_ms` 移除；
   `nc_px_engine_frame_seq()` 對外唯讀；`eff_frames`＝引擎步數、`render_frames`＝硬件真送出幀數。
 - 現時 `.period_ms = MOD_DEFAULT_PERIOD_MS` 係臨時值，下一步換成 buffer 等待。
+
+---
+
+### 7.405 2026-11-29（FPS 移除 ②：tools／modules 冇 fps）
+
+- `tools/ncm.py`：移除 `--fps`；header 的 fps 恆寫 **0**（wire 遺留），manifest v1 的 fps
+  欄位保留但一直 0；dump 標示 `fps(legacy)`。
+- `tools/ncm_build.py`：`DEFAULTS` 冇 fps、唔再傳 `--fps`；build.json 的 `"fps"`
+  接受但**忽略**（legacy，唔會報 unknown）。
+- `modules/*/build.json`：4 個模組的 `"fps"` 清走；`ncm_build` 全部重建成功
+  （`plugin_v2_lab.nce` 284 B、`plugin_v2_task_lab.nct` 284 B、`test_hello_tasks.nct` 887 B…）。
+- `ncm_test`：pack 參數去掉 `--fps`；header fps 改驗 **0**。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 未做：③ action／status 的 fps 欄位；④ 引擎 `step(frame)`＋全域 frame 序號；
+  ⑤ tasks 緩衝驅動；⑥ render 間隔時間＋`render_frames`；⑦ grep 閘。
