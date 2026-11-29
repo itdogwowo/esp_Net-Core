@@ -32,7 +32,6 @@ extern "C" {
 // 真正放唔放得落由 mem_bytes（線性記憶體）＋ descriptor 檢查決定。
 #define NC_NCD_MAX_PX       65535u
 #define NC_NCD_MAX_MEM      (128 * 1024)
-#define NC_NCD_MAX_FPS      240
 #define NC_NCD_MAX_CMDS     32
 #define NC_NCD_MAX_STACK    (32 * 1024)
 #define NC_NCD_MAX_BUDGET_US 100000
@@ -56,7 +55,6 @@ typedef enum {
     NC_NCD_ERR_LAYER,
     NC_NCD_ERR_PRIO,
     NC_NCD_ERR_STACK,
-    NC_NCD_ERR_FPS,
     NC_NCD_ERR_PX,
     NC_NCD_ERR_MEM,
     NC_NCD_ERR_BUDGET,

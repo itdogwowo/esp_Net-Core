@@ -13249,3 +13249,13 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 仍未做：2（lab 池打包入 data image；repo 內冇現成 data-image 工具）、
   3（v1 parser 清理，要先遷移 ncd_test）、4（main.c 測試 block 搬 lab，需 RX／CDC API）、
   6（真機驗證，被 2 阻住）。
+
+---
+
+### 7.452 2026-11-29（3：v1 parser 清理完成）
+
+- `nc_ncd_parse()`：只收 v2（32 B）；其他版本 → `NC_NCD_ERR_VERSION`。
+  刪除整個 v1 解析本體（core/layer/prio/fps/px/stack/budget/cmds）。
+- 刪除 `NC_NCD_MAX_FPS`、`NC_NCD_ERR_FPS`（同 err_name 的 case）。
+- `ncd_test`：移除 v1 builders／cases，改成「v1 → ERR_VERSION」＋保留全部 v2 cases。
+- 驗證：tests 建置綠（54 s）；release 建置綠；`run_all` 全綠。

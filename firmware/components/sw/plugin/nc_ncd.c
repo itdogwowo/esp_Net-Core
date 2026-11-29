@@ -103,7 +103,6 @@ const char *nc_ncd_err_name(nc_ncd_err_t err)
     case NC_NCD_ERR_LAYER:     return "bad layer";
     case NC_NCD_ERR_PRIO:      return "bad priority";
     case NC_NCD_ERR_STACK:     return "bad stack";
-    case NC_NCD_ERR_FPS:       return "bad fps";
     case NC_NCD_ERR_PX:        return "bad px";
     case NC_NCD_ERR_MEM:       return "bad mem_bytes";
     case NC_NCD_ERR_BUDGET:    return "bad budget";
@@ -125,102 +124,14 @@ nc_ncd_err_t nc_ncd_parse(const void *buf, size_t len, uint32_t file_size, nc_nc
         return NC_NCD_ERR_MAGIC;          // 連 magic＋version 都唔夠
     }
     const uint8_t *p = (const uint8_t *)buf;
-
     if (rd_u32(p + OFF_MAGIC) != NC_NCD_MAGIC) {
         return NC_NCD_ERR_MAGIC;
     }
-    const uint16_t ver = rd_u16(p + OFF_VERSION);
-    if (ver == NC_NCD_VERSION_V2) {
-        return parse_v2(p, len, file_size, out);
-    }
-    if (ver != NC_NCD_VERSION) {
+    // v1 manifest 已退役（2026-11-29）：只收 v2（32 B）。
+    if (rd_u16(p + OFF_VERSION) != NC_NCD_VERSION_V2) {
         return NC_NCD_ERR_VERSION;
     }
-    if (len < NC_NCD_HDR_SIZE) {
-        return NC_NCD_ERR_MAGIC;
-    }
-
-    const uint8_t kind = p[OFF_KIND];
-    // 載入的任務不能自稱 system：system 是「不可卸載、固定順序」的那一層，
-    // 由韌體決定，不是由一個可以被換掉的檔案決定。
-    if (kind != NC_NCD_KIND_NORMAL && kind != NC_NCD_KIND_EFFECT) {
-        return NC_NCD_ERR_KIND;
-    }
-
-    const int8_t core = (int8_t)p[OFF_CORE];
-    if (core < -1 || core > 1) {
-        return NC_NCD_ERR_CORE;
-    }
-
-    const uint8_t layer = p[OFF_LAYER];
-    if (layer > 7) {
-        return NC_NCD_ERR_LAYER;
-    }
-
-    const uint8_t prio = p[OFF_PRIO];
-    if (prio == 0 || prio > 24) {         // 0 = idle；configMAX_PRIORITIES 預設 25
-        return NC_NCD_ERR_PRIO;
-    }
-
-    const uint32_t stack = rd_u32(p + OFF_STACK);
-    if (stack != 0 && (stack < 1024 || stack > NC_NCD_MAX_STACK)) {
-        return NC_NCD_ERR_STACK;
-    }
-
-    const uint16_t fps = rd_u16(p + OFF_FPS);
-    if (fps > NC_NCD_MAX_FPS) {
-        return NC_NCD_ERR_FPS;
-    }
-
-    const uint16_t px = rd_u16(p + OFF_PX);
-#if NC_NCD_MAX_PX < 65535u
-    if (px > NC_NCD_MAX_PX) {          // uint16 欄位：上限放寬到 65535 時這段自動消失
-        return NC_NCD_ERR_PX;
-    }
-#endif
-
-    const uint32_t budget = rd_u32(p + OFF_BUDGET);
-    if (budget > NC_NCD_MAX_BUDGET_US) {
-        return NC_NCD_ERR_BUDGET;
-    }
-
-    const uint32_t mem = rd_u32(p + OFF_MEM);
-    if (mem > NC_NCD_MAX_MEM) {
-        return NC_NCD_ERR_MEM;
-    }
-
-    const uint32_t cmds_off = rd_u32(p + OFF_CMDS_OFF);
-    const uint16_t ncmds = rd_u16(p + OFF_NCMDS);
-    if (ncmds > NC_NCD_MAX_CMDS) {
-        return NC_NCD_ERR_CMDS;
-    }
-    if (ncmds > 0) {
-        if (cmds_off == 0) {
-            return NC_NCD_ERR_CMDS;
-        }
-        const uint64_t end = (uint64_t)cmds_off + (uint64_t)ncmds * 2u;
-        if (end > file_size) {
-            return NC_NCD_ERR_CMDS;       // 指令表跑到檔案外面
-        }
-    }
-
-    memset(out, 0, sizeof(*out));
-    out->ver = NC_NCD_VERSION;
-    out->kind = kind;
-    out->core = core;
-    out->layer = layer;
-    out->prio = prio;
-    out->fps = fps;
-    out->px = px;
-    out->stack = stack;
-    out->budget_us = budget;
-    out->mem_bytes = mem;
-    out->cmds_off = cmds_off;
-    out->ncmds = ncmds;
-    out->flags = rd_u16(p + OFF_FLAGS);
-    out->meta_size = rd_u16(p + OFF_META_SIZE);
-    out->meta_off = rd_u32(p + OFF_META_OFF);
-    return NC_NCD_OK;
+    return parse_v2(p, len, file_size, out);
 }
 
 bool nc_ncd_cmd_at(const uint8_t *file, size_t file_size, const nc_ncd_t *m,
