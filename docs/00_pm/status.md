@@ -12534,3 +12534,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   per-module loop（每模組 6 KB stack）可以收掉，改為一條中央 runner。
 - 未實作：`nc_mod_rt_t` 契約、`mod_runner_task`、把 `slot_tick()` 搬去 runner、
   host 排程測試。
+
+---
+
+### 7.400 2026-11-29（把 FPS 從系統概念移除：盤點＋執行計劃）
+
+- 用家指示：核心唔應該有 FPS；時間節奏係任務／模組自己的事，甚至唔應該存在。
+- 盤點：`firmware` 內 113 處 fps —— tasks 47、sys 26、sw/pixel 19、sw/plugin 14、
+  action 7；工具／文件另有。
+- 計劃 [`fps-removal-plan.md`](../03_notes/fps-removal-plan.md)：
+  ① sys/ncm＋plugin 契約（移除 decl/slot/period/status 的 fps，loop 改固定 tick）；
+  ② tools／modules（`--fps` 移除、header 寫 0、build.json 當 legacy）；
+  ③ action／status；④ 效果引擎改 `step(now_us)`（時間基準）；⑤ tasks 改緩衝事件驅動；
+  ⑥ 文件清一次；⑦ 加 grep 閘只准白名單。
+- 風險：效果畫面會變（golden 要重影、要肉眼驗收）；任務節奏曲線會變（要重量）。
+- 未開始改 code（下一步由 ① 開始，每步 build＋host 測試）。

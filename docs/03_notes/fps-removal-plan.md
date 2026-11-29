@@ -1,0 +1,47 @@
+# 把「FPS」從系統概念中移除（2026-11-29 用家指示）
+
+> 用家：「固件核心不應該有這東西，他是完全屬於某一個獨立的任務的，甚至不應該存在。
+> FPS 只是我方便和你交流時候用的。」→ **核心唔可以有 fps 概念**；時間節奏係
+> 任務／模組自己嘅事，而且唔應該以「FPS」呢個形式存在。
+
+## 1. 現況盤點（`grep -rni fps firmware --include=*.c --include=*.h`，113 處）
+
+| 區域 | 處數 | 內容 | 判斷 |
+|---|---|---|---|
+| `components/tasks/*`（`pixel_*`、`render`） | 47 | 任務 loop 用 fps 計 sleep／節拍 | **政策，唔應該係系統概念**：改由緩衝區事件（環有空間／DMA done）驅動；任務自己需要節奏就自己內部處理，唔對外暴露 |
+| `components/sys/*`（ncm、nc4、status） | 26 | manifest fps、`decl.fps`、`slot->fps`、`nc_mod_period_ms()`、status JSON | **移除**：模組節奏交 runtime 表（runner design），核心只認「tick」 |
+| `components/sw/pixel/*` | 19 | 效果引擎 `fps`／`fps_x10`／`set_fps`、bench 統計 | **改成時間基準**：效果用 `time_us` 算相位（`phase = f(t)`），唔再用「每幀 +1/fps」；統計改報 `frames`／`frame_us` |
+| `components/sw/plugin/*` | 14 | manifest v1 的 `fps`、`NC_NCD_MAX_FPS`、`ERR_FPS`、註解 | v2 已經冇 fps；v1 的欄位只係**wire 遺留** → 解析後丟棄、唔准影響排程，文件標 deprecated |
+| `components/action/*` | 7 | status／測試指令回 fps | 移除欄位 |
+| `tools/ncm.py`／`ncm_build.py`／`modules/*/build.json` | — | `--fps`、`"fps"` | 移除選項；build.json 的 `fps` 當 legacy 接受但忽略（header 欄位寫 0） |
+| 文件／WebMaster | — | 顯示 fps | 改顯示 `period`／`frames`，唔再叫 fps |
+
+## 2. 目標模型
+
+- **核心**：冇 fps。只有「tick」（由 buffer／runner 決定幾時叫）。
+- **模組**：v2 契約冇 fps；模組要節奏就自己用 `time_us`（tick 參數）計。
+- **效果引擎**：`nc_px_engine_step(now_us)` —— 用真實時間差算相位；`fps` 參數刪除。
+- **任務 loop**：由緩衝事件驅動（ring space、DMA done、pipe 訊號），唔再用 `vTaskDelay(1000/fps)`。
+- **容器**：`.ncd` 的 header／manifest v1 仍有一個 fps 欄位（wire 格式），**解析但丟棄**，
+  標明 legacy；v2 manifest 已經冇。
+- **統計**：`frames`、`frame_us`、`fps_x10` → 改名 `rate_x10`（如果真係要）或者刪。
+
+## 3. 執行次序（每步都要 build＋host 測試）
+
+1. **B：sys/ncm + plugin 契約** —— `nc_mod_decl_t.fps`、`slot->fps`、`nc_mod_period_ms()`、
+   status JSON、載入 log；module loop period 改固定 tick（runner design 的 runtime 表）。
+2. **F：tools + modules** —— `ncm.py --fps` 移除、`ncm_build` 忽略 `fps`、header 寫 0；
+   `modules/*/build.json` 的 fps 當 legacy。
+3. **E：action／status** —— 移除 fps 欄位（主機／WebMaster 跟住改）。
+4. **D：sw/pixel 引擎** —— `fps` → `step(now_us)`；effects／show 的呼叫點同步。
+5. **C：tasks** —— pixel 任務改 buffer 事件驅動；render 的 DMA done 已經係事件。
+6. 文件全面清一次（`grep -rn fps docs`），只保留歷史記錄（status／evolution）。
+7. 加一條 CI／host 閘：`grep -rn "fps" firmware/components --include=*.c --include=*.h`
+   只准白名單（bench 統計／legacy 解析）出現。
+
+## 4. 風險
+
+- 效果畫面會變：由「每幀 +1/fps」變成「按真實時間」→ golden（pxEngine_test）要重影，
+  而且要肉眼確認（用家之前要求視覺驗收）。
+- 任務節奏改事件驅動：paint／encode 的 CPU 佔用曲線會變，要重量 `status` 的 frames／frame_us。
+- 容器 header 的 fps 欄位唔可以即刻刪（wire 相容），只能標 legacy＋寫 0。
