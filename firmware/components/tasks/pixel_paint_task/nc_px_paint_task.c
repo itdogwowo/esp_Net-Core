@@ -139,6 +139,22 @@ static volatile uint16_t s_pending_mode = 0xFFFF;
 static volatile bool    s_pending_reload;
 static uint32_t s_last_apply_us;
 
+// 0x3105 MODE_SET 的 start_delay_ms（mp schema）：喺呢一刻之後才套 mode。
+// 用 32-bit ms（esp_timer/1000）＋有號比較，避免 int64 非原子讀。
+static volatile uint32_t s_pending_start_ms;
+static volatile bool     s_pending_stop;       // 0x3106 MODE_STOP：下一個幀邊界轉黑
+static volatile uint16_t s_cur_mode_id;        // 0 = 未播／已停（0x3103 回報用）
+static volatile uint32_t s_cur_mode_start_ms;  // 真正開始嗰刻（elapsed 用）
+
+// 排隊一個 mode；**最後才寫 s_pending_mode**：paint loop 見到 pending 時
+// start_ms 一定已經寫好（decode 同 paint 兩個任務，避免睇到半套）。
+static void mode_request(uint16_t id, uint32_t delay_ms)
+{
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    s_pending_start_ms = now_ms + delay_ms;
+    s_pending_mode = id;
+}
+
 // pair 擁有的 layout；effect 只經 nc_pipe_aprog_publish()／snapshot 拿 aprog 副本。
 static SemaphoreHandle_t s_plan_mtx;
 static volatile uint32_t s_plan_gen;
@@ -684,23 +700,38 @@ static void content_loop(void *arg)
             s_pending_reload = false;
             (void)content_reload();
         }
-        // 0xF06D 排隊：喺幀邊界 rebuild plan；唔會同 decode task 同時改 plan。
+        // 0x3106 MODE_STOP：下一個幀邊界轉黑（mp 語義：mode_id=0 → 消費端熄燈）。
+        if (s_pending_stop) {
+            s_pending_stop = false;
+            s_pending_mode = 0xFFFF;
+            s_cur_mode_id = 0;
+            content_set_fallback("MODE_STOP（0x3106）");
+        }
+        // 0xF06D／0x3105 排隊：喺幀邊界 rebuild plan；有 start_delay_ms 就等到期
+        // 才套（三塊板同一個 start_delay → 同一個時間點起播）。
         const uint16_t pending = s_pending_mode;
         if (pending != 0xFFFF) {
-            s_pending_mode = 0xFFFF;
-            const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
-            const nc_px_mode_t *next = NULL;
-            if (tbl != NULL) {
-                for (uint32_t i = 0; i < tbl->n; i++) {
-                    if (tbl->item[i].id == pending) {
-                        next = &tbl->item[i];
-                        break;
+            const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+            if ((int32_t)(now_ms - s_pending_start_ms) >= 0) {
+                s_pending_mode = 0xFFFF;
+                const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+                const nc_px_mode_t *next = NULL;
+                if (tbl != NULL) {
+                    for (uint32_t i = 0; i < tbl->n; i++) {
+                        if (tbl->item[i].id == pending) {
+                            next = &tbl->item[i];
+                            break;
+                        }
                     }
                 }
-            }
-            if (next != NULL) {
-                if (content_apply_mode(next) != ESP_OK) {
-                    content_set_fallback("切換 mode 失敗");
+                if (next != NULL) {
+                    if (content_apply_mode(next) != ESP_OK) {
+                        content_set_fallback("切換 mode 失敗");
+                        s_cur_mode_id = 0;
+                    } else {
+                        s_cur_mode_id = next->id;
+                        s_cur_mode_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
+                    }
                 }
             }
         }
@@ -1772,6 +1803,134 @@ static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *json)
     }
 }
 
+// 二進位回覆（mp schema 的欄位順序、little-endian）。同 reply_json 共用
+// decoder 的回覆幀，唔喺 decode stack 開大 buffer。
+static void reply_bin(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
+{
+    if (ctx == NULL || ctx->send == NULL || ctx->decoder == NULL || p == NULL) {
+        return;
+    }
+    uint8_t *fb = nc4_decoder_reply_buf(ctx->decoder);
+    if (fb == NULL) {
+        return;
+    }
+    if (n > NC4_REPLY_JSON_MAX) {
+        ESP_LOGW(TAG, "reply_bin 太大（%u B > %u）→ 唔送", (unsigned)n,
+                 (unsigned)NC4_REPLY_JSON_MAX);
+        return;
+    }
+    uint8_t *data = fb + NC4_HDR_LEN;
+    memcpy(data, p, n);
+    const int total = nc4_pack_into(fb, NC4_REPLY_FRAME_MAX, cmd,
+                                    nc4_reply_addr(ctx), data, n);
+    if (total > 0) {
+        ctx->send(ctx->send_arg, fb, (size_t)total);
+    }
+}
+
+// ── mp 既有指令（slave/schema/pixel.json；**唔另開新指令**）──────────────
+//   0x3101 MODE_LIST_QUERY → 0x3102（mode_type, count, entries u16 LE）
+//   0x3103 MODE_GET → 0x3104（mode_type, mode_id, elapsed_ms, total_ms, running）
+//   0x3105 MODE_SET（mode_type, mode_id, start_delay_ms u16, brightness u8）
+//   0x3106 MODE_STOP（action u8）
+// 我們只有 LED → mode_type 1；內部 id 保持 mode JSON 的 id（≤255 才可以單播）。
+#define NC4_CMD_MODE_LIST      0x3101
+#define NC4_CMD_MODE_LIST_RSP  0x3102
+#define NC4_CMD_MODE_GET       0x3103
+#define NC4_CMD_MODE_GET_RSP   0x3104
+#define NC4_CMD_MODE_SET       0x3105
+#define NC4_CMD_MODE_STOP      0x3106
+
+static void on_mode_list(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    const uint8_t type = (f != NULL && f->len >= 1) ? f->data[0] : 0;
+    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+    // 靜態：decode stack 得 3 KB，500 B 陣列唔可以放棧。
+    static uint8_t p[2 + 2 * 250];
+    uint32_t n = 0;
+    if (tbl != NULL && (type == 0 || type == 1)) {
+        for (uint32_t i = 0; i < tbl->n && n < 250; i++) {
+            const uint16_t id = (uint16_t)(0x0100u | (tbl->item[i].id & 0xFFu));
+            p[2 + n * 2] = (uint8_t)id;
+            p[2 + n * 2 + 1] = (uint8_t)(id >> 8);
+            n++;
+        }
+    }
+    if (tbl != NULL && tbl->n > n) {
+        ESP_LOGW(TAG, "MODE_LIST：mode 太多（%u）→ 只回 %u 個", (unsigned)tbl->n,
+                 (unsigned)n);
+    }
+    p[0] = type;
+    p[1] = (uint8_t)n;
+    reply_bin(ctx, NC4_CMD_MODE_LIST_RSP, p, 2 + n * 2);
+}
+
+static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    const bool running = (s_cur_mode_id != 0) &&
+                         ((int32_t)(now_ms - s_cur_mode_start_ms) >= 0) &&
+                         s_content.ready && !s_content.fallback;
+    const uint32_t elapsed = running ? (now_ms - s_cur_mode_start_ms) : 0u;
+    uint8_t p[11];
+    p[0] = 1;                                   // mode_type = LED
+    p[1] = (uint8_t)(s_cur_mode_id & 0xFFu);    // mode_id
+    p[2] = (uint8_t)elapsed;
+    p[3] = (uint8_t)(elapsed >> 8);
+    p[4] = (uint8_t)(elapsed >> 16);
+    p[5] = (uint8_t)(elapsed >> 24);
+    p[6] = p[7] = p[8] = p[9] = 0;              // total_ms：我們冇固定長度（mp 都回 0）
+    p[10] = running ? 1 : 0;
+    reply_bin(ctx, NC4_CMD_MODE_GET_RSP, p, sizeof(p));
+}
+
+// MODE_SET 本身**冇 ACK**（mp 語義）；主機要確認就發 0x3103 MODE_GET。
+static void on_mode_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)ctx;
+    const uint8_t type = (f->len >= 1) ? f->data[0] : 0;
+    const uint8_t id   = (f->len >= 2) ? f->data[1] : 0;
+    const uint16_t delay = (f->len >= 4) ? (uint16_t)(f->data[2] | (f->data[3] << 8)) : 0;
+    const uint8_t bri = (f->len >= 5) ? f->data[4] : 255;
+    if (type != 0 && type != 1) {
+        ESP_LOGW(TAG, "MODE_SET：mode_type=%u 未支援（只有 LED=1／全部=0）", type);
+        return;
+    }
+    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+    const nc_px_mode_t *m = NULL;
+    if (tbl != NULL) {
+        for (uint32_t i = 0; i < tbl->n; i++) {
+            if (tbl->item[i].id == id) {
+                m = &tbl->item[i];
+                break;
+            }
+        }
+    }
+    if (m == NULL) {
+        ESP_LOGW(TAG, "MODE_SET：mode id=%u 唔存在（先 0x3101 MODE_LIST_QUERY）", id);
+        return;
+    }
+    if (bri != 255) {
+        // 255 = 不改（mp 約定）。這個管線係 12-bit 零拷貝，冇 per-pixel 亮度乘；
+        // 明示唔支援，唔好靜靜當冇事。
+        ESP_LOGW(TAG, "MODE_SET：brightness=%u 未支援（show 12-bit 零拷貝）→ 維持原亮度",
+                 bri);
+    }
+    s_pending_stop = false;
+    mode_request(id, delay);
+    ESP_LOGI(TAG, "MODE_SET：id=%u delay=%u ms（start=%u ms）", id, delay,
+             (unsigned)s_pending_start_ms);
+}
+
+static void on_mode_stop(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)ctx;
+    const uint8_t action = (f->len >= 1) ? f->data[0] : 0;
+    s_pending_stop = true;
+    ESP_LOGI(TAG, "MODE_STOP：action=%u（下一個幀邊界轉黑）", action);
+}
+
 // payload [mode_id:u8]；只排隊，paint loop 喺下一幀邊界 rebuild plan。
 // 回覆即刻回目前 mode（未切換）；主機用 0xF06B 確認新 frame。
 static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
@@ -1800,7 +1959,8 @@ static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
         reply_json(ctx, NC4_CMD_SHOWMODE_RSP, "{\"err\":\"mode_not_found\"}");
         return;
     }
-    s_pending_mode = id;
+    s_pending_stop = false;
+    mode_request(id, 0);          // 0xF06D 立即（無 delay）
     char j[160];
     (void)snprintf(j, sizeof(j),
                    "{\"ok\":1,\"queued\":%u,\"n\":%u,\"mode\":\"%s\",\"white\":%u}",
@@ -2119,6 +2279,10 @@ static const nc_action_t s_actions[] = {
     { NC4_CMD_SHOWFRAME, on_showframe, "pair" },
     { NC4_CMD_RELOAD, on_reload, "pair" },
     { NC4_CMD_SHOWMODE, on_showmode, "pair" },
+    { NC4_CMD_MODE_LIST, on_mode_list, "pair" },
+    { NC4_CMD_MODE_GET, on_mode_get, "pair" },
+    { NC4_CMD_MODE_SET, on_mode_set, "pair" },
+    { NC4_CMD_MODE_STOP, on_mode_stop, "pair" },
     { NC4_CMD_PIPESTATS, on_pipestats, "pair" },
     { NC4_CMD_PIPEBURN, on_pipeburn, "pair" },
     { NC4_CMD_PIPERESET, on_pipereset, "pair" },

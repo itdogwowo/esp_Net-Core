@@ -41,6 +41,10 @@ from nc4_demux import ADDR_BROADCAST, Reader, pack  # noqa: E402
 
 CMD_FPS = 0xF081
 RSP_FPS = 0xF082
+# mp 既有指令（slave/schema/pixel.json）：**唔另開新指令**
+CMD_MODE_SET = 0x3105      # mode_type u8, mode_id u8, start_delay_ms u16, brightness u8；冇 ACK
+CMD_MODE_GET = 0x3103
+RSP_MODE_GET = 0x3104      # mode_type u8, mode_id u8, elapsed_ms u32, total_ms u32, running u8
 
 
 class Dev:
@@ -104,6 +108,42 @@ class Dev:
         except json.JSONDecodeError:
             return None
         return obj if isinstance(obj, dict) else None
+
+
+    def mode_set(self, mode: int, delay_ms: int = 0, brightness: int = 255) -> bool:
+        """0x3105 MODE_SET（無 ACK；要確認就再 mode_get）。"""
+        if not self.open():
+            return False
+        try:
+            payload = bytes([1, mode & 0xFF]) + struct.pack("<H", delay_ms & 0xFFFF) + \
+                      bytes([brightness & 0xFF])
+            self.ser.write(pack(CMD_MODE_SET, payload, self.addr))
+            return True
+        except Exception:                                   # noqa: BLE001
+            self.close()
+            return False
+
+    def mode_get(self, timeout: float = 2.0):
+        """0x3103 MODE_GET → dict 或 None。"""
+        if not self.open():
+            return None
+        try:
+            self.ser.reset_input_buffer()
+            self.ser.write(pack(CMD_MODE_GET, b"", self.addr))
+            f = self.rd.wait_for({RSP_MODE_GET}, timeout)
+        except Exception:                                   # noqa: BLE001
+            self.close()
+            return None
+        if f is None or len(f[1]) < 11:
+            return None
+        p = f[1]
+        return {
+            "mode_type": p[0],
+            "mode_id": p[1],
+            "elapsed_ms": struct.unpack_from("<I", p, 2)[0],
+            "total_ms": struct.unpack_from("<I", p, 6)[0],
+            "running": p[10] != 0,
+        }
 
 
 def parse_dev(spec: str, idx: int) -> Dev:
@@ -170,6 +210,12 @@ def main() -> int:
     ap.add_argument("--csv", default="/tmp/fps_sync.csv")
     ap.add_argument("--no-reset", action="store_true", help="唔先清零 0xF081")
     ap.add_argument("--check", action="store_true", help="只確認有冇 tick（5 秒）")
+    ap.add_argument("--mode", type=int, default=-1,
+                    help="開始前用 0x3105 MODE_SET 設定 mode id（3 板同一個）")
+    ap.add_argument("--delay", type=int, default=0,
+                    help="MODE_SET 的 start_delay_ms（同一刻送 → 同一個時間起播）")
+    ap.add_argument("--brightness", type=int, default=255,
+                    help="MODE_SET brightness 0-255；255=不改（本管線未支援，非 255 會 log）")
     args = ap.parse_args()
 
     if not args.dev:
@@ -181,6 +227,17 @@ def main() -> int:
         duration = 5.0
     if duration <= 0:
         ap.error("需要 --hours 或 --seconds（--check 固定 5 s）")
+
+    if args.mode >= 0:
+        print(f"MODE_SET：mode={args.mode} delay={args.delay}ms brightness={args.brightness}")
+        for d in devs:
+            ok = d.mode_set(args.mode, args.delay, args.brightness)
+            print(f"  {d.label}: {'已送' if ok else '送出失敗'}")
+        # 等起播（delay + 一個 frame），再清零 counters
+        time.sleep(args.delay / 1000.0 + 0.3)
+        for d in devs:
+            st = d.mode_get()
+            print(f"  {d.label}: MODE_GET = {st}")
 
     print("清／讀 0xF081：", flush=True)
     target_us = 0
