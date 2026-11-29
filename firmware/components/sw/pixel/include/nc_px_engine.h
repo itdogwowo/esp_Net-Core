@@ -27,6 +27,7 @@ extern "C" {
 #define NC_PX_CANVAS_W        8
 #define NC_PX_CANVAS_H        8
 #define NC_PX_CANVAS_N        (NC_PX_CANVAS_W * NC_PX_CANVAS_H)
+#define NC_PX_ENGINE_STEP_US 20000   // 效果每幀名義步長（µs；50 Hz 名義）
 #define NC_PX_CANVAS_ZONES    8
 #define NC_PX_CANVAS_ZONE_N   (NC_PX_CANVAS_N / NC_PX_CANVAS_ZONES)
 #define NC_PX_CANVAS_RATE_MAX 255

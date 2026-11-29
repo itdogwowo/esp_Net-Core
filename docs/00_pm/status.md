@@ -12857,3 +12857,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   版本，例如 2026-12-31），文件會寫入 fps-removal-plan §7。
 - **A1 未做**：效果引擎仍然係時間基準；要改成「逐格（frame）」推進。影響畫面
   （golden 要重影＋肉眼驗收），所以唔可以同其他改動一齊盲做。
+
+---
+
+### 7.424 2026-11-29（A1 完成：效果引擎逐格推進；A2 真機驗證）
+
+- `nc_px_engine_frame()`：相位改為每幀固定前進 `NC_PX_ENGINE_STEP_US`（20,000 µs 名義步長），
+  **唔再用 wall-clock dt** —— 負載唔會再改變動畫速度；速度由 render 的
+  `frame_interval_ms` 決定。`s_prev_us` 只留 debug 初始化用。
+- pxEngine_test golden 已重影（行為改變）；`run_all` **31 支全綠**。
+- 真機：OTA 成功（147.6 s）→ 板重啟（up_s 9）；`0xF071` 見到 `eff_frames`（同
+  `render_frames` 一齊）。
+- **待用家**：肉眼驗動畫（逐格後速度／流暢度會變）。
+- A3（v1 wire 退役日期）仍待用家拍板。

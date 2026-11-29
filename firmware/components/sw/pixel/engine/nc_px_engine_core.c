@@ -351,12 +351,10 @@ bool nc_px_engine_frame(uint8_t *dst, void *hdr, int64_t now_us)
     // 每次寫的是「呼叫端剛 begin 的那一格」。環的 writer 游標每次 commit 都前進。
     s_buf = dst;
     s_hdr = (prd_hdr_t *)hdr;
-    int64_t dt = now_us - s_prev_us;
-    if (dt < 0 || dt > 200000) {     // 停過（debug／載入）就唔好一次跳好多
-        dt = 200000;
-    }
-    s_prev_us = now_us;
-    s_phase_us += dt;
+    // 2026-11-29：效果係「一步一步」推進 —— 相位每幀固定前進一格，
+    // 唔再用 wall-clock dt（負載唔會改變動畫速度）。名義步長 20 ms（50 Hz），
+    // 實際速度由 render 的 frame_interval_ms 決定。
+    s_phase_us += (int64_t)NC_PX_ENGINE_STEP_US;
 
     const nc_px_engine_params_t p = {
         .gain = s_cfg.gain,
