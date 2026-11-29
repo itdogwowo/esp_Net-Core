@@ -13872,3 +13872,40 @@ production 用自家 `drv_i80` DIRECT（preset 已開）。歷史數字保留在
 
 **驗證**：build rc=0；`status cfg` JSON 合法（`act.build_en`/`run_en` 同時出現）；
 PIN toggle 實測 12↔6 claims；host tests 全過；未 push。
+
+
+---
+
+### 7.467 2026-11-30（ncm 係常駐嗎？只有 effect 類需要佢；單 live → 建議臨時 host 而唔係雙核常駐）
+
+**事實（由 code 確認）**
+
+- **ncm task 係常駐 host，但只喺「有 live effect 模組」期間**：
+  `nc_mod_task()` 係 for(;;) loop，每 tick `nc_mod_tick()` 叫 live 模組一次
+  （effect 類，`publish_hook=true` → 會 publish `.nce`），亦負責「兩幀後釋放舊
+  模組」。冇任何模組時 task 根本唔宣告／唔啟動（§7.465 已改）。
+- **只有 effect 類需要 ncm host**：task 類模組（`kind=task`）有自己 attach 嘅
+  `module_loop`（由任務管理器按 fps 起 task），`slot_tick(..., false)` →
+  **唔會 publish nce、亦唔經 ncm tick**；佢哋嘅核由 **tasks.json affinity** 決定。
+- 現時 ncm 係**單一全域實例**：一個 arena、一個 WAMR backend、一個 `s_live`；
+  effect 模組直接喺 ncm task context 執行 → 「effect 嘅核」＝ ncm host 嘅核。
+- **任務管理器目前冇 runtime set_core 能力**（`nc_task.h` 明寫「跑在哪個核是開機時
+  決定的（宣告的 affinity＋router）」）→ 所以「隨時把任務調去另一核」**現時唔會發生**；
+  如將來加呢個能力，才需要 host 跟隨／雙 host。
+- 已加診斷：ncm loop 第一 tick 印 `ncm host core=X`；若 effect manifest 宣告
+  core 同實際 host core 唔同會出 W（CORE_ANY 之前係靜靜跳過檢查）。
+
+**選項**
+
+| 方案 | 內容 | 代價 |
+|---|---|---|
+| **(A) 臨時 host（推薦）** | live effect 同時只有一個 → 開 effect 時喺佢要嘅 core 建 ncm host（borrow core），停止／卸載就收返（return）。符合「用完釋放避免碎片」 | 要 task manager 借還核心 API（或 ncm 自管 `xTaskCreatePinnedToCore` host）；tm 現時未有 runtime 調核 |
+| **(B) 雙核常駐 host** | ncm0＋ncm1 各一套 arena／WAMR／`s_live`，兩核可同時播 effect | `nc_mod` 由 singleton 改 per-core context（大 refactor）、RAM×2、兩個常駐 task |
+| **(C) 單 host＋開機揀核** | 依 effect manifest core／config 喺 boot 決定 host 核 | 最簡單，但唔支援 runtime 換核 |
+
+**建議**：(A)。因為 effect 係單 live，任何時間最多需要一個 host；兩核常駐只有
+「同時兩核都要效果器」才值得，而目前 pipeline 設計係單一 effect。
+
+**現況**：ncm loop 用 `CORE_ANY`（未綁核），0 模組時 host 唔存在（本板冇模組，
+所以 effect 路徑未能實機驗）；build/flash 正常。`status` 未顯示 ncm host core —
+需要時可以加落 `status ncm`。

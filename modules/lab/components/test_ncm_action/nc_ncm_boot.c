@@ -20,6 +20,7 @@
 #include "esp_log.h"
 
 #include "nc_mod.h"
+#include "nc_ncd.h"
 #include "nc_plan.h"
 #include "nc_ota_action.h"
 #include "nc_plugin.h"
@@ -211,6 +212,20 @@ static void ncm_loop(void *arg)
     static bool logged;
     if (!logged) {
         logged = true;
+        // ncm 係常駐 host（有 live 模組期間）：effect 類模組喺呢個 task tick，
+        // task 類模組自己有 loop（publish_hook=false，唔經 nce）。
+        // CORE_ANY → 實際落邊個核由排程決定；呢行寫低實況，方便對 manifest 宣告。
+        const int host_core = (int)xPortGetCoreID();
+        ESP_LOGI(TAG, "ncm host core=%d（%d 個模組）", host_core, s_scan.count);
+        for (int i = 0; i < s_scan.count; i++) {
+            const nc_mod_entry_t *e = &s_scan.entries[i];
+            if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
+                e->probe.decl.core >= 0 && e->probe.decl.core != host_core) {
+                ESP_LOGW(TAG, "%s 宣告 core=%d，但 ncm host 落咗 core %d"
+                              "（CORE_ANY；要綁核就喺 tasks 度調 ncm 或 manifest 改）",
+                         e->probe.name, e->probe.decl.core, host_core);
+            }
+        }
         ESP_LOGI(TAG, "open: %s", nc_plugin_wamr_open_info());
         ESP_LOGI(TAG, "ncm boot：scan n=%d bad=%d bytes=%u loaded=%d msg=%s",
                  s_scan.count, s_scan.bad, (unsigned)s_scan.bytes,
