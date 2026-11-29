@@ -12833,3 +12833,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   概念上已冇 fps，但命名未清 → 下一步（可選）一次過改名：
   `nc_fps_clock` → `nc_render_clock`、`nc_render_fps_*` → `nc_render_stats_*`、
   `on_fps` → `on_stats`、`NC4_CMD_FPS` → `NC4_CMD_RENDER_STATS`。
+
+---
+
+### 7.422 2026-11-29（FPS 改名收尾：nc_fps_clock → nc_render_clock、stats 函式／命令改名）
+
+- `nc_fps_clock.{c,h}` → **`nc_render_clock.{c,h}`**（函式前綴同步）；render_task CMakeLists、
+  `fpsclock_test` 的 run.sh／include 一齊改。
+- `nc_render_fps_json/reset` → **`nc_render_stats_json/reset`**；`on_fps` → **`on_stats`**、
+  `NC4_CMD_FPS` → `NC4_CMD_RENDER_STATS`、`fps_jit_t` → `render_jit_t`。
+- 移除 `nc_px_engine_set_fps` 的空 stub（非 pixel 分支）。
+- test_action 量測欄位 `fps` → `rate`、`ring_fps/lin_fps` → `ring_rate/lin_rate`。
+- 驗證：16lane tests 建置綠；`run_all` 31 支全綠；`fps_gate.sh` OK。

@@ -2796,16 +2796,16 @@ static void __attribute__((unused)) on_netbench(nc4_ctx_t *ctx, const nc4_frame_
                             (uint64_t)(s_nb.t1_us - s_nb.t0_us) : 0;
         const uint32_t expected = s_nb.seq_max + 1u;
         const uint32_t missing = (expected > s_nb.frames) ? expected - s_nb.frames : 0;
-        const double fps = (us != 0) ? (double)s_nb.frames * 1000000.0 / (double)us : 0.0;
+        const double rate = (us != 0) ? (double)s_nb.frames * 1000000.0 / (double)us : 0.0;
         const double kbps = (us != 0) ? (double)s_nb.bytes * 1000000.0 / (double)us / 1024.0 : 0.0;
         char j[320];
         snprintf(j, sizeof(j),
                  "{\"frames\":%u,\"bytes\":%u,\"seq_max\":%u,\"expected\":%u,"
                  "\"lost\":%u,\"missing\":%u,\"ooo\":%u,\"us\":%llu,"
-                 "\"fps\":%.1f,\"kbps\":%.2f}",
+                 "\"rate\":%.1f,\"kbps\":%.2f}",
                  (unsigned)s_nb.frames, (unsigned)s_nb.bytes, (unsigned)s_nb.seq_max,
                  (unsigned)expected, (unsigned)s_nb.lost, (unsigned)missing,
-                 (unsigned)s_nb.ooo, (unsigned long long)us, fps, kbps);
+                 (unsigned)s_nb.ooo, (unsigned long long)us, rate, kbps);
         reply_json(ctx, NC4_CMD_HUB_RSP, j);
         return;
     }
@@ -5076,7 +5076,7 @@ static void __attribute__((unused)) on_parser_selftest(nc4_ctx_t *ctx, const nc4
     snprintf(j, sizeof(j),
              "{\"parser_ring\":%s,\"bench_ok\":%s,\"n\":2000,"
              "\"ring_us\":%u,\"lin_us\":%u,\"ring_n\":%u,\"lin_n\":%u,"
-             "\"ring_fps\":%.1f,\"lin_fps\":%.1f}",
+             "\"ring_rate\":%.1f,\"lin_rate\":%.1f}",
              ok ? "true" : "false", okb ? "true" : "false",
              (unsigned)rus, (unsigned)lus, (unsigned)rn, (unsigned)ln,
              rus ? 2000.0e6 / (double)rus : 0.0,

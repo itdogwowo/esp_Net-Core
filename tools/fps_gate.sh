@@ -9,13 +9,6 @@ hits=$(grep -rn "fps" firmware --include=*.c --include=*.h \
        | grep -v "nc_ncd" \
        | grep -v "nc_pixel_bench" \
        | grep -v "nc_mod.c" \
-       | grep -v "nc_fps_clock" \
-       | grep -v "fps_json" \
-       | grep -v "fps_jit" \
-       | grep -v "fps_reset" \
-       | grep -v "on_fps" \
-       | grep -v "NC4_CMD_FPS" \
-       | grep -v "nc_px_engine_set_fps" \
        | grep -v "nc_test_action" \
        | grep -vi "//" || true)
 if [ -n "$hits" ]; then

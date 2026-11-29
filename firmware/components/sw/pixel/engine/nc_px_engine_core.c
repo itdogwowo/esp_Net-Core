@@ -679,7 +679,6 @@ void nc_px_engine_set_effect(uint8_t effect) { (void)effect; }
 void nc_px_engine_set_dither_mode(uint8_t mode) { (void)mode; }
 void nc_px_engine_set_color(uint8_t r, uint8_t g, uint8_t b) { (void)r; (void)g; (void)b; }
 void nc_px_engine_set_gain(uint8_t gain) { (void)gain; }
-void nc_px_engine_set_fps(uint16_t fps) { (void)fps; }
 void nc_px_engine_set_zone(int idx, uint8_t rate, uint8_t phase) { (void)idx; (void)rate; (void)phase; }
 void nc_px_engine_set_zone_mask(uint8_t mask) { (void)mask; }
 void nc_px_engine_set_bits(uint8_t bits) { (void)bits; }

@@ -1,6 +1,6 @@
-#include "nc_fps_clock.h"
+#include "nc_render_clock.h"
 
-void nc_fps_clock_init(nc_fps_clock_t *c, int64_t now_us, int64_t period_us, int64_t cap_us)
+void nc_render_clock_init(nc_render_clock_t *c, int64_t now_us, int64_t period_us, int64_t cap_us)
 {
     if (c == 0) {
         return;
@@ -14,7 +14,7 @@ void nc_fps_clock_init(nc_fps_clock_t *c, int64_t now_us, int64_t period_us, int
     c->late_n = 0;
 }
 
-int64_t nc_fps_clock_wait(const nc_fps_clock_t *c, int64_t now_us)
+int64_t nc_render_clock_wait(const nc_render_clock_t *c, int64_t now_us)
 {
     if (c == 0) {
         return 0;
@@ -23,7 +23,7 @@ int64_t nc_fps_clock_wait(const nc_fps_clock_t *c, int64_t now_us)
     return (d > 0) ? d : 0;
 }
 
-void nc_fps_clock_done(nc_fps_clock_t *c, int64_t now_us)
+void nc_render_clock_done(nc_render_clock_t *c, int64_t now_us)
 {
     if (c == 0) {
         return;

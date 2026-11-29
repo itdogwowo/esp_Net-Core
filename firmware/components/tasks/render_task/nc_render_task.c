@@ -21,7 +21,7 @@
 //   tasks/render_task           這個檔＋後端轉接（i80／spi／direct／mock）
 //   driver/drv_i80、drv_spi_led 硬件（PCLK／DMA／完成）
 #include "nc_render.h"
-#include "nc_fps_clock.h"
+#include "nc_render_clock.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -623,7 +623,7 @@ static struct {
     esp_timer_handle_t timer;
     QueueHandle_t ready;         // wave → push（已編碼、等提交）；冇 queue 就唔畫波
 } s_px;
-static nc_fps_clock_t s_clock;
+static nc_render_clock_t s_clock;
 
 // esp_timer 回呼（esp_timer 任務 context，不是 ISR）→ 給一次節拍。
 static void render_tick(void *arg)
@@ -769,9 +769,9 @@ typedef struct {
     uint32_t max_us;
     uint32_t bad;          // |dt - target| > target/5
     uint32_t hist[64];     // 0..62 ms，63 = ≥63 ms
-} fps_jit_t;
+} render_jit_t;
 
-static fps_jit_t s_jit;
+static render_jit_t s_jit;
 
 static void jit_record(uint32_t dt, uint32_t target_us)
 {
@@ -797,12 +797,12 @@ static void jit_record(uint32_t dt, uint32_t target_us)
     s_jit.hist[b]++;
 }
 
-void nc_render_fps_reset(void)
+void nc_render_stats_reset(void)
 {
     memset(&s_jit, 0, sizeof(s_jit));
 }
 
-size_t nc_render_fps_json(char *out, size_t cap)
+size_t nc_render_stats_json(char *out, size_t cap)
 {
     if (out == NULL || cap == 0) {
         return 0;
@@ -880,7 +880,7 @@ void nc_render_encode_tick(void)
         s_px.mark_frames = 0;
         return;
     }
-    nc_fps_clock_done(&s_clock, after);
+    nc_render_clock_done(&s_clock, after);
     const uint32_t dt = (uint32_t)(after - s_prev);
     s_px.st.frame_us = dt;
     jit_record(dt, s_px.period_us);
@@ -1077,7 +1077,7 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
         return ESP_FAIL;
     }
     xQueueReset(s_px.ready);           // 重啟時清走上一輪未送的格索引
-    nc_fps_clock_init(&s_clock, esp_timer_get_time(), (int64_t)s_px.period_us,
+    nc_render_clock_init(&s_clock, esp_timer_get_time(), (int64_t)s_px.period_us,
                       (int64_t)CONFIG_NETCORE_PIXEL_SLACK_MS * 1000);
     s_px.started = true;
     ESP_LOGI(TAG, "輸出層就緒：%d 道 lane（frame_interval_ms=%u）；lane0 = %s（環 %s）",
