@@ -309,6 +309,57 @@ def cmd_show(args) -> int:
     return 0
 
 
+def cmd_ota(args) -> int:
+    """經 Master（或直插）對某個 ADDR 做 OTA，完結後用 status 驗 fw/app。
+
+    其實就係 tools/ota.py --addr 的薄包裝：加咗「失敗自動 --abort」「重啟後掃返
+    新 app hash」兩步，避免每次手動查。
+    """
+    addr = int(args.addr, 16)
+    img = Path(args.image)
+    if not img.is_file():
+        _say(f"image 唔存在：{img}")
+        return 2
+    before = status(args.port, "sys", addr, timeout=2.0)
+    if before is not None:
+        b = before.get("sys", before)
+        _say(f"OTA 前：0x{addr:04X} fw={b.get('fw')} app={b.get('app')} up={b.get('up_s')}s")
+    else:
+        _say(f"OTA 前：0x{addr:04X} 冇回應（照推，可能係剛起身／未接）")
+
+    cmd = [sys.executable, str(TOOLS / "ota.py"), "--port", args.port,
+           "--addr", hex(addr), str(img)]
+    if args.chunk:
+        cmd += ["--chunk", str(args.chunk)]
+    if not args.apply:
+        cmd += ["--no-apply"]
+    _say("OTA：" + " ".join(cmd[2:]))
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    out = (r.stdout or "") + (r.stderr or "")
+    # 進度行用 CR 覆寫同一行；拆成多行只留最後 14 行
+    lines = [ln.strip() for ln in out.replace(chr(13), chr(10)).splitlines() if ln.strip()]
+    for ln in lines[-14:]:
+        _say("  " + ln)
+    if r.returncode != 0:
+        _say("OTA 失敗 → 試 --abort 清 session")
+        subprocess.run([sys.executable, str(TOOLS / "ota.py"),
+                        "--port", args.port, "--addr", hex(addr), "--abort"],
+                       capture_output=True, text=True)
+        return r.returncode
+    if not args.apply:
+        _say("--no-apply：已驗證但未切換")
+        return 0
+    _say("等重啟…")
+    st, port_new = wait_board(args.port, addr, timeout=args.timeout)
+    if st is None:
+        _say(f"OTA 後 {args.timeout:g} s 內冇回覆（addr 0x{addr:04X}）")
+        return 1
+    b = st.get("sys", st)
+    _say(f"OTA 後：0x{addr:04X} fw={b.get('fw')} app={b.get('app')} rst={b.get('rst')}"
+         + (f"（port {port_new}）" if port_new != args.port else ""))
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="1-wire 半雙工匯流排測試台（lab）")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -333,6 +384,16 @@ def main() -> int:
     e.add_argument("--addr", default="00F0", help="送去一個不存在的位址")
     e.add_argument("--wait", type=float, default=0.5)
     e.set_defaults(fn=cmd_echo)
+
+    o = sub.add_parser("ota", help="經指定 ADDR 做 OTA＋驗證（薄包裝 tools/ota.py）")
+    o.add_argument("--port", required=True)
+    o.add_argument("--addr", required=True)
+    o.add_argument("--image", required=True)
+    o.add_argument("--chunk", type=int, default=0)
+    o.add_argument("--apply", action="store_true", default=True)
+    o.add_argument("--no-apply", dest="apply", action="store_false")
+    o.add_argument("--timeout", type=float, default=25.0)
+    o.set_defaults(fn=cmd_ota)
 
     w = sub.add_parser("show", help="看 sys／net（links 統計）")
     w.add_argument("--port", required=True)
