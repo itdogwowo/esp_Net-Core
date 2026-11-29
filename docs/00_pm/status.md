@@ -14531,3 +14531,27 @@ loopback 只覆蓋「master 自己送、自己收」，唔覆蓋 Slave 的 TX �
 **判讀**：USB→master→UART 轉寄在「每輪 8 幀 + 10 s 間隔」的節奏下 30 分鐘完全穩定；
 OTA 的 stop-and-wait（每個 chunk 等 ACK）就係更寬鬆的同類節奏。§7.476 的 USB CRC
 error 只在「80 幀一次過唔停」的洪水出現，唔影響實際 OTA。
+
+---
+
+### 7.480 2026-11-30（Slave A 配置真機開機驗證；Master 已還原）
+
+**目的**：`slave-a.json` / `slave-b.json` 從未上過真機；用同一塊板開 slave 配置，
+先驗證角色檔本身（唔需要第二塊板）。
+
+**結果（同一塊板、bridge 映像 `f13cc82`）**
+
+| 項 | 結果 |
+|---|---|
+| cID | **0x0011**（`status sys cid=17`） |
+| bus | `uart0`（push-slot）＋`usb0`（pull） |
+| 路由 | `usb0→[decode0]`、`uart0→[decode0]`；**0 條轉寄**（slave 唔做 bridge） |
+| UART | `port=0 TX=1 RX=2 baud=921600`、`ring 16384/16384` |
+| 半雙工 echo | `uart0 echo=0`（slave 唔轉寄，冇嘢要抑制） |
+| 單播 0x0011 | 有回覆 ✓ |
+| 單播 0x0012 | **冇回覆** ✓（ADDR 過濾正確） |
+| `0x1016 SET_MASTER` | 送到、NVS 記住；測完已改回 `0xFFFF`（廣播） |
+
+**之後**：已上回 `master.json` 並 reboot → cid `0x0001`、uart0 echo=1＋usb0、
+`rst=3`。即係三份角色配置都已經在同一塊板上開過機，唔使等到三塊板齊才發現
+配置打錯。
