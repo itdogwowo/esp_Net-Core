@@ -1,52 +1,42 @@
-# 測試模式（runtime）＝掃描池 → 執行；唔係編譯期硬塞
+# 測試／實驗的「池」＝**建置時**決定；固件唔分辨測試定正式，只跑池入面嘅嘢
 
-> 用家 2026-11-29：「我大多數是喜歡動態執行的；如果有測試模式標籤，啟動測試模式就讓
-> 系統掃描測試分區有什麼行為需要測試，進入那個；掃描池裏邊沒有的東西就不用啟動、不用執行。」
+> 用家 2026-11-29 修正：呢件事係**建立固件時候嘅行為**。任務已經放咗入附件
+> （映像／模組池）之中；**附件唔需要分辨邊個係測試、邊個係正式運行** —— 因為
+> 它**已經喺池裏面見到**呢啲東西，照跑就得。
 
 ## 1. 原則
 
 | 層 | 責任 |
 |---|---|
-| **firmware（產品）** | 永遠乾淨：冇測試組件、冇 lab 邏輯（`NC_ENABLE_TESTS=OFF` 連目錄都唔掃） |
-| **lab 建置（`--tests`）** | 有 loader／WAMR／lab 組件；**但唔自動跑任何測試行為** |
-| **runtime 測試模式** | 一個開關（`System.test_mode`）；**開咗才掃描池、只跑掃到的東西** |
+| **建置（make.py／project profile）** | 決定**邊個池**入映像／附件：production 只放產品；lab 放 `modules/lab/` |
+| **固件（runtime）** | **唔分辨**測試／正式；掃描池（附件）→ 見到就開始／冇就唔開始 |
+| **池（附件）** | source of truth：有咩喺池，就係今次呢個映像會跑嘅嘢 |
 
-「測試模式」唔等於「編譯期把所有測試都塞進去」—— 編譯期只提供**能力**（loader、
-lab 指令）；**要不要跑什麼**由 runtime 掃描決定。
+即係：**測試模式唔係 runtime 開關，係建置 profile**。同一個 loader、同一段掃描邏輯；
+分別只在「附件入面有咩」。
 
-## 2. 池（pool）
+## 2. 池
 
-| 池 | 路徑 | 內容 |
+| 池 | 內容 | 邊個 build 放 |
 |---|---|---|
-| tasks | `/data/lab/tasks/*.nct` | 測試任務（.nct，ABI v2） |
-| effects | `/data/lab/effects/*.nce` | 測試效果（.nce，ABI v2） |
-| assets | `/data/lab/data/…` | 測試資產（diag 模式等） |
+| 產品池 | 正式任務／效果（firmware components） | production／release |
+| lab 池 | `modules/lab/components/*`（test_action、test_ncm_action、effect_bench…） | `--tests`／lab profile |
+| lab 資產 | `modules/lab/data/`（diag 模式等） | lab 部署（`/data/lab/…`） |
 
-- 來源：`modules/lab/` 的建置產物；部署去 `/data/lab/`（**唔會**混入 `/data/tasks`
-  或 `/data/pixel/effects`，所以正常模式完全唔會見到）。
-- 正常模式（`test_mode = false`）：**唔掃 `/data/lab`**，池入面嘅嘢唔會啟動。
-- 測試模式（`test_mode = true`）：開機掃 `/data/lab/tasks`＋`/data/lab/effects`；
-  掃到嘅模組 **自動 enable**（level 3、affinity 按 manifest 建議、prio 3），
-  runtime 表照常；掃唔到 → 唔跑、唔報錯。
+- 固件啟動：掃描附件／池 → 有 CMakeLists 的組件已編入、模組已部署 → **照跑**。
+- **冇「test_mode」旗標**：唔需要 runtime 分辨；池入面冇嘅嘢自然唔會啟動。
+- `NC_ENABLE_TESTS`／`NC_TEST_IDS` 只係**建置期**選擇（映像大小／污染），
+  唔係 runtime 行為決策。
 
-## 3. 開關
+## 3. 部署（模組池）
 
-- 設定：`config/tasks.json` 或 `config/system.json` 的 `System.test_mode`（bool，預設 false）；
-  亦可以經 `STATUS_SET`（0x1103）改，**下次開機生效**（掃描係 boot 行為）。
-- 掃描結果寫入 `status ncm`（`"pool":1`、`"test_mode":1`），方便確認。
+- lab 建置嘅 `.nct`／`.nce` 放去 `/data/lab/tasks`、`/data/lab/effects`
+  （**唔會**混入正式 `/data/tasks`、`/data/pixel/effects`）。
+- loader 照平常掃描；見到就開、見唔到就乜都唔做——唔需要「呢個係測試」嘅標籤。
 
-## 4. 為什麼唔用「編譯期 ID」做執行決定
+## 4. 現況
 
-`NC_TEST_IDS`（test-ids.md）解決嘅係**映像大小／污染**（唔想 release 有 bench）；
-唔應該再用嚟決定「呢次開機跑邊個測試」。runtime 決策交返測試模式＋池。
-
-## 5. 實作狀態（2026-11-29）
-
-- ✅ 設計（本頁）；firmware 已乾淨（lab 全部在 `modules/lab/`，release 唔掃）。
-- ⏳ **未實作**：
-  1. `nc_mod_scan_pool(dir)`：掃描＋自動 enable＋標 `pool=1`；
-  2. ncm boot 讀 `System.test_mode`（`nc_cfg`），開咗才掃 `/data/lab/…`；
-  3. `status ncm` 顯示 `test_mode`／`pool`；
-  4. 部署工具：`make.py`／`ncm_build` 把 lab 產物放去 `/data/lab/`。
-- 長遠：native 測試（`test_action` 0xF0xx）逐步變 `.nct` 測試模組，最終連 lab
-  組件都唔需要（全部掃描池）。
+- ✅ firmware 已乾淨（lab 全部住 `modules/lab/`；release 完全唔掃）。
+- ✅ 建置 profile：`--tests` 收 `modules/lab/components`；production 唔收。
+- ⏳ 未做：**把 lab 池打包／部署去 `/data/lab/`** 嘅工具步驟（現時要手動上傳）；
+  loader 對 `/data/lab` 的掃描（如果 pool 要由 loader 掃，而唔係編入映像）。

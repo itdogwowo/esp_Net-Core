@@ -13193,3 +13193,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - 正常模式唔掃 `/data/lab`，池入面嘅模組完全唔會啟動。
 - 未實作：`nc_mod_scan_pool()`、ncm boot 讀 `test_mode`、status 顯示、
   部署工具放 `/data/lab/`。下一步實作。
+
+---
+
+### 7.448 2026-11-29（修正測試模式設計：建置時決定池；固件唔分辨測試／正式）
+
+- 用家修正：呢件事係**建立固件時候嘅行為**；任務已放喺附件（映像／模組池），
+  **附件唔需要分辨測試定正式**，因為它已經喺池裏面見到，照跑。
+- `test-mode.md` 改寫：
+  - 測試模式 = **建置 profile**（production／lab），唔係 runtime `System.test_mode`；
+  - 固件只掃描池（附件）→ 有就開、冇就唔開；冇「測試」標籤、冇 runtime 分支；
+  - `NC_ENABLE_TESTS`／`NC_TEST_IDS` 只係建置期選擇（映像大小／污染）。
+- 未做：lab 池打包／部署去 `/data/lab/` 的工具步驟（現時手動上傳）。
