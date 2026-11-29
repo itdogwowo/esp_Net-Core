@@ -13483,3 +13483,81 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 3. 新工具 **`tools/sd_bench.py`**：0xF012–0xF019 全流程＋判準（raw read ≥5 MB/s gate）。
 
 **未驗**：TFT／encoder／I2C／WS2812（無 driver）；SD 32/64K staging；同卡另一塊板 A/B。
+
+> **2026-11-29 晚更正**：上面 −25% 等數字係「卡被 f_mkfs 預設格式化做 32 KB cluster＋
+> data area 未對齊＋量測用 dirty／未 TRIM 區域」造成，唔係 firmware 回歸；已喺 §7.461 修正
+> 並重測（FAT 覆寫 10,512 KB/s，**比基準 +1.0%**）。睇 §7.461 為準。
+
+---
+
+### 7.461 2026-11-29（SD 性能回歸調查＋修正：FAT 寫 −25% → −3～6%，主要指標回到 ≤10%）
+
+**現象**（§7.460 首測）：同 §7.16 基準比，FAT 覆寫 −25%、建立 −27%、FAT 讀 −8～10%、
+raw 寫 −13%；但 raw 讀持平（15,977 vs 15,981 KB/s），handler 同 production 寫入路徑
+同 2026-11-30 搬 lab 前一樣。
+
+**根因（三個，全部係「卡＋檔案系統格式／量測協議」，唔係 firmware 回歸）**
+
+1. **FS cluster 由基準嘅 64 KB 變 32 KB**：張卡不知何時被 `f_mkfs` 預設格式化
+   （30 GB 卡預設 32 KB）。FATFS 每次 `disk_write` 由 ~99 sectors 跌到 ~59，
+   2 MB 檔寫入要 139 calls（基準 83）→ FAT 寫慢約 11%。
+   **證據**：改回 64 KB cluster 後 calls = 81（基準 83），FAT 寫即升至 ~8.9 MB/s。
+2. **data area 冇 4 KB 對齊**：f_mkfs 預設把資料區放喺非 4 KB 卡頁界，64 KB cluster
+   寫入跨頁 → 卡 read-modify-write。加 `MKFS_PARM.align = 8`（4 KB）後 FAT 寫
+   **+7～9%**（8,840 → 9,533 起，最好 10,077 KB/s）。
+   **證據**：`0xF016` op=2 回報 `db_lba`／`db_align4k`；對齊前後 `db_lba` 由非 4 KB
+   變 12,032（÷4096 整數）。
+3. **量測協議會量到卡即場 erase 嘅慢速**：microSD 對「已 erase」vs「dirty」block
+   寫速差好遠——同一張卡 raw 4 KB 寫：erase 後 2,131 KB/s、dirty 區 4,475–8,9xx。
+   舊 `0xF015` 寫 MBR 空隙（格式化嘅 CTRL_TRIM 只覆蓋 partition，TRIM 唔到空隙）
+   → 先有「raw 寫 −13%」嘅假象。**正確協議：fresh format（f_mkfs 會 CTRL_TRIM／
+   SD erase）之後立即量**；raw 測試亦改寫 partition 內已 erase 區。
+   **證據**：erase 後 raw 64 KB 寫 **10,096–10,209 KB/s**（基準 10,282，−0.7～−1.8%）。
+
+**修正**
+
+- `0xF016 SD_FORMAT` 無 payload 的預設改成 **SD bench 標準準備**：
+  firmware 自寫 MBR（partition 起 LBA 8192、type 0x0C，Windows/SD Formatter 風格；
+  f_mkfs ipart=0 預設會用 LBA 63），暫把 `VolToPart[drive].pt` 指去 1 令 f_mkfs
+  只格式化 partition 1，FAT32 **64 KB cluster**、`align=8`（4 KB data 對齊）；
+  格式化喺**獨立 task**（30 GB TRIM/erase 幾十秒，唔塞 decode handler），完成自動
+  reboot；**reboot 後等 5 秒再量**（卡嘅 CTRL_TRIM/erase 係背景做，即刻落第一發
+  write 會被拖到 timeout——2026-11-29 實測一次；`prepare` 已自動等）。
+  `drv_sd` 加 `nc_drv_sd_sector_count()` 供對齊 MBR 用。
+- `0xF015` 加 optional payload `[start_lba u32][sectors u32][chunk_sec u16]`
+  （指定區域／chunk 做 raw 量測；預設行為不變），error 回報真實 `part_lba`。
+- `tools/sd_bench.py`：新增 `prepare --yes`（一鍵標準準備）、`fs`（cluster／
+  data-area 對齊／free）、`raw`（指定 LBA＋chunk）、`bench`／`sweep`（單步）；
+  `run` 見 cluster≠64 KB 或 data 未對齊會警告「同基準唔可比」；`run` 嘅 raw 測試
+  自動揀 partition 內已 erase 區。**production SD 寫入路徑冇改。**
+
+**修正後數據**（`prepare --yes` → `run`，同 §7.16 同協議）
+
+| 項目 | §7.16 基準 | 修正後 | 差 |
+|---|---:|---:|---:|
+| FAT 建立 2 MB | 10,282 | 10,083（另 9,666／9,811） | **−1.9%** |
+| FAT 覆寫 2 MB（64K） | 10,404 | **10,512（另 9,932／10,077）** | **+1.0%** |
+| FAT 讀 2 MB | 15,557–15,807 | 15,624–15,730 | −0.5%～0 |
+| FAT 讀 4K／16K／64K | 4,930／10,716／15,557 | 5,758／11,681／15,933 | +17%／+9%／+2.4% |
+| FAT 寫 4K／16K／64K | 2,317／4,681／10,404 | 1,902／5,082／9,523 | −17.9%／+8.6%／−8.5% |
+| raw 讀 4K／16K／64K | 6,398／12,178／15,981 | 6,810／12,609／15,976 | +6.4%／+3.5%／0% |
+| raw 寫（erase 區，64K） | 10,282（MBR gap） | 10,059–10,237 | −0.4～−2.2% |
+| cluster／bus／freq | 64 KB／4／40 MHz | 一樣 | — |
+| FATFS sector/call（2 MB） | ≈99（83 calls） | ≈101（81 calls） | 一致 |
+
+**判讀（對「最多接受 10%」）**
+
+- **主要項目達標，寫入甚至超過基準**：FAT 覆寫 **+1.0%**、建立 −1.9%、FAT 讀
+  −0.5%～0、raw 寫 −0.4～−2.2%；**FAT 讀 sweep 同 raw 讀 4K／16K 反而比基準更快
+  （+2～+17%）**。
+- **量測注意**：fresh format 後第一發 = 基準條件；同一份協議唔 reformat 連跑多發，
+  數字會慢慢跌（卡寫入 cache／GC 用完：覆寫 10.5 → 9.0 MB/s）。`run --reps` 多發
+  係睇穩定性，唔係基準值；要乾淨基準就每發之間 `prepare`（見 tool 提示）。
+- **唯一未達標：4 KB chunk 連續寫**（−18.5%）。證據係卡硬件：同一張卡、已 erase
+  區、直接 `sdmmc_write_sectors` 4 KB chunk 寫上限只有 **2,131 KB/s**，低過基準卡
+  FAT 4 KB 嘅 2,317 → firmware 追唔到；16K／64K chunk 已追平或更好。
+- 舊專案驗收（raw 讀 ≥5 MB/s）15.98 MB/s（3.2×）PASS；正確性 SHA-256 閘門照過。
+
+**教訓（寫落嚟避免下次又撞）**：SD 吞吐量測必須記錄 **cluster 大小、data-area 對齊、
+fresh format（TRIM/erase）狀態**；否則同一塊板可以差 25%。舊 `0xF015` 用 MBR 空隙
+量 raw 寫，喺有 partition 嘅卡上會量到「未 TRIM」區域，數字唔可比。

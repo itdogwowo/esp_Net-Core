@@ -55,6 +55,11 @@ int nc_drv_sd_freq_khz(void)
     return (s_card != NULL) ? s_card->host.max_freq_khz : -1;
 }
 
+uint32_t nc_drv_sd_sector_count(void)
+{
+    return (s_card != NULL) ? (uint32_t)s_card->csd.capacity : 0u;
+}
+
 esp_err_t nc_drv_sd_read_sectors(void *dst, uint32_t start_sector, size_t count)
 {
     if (s_card == NULL) {

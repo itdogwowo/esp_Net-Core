@@ -27,6 +27,7 @@
 #endif
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
@@ -5491,6 +5492,100 @@ static void on_sd_bench_result(nc4_ctx_t *ctx, const nc4_frame_t *f)
 
 // 0xF016 SD_FORMAT：重新格式化 SD（FAT32，預設 cluster），之後要重開機。
 // 用嚟拿乾淨的檔案系統做寫入基準（反覆 create/delete 之後 FAT 會碎片化）。
+// SD 格式化一定要喺**獨立 task**做：30 GB 卡嘅 f_mkfs 會做 CTRL_TRIM／erase，
+// 可能幾十秒（卡慢時幾分鐘）。以前喺 decode handler 同步做 → decode 卡死、
+// 可能撞 TWDT。呢度：handler 立即回 {"started":1}，task 做完 f_mkfs 就 reboot；
+// 主機見到 port 重開再 query FS 就知結果。
+static volatile int      s_fmt_state;      // 0 idle / 1 running / 2 done / 3 error
+static volatile int      s_fmt_fr = -1;
+static volatile int      s_fmt_drv = -1;
+static volatile uint32_t s_fmt_clus_kb;
+static volatile bool     s_fmt_align;
+static volatile uint32_t s_fmt_align_sec = 8;   // data area 對齊（sector；8=4KB）
+
+// 對齊格式化：f_mkfs 對 ipart=0 會用 N_SEC_TRACK=63 建 MBR（舊 CHS 對齊），
+// 但 2026-11-07 基準卡係 Windows/SD Formatter 風格（分割區起 LBA 8192）。
+// 呢度自己寫 MBR（分割區 8192、type 0x0C、size=全卡-8192），再暫時把
+// VolToPart[drive].pt 指去 partition 1，令 f_mkfs 只格式化現成分割區（唔重新分割）。
+static bool sd_mkfs_aligned(int drive, uint32_t cluster_kb, uint32_t align_sec, FRESULT *out_fr)
+{
+    const uint32_t total = nc_drv_sd_sector_count();
+    if (total <= 8192 + 1024) {
+        return false;
+    }
+    static uint8_t mbr[512];
+    memset(mbr, 0, sizeof(mbr));
+    uint8_t *pte = mbr + 446;
+    pte[0] = 0x00;                  // 非活動
+    pte[1] = 0xFE; pte[2] = 0xFF; pte[3] = 0xFF;    // CHS start（FatFs 唔睇）
+    pte[4] = 0x0C;                  // FAT32 LBA
+    pte[5] = 0xFE; pte[6] = 0xFF; pte[7] = 0xFF;    // CHS end
+    const uint32_t start = 8192;
+    const uint32_t size = total - start;
+    pte[8] = (uint8_t)(start); pte[9] = (uint8_t)(start >> 8);
+    pte[10] = (uint8_t)(start >> 16); pte[11] = (uint8_t)(start >> 24);
+    pte[12] = (uint8_t)(size); pte[13] = (uint8_t)(size >> 8);
+    pte[14] = (uint8_t)(size >> 16); pte[15] = (uint8_t)(size >> 24);
+    mbr[510] = 0x55; mbr[511] = 0xAA;
+    if (nc_drv_sd_write_sectors(mbr, 0, 1) != ESP_OK) {
+        return false;
+    }
+    static BYTE work[4096];
+    char drv[3] = { (char)('0' + drive), ':', 0 };
+    const uint8_t pt_saved = VolToPart[drive].pt;
+    VolToPart[drive].pt = 1;        // 格式化現存 partition 1（唔重新分割）
+    FRESULT fr;
+    if (cluster_kb > 0) {
+        // .align = 8 sectors（4 KB）：data area 對齊卡頁 → 64 KB cluster 寫入
+        // 唔會跨頁界（實測冇對齊時 FAT 寫比 raw 慢 ~13%，對齊後應拉近）。
+        MKFS_PARM opt = { .fmt = FM_FAT32, .n_fat = 0, .align = align_sec,
+                          .n_root = 0, .au_size = cluster_kb * 1024u };
+        fr = f_mkfs(drv, &opt, work, sizeof(work));
+    } else {
+        fr = f_mkfs(drv, NULL, work, sizeof(work));
+    }
+    VolToPart[drive].pt = pt_saved;
+    if (out_fr != NULL) *out_fr = fr;
+    return true;
+}
+
+static void sd_format_task(void *arg)
+{
+    (void)arg;
+    FRESULT fr = FR_INT_ERR;
+    bool done = false;
+    if (s_fmt_align) {
+        // 對齊格式化：自寫 MBR（partition 起 LBA 8192），f_mkfs 只格式化 partition 1。
+        done = sd_mkfs_aligned(s_fmt_drv, s_fmt_clus_kb, s_fmt_align_sec, &fr);
+        ESP_LOGW(TAG, "SD 對齊格式化%s：drv=%d clus_kb=%u fr=%d",
+                 done ? "完成" : "失敗（MBR 寫入）", (int)s_fmt_drv,
+                 (unsigned)s_fmt_clus_kb, (int)fr);
+    } else {
+        static BYTE work[4096];
+        char drv[3] = { (char)('0' + s_fmt_drv), ':', 0 };
+        if (s_fmt_clus_kb > 0) {
+            MKFS_PARM opt = {
+                .fmt = FM_FAT32,
+                .n_fat = 0,
+                .align = s_fmt_align_sec,   // data-area 對齊（預設 8 = 4 KB）
+                .n_root = 0,
+                .au_size = s_fmt_clus_kb * 1024u,
+            };
+            fr = f_mkfs(drv, &opt, work, sizeof(work));
+        } else {
+            fr = f_mkfs(drv, NULL, work, sizeof(work));
+        }
+        done = true;
+        ESP_LOGW(TAG, "SD format 完成：drv=%d clus_kb=%u fr=%d",
+                 (int)s_fmt_drv, (unsigned)s_fmt_clus_kb, (int)fr);
+    }
+    s_fmt_fr = (int)fr;
+    s_fmt_state = (done && fr == FR_OK) ? 2 : 3;
+    vTaskDelay(pdMS_TO_TICKS(300));      // 讓 log 上到主機先 reboot
+    esp_restart();
+    vTaskDelete(NULL);
+}
+
 static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)f;
@@ -5503,9 +5598,35 @@ static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
     // 而且先用容量驗身（≈30 GB 才准格式化）。
     // 逐個 FATFS 邏輯磁碟問容量，揀「≈30 GB」嗰個（SD）才格式化；
     // 唔靠 drive 編號假設，避免再一次誤傷 /data。
+    // payload（可省）：
+    //   []                → SD bench 標準準備：對齊 partition 8192、64 KB cluster、
+    //                       4 KB data-area 對齊（同 2026-11-07 基準一致）
+    //   [op, clus_kb u16] → op=1 用指定 cluster 格式化（例如 64 KB，對照 2026-11-07 基準）
+    //                       op=2 只回報（free／cluster／容量），**唔格式化**
+    //                       op=3 同 op=1 但強制「對齊」：partition 起 LBA 8192
+    //                            （Windows／SD Formatter 風格；f_mkfs ipart=0 預設係 63）
+    // 冇 payload = SD bench 標準準備：對齊 partition 8192 + 64 KB cluster + 4 KB data 對齊。
+    // （2026-11-29 調查：32 KB cluster 令 FATFS 每 2 MB 寫入由 81 calls 變 139 calls，
+    //   FAT 寫入慢 25%；改回 64 KB + 對齊後同 2026-11-07 基準一致。）
+    const uint8_t op = (f->len >= 1) ? f->data[0] : 3;
+    uint32_t cluster_kb = (f->len >= 1) ? 0 : 64;
+    if (f->len >= 3) {
+        cluster_kb = (uint32_t)f->data[1] | ((uint32_t)f->data[2] << 8);
+        if (cluster_kb < 4) cluster_kb = 4;
+        if (cluster_kb > 512) cluster_kb = 512;
+    }
+    uint32_t align_sec = 8;      // 預設 4 KB（8 × 512）
+    if (f->len >= 5) {
+        align_sec = (uint32_t)f->data[3] | ((uint32_t)f->data[4] << 8);
+        if (align_sec < 1) align_sec = 1;
+        if (align_sec > 8192) align_sec = 8192;
+    }
     int target = -1;
-    uint64_t target_mb = 0;
-    char info[128];
+    uint64_t target_mb = 0, target_free_mb = 0;
+    uint32_t target_clus_b = 0;
+    FATFS *target_fs = NULL;
+    uint32_t target_db_lba = 0;
+    char info[192];
     size_t off = 0;
     off += snprintf(info + off, sizeof(info) - off, "{");
     for (int d = 0; d < 2; d++) {
@@ -5513,28 +5634,60 @@ static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
         FATFS *fs = NULL;
         DWORD fre_clust = 0;
         const FRESULT fr = f_getfree(drv, &fre_clust, &fs);
-        uint64_t mb = 0;
+        uint64_t mb = 0, free_mb = 0;
+        uint32_t clus_b = 0;
         if (fr == FR_OK && fs != NULL && fs->csize != 0) {
             mb = ((uint64_t)fs->n_fatent - 2) * fs->csize * 512ull / (1024ull * 1024ull);
+            free_mb = (uint64_t)fre_clust * fs->csize * 512ull / (1024ull * 1024ull);
+            clus_b = (uint32_t)fs->csize * 512u;
         }
-        off += snprintf(info + off, sizeof(info) - off, "%s\"%d\":{\"fr\":%d,\"mb\":%llu}",
-                        d ? "," : "", d, (int)fr, (unsigned long long)mb);
+        off += snprintf(info + off, sizeof(info) - off,
+                        "%s\"%d\":{\"fr\":%d,\"mb\":%llu,\"free_mb\":%llu,\"clus_b\":%u}",
+                        d ? "," : "", d, (int)fr, (unsigned long long)mb,
+                        (unsigned long long)free_mb, (unsigned)clus_b);
         if (mb > 1000) {
             target = d;
             target_mb = mb;
+            target_free_mb = free_mb;
+            target_clus_b = clus_b;
+            target_fs = fs;
+            target_db_lba = (uint32_t)fs->database;
         }
     }
     off += snprintf(info + off, sizeof(info) - off, "}");
-    if (target < 0) {
-        reply_json(ctx, NC4_CMD_DEV_RSP, info);
+    if (target < 0 || op == 2) {
+        // op=2（或冇卡）→ 只回報，唔格式化。加 target/free 方便睇清楚係邊個磁碟。
+        char js[512];
+        snprintf(js, sizeof(js),
+                 "{\"op\":%u,\"target\":%d,\"mb\":%llu,\"free_mb\":%llu,\"clus_b\":%u,"
+                 "\"db_lba\":%u,\"db_align4k\":%u,\"reboot\":0,\"drives\":%s}",
+                 (unsigned)op, target, (unsigned long long)target_mb,
+                 (unsigned long long)target_free_mb, (unsigned)target_clus_b,
+                 (unsigned)target_db_lba,
+                 (unsigned)(((target_db_lba * 512u) & 4095u) == 0u), info);
+        reply_json(ctx, NC4_CMD_DEV_RSP, js);
         return;
     }
-    static BYTE work[4096];
-    char drv[3] = { (char)('0' + target), ':', 0 };
-    const FRESULT fr = f_mkfs(drv, NULL, work, sizeof(work));
+    if (s_fmt_state == 1) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"format running\"}");
+        return;
+    }
+    s_fmt_drv = target;
+    s_fmt_clus_kb = cluster_kb;
+    s_fmt_align_sec = align_sec;
+    s_fmt_align = (op == 3);
+    s_fmt_fr = -1;
+    s_fmt_state = 1;
+    if (xTaskCreatePinnedToCore(sd_format_task, "sdformat", 8192, NULL, 2, NULL, 0) != pdPASS) {
+        s_fmt_state = 3;
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"task\"}");
+        return;
+    }
     char js[192];
-    snprintf(js, sizeof(js), "{\"drv\":%d,\"mb\":%llu,\"fr\":%d,\"reboot\":1}",
-             target, (unsigned long long)target_mb, (int)fr);
+    snprintf(js, sizeof(js),
+             "{\"started\":1,\"drv\":%d,\"mb\":%llu,\"old_clus_b\":%u,\"clus_kb\":%u}",
+             target, (unsigned long long)target_mb, (unsigned)target_clus_b,
+             (unsigned)(cluster_kb ? cluster_kb : 0));
     reply_json(ctx, NC4_CMD_DEV_RSP, js);
 }
 
@@ -5632,7 +5785,6 @@ static void on_sd_write_sweep(nc4_ctx_t *ctx, const nc4_frame_t *f)
 // （通常 1 MB，屬未使用區域，唔會踩到 FAT 資料），用嚟分辨「卡慢」還是「FATFS 慢」。
 static void on_sd_raw_wb(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
-    (void)f;
     if (!nc_drv_sd_ready()) {
         reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
         return;
@@ -5643,23 +5795,49 @@ static void on_sd_raw_wb(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     uint8_t *wbuf = s_sd_bench_buf;
     static uint8_t mbuf[512] __attribute__((aligned(512)));
+    // 預設：寫 MBR 與第一個分割區之間的空隙（唔踩 FAT）。
+    // payload [start_lba u32][sectors u32]（可省）→ 指定範圍做 raw 量測
+    //   （只可以喺「已知冇資料」嘅區用；格式化後全卡空，工具會用 partition 內的位置）。
+    uint32_t region_start = 1;
+    uint32_t max_sec = 0;
     uint32_t part_lba = 0;
-    if (nc_drv_sd_read_sectors(mbuf, 0, 1) != ESP_OK) {
-        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"mbr\"}");
-        return;
+    uint32_t chunk_sec = 128;                 // 預設 64 KB；payload[8..9] 可指定
+    bool explicit_region = (f->len >= 8);
+    if (explicit_region) {
+        region_start = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8) |
+                       ((uint32_t)f->data[2] << 16) | ((uint32_t)f->data[3] << 24);
+        max_sec = (uint32_t)f->data[4] | ((uint32_t)f->data[5] << 8) |
+                  ((uint32_t)f->data[6] << 16) | ((uint32_t)f->data[7] << 24);
+        if (f->len >= 10) {
+            chunk_sec = (uint32_t)f->data[8] | ((uint32_t)f->data[9] << 8);
+            if (chunk_sec < 1) chunk_sec = 1;
+            if (chunk_sec > 128) chunk_sec = 128;   // 最大 = 64 KB 緩衝
+        }
+        const uint32_t total = nc_drv_sd_sector_count();
+        if (region_start < 1 || max_sec < chunk_sec + 1 || total == 0 ||
+            region_start + max_sec > total) {
+            reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"region\"}");
+            return;
+        }
+    } else {
+        if (nc_drv_sd_read_sectors(mbuf, 0, 1) != ESP_OK) {
+            reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"mbr\"}");
+            return;
+        }
+        part_lba = (uint32_t)mbuf[446 + 8] | ((uint32_t)mbuf[446 + 9] << 8) |
+                   ((uint32_t)mbuf[446 + 10] << 16) | ((uint32_t)mbuf[446 + 11] << 24);
+        if (part_lba < 129) {                     // 太窄，唔做
+            char js[96];
+            snprintf(js, sizeof(js), "{\"err\":\"no gap\",\"part_lba\":%u}", (unsigned)part_lba);
+            reply_json(ctx, NC4_CMD_DEV_RSP, js);
+            return;
+        }
+        max_sec = part_lba - 1;                   // LBA 1..part_lba-1
     }
-    part_lba = (uint32_t)mbuf[446 + 8] | ((uint32_t)mbuf[446 + 9] << 8) |
-               ((uint32_t)mbuf[446 + 10] << 16) | ((uint32_t)mbuf[446 + 11] << 24);
-    if (part_lba < 129) {                     // 太窄，唔做
-        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"no gap\",\"part_lba\":0}");
-        return;
-    }
-    const uint32_t chunk_sec = 128;           // 64 KB
-    const uint32_t max_sec = part_lba - 1;    // LBA 1..part_lba-1
     uint32_t done = 0;
     memset(wbuf, 0x5A, (size_t)chunk_sec * 512u);   // wbuf 係指標，sizeof() 只會填 4 B
     const int64_t t0 = esp_timer_get_time();
-    for (uint32_t sec = 1; sec + chunk_sec <= max_sec + 1; sec += chunk_sec) {
+    for (uint32_t sec = region_start; sec + chunk_sec <= region_start + max_sec; sec += chunk_sec) {
         if (nc_drv_sd_write_sectors(wbuf, sec, chunk_sec) != ESP_OK) {
             break;
         }
@@ -5671,7 +5849,7 @@ static void on_sd_raw_wb(nc4_ctx_t *ctx, const nc4_frame_t *f)
     const double wr_kbs = (t1 > t0) ? (double)done * 512.0 / 1024.0 / ((t1 - t0) / 1e6) : 0.0;
     uint32_t rdone = 0;
     const int64_t t2 = esp_timer_get_time();
-    for (uint32_t sec = 1; sec + chunk_sec <= max_sec + 1; sec += chunk_sec) {
+    for (uint32_t sec = region_start; sec + chunk_sec <= region_start + max_sec; sec += chunk_sec) {
         if (nc_drv_sd_read_sectors(wbuf, sec, chunk_sec) != ESP_OK) {
             break;
         }
@@ -5681,10 +5859,12 @@ static void on_sd_raw_wb(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     const int64_t t3 = esp_timer_get_time();
     const double rd_kbs = (t3 > t2) ? (double)rdone * 512.0 / 1024.0 / ((t3 - t2) / 1e6) : 0.0;
-    char js[160];
+    char js[192];
     snprintf(js, sizeof(js),
-             "{\"part_lba\":%u,\"sectors\":%u,\"raw_wr_kbs\":%.0f,\"raw_rd_kbs\":%.0f}",
-             (unsigned)part_lba, (unsigned)done, wr_kbs, rd_kbs);
+             "{\"part_lba\":%u,\"start\":%u,\"sectors\":%u,\"chunk\":%u,"
+             "\"raw_wr_kbs\":%.0f,\"raw_rd_kbs\":%.0f}",
+             (unsigned)part_lba, (unsigned)region_start, (unsigned)done,
+             (unsigned)chunk_sec, wr_kbs, rd_kbs);
     reply_json(ctx, NC4_CMD_DEV_RSP, js);
 }
 

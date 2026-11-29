@@ -49,6 +49,8 @@ const char *nc_drv_sd_drive(void);     // 未掛 VFS 時回 "-"
 
 // 卡嘅實際匯流排（給量測輸出用）：未 attach 時 width=0、freq=-1
 unsigned nc_drv_sd_bus_width(void);
+// 卡片 sector 總數（CSD capacity）；未 attach 時回 0
+uint32_t nc_drv_sd_sector_count(void);
 int nc_drv_sd_freq_khz(void);
 
 // ── raw sector 存取（繞過 FATFS；量測分辨「卡慢」定「FATFS 慢」）──
