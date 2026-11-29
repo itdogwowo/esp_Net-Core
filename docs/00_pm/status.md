@@ -12887,3 +12887,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   兩個計數器都正常遞增；效果層產出速度高於 render 消耗（double-buffer 設計）。
 - host：`run_all` **31 支全綠**。
 - 仍待：A3（v1 wire 退役日期，等用家）；動畫肉眼驗收（A1 逐格）。
+
+---
+
+### 7.426 2026-11-29（逐格語義＋極限性能：16×600（9600 px）pack 19.08 ms）
+
+- 幀語義：`end_Time` 係**絕對幀**（`nc_px_asset.c` 明寫「end_Time 是絕對幀，波表長度 = 最後
+  一段的 end_Time」）；effect task 每 publish 一格 `s_step++`，引擎相位每幀固定 +step
+  → **真正逐格**，順序只影響畫面連續性，唔影響每格成本。
+- 極限 bench（`0xF062`，16 lane × 600 px = 9600 px，10 幀）：
+  ```
+  us_packed=19,077  us_pack=7,068  us_merge=8,584  max_fps_x10=524  pass50=1  sram=0
+  ```
+  對比之前基線 18,788–18,827 µs → **慢約 250–290 µs（+1.4%）**，仍然 <20 ms（52.4 fps）。
+  可疑來源：effect task 改緩衝驅動後會 busy 生產，同 pack/encode 爭 CPU。
+- 9600 px × 4 B（RGBW 幀）= 38,400 B/幀 × 52.4 fps ≈ **2.01 MB/s**。
