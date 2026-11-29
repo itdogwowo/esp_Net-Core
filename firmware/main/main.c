@@ -145,6 +145,7 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_boot.h"
 #include "nc_state_file.h"
 #include "nc_state_schema.h"
+#include "nc4_diag.h"
 #include "nc_file_action.h"
 #include "nc_status.h"
 #include "nc_px_nce.h"
@@ -2892,8 +2893,6 @@ NC_ACTION_TABLE_DEF(s_core_action_table, "core", s_core_actions);
 
 // 開機把三組 action 註冊進 decoder：core（上面這張）、ota（0x22xx）、file（0x2005/0x1103）。
 // 沒有任務參與 —— 這就是「指令是核心、任務是表面」的實際長相。
-#ifdef NC_ENABLE_TESTS
-#include "nc_test_action.h"
 
 // 測試指令要讀的 RX 診斷（住喺通道裝配層）
 static uint32_t test_rx_counter(int idx)
@@ -2918,13 +2917,14 @@ static void test_rx_reset(void)
     s_rx_fill_us = 0;
 }
 static bool test_frame_align(void) { return s_frame_align; }
-static const nc_test_action_hooks_t s_test_hooks = {
+static const nc4_diag_hooks_t s_test_hooks = {
     .rx_counter = test_rx_counter,
     .rx_fill_us = test_rx_fill_us,
     .frame_align = test_frame_align,
     .reset_rx = test_rx_reset,
 };
-#endif
+
+// 診斷 hooks：production 註冊，lab 測試組件經 nc4_diag 讀取。
 
 
 // ── 0x1105 ROUTE_GET → 0x1106 ROUTE_RSP ──
@@ -3634,9 +3634,7 @@ static void actions_init(void)
         ESP_LOGE(TAG, "指令表建立失敗：%s", esp_err_to_name(err));
         return;
     }
-#ifdef NC_ENABLE_TESTS
-    nc_test_action_init(&s_test_hooks);      // 只設定 hooks，唔再註冊
-#endif
+    nc4_diag_set_hooks(&s_test_hooks);       // 診斷 hooks（lab 組件自己讀）
     nc_ota_action_init();
     nc_file_action_init();
     ESP_LOGI(TAG, "actions：%u 條（%u B）", (unsigned)nc_action_count(),
@@ -4585,12 +4583,8 @@ static esp_err_t ph_commit(void)
         ESP_LOGW(TAG, "network line declare：%s", esp_err_to_name(lerr));
     }
 #endif
-#ifdef NC_ENABLE_TESTS
-    // 測試版：Wi-Fi 初始化之後才起 ESP-NOW（先 STA 連 AP，再沿用它的 channel）。
-    nc_test_action_espnow_boot(s_decoder[0]);
-    // 同一批測試：等 Wi-Fi 上線後對 peer 掃一次單向吞吐（P4 專用，見 nc_test_action.c）
-    nc_test_action_netauto_boot();
-#endif
+    nc4_diag_set_active_decoder(s_decoder[0]);
+    nc4_diag_run_boot_hook();               // lab 組件自行 boot（release 為 no-op）
     return ESP_OK;
 }
 

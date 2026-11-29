@@ -8,19 +8,15 @@
 #include <stdint.h>
 
 #include "nc4.h"
+#include "nc4_diag.h"
 #include "nc_action.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-// main 提供：測試指令要讀的 RX 診斷（住喺通道裝配層）
-typedef struct {
-    uint32_t (*rx_counter)(int idx);   // 0=resync 1=frames 2=hub_full 3=sel 4=sel_to
-    uint64_t (*rx_fill_us)(void);
-    bool (*frame_align)(void);
-    void (*reset_rx)(void);
-} nc_test_action_hooks_t;
+// main 提供：測試指令要讀的 RX 診斷（住喺通道裝配層；經 nc4_diag 註冊）。
+typedef nc4_diag_hooks_t nc_test_action_hooks_t;
 
 // 指令表（靜態）：由 main 交給 nc_action_init()。
 extern const nc_action_table_t nc_test_action_table;

@@ -13259,3 +13259,22 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 刪除 `NC_NCD_MAX_FPS`、`NC_NCD_ERR_FPS`（同 err_name 的 case）。
 - `ncd_test`：移除 v1 builders／cases，改成「v1 → ERR_VERSION」＋保留全部 v2 cases。
 - 驗證：tests 建置綠（54 s）；release 建置綠；`run_all` 全綠。
+
+---
+
+### 7.453 2026-11-29（4：main 與 lab 解耦（hooks／boot）；CDC／SD 量測仍留）
+
+- 新增 production 診斷註冊：`sys/nc4/nc4_diag.{h,c}`
+  - `nc4_diag_hooks_t`（RX 診斷）、`nc4_diag_set_hooks/hooks`
+  - `nc4_diag_set_active_decoder/active_decoder`、`nc4_diag_set_boot_hook/run_boot_hook`
+- `main.c`：
+  - RX 診斷 hooks 改為**無條件 production**（`nc4_diag_hooks_t`），
+    `nc4_diag_set_hooks()` 註冊；
+  - 移除 `#include "nc_test_action.h"` 及 `nc_test_action_init/espnow_boot/netauto_boot`
+    呼叫；改 `nc4_diag_set_active_decoder()` + `nc4_diag_run_boot_hook()`；
+  - 刪一個空 `#ifdef NC_ENABLE_TESTS/#endif`。
+- lab `test_action`：constructor 經 `nc4_diag_set_boot_hook()` 自行 boot；
+  hooks 用 `nc4_diag_hooks()` fallback。
+- main/CMake：移除 lab include path hack（main 唔再 include lab）。
+- 仍未搬：main 的 **0xF00B–0xF019 測試指令表**、CDC／SD bench（需要 USB／SD raw API）。
+- 驗證：tests 建置綠（23 s）、release 建置綠（48 s）、`run_all` 全綠。

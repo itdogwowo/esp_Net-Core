@@ -76,6 +76,11 @@ static const char *TAG = "test_action";
 
 static nc_test_action_hooks_t s_hooks;
 
+static const nc_test_action_hooks_t *hooks(void)
+{
+    return (s_hooks.rx_counter != NULL) ? &s_hooks : nc4_diag_hooks();
+}
+
 // 回覆幀由 **decoder** 持有（PSRAM），唔再放任務棧。
 // 之前這裡是 `uint8_t frame[2,615]` 的 by-value struct：每個測試指令的回覆
 // 都要在 decode 任務的 4 KB 棧上佔 2.6 KB。實測代價：
@@ -636,7 +641,12 @@ static void __attribute__((unused)) on_bus_stats(nc4_ctx_t *ctx, const nc4_frame
 {
     if (f->len >= 1 && f->data[0] != 0) {
         nc4_bus_stats_reset();
-        s_hooks.reset_rx();
+        if (hooks() != NULL) { hooks()->reset_rx(); }
+    }
+    static const nc_test_action_hooks_t s_no_hooks;
+    const nc_test_action_hooks_t *h = hooks();
+    if (h == NULL) {
+        h = &s_no_hooks;
     }
     nc4_reply_t r;
     char *json = reply_open(&r, ctx, NC4_CMD_BUS_RSP);
@@ -647,9 +657,9 @@ static void __attribute__((unused)) on_bus_stats(nc4_ctx_t *ctx, const nc4_frame
     jappend(json, cap, &off,
             ",\"resync\":%u,\"rx\":{\"f\":%u,\"hub_full\":%u,"
             "\"sel\":%u,\"sel_to\":%u,\"us\":%llu}}",
-            (unsigned)s_hooks.rx_counter(0), (unsigned)s_hooks.rx_counter(1), (unsigned)s_hooks.rx_counter(2),
-            (unsigned)s_hooks.rx_counter(3), (unsigned)s_hooks.rx_counter(4),
-            (unsigned long long)s_hooks.rx_fill_us());
+            (unsigned)h->rx_counter(0), (unsigned)h->rx_counter(1), (unsigned)h->rx_counter(2),
+            (unsigned)h->rx_counter(3), (unsigned)h->rx_counter(4),
+            (unsigned long long)h->rx_fill_us());
     reply_send(&r, off);
 }
 
@@ -667,7 +677,7 @@ static void __attribute__((unused)) on_net_tune(nc4_ctx_t *ctx, const nc4_frame_
         return;
     }
     // rx_split / rx_core 已刪：核心歸屬只有 router 一個來源。
-    const uint8_t frame = (f->len >= 3) ? (f->data[2] ? 1 : 0) : (s_hooks.frame_align() ? 1 : 0);
+    const uint8_t frame = (f->len >= 3) ? (f->data[2] ? 1 : 0) : ((hooks() != NULL && hooks()->frame_align()) ? 1 : 0);
     const esp_err_t e1 = nvs_set_u8(h, "frame_align", frame);
     const esp_err_t e2 = nvs_commit(h);
     nvs_close(h);
@@ -5249,3 +5259,18 @@ void nc_test_action_init(const nc_test_action_hooks_t *hooks)
     }
 }
 
+
+// ── lab boot：main 起完 decoder 之後（經 nc4_diag）叫一次 ──
+static void lab_boot(void)
+{
+    nc4_decoder_t *d = nc4_diag_active_decoder();
+    if (d != NULL) {
+        nc_test_action_espnow_boot(d);
+    }
+    nc_test_action_netauto_boot();
+}
+
+static void __attribute__((constructor, used)) lab_boot_reg(void)
+{
+    nc4_diag_set_boot_hook(lab_boot);
+}
