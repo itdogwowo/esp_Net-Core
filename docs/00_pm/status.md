@@ -13179,3 +13179,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：tests 建置綠（24 s）、release 建置綠（49 s）、`lab_gate OK`、
   `run_all` **全綠**。
 - 例外（下一階段）：`firmware/main/main.c` 的 `#ifdef NC_ENABLE_TESTS` 量測 block。
+
+---
+
+### 7.447 2026-11-29（測試模式設計：掃描池 → 先掃後跑；唔用編譯期決定執行）
+
+- 用家方向：喜歡動態執行；測試模式開啟 → 掃描測試分區（池）→ 只跑掃到的；
+  池外嘅嘢唔啟動。
+- 設計寫入 `docs/03_notes/test-mode.md`：
+  - firmware 產品永遠乾淨；lab 建置只提供能力（loader／WAMR）；
+  - runtime `System.test_mode`（預設 false）→ 才掃 `/data/lab/tasks`＋`/data/lab/effects`；
+    掃到嘅模組自動 enable（level 3、affinity 按 manifest、prio 3）；
+  - 正常模式唔掃 `/data/lab`，池入面嘅模組完全唔會啟動。
+- 未實作：`nc_mod_scan_pool()`、ncm boot 讀 `test_mode`、status 顯示、
+  部署工具放 `/data/lab/`。下一步實作。
