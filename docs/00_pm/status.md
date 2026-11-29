@@ -12983,3 +12983,19 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `nc_mod_close`（unload）、`nc_mod_state`；`slot_tick` 第一次跑 → RUNNING。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**（task_test／ncm_test／mod_test 已同步）。
 - 未做：生命週期未接 NC4 指令（要命令表）；真機未驗新 manifest/lifecycle；boot guard 仍放緩。
+
+---
+
+### 7.433 2026-11-29（修正 tasks.json 格式：保留 level；affinity 就係核心設定；刪 pref_core）
+
+- 用家指正：`tasks.json` 一直有 `level`；`affinity` 本身就係核心設定（例如 `[0, 1]`），
+  唔需要另加 `pref_core`。
+- 新條目格式（掃描補寫）：
+  ```json
+  { "name": "xxx", "level": -1, "affinity": [0, 0] }
+  ```
+  - `level: -1` = 預設**唔開啟**；
+  - `affinity` = 模組建議核心：建議 1 → `[0,1]`、建議 0 → `[1,0]`、不限 → `[1,1]`、不講 → `[0,0]`；
+  - 用家改 `level`／`affinity` 就有最終決定權。
+- ncm 與 task_manager 兩處補寫都改；task_test 同步。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
