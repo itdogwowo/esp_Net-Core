@@ -16,7 +16,7 @@
 |---|---|---|
 | 是什麼 | `nc4`（解碼）、`net`（傳輸緩衝）、`core`（慢工作）、**NCM 引擎**（載入器） | 一般任務、`.nct` 載入的模組 |
 | `kind` | `NC_TASK_SYSTEM` | `NC_TASK_NORMAL` / `NC_TASK_EFFECT` |
-| config 管不管 | **不管**：照 C 宣告跑，唔會寫入 `tasks.json` | 管 `level` / `affinity` |
+| config 管不管 | **不管**：照 C 宣告跑，唔會寫入 `tasks.json` | 管 `level` / `affinity` / `prio`（1..6） |
 | 跑幾核 | 照宣告（`nc4` 天生兩核各一個 loop） | 一個任務一個核，`(1,1)` 禁止 |
 
 **為什麼要分**：核心要保證「就算用戶一個 config 都冇，板子仍然開得機、收得到指令」。
@@ -115,7 +115,7 @@
 /data/tasks/*.nct           kind = task（任務）
 ```
 
-`.nct` / `.nce` 自帶：檔頭（wasm / aot + target）、manifest（kind / core / layer / prio /
+`.nct` / `.nce` 自帶：檔頭（wasm / aot + target）、manifest v2（kind / abi / mem / stack / core 建議；
 fps / px / mem / budget / 指令）。掃到之後 **NCM 引擎**：`nc_mod_load()` → 驗證 →
 從 arena 切記憶體 → `nc_task_attach()` 登記成 runtime 任務。
 

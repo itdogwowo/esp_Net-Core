@@ -13009,3 +13009,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - tasks.json 寫入：建議 1 → `[0,1]`、建議 0 → `[1,0]`、唔講 → `[0,0]`。
 - 用家要求交回 **FreeRTOS 優先權**：tasks.json 每個補寫條目加 `"prio"`（預設 3，可改）。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.435 2026-11-29（文件同步：tasks.json prio 範圍 1..6；manifest v2 欄位）
+
+- `module-lifecycle.md` §2：`prio` 範圍 **1..NC_CFG_TASK_PRIO_MAX（1..6）**，係租戶頻帶，
+  永遠低過 `NC_PRIO_PRODUCER`(7)／`NC_PRIO_DECODE`(8) 同 system 任務；
+  權威喺 `nc_cfg_types.h`（`NC_CFG_TASK_PRIO_MAX 6`）＋ `nc_task.c` 的 static_assert。
+  預設寫入 3。
+- `task-model.md`：config 管 `level`／`affinity`／`prio`；`.nct/.nce` 的 manifest v2
+  只有 kind／abi／mem／stack／core 建議（layer／prio／fps／px 已移去 config／契約）。
+- 避免重複設定：之後只改 `nc_cfg_types.h` 一處，`nc_task.c` 的 assert 會 build fail 提醒。

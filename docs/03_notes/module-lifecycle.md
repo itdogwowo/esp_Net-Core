@@ -29,7 +29,10 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
   只係「要求」；掃描時寫入 tasks.json 的 `affinity`（0→[1,0]、1→[0,1]、-2→[0,0]），
   用家改 level／affinity 有最終決定權。
 - **FreeRTOS 優先權**：tasks.json 每個模組都寫 `"prio"`（預設 3），用家可改；
-  模組 manifest 不再帶 prio。
+  **合法範圍 1..NC_CFG_TASK_PRIO_MAX（= 1..6）** —— 呢個係「租戶頻帶」，
+  永遠低過 `NC_PRIO_PRODUCER`（7）、`NC_PRIO_DECODE`（8）同 system 任務，
+  避免模組同底層撞。權威定義：`nc_cfg_types.h`（`NC_CFG_TASK_PRIO_MAX 6`，
+  同 `nc_task.c` 的 `_Static_assert` 釘死）。模組 manifest 不再帶 prio。
 - **period／fps：唔再存在**。之前 `period_ms = 10` 係我硬加嘅 host 節奏；
   應該由模組自己決定（例如 tick 入面自己計 time_us，或者 buffer 滿就早退）。
 
