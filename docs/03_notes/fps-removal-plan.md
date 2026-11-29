@@ -84,3 +84,15 @@
 - effect task 的 slot 消費訊號（paint task 讀完 → give semaphore）；
 - render 的 period 由 `esp_timer` 的 interval 統計（`s_px.st.frame_us`／DMA done）推導，
   而唔係 `1000000 / fps`。
+
+## 7. 收尾：`grep fps` 白名單（2026-11-29）
+
+firmware 內剩下的 `fps`（非註解）只准呢幾類：
+
+| 位置 | 為何留 | 類別 |
+|---|---|---|
+| `nc_ncd.h/.c`：`fps` 欄位、`NC_NCD_MAX_FPS`、`ERR_FPS`、`out->fps` | manifest **v1 wire 格式**（舊模組解析用；v2 冇）。解析後丟棄，唔影響排程 | legacy 相容 |
+| `nc_px_engine_*`：`set_fps`／`cfg.fps` | 效果引擎的**相位步進**（「F = frame」）；下一步改成純 frame 步進、刪 `set_fps` | 待辦（④b） |
+| `nc_pixel_bench.c`：`fps10`／`max_fps_x10` | bench 一次性量測（觀測值，唔係系統概念） | 觀測 |
+
+`CONFIG_NETCORE_PIXEL_FPS` 已經冇 C 用家（Kconfig 定義可留，等下一次 sdkconfig 清理）。

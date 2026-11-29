@@ -12672,3 +12672,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 效果：唔再每秒 50 格硬限制；改由 pair 的消費速度決定（有空間就放、滿就停）。
 - 剩：`render_task` 的 `.fps = CONFIG_NETCORE_PIXEL_FPS` 仍未改（render 要系統間隔時間）。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.411 2026-11-29（FPS 移除 ⑥b：render 唔再有 fps；節拍 = system.json frame_interval_ms）
+
+- `render_task`：刪 `.fps = CONFIG_NETCORE_PIXEL_FPS`、`s_px.fps` 欄位同 `1000/interval_ms`
+  的換算、啟動 log 的 fps。
+- **節拍本來就係系統間隔**：`s_px.period_us = interval_ms * 1000`（`system.json`
+  `frame_interval_ms`）＋ timer／`nc_fps_clock`；而家連「fps」呢個衍生名都冇。
+- `CONFIG_NETCORE_PIXEL_FPS` 已經冇 C 用家（Kconfig 定義可留待清理）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- `grep fps` 白名單（firmware 非註解）：`nc_ncd` v1 wire 欄位（legacy）、
+  `nc_px_engine_set_fps`／`cfg.fps`（效果相位步進，待 ④b）、`nc_pixel_bench` 的
+  `max_fps_x10`（觀測）。已寫入 fps-removal-plan §7。

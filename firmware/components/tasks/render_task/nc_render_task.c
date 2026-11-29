@@ -110,7 +110,6 @@ static nc_pixel_q_t s_rings[NC_PX_MAX_LANES];
 
 static nc_pixel_cfg_t s_cfg = {
     // 後備節拍：實際以 system.json 的 frame_interval_ms 為準（見 px_start）。
-    .fps = CONFIG_NETCORE_PIXEL_FPS,
 #if CONFIG_NETCORE_PIXEL_MOCK_ONLY
     .nlane = 1,
     .lane = {
@@ -1042,7 +1041,6 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
         interval_ms = sys->frame_interval_ms;
     }
     s_px.period_us = interval_ms * 1000u;
-    s_px.fps = (uint16_t)(1000u / interval_ms);
     memset(&s_px.st, 0, sizeof(s_px.st));
     for (int i = 0; i < s_px.nlane; i++) {
         // 開機時生產者也許已經先寫了一幀：從最新那一格開始（不補播舊幀）
@@ -1083,7 +1081,7 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
                       (int64_t)CONFIG_NETCORE_PIXEL_SLACK_MS * 1000);
     s_px.started = true;
     ESP_LOGI(TAG, "輸出層就緒：%d 道 lane、%u fps（frame_interval_ms=%u）；lane0 = %s（環 %s）",
-             s_px.nlane, (unsigned)s_px.fps, (unsigned)interval_ms, s_px.lane[0].be->name,
+             s_px.nlane, (unsigned)interval_ms, s_px.lane[0].be->name,
              nc_px_ring_name(s_px.lane[0].q));
     return ESP_OK;
 }
