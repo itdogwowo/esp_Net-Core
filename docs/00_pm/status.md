@@ -14501,7 +14501,7 @@ Master 繼續等 Slave。
 **產物**（commit `f13cc82`，`git_dirty=false`）：
 
 - bridge／plain **710,128 B**（0xad5f0，sha256 `3e99b58c…`）
-- pixel／16lane **806,160 B**（0xc4b10）
+- pixel／16lane **805,648 B**（0xc4b10）
 
 **板上現況**：Master `f13cc82`／`app=5a5ed8a1`／cid 0x0001、uart0（loopback=0、echo=1）
 ＋usb0、`rst=3`。
