@@ -13340,3 +13340,13 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `nc_sd_bench_run()`；把 wraps 同 `-Wl,--wrap=…` 一齊搬去 component 的 CMake；
   handlers 搬 lab。需要真機驗（SD 寫入／讀取、format、raw）。
 - 現況：CDC 部分已完成（drv_usb、main 清空）；tests／release 建置綠、run_all 全綠。
+
+---
+
+### 7.458 2026-11-30（交接文件；drv_sd 計劃寫入文件）
+
+- 新增 [handover-2026-11-30.md](../00_pm/handover-2026-11-30.md)：現況、已完成、
+  **下一步 drv_sd 詳細步驟**、未做清單（安全模式復原、NVS guard、data image…）、
+  常用指令、實戰陷阱（安全模式、/data 相對路徑、USB re-enum、OTA 救援）。
+- audit §7 加 drv_sd 計劃（指向交接文件 §3）。
+- 現時建置／測試全綠；下一步由 `driver/drv_sd` 開始。

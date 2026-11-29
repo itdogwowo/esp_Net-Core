@@ -71,7 +71,13 @@
 | 5 | **新 image 上板** | — | 今次改動（state 路徑、no-manifest 退役）要下一次 OTA 才生效 |
 | 6 | **WebMaster 全面核對** | 低 | 除了 container／eff_frames，其他頁面未逐一審 |
 
-## 7. 已批核／合理例外（不變）
+## 7. 下一步（drv_sd）詳細計劃
+
+見 [handover-2026-11-30.md](../00_pm/handover-2026-11-30.md) §3：開 `driver/drv_sd`，
+把 `__wrap_sdmmc_*`＋`-Wl,--wrap=…` 由 main/CMake 搬去 component，bench handlers 搬
+`modules/lab/components/test_action`，最後真機驗 SD 寫入／讀取／format／raw。
+
+## 8. 已批核／合理例外（不變）
 
 - `tasks/render_task` → `drv_i80`／`drv_spi_led`：文件寫明後端轉接例外。
 - `effects/pixel_effects` → `pixel`（sw）：effects 依賴 sw 契約，正確方向。
