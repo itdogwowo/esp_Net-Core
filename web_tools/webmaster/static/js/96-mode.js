@@ -493,7 +493,7 @@ const ModeSim = (function () {
       "pair    n=" + p.n + "  avg=" + p.avg_us + "us  max=" + p.max_us + "us\n" +
       "  apply=" + a.avg_us + "/" + a.max_us + "us  white=" + w.avg_us + "/" + w.max_us +
       "us  commit=" + c.avg_us + "/" + c.max_us + "us  lat=" + l.avg_us + "/" + l.max_us + "us\n" +
-      "render  frames=" + r.frames + "  fps=" + ((r.fps_x10 || 0) / 10).toFixed(1) +
+      "render  frames=" + r.frames + "  rendered=" + (r.render_frames != null ? r.render_frames : r.frames) +
       "  frame=" + r.frame_us + "us  enc=" + r.enc_us + "us  tx=" + r.tx_us + "us\n" +
       "full=" + d.full;
   }

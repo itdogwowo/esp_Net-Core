@@ -99,7 +99,7 @@ function ideRenderContainer(c) {
       ["core", m.core < 0 ? "不限（-1）" : m.core],
       ["layer", m.layer],
       ["prio", m.prio],
-      ["fps", m.fps],
+      ["manifest ver", m.ver],
       ["px", m.px],
       ["mem（線性記憶體）", fmtBytes(m.mem)],
       ["stack", fmtBytes(m.stack)],

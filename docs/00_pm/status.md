@@ -12699,3 +12699,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
 - 剩：Kconfig `CONFIG_NETCORE_PIXEL_FPS` 定義（冇 C 用家，可留待 sdkconfig 清理）；
   `nc_ncd` v1 wire 欄位（legacy，按計劃保留）。
+
+---
+
+### 7.413 2026-11-29（A1／A2／A3 用家定案：接受；WebMaster 跟新欄位）
+
+- A1（`sys/ncm`→`sw/plugin`）：用家定案 —— 新東西先求**執行性正常**，形狀從寬；loader 係
+  **開機註冊者**（同 transport 開機登記 link 同性質），call plugin 係本質。**理念保留**：
+  runtime（runner／消費者）唔可以依賴 sw，只認 runtime 表／ops。
+- A2（`sw/plugin`→gpio/soc）、A3（`bus_net`→`nc4`）：一併接受為 exception，條件照舊
+  （只准安全腳位／只交 bytes 唔 include 私有 header）。
+- 審計 §2 三行改為「✅ 用家定案：接受」。
+- WebMaster：`85-container.js` 的 `fps` → `manifest ver`；`96-mode.js` 的 `fps_x10` →
+  `rendered`（`render_frames`）。跟 FPS 移除後的新 status 欄位。
