@@ -13326,3 +13326,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 仍留 main：**SD bench 0xF012–0xF019**（約 500 行，含 `__wrap_sdmmc_*` 計數、
   main 的 mount handle）——要另開 SD bench production API 才可搬。
 - 驗證：tests 建置綠（54 s）、release 建置綠（49 s）、`run_all` 全綠、`lab_gate OK`。
+
+---
+
+### 7.457 2026-11-30（4 的 SD 部分：範圍界定，未搬）
+
+- SD bench（0xF012–0xF019）仍留 main，原因：
+  - `__wrap_sdmmc_write_sectors`／`__wrap_sdmmc_read_sectors` 的 **link flags 喺
+    `main/CMakeLists.txt`**（NC_ENABLE_TESTS gate），wrapper 定義同 flags 綁死；
+  - bench 用 main 的 SD mount handle／VFS 路徑；
+  - 約 500 行、8 KB task、64 KB 對齊緩衝。
+- 搬法（下一輪）：開 `driver/drv_sd`（production）：wraps＋計數＋
+  `nc_sd_bench_run()`；把 wraps 同 `-Wl,--wrap=…` 一齊搬去 component 的 CMake；
+  handlers 搬 lab。需要真機驗（SD 寫入／讀取、format、raw）。
+- 現況：CDC 部分已完成（drv_usb、main 清空）；tests／release 建置綠、run_all 全綠。
