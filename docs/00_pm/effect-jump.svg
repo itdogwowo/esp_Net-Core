@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="620" viewBox="0 0 960 620" font-family="Noto Sans CJK TC, PingFang TC, sans-serif">
+  <rect width="960" height="620" fill="#f7f3ea"/>
+  <text x="40" y="52" font-size="26" font-weight="700" fill="#1d2a33">逐格 vs 跳格：兩種實作的根本差別</text>
+  <text x="40" y="80" font-size="14" fill="#5b6b75">Net-Core 現行 = 絕對索引（O(1) 跳格）；舊 Python = 累加（跳格要重播）</text>
+
+  <!-- left: python -->
+  <rect x="40" y="110" width="420" height="230" rx="14" fill="#fff" stroke="#d9cbb6"/>
+  <text x="60" y="142" font-size="18" font-weight="700" fill="#8a4b2a">舊 Python：累加（計加數）</text>
+  <g font-size="13" fill="#33424c">
+    <text x="62" y="172">值[n] = 值[n-1] + step（每格累加）</text>
+    <text x="62" y="196">所以一定要順序行：0 → 1 → 2 → … → n</text>
+  </g>
+  <g stroke="#8a4b2a" stroke-width="2" fill="#fdf1e6">
+    <rect x="62" y="214" width="52" height="34" rx="6"/><text x="78" y="236" font-size="13" fill="#8a4b2a">0</text>
+    <rect x="132" y="214" width="52" height="34" rx="6"/><text x="148" y="236" font-size="13" fill="#8a4b2a">1</text>
+    <rect x="202" y="214" width="52" height="34" rx="6"/><text x="218" y="236" font-size="13" fill="#8a4b2a">2</text>
+    <rect x="272" y="214" width="52" height="34" rx="6"/><text x="288" y="236" font-size="13" fill="#8a4b2a">3</text>
+    <rect x="342" y="214" width="52" height="34" rx="6"/><text x="356" y="236" font-size="13" fill="#8a4b2a">…</text>
+    <rect x="412" y="214" width="34" height="34" rx="6"/><text x="421" y="236" font-size="13" fill="#8a4b2a">N</text>
+  </g>
+  <g stroke="#8a4b2a" stroke-width="1.6" marker-end="url(#arrowA)">
+    <line x1="114" y1="231" x2="128" y2="231"/><line x1="184" y1="231" x2="198" y2="231"/>
+    <line x1="254" y1="231" x2="268" y2="231"/><line x1="324" y1="231" x2="338" y2="231"/>
+    <line x1="394" y1="231" x2="408" y2="231"/>
+  </g>
+  <text x="62" y="286" font-size="14" fill="#8a4b2a" font-weight="700">要第 N 格 → 要由頭計 N 次（越跳越貴）</text>
+  <text x="62" y="312" font-size="13" fill="#5b6b75">這就是你以前「跳格要重算」的原因。</text>
+
+  <!-- right: net-core -->
+  <rect x="500" y="110" width="420" height="230" rx="14" fill="#fff" stroke="#c7d9c4"/>
+  <text x="520" y="142" font-size="18" font-weight="700" fill="#2f6b3a">Net-Core：絕對索引（公式）</text>
+  <g font-size="13" fill="#33424c">
+    <text x="522" y="172">ph = (step ÷ speed × step_size + offset) % total</text>
+    <text x="522" y="196">value = 波表[ph + i × spacing]　（每格直接算）</text>
+  </g>
+  <g stroke="#2f6b3a" stroke-width="2" fill="#eef6ec">
+    <rect x="522" y="214" width="120" height="34" rx="6"/><text x="538" y="236" font-size="13" fill="#2f6b3a">step = N</text>
+    <rect x="672" y="214" width="120" height="34" rx="6"/><text x="688" y="236" font-size="13" fill="#2f6b3a">ph（餘數）</text>
+    <rect x="822" y="214" width="86" height="34" rx="6"/><text x="836" y="236" font-size="13" fill="#2f6b3a">值表</text>
+  </g>
+  <g stroke="#2f6b3a" stroke-width="1.6" marker-end="url(#arrowB)">
+    <line x1="644" y1="231" x2="666" y2="231"/><line x1="794" y1="231" x2="816" y2="231"/>
+  </g>
+  <text x="522" y="286" font-size="14" fill="#2f6b3a" font-weight="700">要第 N 格 → 一次公式，成本同第 0 格一樣</text>
+  <text x="522" y="312" font-size="13" fill="#5b6b75">跳格／倒播／隨機存取都係 O(1)；沒有「重播」成本。</text>
+
+  <!-- bottom: sync -->
+  <rect x="40" y="370" width="880" height="210" rx="14" fill="#fff" stroke="#c9d4dd"/>
+  <text x="60" y="402" font-size="18" font-weight="700" fill="#1d2a33">兩台機同步：同一個效果，相差 100 格</text>
+  <g font-size="13" fill="#33424c">
+    <text x="62" y="432">A：step = k（正常播放）　B：step = k + 100（一跳就到）</text>
+    <text x="62" y="456">→ 兩邊的 ph 只差 (100 × step_size) mod total；值表照樣即時讀出，不需要 B 由頭重播 100 格。</text>
+  </g>
+  <g stroke="#1d6ea8" stroke-width="2" fill="#eaf3fa">
+    <rect x="62" y="480" width="250" height="56" rx="8"/>
+    <text x="76" y="504" font-size="14" fill="#1d6ea8" font-weight="700">A：step = 1000</text>
+    <text x="76" y="524" font-size="12" fill="#1d6ea8">ph = (1000×step+off) % total</text>
+    <rect x="462" y="480" width="250" height="56" rx="8"/>
+    <text x="476" y="504" font-size="14" fill="#1d6ea8" font-weight="700">B：step = 1100（跳 +100）</text>
+    <text x="476" y="524" font-size="12" fill="#1d6ea8">ph = (1100×step+off) % total</text>
+  </g>
+  <line x1="312" y1="508" x2="456" y2="508" stroke="#1d6ea8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#arrowC)"/>
+  <text x="330" y="500" font-size="12" fill="#1d6ea8">+100 格</text>
+  <text x="62" y="566" font-size="12" fill="#5b6b75">前提：兩台機的 total（效果循環長度）與 offset 要一致；否則同一 step 會落在不同相位。</text>
+
+  <defs>
+    <marker id="arrowA" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#8a4b2a"/></marker>
+    <marker id="arrowB" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#2f6b3a"/></marker>
+    <marker id="arrowC" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6" fill="#1d6ea8"/></marker>
+  </defs>
+</svg>

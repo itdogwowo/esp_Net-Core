@@ -12902,3 +12902,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   對比之前基線 18,788–18,827 µs → **慢約 250–290 µs（+1.4%）**，仍然 <20 ms（52.4 fps）。
   可疑來源：effect task 改緩衝驅動後會 busy 生產，同 pack/encode 爭 CPU。
 - 9600 px × 4 B（RGBW 幀）= 38,400 B/幀 × 52.4 fps ≈ **2.01 MB/s**。
+
+---
+
+### 7.427 2026-11-29（逐格／跳格圖解；跳格 = O(1) 的程式證據）
+
+- `nc_px_aprog_vals()` 用**絕對 step** 直接算相位：
+  `ph = ((step/speed)*step_size + offset) % total` —— 跳格／倒播／隨機存取都係 O(1)，
+  冇「由頭累加」成本（舊 Python 版本係累加，所以跳格要重播）。
+- 圖：[effect-jump.svg](../00_pm/effect-jump.svg)（PNG 預覽：`effect-jump.svg.png`）
+- 未做：runtime 跳格測試（要加一個「set step」測試 hook，先可以喺真機比較
+  順序 N 格 vs 直接跳 N 格的數值與耗時）。
