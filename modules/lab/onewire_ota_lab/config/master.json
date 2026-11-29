@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "_comment": [
+    "1-wire 橋（Master）的 system.json —— 經 USB 進來、按 ADDR 轉寄去 UART，",
+    "同時自己解碼（usb0 的 out = [decode0, uart0]）。",
+    "",
+    "位址：Master = 0x0001；slave-a = 0x0011、slave-b = 0x0012（見 slave-*.json）。",
+    "主機（PC）送 addr=0x0011 的幀 → master 轉寄去 uart0、自己唔執行（ADDR 唔係自己）",
+    "→ slave-a 收到、執行、回覆 → master 由 uart0 收到 → 轉寄去 usb0 → PC 見到。",
+    "",
+    "links[].echo = 1：一線半雙工，master 會由自己的 RX 聽到自己剛剛送出的幀；",
+    "開了呢個開關，nc4_link 會認出「這是我送出去的」並整幀丟棄（唔會重複執行／",
+    "唔會把請求 echo 返主機）。詳見 firmware/components/sys/nc4/nc4_link.c。",
+    "",
+    "uart0 的 rx.region = 4224：要放得落一整幀 OTA WRITE（9+4+4096+4 = 4,113 B）。",
+    "預設 1,024 會靜靜截斷 4 KB 幀 —— 呢個就係 bridge OTA 的第一個坑。",
+    "",
+    "兩個 link 都指 decode0（單核解碼）：轉寄與回覆同一條 decode 任務，語義最簡單。"
+  ],
+  "cID": "0001",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "log_debug_mode": 0,
+  "usb": {
+    "cdc_log": 1
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0",
+        "kind": "usb",
+        "index": 0
+      },
+      {
+        "name": "uart0",
+        "kind": "uart",
+        "index": 0,
+        "echo": 1,
+        "rx": {
+          "region": 4224,
+          "chunk": 256,
+          "budget": 8,
+          "slots": 4,
+          "slot_size": 256
+        }
+      }
+    ],
+    "routes": [
+      {
+        "in": "usb0",
+        "out": ["decode0", "uart0"]
+      },
+      {
+        "in": "uart0",
+        "out": ["decode0", "usb0"]
+      }
+    ]
+  }
+}

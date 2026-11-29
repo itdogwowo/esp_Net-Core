@@ -113,6 +113,7 @@ typedef struct {
     uint8_t        service;     // nc_service_t（auto / nc4 / web）
     uint8_t        mem;         // nc_mem_t（auto / sram / psram）
     bool           managed;     // config 有寫 iface/service → 交給 nc_net_lines
+    bool           echo;        // 半雙工回音抑制（links[].echo；一線 UART／RS485 用）
     uint8_t        rx_mask;     // config 實際寫了哪些 rx 欄位
     nc_link_rx_t   rx;
 } nc_link_cfg_t;

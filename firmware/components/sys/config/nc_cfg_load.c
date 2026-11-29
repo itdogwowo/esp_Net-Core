@@ -341,6 +341,8 @@ static void parse_links(const cJSON *root, nc_system_cfg_t *out, nc_cfg_stat_t *
         }
 
         l.enable = get_bool(it, "enable", true, st);
+        // 半雙工回音抑制（預設關）：只對真的一線半雙工線有意思。
+        l.echo = get_bool(it, "echo", false, st);
 
         // usb = hardware.json USB.list 的 index；讓 link 由「虛無的 kind」
         // 变成「指向具體 USB port」。未寫 = NONE。

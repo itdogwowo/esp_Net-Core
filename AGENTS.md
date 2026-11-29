@@ -657,6 +657,10 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
   `python3 tools/sync_hardware_presets.py`（如有）。
 - `tasks.json` 只管租戶；核心任務照 C 宣告。
 - `system.json` 的 `links[].enable` 控制通道存在性；未 enable = 唔宣告緩衝、唔建 bus。
+- `system.json` 的 **`links[].echo: 1`** = 一線半雙工的回音抑制（TX／RX 同一條線時，
+  自己送出的幀會被自己的 RX 收回；`nc4_link` 用 `(長度, CRC)` 認出並整幀丟棄）。
+  預設關：USB／TCP 冇回音，UART TX↔RX 迴路測試反而要靠回音。觀察：`status net`
+  的 `links.echo_drop`。設計見 [`transports.md`](docs/01_protocol/transports.md) §3.1。
 - WiFi **兩道閘**：build-time `CONFIG_NETCORE_WIFI`＋runtime `network.json wifi.enable`。
 - `hardware.json` 已 typed：ETH／SDIO／PIN／PWM／UART／**I80／SPI**（2026-11-24）；
   `I2C`／`I2S`／`ENC`／`XL9555` 仍然未 parse。**`I80` 由 2026-11-24 起真的生效**：
@@ -1147,6 +1151,7 @@ commit message 說明。
 | 2026-11-30 | **效果插件改由 pixel_effect_task 控制**：新增 sw/pixel `nc_px_effect_hook`（單 slot）；effect_loop 每圈叫 hook（自己 core）→ ncm `on_start` 註冊 `ncm_effect_tick()`（manifest fps rate-limit 後 `nc_mod_tick()`）；CONTENT 開時 ncm task `nloops=0`（只做載入器，冇常駐 host loop）；CONTENT 關保住舊 ncm loop fallback（本板）。nce publish 同 effect 同 core。驗證：content-off build/flash OK；content-on compile check rc=0（有 hook 符號）。未驗：真機 effect 路徑（要 pixel 板＋.nce 模組）。status §7.468 | lead（AI） |
 | 2026-11-30 | **ncm 完整模型：tm 掃 .nct／效果器掃 .nce、之後各自獨立**：nc_mod 加 `nc_mod_scan_tasks()`／`nc_mod_scan_effects()`；post-start（tm）→ `ncm_load_tasks()` 掃 .nct＋merge tasks.json＋`nc_task_attach()`（各自 loop 獨立）；pixel_effect_task loop 前叫 load hook → `ncm_effect_load()` 掃 .nce＋select live，之後每圈 tick hook（rate-limit `nc_mod_tick()`）。CONTENT 開時 ncm 冇常駐 loop（只 API＋開機處理）；CONTENT 關保留舊 fallback。驗證：兩 config build rc=0、content-off flash 開機正常（app 59f4ec1c）。未驗：真機 .nct/.nce（需 pixel 板＋模組檔）。status §7.469 | lead（AI） |
 | 2026-11-30 | **最終身體檢查（對設計理念逐條審計）**：修 7 項——status rt affinity 映射（tskNO_AFFINITY→-1）、hw_gpio 去掉硬編 core0（CORE_ANY）、未型別 hardware 段 enable=1 加大聲 W、移除 port driver.json stale USB＋重生 project mirrors（board 0 warn、sync 0 drift、cfg.act.match=1）、build warnings 0、stale 註解、覆核前輪（nce/I80/ncm/config）。待決 8 項：pixel pipeline 默認 core 寫死、SYSTEM task 不可 config、nc_mod 無鎖、ncm 單 arena、沒模組仍宣告、dead component 編譯（不入 ELF）、status tasks block_too_big、真機 plugin 流程未驗。driver 層純淨 0、release 0 lab symbols（712,912 B）、host/board/sync/preset/build gates 全綠。status §7.470 | lead（AI） |
+| 2026-11-30 | **測試環境就緒（一線半雙工 bridge／按 ADDR OTA／3 板 FPS 長跑；未上板）**：`links[].echo` 回音抑制（opt-in；指紋＝長度＋尾 4 B CRC，parser 在轉寄／ADDR 過濾前丟棄；`status net.links.echo_drop`）；`tools/ota.py --addr`；新 lab `modules/lab/onewire_ota_lab`（IO1=TX／IO2=RX、Master 轉寄＋按 ADDR 做 Slave OTA）與 `modules/lab/fps_sync_lab`（0xF081 多板長跑、missing steps／ppm／相位）。host 30/30、兩個 image build 綠（1,224,416 B／803,600 B）。status §7.472 | lead（AI） |
 | 2026-11-30 | **pixel pipeline 核心全部交 tasks.json**：effect/paint/encode/render 四個 loop `.core` 改 `NC_TASK_CORE_ANY`（NORMAL task 由 tasks.json affinity 決定；冇 entry = (0,0) 唔跑；tm 自動補模板 `level:-1, affinity:[0,0], prio:3`）；移除已無用 `CONFIG_NETCORE_PIXEL_CORE`（Kconfig＋2 project override）。SYSTEM 輕量檢視：nc4=per-core decoder、net loops=0、ncm CONTENT 開 nloops=0、hw_gpio CORE_ANY。接受/不做：ncm 單 arena 不拆、ncm 冇模組宣告一輪保留、dead core component 不 gate。下一輪：status tasks block_too_big UX、真機 .nct/.nce 流程。意外：Control-Panel-F USJ 消失時誤燒 SuperMini（4MB）→ 已用 SuperMini build 完整 image 恢復；Control-Panel-F 今次未重新連上，最新 firmware runtime 未驗（只有 build+gates）。status §7.471 | lead（AI） |
 
 

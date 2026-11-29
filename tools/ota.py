@@ -46,6 +46,15 @@ CMD_STATE_RSP = 0x221B
 CMD_ERROR_RSP = 0x221C
 CMD_APPLY = 0x2220
 
+# 目標節點位址（--addr）。經 1-wire 橋／多節點匯流排時，master 會按 ADDR 轉寄；
+# 預設廣播＝直接對接上的那塊板（舊行為）。CLI 一次性執行，所以用模組全域。
+_ADDR = ADDR_BROADCAST
+
+
+def pkt(cmd: int, payload: bytes = b"") -> bytes:
+    """帶 --addr 的整幀；所有 OTA 指令都經這裡（唯一出口，唔會漏一兩個）。"""
+    return pack(cmd, payload, _ADDR)
+
 ERROR_NAMES = [
     "err_begin_partition_conflict", "err_begin_no_partition", "err_begin_size_too_big",
     "err_write_offset_mismatch", "err_write_flash_fail", "err_write_chunk_too_big",
@@ -96,7 +105,7 @@ def _str16(payload: bytes, off: int) -> str:
 
 def query_state(ser, rd):
     """回 {'idle','writing','verified','target'} 或 None。"""
-    ser.write(pack(CMD_STATE_QUERY))
+    ser.write(pkt(CMD_STATE_QUERY))
     f = rd.wait_for({CMD_STATE_RSP}, 3.0)
     if f is None:
         return None
@@ -111,7 +120,7 @@ def query_state(ser, rd):
 
 def abort_session(ser, rd):
     """送 OTA_ABORT；成功回 True（state 回到 idle）。"""
-    ser.write(pack(CMD_ABORT))
+    ser.write(pkt(CMD_ABORT))
     return rd.wait_for({CMD_STATE_RSP}, 3.0) is not None
 
 
@@ -125,7 +134,7 @@ def begin(ser, rd, data: bytes, digest: bytes, chunk: int, fw_ver: str):
     print(f"BEGIN : 目標分區要先抹 {len(data) / 1024:.0f} KB"
           f"（估 ≤ {timeout:.0f} s），等 ACK…")
     t0 = time.time()
-    ser.write(pack(CMD_BEGIN, payload))
+    ser.write(pkt(CMD_BEGIN, payload))
     f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=timeout)
     dt = time.time() - t0
 
@@ -155,6 +164,8 @@ def begin(ser, rd, data: bytes, digest: bytes, chunk: int, fw_ver: str):
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", required=True)
+    ap.add_argument("--addr", type=lambda v: int(v, 0), default=ADDR_BROADCAST,
+                    help="目標節點 ADDR（0x…）；經 1-wire 橋轉寄時填 slave 的 cID")
     ap.add_argument("image", nargs="?", help="要推的 app image（--abort 時可省略）")
     ap.add_argument("--chunk", type=int, default=4096)
     ap.add_argument("--window", type=int, default=1,
@@ -166,6 +177,9 @@ def main() -> int:
     ap.add_argument("--fw-ver", default=None,
                     help="覆寫 OTA 版本字串；預設讀 image 的 app descriptor（PROJECT_VER）")
     args = ap.parse_args()
+
+    global _ADDR
+    _ADDR = args.addr & 0xFFFF
 
     if not args.abort and not args.image:
         ap.error("需要 image（或者用 --abort）")
@@ -201,7 +215,7 @@ def main() -> int:
             return 1
 
         # ── 能力查詢 ──
-        ser.write(pack(0x2210))
+        ser.write(pkt(0x2210))
         f = rd.wait_for({CMD_CAPS_RSP}, timeout=2.0)
         if f:
             max_chunk, sb, fe, rb, diff = struct.unpack_from("<HBBBB", f[1])
@@ -239,7 +253,7 @@ def main() -> int:
         while pending or sent < len(data):
             while len(pending) < window and sent < len(data):
                 chunk = data[sent:sent + args.chunk]
-                ser.write(pack(CMD_WRITE, struct.pack("<I", sent) + chunk))
+                ser.write(pkt(CMD_WRITE, struct.pack("<I", sent) + chunk))
                 pending.append((sent, len(chunk)))
                 sent += len(chunk)
             off_sent, clen = pending.pop(0)
@@ -250,7 +264,7 @@ def main() -> int:
             while f is None and retries < 3:
                 retries += 1
                 print(f"\n  WRITE @ {off_sent} 冇 ACK → 重送（{retries}/3）", flush=True)
-                ser.write(pack(CMD_WRITE, struct.pack("<I", off_sent) + data[off_sent:off_sent+clen]))
+                ser.write(pkt(CMD_WRITE, struct.pack("<I", off_sent) + data[off_sent:off_sent+clen]))
                 f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
             if f is None or f[0] == CMD_ERROR_RSP:
                 print(f"\nWRITE 失敗 @ {off_sent}:", f[1].hex() if f else "no reply")
@@ -266,7 +280,7 @@ def main() -> int:
         print(f"\nWRITE ok（{dt:.1f}s，{len(data)/dt/1024:.1f} KB/s）")
 
         # ── END ──
-        ser.write(pack(CMD_END))
+        ser.write(pkt(CMD_END))
         f = rd.wait_for({CMD_STATE_RSP, CMD_ERROR_RSP}, timeout=30.0)
         if f is None or f[0] == CMD_ERROR_RSP:
             if f and f[0] == CMD_ERROR_RSP:
@@ -283,7 +297,7 @@ def main() -> int:
             return 0
 
         # ── APPLY ──
-        ser.write(pack(CMD_APPLY, struct.pack("<BI", 0, args.delay_ms)))
+        ser.write(pkt(CMD_APPLY, struct.pack("<BI", 0, args.delay_ms)))
         rd.wait_for({CMD_STATE_RSP}, timeout=3.0)
         print("APPLY 已送出，板子重啟中…")
         ser.close()

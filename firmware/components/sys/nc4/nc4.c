@@ -479,6 +479,16 @@ static void parser_forward(nc4_parser_t *parser, const uint8_t *base, size_t tot
 // 只借用呼叫端的緩衝，不複製 —— handler 回傳後 frame.data 即失效。
 static void parser_dispatch(nc4_parser_t *parser, const uint8_t *base, uint16_t dlen)
 {
+    const size_t total = (size_t)NC4_HDR_LEN + dlen + NC4_CRC_LEN;
+
+    // 半雙工回音：一線半雙工（TX／RX 接同一條線）之下，我們剛轉寄出去的幀會
+    // 原樣由自己的 RX 收回來。它既不是給我的（單播）也不是新的輸入，一定要在
+    // 轉寄與地址過濾之前丟掉，否則：broadcast 會執行兩次、主機會看到自己的請求
+    // 被 echo 回來。只對 config 開了 links[].echo 的線生效（USB／TCP 不受影響）。
+    if (nc4_link_is_echo(parser->ctx.source, base, total)) {
+        return;
+    }
+
     nc4_frame_t f = {
         .addr = (uint16_t)(base[3] | (base[4] << 8)),
         .cmd = (uint16_t)(base[5] | (base[6] << 8)),

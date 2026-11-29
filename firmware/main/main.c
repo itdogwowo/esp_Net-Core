@@ -3144,6 +3144,29 @@ static int router_defaults(nc4_route_t *out, int max)
     return n;
 }
 
+// 半雙工回音抑制：config 的 links[].echo=1 只對「真的登記了出口」的線生效。
+// 由一個地方套（開機一次性、decode 任務未起），唔會四處漏。
+// 有寫但通道冇建立 → 大聲講，唔好靜靜當無事（該線根本收不到，問題更大）。
+static void link_apply_echo(void)
+{
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    if (sys == NULL) {
+        return;
+    }
+    for (uint8_t i = 0; i < sys->n_links; i++) {
+        const nc_link_cfg_t *l = &sys->links[i];
+        if (!l->echo) {
+            continue;
+        }
+        if (!nc4_link_has(l->name)) {
+            ESP_LOGW(TAG, "link %s：config 要半雙工回音抑制，但出口未建立 → 忽略", l->name);
+            continue;
+        }
+        const esp_err_t e = nc4_link_set_echo(l->name, true);
+        ESP_LOGW(TAG, "link %s：半雙工回音抑制 %s", l->name, esp_err_to_name(e));
+    }
+}
+
 // 轉寄稽核：routes[].out 寫了 link 名，但嗰條通道今次冇建立（未啟用／硬體唔在／
 // 名字打錯）→ 這一幀會靜靜咁被丟。開機一次講清楚，唔好等到「點解轉唔到」才查。
 static void link_audit(void)
@@ -4293,6 +4316,7 @@ static esp_err_t ph_channels(void)
 #endif
         ESP_LOGI(TAG, "NC4 通道: %s", esp_err_to_name(berr));
         link_audit();     // routes[].out 的 link 名逐個對出口（未建立 → 開機就講）
+        link_apply_echo();  // 半雙工回音抑制（config links[].echo）：所有出口都登記完才套
 
         // 任務已經由各模組在 start 時登記（decode0/1、ncm、log）；
         // 這裡只負責「依 layer 啟動」，不再手動 xTaskCreate 任何 loop。

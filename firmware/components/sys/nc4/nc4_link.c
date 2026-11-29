@@ -22,6 +22,16 @@
 #define LINK_STORE(p, v) ((void)__atomic_store_n((p), (v), __ATOMIC_RELAXED))
 #endif
 
+// 半雙工回音：每條線記住最後 N 個「我自己送出去」的幀（指紋 = 長度＋CRC 欄）。
+// N=2 足夠 any stop-and-wait 與小 pipeline（本專案 OTA 是逐 chunk 等 ACK）。
+// 不用時間窗：帧本身已經係唯一身份，時間窗只會令慢速線（115200）漏掉回音。
+#define NC4_LINK_ECHO_MAX 2
+
+typedef struct {
+    uint32_t crc;      // 幀尾 CRC32 欄（原樣，不重算）
+    uint16_t len;      // 整幀長度
+} nc4_echo_t;
+
 typedef struct {
     char name[NC4_LINK_NAME_MAX];
     nc4_link_write_fn write;
@@ -30,10 +40,14 @@ typedef struct {
     uint32_t bytes;        // 成功交出的 bytes
     uint32_t drops;        // 短送／錯誤（整幀沒有交給對方）
     int32_t  last_err;     // 最後一次失敗的 esp_err_t（0 = 未失敗過）
+    bool     echo_on;      // 半雙工回音抑制（opt-in）
+    uint8_t  echo_n;       // 已記錄幾個（<= NC4_LINK_ECHO_MAX）
+    nc4_echo_t echo_q[NC4_LINK_ECHO_MAX];
 } nc4_link_t;
 
 static nc4_link_t s_links[NC4_LINK_MAX];
 static int s_count;
+static uint32_t s_echo_drops;   // 被認出是回音而丟棄的幀數（STATUS 可觀察）
 
 static bool name_ok(const char *name)
 {
@@ -55,6 +69,72 @@ static nc4_link_t *find(const char *name)
         }
     }
     return NULL;
+}
+
+// 最小幀長（9 B 表頭 + 4 B CRC32）。刻意唔 include nc4.h：這個檔的契約是
+// 「只靠 esp_err.h + libc」，host 測試才可以直接編它（見 link_test/run.sh）。
+#define NC4_LINK_MIN_FRAME (9 + 4)
+
+// 幀指紋：尾 4 B 的 CRC32 欄（同 parser 驗證的是同一個值）。唔重算，只讀。
+static uint32_t frame_tail_crc(const uint8_t *f, size_t len)
+{
+    const size_t o = len - 4;
+    return (uint32_t)f[o] | ((uint32_t)f[o + 1] << 8) |
+           ((uint32_t)f[o + 2] << 16) | ((uint32_t)f[o + 3] << 24);
+}
+
+// 記住「這一幀是我送出去的」。只記整幀成功交出的（短送／錯誤的半幀不會回音成完整幀）。
+static void echo_record(nc4_link_t *l, const uint8_t *frame, size_t len)
+{
+    if (l == NULL || !l->echo_on || len < NC4_LINK_MIN_FRAME || len > 0xFFFFu) {
+        return;
+    }
+    if (l->echo_n >= NC4_LINK_ECHO_MAX) {
+        // 滿了丟最舊的（FIFO）；寧可漏一次回音，也不可以覆蓋最近那一幀。
+        for (uint8_t i = 1; i < NC4_LINK_ECHO_MAX; i++) {
+            l->echo_q[i - 1] = l->echo_q[i];
+        }
+        l->echo_n = NC4_LINK_ECHO_MAX - 1;
+    }
+    l->echo_q[l->echo_n].crc = frame_tail_crc(frame, len);
+    l->echo_q[l->echo_n].len = (uint16_t)len;
+    l->echo_n++;
+}
+
+esp_err_t nc4_link_set_echo(const char *name, bool on)
+{
+    nc4_link_t *l = find(name);
+    if (l == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    l->echo_on = on;
+    if (!on) {
+        l->echo_n = 0;      // 關掉時清空：再開不會拿舊記錄誤殺
+    }
+    return ESP_OK;
+}
+
+bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len)
+{
+    nc4_link_t *l = find(name);
+    if (l == NULL || !l->echo_on || frame == NULL ||
+        len < NC4_LINK_MIN_FRAME || len > 0xFFFFu) {
+        return false;
+    }
+    const uint32_t crc = frame_tail_crc(frame, len);
+    for (uint8_t i = 0; i < l->echo_n; i++) {
+        if (l->echo_q[i].len != (uint16_t)len || l->echo_q[i].crc != crc) {
+            continue;
+        }
+        // 命中：消耗這一格（同一個回音只會來一次）
+        for (uint8_t k = i + 1; k < l->echo_n; k++) {
+            l->echo_q[k - 1] = l->echo_q[k];
+        }
+        l->echo_n--;
+        LINK_ADD(&s_echo_drops, 1u);
+        return true;
+    }
+    return false;
 }
 
 esp_err_t nc4_link_register(const char *name, nc4_link_write_fn write, void *arg)
@@ -81,6 +161,7 @@ void nc4_link_reset(void)
 {
     memset(s_links, 0, sizeof(s_links));
     s_count = 0;
+    LINK_STORE(&s_echo_drops, 0u);
 }
 
 bool nc4_link_has(const char *name)
@@ -119,6 +200,7 @@ esp_err_t nc4_link_send(const char *name, const uint8_t *frame, size_t len)
 
     LINK_ADD(&l->frames, 1u);
     LINK_ADD(&l->bytes, (uint32_t)len);
+    echo_record(l, frame, len);    // 半雙工線：記住它，回來時認得出是自己的
     return ESP_OK;
 }
 
@@ -172,7 +254,8 @@ size_t nc4_link_json(char *buf, size_t cap)
         return 0;
     }
     size_t len = 0;
-    len = jappend(buf, cap, len, "{\"max\":%d,\"links\":[", NC4_LINK_MAX);
+    len = jappend(buf, cap, len, "{\"max\":%d,\"echo_drop\":%u,\"links\":[",
+                  NC4_LINK_MAX, (unsigned)LINK_LOAD(&s_echo_drops));
     for (int i = 0; i < s_count; i++) {
         const nc4_link_t *l = &s_links[i];
         len = jappend(buf, cap, len,

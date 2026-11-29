@@ -1,0 +1,286 @@
+#!/usr/bin/env python3
+"""fps_sync.py — 多塊 MCU 的長時間 FPS／同步長跑（0xF081／0xF082）。
+
+量的是「render 有冇忠實執行設定的播放間隔」同「有冇丟步」：
+  · n（已記錄的幀間隔）對比「主機經過時間 / target_us」→ 丟了幾步（missing）
+  · frames（render 實際推送的幀）→ 生產／消費節奏
+  · overrun（時間緩衝都吸收唔到）、starved（環冇新格）、bad（間隔偏差 >20%）
+  · 每塊板嘅實際速率（ppm）同**板與板之間**嘅相對漂移
+
+「同步」的限制要講清楚：三塊板各自用自己嘅晶振（典型 ±10 ppm）。本工具只做
+**同一刻清零、同一個時間窗**的比較，冇共同時鐘／VSYNC，所以板間相位會隨時間漂；
+漂多少由 ppm 決定（10 ppm ≈ 36 ms/小時）。要真正鎖相，要靠一條硬同步線或由
+master 廣播 frame tick —— 呢個係另一個測試，唔在本工具假裝做到。
+
+用法：
+    # 直接 USB（每塊板一個 port）
+    fps_sync.py --dev /dev/cu.usbmodemA@0001 \\
+                --dev /dev/cu.usbmodemB@0011 --hours 8 --interval 60
+
+    # 經 1-wire 橋（一個 port、多個 ADDR；要 pixel 映像＋bridge 配置）
+    fps_sync.py --dev /dev/cu.usbmodemM@0001 \\
+                --dev /dev/cu.usbmodemM@0011 --dev /dev/cu.usbmodemM@0012
+
+    # 先快速確認有冇 tick（5 秒）
+    fps_sync.py --dev ... --seconds 5
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import statistics
+import struct
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / "tools"))
+from nc4_demux import ADDR_BROADCAST, Reader, pack  # noqa: E402
+
+CMD_FPS = 0xF081
+RSP_FPS = 0xF082
+
+
+class Dev:
+    """一塊板 = (port, addr)。同一個 port 可以有多個 addr（經橋）。"""
+
+    def __init__(self, port: str, addr: int, label: str):
+        self.port = port
+        self.addr = addr
+        self.label = label
+        self.ser = None
+        self.rd = None
+        self.t0 = 0.0
+        self.n0 = 0
+        self.frames0 = 0
+        self.last = None
+        self.fail = 0
+        self.first_phase_us = None
+
+    def open(self) -> bool:
+        if self.ser is not None:
+            return True
+        try:
+            import serial
+            self.ser = serial.Serial(self.port, 115200, timeout=0.05)
+            time.sleep(0.35)
+            self.rd = Reader(self.ser)
+            return True
+        except Exception as e:                              # noqa: BLE001
+            print(f"{self.label}: 開 port 失敗 {e}", flush=True)
+            self.ser = None
+            return False
+
+    def close(self) -> None:
+        try:
+            if self.ser is not None:
+                self.ser.close()
+        except Exception:                                   # noqa: BLE001
+            pass
+        self.ser = None
+
+    def query(self, reset: bool = False, timeout: float = 3.0):
+        if not self.open():
+            self.fail += 1
+            return None
+        try:
+            self.ser.reset_input_buffer()
+            self.ser.write(pack(CMD_FPS, b"\x01" if reset else b"", self.addr))
+            f = self.rd.wait_for({RSP_FPS}, timeout)
+        except Exception:                                   # noqa: BLE001
+            self.close()
+            self.fail += 1
+            return None
+        if f is None:
+            return None
+        p = f[1]
+        if len(p) < 2:
+            return None
+        n = struct.unpack_from("<H", p)[0]
+        try:
+            obj = json.loads(p[2:2 + n].decode("utf-8", "replace"))
+        except json.JSONDecodeError:
+            return None
+        return obj if isinstance(obj, dict) else None
+
+
+def parse_dev(spec: str, idx: int) -> Dev:
+    """`PORT[@ADDR]` → Dev。addr 省略 = 廣播。"""
+    if "@" in spec:
+        port, a = spec.rsplit("@", 1)
+        addr = int(a, 16)
+        label = f"{Path(port).name}@0x{addr:04X}"
+    else:
+        port = spec
+        addr = ADDR_BROADCAST
+        label = f"{Path(port).name}@{idx}"
+    return Dev(port, addr, label)
+
+
+def summary(rows, devs, elapsed, target_us):
+    print("\n—— 長跑摘要 ——", flush=True)
+    print(f"主機經過 {elapsed/3600:.2f} h，樣本 {len({r['t_s'] for r in rows})}，"
+          f"target {target_us} µs（{1e6/target_us:.2f} fps）")
+    rates = []
+    for d in devs:
+        rr = [r for r in rows if r["dev"] == d.label]
+        if not rr:
+            print(f"{d.label}: 冇樣本")
+            continue
+        last = rr[-1]
+        n = last["n"]
+        frames = last["frames"]
+        expected = elapsed * 1e6 / target_us if target_us else 0
+        missing = expected - n
+        rate_ppm = (n * target_us - elapsed * 1e6) / (elapsed * 1e6) * 1e6 if elapsed else 0
+        phase_ms = n * target_us / 1000.0
+        rates.append((d.label, rate_ppm, phase_ms))
+        print(f"\n{d.label}")
+        print(f"  intervals n={n}  frames={frames}  expected={expected:.0f}  "
+              f"missing={missing:+.0f} 步")
+        print(f"  avg={last['avg_us']} µs  sd={last['sd_us']}  "
+              f"min={last['min_us']}  max={last['max_us']}")
+        print(f"  overrun={last['overrun']}  catchup={last['catchup']}  "
+              f"starved={last['starved']}  late={last['late']}  bad={last['bad']}")
+        print(f"  速率 {rate_ppm:+.1f} ppm（對主機時鐘）；相位 {phase_ms/1000:.3f} s")
+        if d.fail:
+            print(f"  ⚠ 查詢失敗 {d.fail} 次（重連／掉線）")
+
+    if len(rates) >= 2:
+        print("\n板間相對速率（ppm，正 = 這塊比對方快）:")
+        for i in range(len(rates)):
+            for j in range(i + 1, len(rates)):
+                li, ri, _ = rates[i]
+                lj, rj, _ = rates[j]
+                print(f"  {li} − {lj} = {ri - rj:+.1f} ppm")
+        phases = [p for _, _, p in rates]
+        print(f"相位差（同一刻清零起計）最大 {max(phases) - min(phases):.1f} ms；"
+              f"10 ppm ≈ 36 ms/小時 → 超過容差就要 resync。")
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description="多板 FPS／同步長跑（0xF081）")
+    ap.add_argument("--dev", action="append", default=[], metavar="PORT[@ADDR]",
+                    help="可重複；省略 @ADDR = 廣播（直接 USB）")
+    ap.add_argument("--hours", type=float, default=0.0)
+    ap.add_argument("--seconds", type=float, default=0.0, help="短測（覆寫 --hours）")
+    ap.add_argument("--interval", type=float, default=60.0, help="取樣秒數")
+    ap.add_argument("--csv", default="/tmp/fps_sync.csv")
+    ap.add_argument("--no-reset", action="store_true", help="唔先清零 0xF081")
+    ap.add_argument("--check", action="store_true", help="只確認有冇 tick（5 秒）")
+    args = ap.parse_args()
+
+    if not args.dev:
+        ap.error("至少要一個 --dev")
+
+    devs = [parse_dev(s, i + 1) for i, s in enumerate(args.dev)]
+    duration = args.seconds if args.seconds > 0 else args.hours * 3600
+    if args.check:
+        duration = 5.0
+    if duration <= 0:
+        ap.error("需要 --hours 或 --seconds（--check 固定 5 s）")
+
+    print("清／讀 0xF081：", flush=True)
+    target_us = 0
+    for d in devs:
+        st = d.query(reset=not args.no_reset)
+        if st is None:
+            print(f"  {d.label}: **沒有回覆**（pixel 任務未開？0xF081 只在 CONFIG_NETCORE_PIXEL）")
+        else:
+            target_us = target_us or int(st.get("target_us", 0))
+            print(f"  {d.label}: target_us={st.get('target_us')} n={st.get('n')} "
+                  f"frames={st.get('frames')} overrun={st.get('overrun')} "
+                  f"starved={st.get('starved')}")
+            d.last = st
+    alive = [d for d in devs if d.last is not None]
+    if not alive:
+        return 1
+    if args.check:
+        time.sleep(duration)
+        for d in alive:
+            st = d.query()
+            if st is None:
+                print(f"  {d.label}: 5 秒後沒有回覆")
+                continue
+            dn = int(st.get("n", 0)) - int(d.last.get("n", 0))
+            print(f"  {d.label}: +{dn} 個間隔 / {duration:.0f} s "
+                  f"（{dn / duration:.1f} fps；avg {st.get('avg_us')} µs）")
+        # check 模式照樣寫 CSV，方便對照
+    if not target_us:
+        print("target_us=0：render 未跑（節拍未起）→ 唔做長跑")
+        return 1
+
+    t0 = time.time()
+    for d in alive:
+        d.t0 = t0
+        d.n0 = int(d.last.get("n", 0))
+        d.frames0 = int(d.last.get("frames", 0))
+    t_end = t0 + duration
+
+    rows = []
+    next_sample = t0
+    print(f"\n開始 {duration/3600:.2f} h 長跑（每 {args.interval:g} s 取樣，"
+          f"CSV {args.csv}）", flush=True)
+    with open(args.csv, "w", newline="") as fh:
+        w = csv.writer(fh)
+        w.writerow(["t_s", "dev", "addr", "n", "frames", "avg_us", "sd_us", "min_us",
+                    "max_us", "bad", "overrun", "catchup", "starved", "late",
+                    "phase_ms", "missing_steps"])
+        while True:
+            now = time.time()
+            if now >= t_end:
+                break
+            if now < next_sample:
+                time.sleep(min(1.0, next_sample - now))
+                continue
+            next_sample += args.interval
+            t_rel = now - t0
+            for d in alive:
+                st = d.query()
+                if st is None:
+                    d.fail += 1
+                    continue
+                n = int(st.get("n", 0)) - d.n0
+                frames = int(st.get("frames", 0)) - d.frames0
+                expected = t_rel * 1e6 / target_us
+                phase_ms = n * target_us / 1000.0
+                row = {
+                    "t_s": round(t_rel, 1),
+                    "dev": d.label,
+                    "addr": f"0x{d.addr:04X}",
+                    "n": n,
+                    "frames": frames,
+                    "avg_us": st.get("avg_us"),
+                    "sd_us": st.get("sd_us"),
+                    "min_us": st.get("min_us"),
+                    "max_us": st.get("max_us"),
+                    "bad": st.get("bad"),
+                    "overrun": st.get("overrun"),
+                    "catchup": st.get("catchup"),
+                    "starved": st.get("starved"),
+                    "late": st.get("late"),
+                    "phase_ms": round(phase_ms, 2),
+                    "missing_steps": round(expected - n, 1),
+                }
+                w.writerow([row[k] for k in ("t_s", "dev", "addr", "n", "frames",
+                                             "avg_us", "sd_us", "min_us", "max_us",
+                                             "bad", "overrun", "catchup", "starved",
+                                             "late", "phase_ms", "missing_steps")])
+                rows.append(row)
+            if rows:
+                tail = "  ".join(f"{r['dev']}: n={r['n']} miss={r['missing_steps']:+.0f}"
+                                 for r in rows[-len(alive):])
+                print(f"[{t_rel/60:7.1f} min] {tail}", flush=True)
+
+    elapsed = time.time() - t0
+    if rows:
+        summary(rows, alive, elapsed, target_us)
+    for d in alive:
+        d.close()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

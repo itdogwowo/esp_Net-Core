@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "_comment": [
+    "1-wire 半雙工匯流排的 hardware 段（lab，唔係板子事實）。",
+    "",
+    "上傳到裝置 /data/config/hardware.json 之後 reboot 生效（runtime 最高權威）。",
+    "缺席的段 = 用 build 時的板級預設；這裡只覆寫 UART。",
+    "",
+    "IO1 = TX、IO2 = RX（用家的接線）；兩支腳接同一條線（半雙工），",
+    "所以 link 要開 echo:1（見 master.json／slave-*.json 的 uart0）。",
+    "若有 RS485 收發器（DE/RE）就把 en 改成方向腳，driver 會自動拉高／放低。",
+    "",
+    "baudrate 921600：一幀 OTA WRITE = 4,113 B ≈ 45 ms；115200 會慢 8 倍。",
+    "rxbuf/txbuf 16 KB：要接得住一整幀 4 KB 轉寄（暫存到 ring，唔使等排空）。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 921600,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 2,
+          "en": -1
+        },
+        "en_settle_ms": 1
+      }
+    ]
+  }
+}

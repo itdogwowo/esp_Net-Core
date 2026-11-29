@@ -61,7 +61,26 @@ esp_err_t nc4_link_send(const char *name, const uint8_t *frame, size_t len);
 void nc4_link_stats(const char *name, uint32_t *frames, uint32_t *bytes, uint32_t *drops);
 void nc4_link_stats_reset(void);
 
-// {"max":6,"links":[{"name":"CDC","frames":1,"bytes":100,"drops":0},…]}
+// ── 半雙工回音抑制（opt-in，逐條 link）────────────────────────────
+//
+// 一線半雙工（例如 IO1=TX／IO2=RX 接同一條線）之下，我們送出去的幀會**原樣**
+// 由自己的 RX 收回來。那條線如果再接到 decode，就會出現：
+//   · 自己解自己剛剛轉寄的指令（broadcast 會執行兩次；單播到本機的會做兩次）
+//   · 把回音當成新幀再轉寄出去（主機看到自己的請求被 echo 一次）
+//
+// 這裡用「剛送出過的整幀指紋」認回音，不靠時間窗：ID = (len, CRC32 欄位)。
+// 只記錄**經 nc4_link_send 成功交出**的幀（轉寄），不會記錄 handler 的回覆
+// （回覆走 bus 的 send，不經這張表），所以正常回覆永遠不會被誤殺。
+//
+// 預設關閉：USB／TCP 沒有回音；UART 迴路測試（TX 接 RX）反而要靠回音，
+// 所以由 config 的 links[].echo 明確打開（見 system.json）。
+esp_err_t nc4_link_set_echo(const char *name, bool on);
+
+// 這個幀是不是自己剛由這條線送出去的回音？命中會消耗一格記錄並計數。
+// 呼叫端：parser_dispatch() 在任何轉寄／地址過濾之前問，命中即整幀丟棄。
+bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len);
+
+// {"max":6,"echo_drop":0,"links":[{"name":"CDC","frames":1,"bytes":100,"drops":0},…]}
 size_t nc4_link_json(char *buf, size_t cap);
 
 #ifdef __cplusplus

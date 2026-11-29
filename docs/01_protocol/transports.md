@@ -78,12 +78,34 @@ I2C/SPI slave 沒有「等一下再回」這種事 —— master 的時鐘已經
 
 ---
 
+### 3.1 一線半雙工：回音與 `links[].echo`
+
+TX／RX 接同一條線（半雙工）時，我們送出去的幀會**原樣**由自己的 RX 收回來。
+如果那條線有接 decode，會出三種錯：
+
+1. 自己解自己剛剛轉寄的指令（單播到本機 → 做兩次）；
+2. 廣播幀 → 執行兩次（第一次是送出的那一幀，第二次是回音）；
+3. 主機看到自己的請求被 echo 回來（多餘流量，工具容易誤判）。
+
+解法是 **link 層的回音表**（`nc4_link_set_echo()`，由 `system.json` 的
+`links[].echo: 1` 開）：
+
+- 只記住**經 `nc4_link_send()` 成功交出**的幀（轉寄用），指紋 = `(長度, 尾 4 B CRC)`；
+- `parser_dispatch()` 在**轉寄與 ADDR 過濾之前**查，命中就整幀丟棄；
+- handler 的回覆不經這張表，所以正常回覆永遠不會被誤殺；
+- 預設關（USB／TCP 冇回音；UART TX↔RX 迴路測試反而要靠回音）。
+
+觀察：`status net` → `links.echo_drop`（丟了幾幀）。實作與理由見
+`firmware/components/sys/nc4/nc4_link.c` 的註解。
+
+---
+
 ## 4. 目前的狀態
 
 | 通道 | 收 | 發（`send`） | 轉寄出口 |
 |---|---|---|---|
 | USB CDC | ✅ PUSH | ✅ TinyUSB FIFO（上限 100 ms） | ✅ `nc4_link` 的 `CDC` |
-| UART（測試迴路） | ✅ PUSH | ✅ `uart_write_bytes`（1 KB ring，阻塞到排空） | ✅ `UART` |
+| UART（`hardware.json` 的 UART 段；PUSH＋producer） | ✅ PUSH | ✅ `uart_write_bytes`（16 KB ring） | ✅ link 名（`uart0`） |
 | TCP（P4） | ✅ PULL／frame-aligned | ✅ `send()` 迴圈 | ✅ `TCP` |
 | WS（P4） | ✅ 訊息導向 | ✅ httpd async | ✅ `WS` |
 | UDP（P4） | ✅ datagram | ✅ `sendto` | ✅ `UDP` |

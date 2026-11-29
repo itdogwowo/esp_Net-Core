@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "_comment": [
+    "1-wire 匯流排上的 Slave A（cID = 0x0011）。",
+    "",
+    "Slave 只需要收：uart0 → decode0。回覆由 handler 經「收到幀的那條 bus 的 send」",
+    "出去（＝ uart0 的 TX），唔需要 route；所以 uart0 的 out 只寫 decode0。",
+    "usb0 保留 decode0：本機 USB 插住 PC 時仍然可以直接落指令／OTA（debug 用）。",
+    "",
+    "echo：slave 唔轉寄任何東西（回覆唔經 nc4_link_send，唔會被記入回音表），",
+    "所以 echo=0。物理上同一條線會 echo，但呢邊冇嘢要抑制。",
+    "",
+    "rx.region 4224：要收得落 master 轉寄的 4 KB OTA WRITE（4,113 B）。"
+  ],
+  "cID": "0011",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "log_debug_mode": 0,
+  "usb": {
+    "cdc_log": 1
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0",
+        "kind": "usb",
+        "index": 0
+      },
+      {
+        "name": "uart0",
+        "kind": "uart",
+        "index": 0,
+        "echo": 0,
+        "rx": {
+          "region": 4224,
+          "chunk": 256,
+          "budget": 8,
+          "slots": 4,
+          "slot_size": 256
+        }
+      }
+    ],
+    "routes": [
+      {
+        "in": "usb0",
+        "out": ["decode0"]
+      },
+      {
+        "in": "uart0",
+        "out": ["decode0"]
+      }
+    ]
+  }
+}

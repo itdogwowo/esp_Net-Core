@@ -14119,3 +14119,66 @@ preset／build warnings）。
 - **Control-Panel-F 今次冇重新連上**，所以最新 firmware（pixel core CORE_ANY 等）嘅
   runtime 驗證未做，只有 build＋gates 證據；下次要用 16 MB flash／8 MB PSRAM 嗰塊板確認
   （可用 esptool chip_id＋flash size 分辨）。
+
+---
+
+### 7.472 2026-11-30（測試任務環境就緒：一線半雙工 bridge／按 ADDR 轉寄＋OTA／3 板 FPS 長跑；未上板）
+
+**背景（用家原話歸納）**：SuperMini 三塊板，一塊 Master。測試 (a) IO1=TX／IO2=RX
+一線半雙工：Master 由 USB 收幀、按 ADDR 轉寄去 UART 並自己解碼，令 PC 可以控制
+Slave 的 OTA；(b) 三塊 MCU 超長時間同步跑，看 render 有冇忠實執行設定的播放間隔、
+丟幾多步。第一步只要「可以 OTA 的測試環境」，硬件之後才接。
+
+**A. 環境（macOS）**
+
+- `bash tools/hosttest/run_all.sh` **30/30**（含新 `link_test` 回音 9 個 case）。
+- IDF **v6.1.1**（`~/esp/esp-idf`）；兩個 image build rc=0：
+  - `ESP32-S3-SuperMini` **1,224,416 B**（0x12aee0；+816 B＝回音表＋config）
+  - `ESP32-S3-SuperMini-16lane` **803,600 B**（0xc4310；pixel 映像，FPS 測試用）
+- `tools/ota.py` 新增 `--addr`（預設 0xFFFF，舊行為完全不變）；經橋 OTA 用
+  `--addr 0x0011`。
+
+**B. 半雙工回音抑制（production，opt-in）**
+
+- **問題**：一線半雙工 TX／RX 接同一條線，Master 會由自己的 RX 收回剛轉寄出去的幀。
+  若那條線有接 decode：單播到本機會執行兩次、廣播會執行兩次、主機看到自己的請求
+  被 echo 一次（工具容易誤判、多一倍 USB 流量）。
+- **做法**：`nc4_link_set_echo()`／`nc4_link_is_echo()`（`nc4_link.c`）：
+  - 只記**經 `nc4_link_send()` 成功交出**的整幀（轉寄）；指紋 = `(長度, 尾 4 B CRC)`；
+  - `parser_dispatch()` 在**轉寄與 ADDR 過濾之前**查，命中即整幀丟棄；
+  - handler 回覆不經這張表 → 正常回覆永遠唔會被誤殺；
+  - 每線 2 格 FIFO、無時間窗（慢速線 115200 都唔會漏）；預設**關**，由
+    `system.json` 的 `links[].echo: 1` 明確開（UART TX↔RX 迴路測試反而要靠回音）。
+- **可觀察**：`status net` → `links.echo_drop`；開機 log 會印哪條線開了。
+- 驗證：`link_test` 加 9 個 case（預設關、命中一次、重複、CRC／長度不同、未登記、
+  NULL、`stats reset` 唔清 pending 回音）；host 全綠。
+
+**C. 測試台（lab；唔污染主體）**
+
+- `modules/lab/onewire_ota_lab/`
+  - `config/hardware-uart.json`：UART0 TX=IO1／RX=IO2、921600、16 KB ring、`en=-1`。
+  - `master.json`（cID 0001；`usb0→[decode0,uart0]`、`uart0→[decode0,usb0]`；`echo:1`）；
+    `slave-a.json`（0011）／`slave-b.json`（0012）只收（`usb0`／`uart0`→`decode0`）。
+  - **`rx.region = 4224`**：收得落一整幀 OTA WRITE（4,113 B）；預設 1,024 會永遠
+    重同步失敗 —— 呢個係 bridge OTA 第一個坑。
+  - `owlab.py`：`role`（上傳配置＋reboot＋驗證）、`scan`（按 ADDR 掃）、
+    `echo`（讀 `echo_drop` 前後差分判斷硬件有冇回音）、`show`（sys／net）。
+  - README：接線假設、位址表、步驟、驗收、已知限制（半雙工冇仲裁、回覆 ADDR =
+    `master_cid`）。
+- `modules/lab/fps_sync_lab/`
+  - `fps_sync.py`：多裝置 `PORT@ADDR`（可同一 port 多 addr＝經橋）；同一刻清零
+    0xF081、定時取樣、CSV；算 `missing steps = 主機時間/target − n`、`overrun`／
+    `starved`／`bad`、速率 ppm、板間相對 ppm 同相位差。
+  - `fpslab_assets.py`：用 NC4 FILE 上傳 project 的 `data/pixel`＋`0xF06F` reload。
+  - README：判讀表、晶振漂移的物理限制（10 ppm ≈ 36 ms/小時；要鎖相只有硬 sync
+    線／master 廣播 tick／週期 resync 三條路）、驗收與記錄欄位。
+
+**D. 未做（等硬件；接上就跑）**
+
+- `role` 上三塊板 → `scan` 3/3 → `echo` 的 `echo_drop`；
+- 經橋 OTA 實測吞吐／SHA（921600 理論上限 92 KB/s；實測未量）＋Master 自己
+  `status sys` 只回一次；
+- 三塊板 16lane 映像上資產 → `fps_sync.py --check` → 小時級長跑；
+- baud 115200／460800／921600 對比；兩塊 Slave 同時回覆碰撞率；
+- 本機有 4 MB SuperMini 在 `/dev/cu.usbmodem1401`（上輪留下），但被兩個 python
+  程式佔住、且 sandbox 唔准開 tty → 未驗；要用時先關掉佔 port 的程式。

@@ -225,6 +225,52 @@ int main(void)
         CHECK(nc4_link_json(buf, 0) == 0, "cap=0 → 0");
     }
 
+    // ── 9. 半雙工回音抑制 ──
+    case_begin("echo：預設關、開了之後認回自己的幀、不誤殺別人");
+    {
+        sink_reset();
+        nc4_link_reset();
+        nc4_link_register("UART", sink_write, NULL);
+        // 一個 >= 13 B 的「幀」：尾 4 B 當 CRC 欄（這裡不驗 CRC，只當指紋）。
+        uint8_t f[16] = {'N', 'C', 4, 0x11, 0x00, 0x01, 0x22, 4, 0};
+        f[12] = 0xAA; f[13] = 0xBB; f[14] = 0xCC; f[15] = 0xDD;
+
+        CHECK(!nc4_link_is_echo("UART", f, sizeof(f)), "未開 echo → 唔認");
+        CHECK(nc4_link_set_echo("UART", true) == ESP_OK, "開 echo");
+        CHECK(nc4_link_set_echo("NOPE", true) == ESP_ERR_NOT_FOUND, "未登記 → NOT_FOUND");
+        CHECK(nc4_link_send("UART", f, sizeof(f)) == ESP_OK, "送出");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)) == true, "回音認得（第一次）");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)) == false, "同一個回音只算一次");
+        CHECK(nc4_link_send("UART", f, sizeof(f)) == ESP_OK, "再送同一個");
+        CHECK(nc4_link_send("UART", f, sizeof(f)) == ESP_OK, "連送兩個");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)) == true, "第 1 個回音");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)) == true, "第 2 個回音");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)) == false, "冇第三個");
+
+        uint8_t g[16];
+        memcpy(g, f, sizeof(g));
+        g[15] ^= 0xFF;                       // 同長度、CRC 不同 = 另一幀
+        CHECK(nc4_link_send("UART", f, sizeof(f)) == ESP_OK, "送 f");
+        CHECK(!nc4_link_is_echo("UART", g, sizeof(g)), "CRC 不同 → 唔係回音");
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)), "原本那幀仍然認得");
+        CHECK(!nc4_link_is_echo("UART", f, sizeof(f) - 1), "長度不同 → 唔認");
+        CHECK(!nc4_link_is_echo("NOPE", f, sizeof(f)), "未登記線 → false");
+        CHECK(!nc4_link_is_echo("UART", NULL, sizeof(f)), "NULL → false");
+
+        char buf[256];
+        nc4_link_json(buf, sizeof(buf));
+        CHECK(strstr(buf, "\"echo_drop\":4") != NULL, "JSON 有 echo_drop=4");
+
+        CHECK(nc4_link_set_echo("UART", false) == ESP_OK, "關 echo");
+        CHECK(!nc4_link_is_echo("UART", f, sizeof(f)), "關了之後唔認");
+        nc4_link_stats_reset();
+        CHECK(nc4_link_set_echo("UART", true) == ESP_OK, "再開");
+        nc4_link_send("UART", f, sizeof(f));
+        nc4_link_stats_reset();              // 統計 reset 唔應該清掉 pending 回音
+        CHECK(nc4_link_is_echo("UART", f, sizeof(f)), "stats reset 之後仍然認得");
+        nc4_link_reset();
+    }
+
     printf("\n%s：%d 個 case，%d 個失敗\n", s_fail ? "FAIL" : "ALL PASS", s_case, s_fail);
     return s_fail ? 1 : 0;
 }

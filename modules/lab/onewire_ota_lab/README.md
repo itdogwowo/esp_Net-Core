@@ -1,0 +1,225 @@
+# onewire_ota_lab — 一線半雙工匯流排：Master 橋接 ＋ 按 ADDR 做 Slave OTA
+
+> **狀態**：環境／配置／工具已就緒（2026-11-30），**未上板**。硬件一到就照 §5 跑。
+> **範圍**：這一包只做「測試台」——配置、角色切換、掃位址、回音量測。
+> OTA 本身用 production 工具 `tools/ota.py --addr`（本 lab 只加了 `--addr` 這一格）。
+
+---
+
+## 1. 目的
+
+用家三塊 SuperMini，其中一塊做 Master：
+
+```
+        PC（tools/nc4.py／ota.py）
+         │ USB（USB-Serial-JTAG，NC4）
+         ▼
+   ┌──────────┐   IO1 TX ─┐
+   │  Master  │   IO2 RX ─┴── 一條線（半雙工）──┬──────────┬──────────┐
+   │ cID 0001 │                                │          │          │
+   └──────────┘                          ┌─────────┐ ┌─────────┐ ┌─────────┐
+                                        │ Slave A │ │ Slave B │ │  預留   │
+                                        │  0011   │ │  0012   │ │         │
+                                        └─────────┘ └─────────┘ └─────────┘
+```
+
+Master 做兩件事（同一條 route，兩件事互不影響）：
+
+1. **轉寄**：`usb0 → [decode0, uart0]` —— 所有由 USB 入的幀原樣送去 UART。
+   轉寄發生在 **ADDR 過濾之前**（`nc4.c` 的 `parser_dispatch`），所以 PC 送
+   `ADDR=0x0011` 的幀，Master 會照樣轉出去。
+2. **自己解碼**：同一條 route 的第一格 `decode0` —— ADDR 係自己（0x0001）或
+   廣播的幀，Master 本地執行。
+
+回程：Slave 的 handler 回覆經「收到幀的那條 bus 的 send」＝ UART TX 出去；
+Master 由 `uart0` 收到，route `uart0 → [decode0, usb0]` 把它轉去 USB，PC 就見到。
+
+> 重點：**ADDR 決定邊塊板執行**，不是靠邊條線。同一條匯流排可以掛很多塊。
+
+---
+
+## 2. 為什麼用 runtime 配置（唔另外 build 一個 project）
+
+三塊板跑**同一個 image**（`ESP32-S3-SuperMini.bin`），角色只用 `/data/config/` 分：
+
+| 檔 | 內容 | 什麼時候生效 |
+|---|---|---|
+| `hardware.json` | UART0：TX=IO1、RX=IO2、921600、16 KB ring | reboot |
+| `system.json` | `cID`、`links[]`、`routes[]` | reboot |
+
+- 配置層規矩：`ports/project/.../data/config/*.json` 只是出廠預置；`/data` 上的
+  live 檔永遠最高優先（只建立、不覆蓋）。本 lab 用 `nc4_file.py put` 直接寫 live 檔。
+- 好處：同一支 firmware 可以互換角色；改 baud／位址不用重 build，也不會污染
+  `ports/`（`board.py check`／`sync_* --check` 的閘門不用動）。
+- 代價：換板／`fs_format` 之後要重新上傳角色配置（見 §5.1）。
+
+---
+
+## 3. 位址與配置
+
+| 角色 | cID | usb0 route | uart0 route | echo | 檔案 |
+|---|---|---|---|---|---|
+| Master | `0x0001` | `[decode0, uart0]` | `[decode0, usb0]` | **1** | `config/master.json` |
+| Slave A | `0x0011` | `[decode0]` | `[decode0]` | 0 | `config/slave-a.json` |
+| Slave B | `0x0012` | `[decode0]` | `[decode0]` | 0 | `config/slave-b.json` |
+
+`hardware-uart.json`（三塊一樣）：
+
+```json
+"UART": {"enable": 1, "list": [{
+  "id": 0, "baudrate": 921600, "rxbuf": 16384, "txbuf": 16384,
+  "GPIO": {"tx": 1, "rx": 2, "en": -1}}]}
+```
+
+- **`rx.region = 4224`**：要收得落一整幀 OTA WRITE（`9 + 4 + 4096 + 4 = 4113` B）。
+  用預設 1,024 會令 4 KB 幀永遠重同步失敗 —— 第一個要記住的坑。
+- **`echo: 1`**：一線半雙工，Master 會由自己的 RX 聽到自己剛送出的幀。開了之後
+  `nc4_link` 會認出（指紋 = 長度＋CRC 欄）並整幀丟棄：唔會重複執行、唔會把
+  請求 echo 返主機。`status net` 的 `links.echo_drop` 就是丟了幾幀。
+- **`en: -1`**：如果之後換 RS485 收發器（MAX485 等），把 `en` 改成 DE 腳；
+  driver 會拉高 DE → 送 → 等 TX 排空 → 放低（`nc_uart_drv.c`）。
+
+### 3.1 硬件假設（上板前先確認）
+
+| 假設 | 如果唔係 |
+|---|---|
+| 兩塊板的 TX／RX 都接同一條線，任一時間只有一個講 | 要加 direction control（`en`）或改成兩線全雙工 |
+| Master 的 RX 聽得到自己的 TX（半雙工天線） | 冇回音 → `echo:1` 無害（只是不會有 `echo_drop`） |
+| 3.3 V TTL 電平、共地 | 電平唔對會亂碼；長線要加收發器／終端 |
+| Slave 由 3V3 供電（USB 只作燒錄） | 用 USB 供電亦可，但不要同時插兩台電腦 |
+
+**未確認的一點**：如果硬件是「TX 直drive 同一條線」而 RX 又永遠接著，
+TX 空閒時會把線拉高（UART idle high），Slave 一樣拉高 → 不會撞，但 Master
+講話時 Slave 的 TX 必須放開（高阻抗）。如果用的是單線半雙工模組／二極管＋上拉，
+就冇問題。這點在第一次接線時用 `owlab.py echo` 驗（見 §5.3）。
+
+---
+
+## 4. 檔案
+
+| 檔案 | 作用 |
+|---|---|
+| `config/hardware-uart.json` | UART0 腳位／baud／ring |
+| `config/master.json`、`slave-a.json`、`slave-b.json` | system 層（cID／links／routes） |
+| `owlab.py` | `role`（上傳角色配置）、`scan`（按 ADDR 掃）、`echo`（回音量測）、`show`（讀 net/sys） |
+
+---
+
+## 5. 步驟
+
+### 5.1 燒 image（第一次；之後用 OTA）
+
+```bash
+# 環境（macOS）
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-SuperMini
+# → artifacts/ESP32-S3-SuperMini.bin
+
+# 三塊板都推同一個 image（直接插 USB）
+python3 tools/ota.py --port /dev/cu.usbmodemXXXX artifacts/ESP32-S3-SuperMini.bin
+```
+
+第一次可以由空白板／Arduino 板轉過來就要 download mode（BOOT＋插電），
+見 `AGENTS.md` §8.2；之後一律 OTA，唔使按 BOOT。
+
+### 5.2 上角色配置
+
+> port 名用 `python3 make.py ports` 查（每次插拔可能改號）；下面的 `usbmodemM` 等
+> 只是佔位。
+
+```bash
+# Master
+python3 modules/lab/onewire_ota_lab/owlab.py role \
+    --port /dev/cu.usbmodemM --role master
+
+# Slave A / B（各自插 USB）
+python3 modules/lab/onewire_ota_lab/owlab.py role \
+    --port /dev/cu.usbmodemA --role slave-a
+python3 modules/lab/onewire_ota_lab/owlab.py role \
+    --port /dev/cu.usbmodemB --role slave-b
+```
+
+`role` 會：上傳 `hardware.json` → 上傳 `system.json` → reboot → 用新 cID 等 20 s
+確認起身（印 `cid/fw/app/rst`）。**次序是有意的**：hardware 先、system 後；
+UART 起唔到都仲有 USB 可以救。
+
+> ⚠ 改完 `system.json` 之後 USB 一定仲要有一條 `usb0` route，否則 reboot 後
+> 冇 USB 通道，只可以入 download mode。三份 config 都已經有。
+
+### 5.3 驗匯流排
+
+把 Slave 的 USB 拔掉（只用 3V3 供電），只留 Master USB：
+
+```bash
+# 1) 掃位址（Master 自己 + 兩塊 Slave）
+python3 modules/lab/onewire_ota_lab/owlab.py scan --port /dev/cu.usbmodemM
+#   0x0001  … cid=0x0001 fw=… app=… rst=… up=…s
+#   0x0011  … cid=0x0011 …
+#   0x0012  … cid=0x0012 …
+
+# 2) 回音（Master 聽唔聽到自己）
+python3 modules/lab/onewire_ota_lab/owlab.py echo --port /dev/cu.usbmodemM
+#   echo_drop 之前 = 0 → 之後 = 1 → 結論：這條線會 echo（已抑制）
+
+# 3) 出口統計（frames／drops／echo_drop）
+python3 modules/lab/onewire_ota_lab/owlab.py show --port /dev/cu.usbmodemM
+```
+
+如果 scan 冇回覆：
+
+| 現象 | 先查 |
+|---|---|
+| 連 0x0001 都冇 | Master 自己 USB／cID；`status sys` 直插 Master |
+| 0x0001 有、slave 冇 | Slave 有冇電？IO1/IO2 有冇對調？baud 一樣？`hardware.json` 上到未？ |
+| 時得時唔得 | 線太長／冇共地／TX 搶線；降到 115200 再試（`role --baud 115200`） |
+
+### 5.4 經 Master 做 Slave OTA
+
+```bash
+# 推去 Slave A（cID 0x0011）；Master 只做轉寄
+python3 tools/ota.py --port /dev/cu.usbmodemM --addr 0x0011 \
+    artifacts/ESP32-S3-SuperMini.bin
+```
+
+預期：`caps` 回 `max_chunk=4096` → `BEGIN` 抹分區（幾秒）→ `WRITE` →
+`END` 驗 SHA → `APPLY` → Slave 重啟。
+
+> **吞吐未量**（冇板）。理論上限＝baud/10：921600 → **92 KB/s**；停等（window=1）
+> 加每 chunk 一來一回，實測應該低一些。1.2 MB image 粗算 15–20 s，第一次跑要記
+> 實際 KB/s（`WRITE ok（… s，… KB/s）`）。
+
+驗證：
+
+```bash
+python3 modules/lab/onewire_ota_lab/owlab.py scan --port /dev/cu.usbmodemM
+#  0x0011 的 app hash 要變、up_s 重新計
+```
+
+---
+
+## 6. 驗收標準（第一次跑要逐項填）
+
+- [ ] 三塊板都上到角色配置，`role` 印得出 `cid`／`fw`／`app`。
+- [ ] `scan` 3/3 有回覆，cid 與配置一致。
+- [ ] `echo` 顯示 `echo_drop +1`（或明確證明硬件有方向控制、冇回音）。
+- [ ] `ota.py --addr 0x0011` 完成，Slave A 的 `app` hash 變、`fw` 與 image 一致。
+- [ ] 同一支 image 再推一次（idempotent）仍然 OK。
+- [ ] Master 自己 `status sys` 只回一次（唔會被 echo 觸發第二次）。
+- [ ] 記錄：image sha256、`idf=`、三塊板 MAC、baud、實際 KB/s、`echo_drop`。
+
+量測記錄貼在 `docs/00_pm/status.md`（新 §7.x），唔好只留在對話。
+
+---
+
+## 7. 已知限制／下一步
+
+- **半雙工沒有仲裁**：兩個 Slave 同時回覆會撞。目前測試一次只問一塊板。
+- **回覆 ADDR = `master_cid`**（NVS，預設 `0xFFFF` 廣播）。所以多塊 Slave 同時
+  回覆時，PC 只能靠內容（`status sys` 的 `cid`）分辨。要嚴格分源，先對每塊
+  Slave 送 `0x1016 SET_MASTER` 設成 Master 的 cid，或等協議加 source 欄位。
+- **OTA 期間別斷電**：rollback 未開（`CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` 冇開），
+  推壞 image 要 BOOT 重燒。
+- **`echo` 只抑制「經 nc4_link_send 送出的幀」**：handler 的回覆不經這張表。
+  如果將來 Slave 也要 route `uart0 → usb0`，它的回覆回音會再進來一次（廣播 addr
+  → 冇 handler，無害，但會多一次 parse）。
+- 下一步（有硬件之後）：量 921600／460800／115200 的實際 OTA 吞吐；
+  量兩塊 Slave 的同時回覆碰撞率；加 `SET_MASTER` 讓回覆帶 Master cid。
