@@ -279,6 +279,11 @@ bool nc_pipe_effect_copy(nc_pipe_effect_frame_t *out)
     return ok;
 }
 
+uint32_t nc_px_effect_frames(void)
+{
+    return s_seq;      // 單調遞增：effect 發佈咗幾多幀
+}
+
 void nc_pipe_effect_ack(uint32_t seq)
 {
     if (seq > s_ack) {

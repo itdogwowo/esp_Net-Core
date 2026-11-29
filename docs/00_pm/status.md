@@ -12870,3 +12870,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `render_frames` 一齊）。
 - **待用家**：肉眼驗動畫（逐格後速度／流暢度會變）。
 - A3（v1 wire 退役日期）仍待用家拍板。
+
+---
+
+### 7.425 2026-11-29（A2 修正：`eff_frames` 改接 effect task 的發佈序號；真機 1920 vs 478）
+
+- 上一輪接錯來源（引擎統計 = 0，因為呢個 project 的效果層係 `pixel_effect_task`，唔係
+  sw/pixel 引擎）。
+- 修正：`nc_pipeline.h` 加 `uint32_t nc_px_effect_frames(void)`（effect task 的 `s_seq`）；
+  paint task 的 `0xF071` 改用它；移除引擎 include／統計。
+- 真機（OTA 141.5 s 後）：
+  ```
+  eff_frames   : 1920
+  render_frames: 478
+  ```
+  兩個計數器都正常遞增；效果層產出速度高於 render 消耗（double-buffer 設計）。
+- host：`run_all` **31 支全綠**。
+- 仍待：A3（v1 wire 退役日期，等用家）；動畫肉眼驗收（A1 逐格）。

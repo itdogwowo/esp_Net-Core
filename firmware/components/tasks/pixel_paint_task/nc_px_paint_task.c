@@ -65,7 +65,6 @@
 #include "nc_px_layout.h"
 #include "nc_px_show.h"
 #include "nc_render.h"
-#include "nc_px_engine.h"
 #include "nc_pipeline.h"
 #include "nc_store.h"
 #include "nc_task.h"
@@ -1841,10 +1840,8 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
     (void)f;
     nc_pipe_stats_t st = {0};
     nc_px_stat_t st_render = {0};
-    nc_px_engine_stat_t st_eng = {0};
     nc_pipe_stats_get(&st);
     nc_render_get_stats(&st_render);
-    nc_px_engine_stats(&st_eng);
     nc_px_q_stat_t qs = {0};
     const char *ring_name = (s_content.q != NULL) ? nc_px_ring_name(s_content.q) : "-";
     const uint32_t fill = (s_content.q != NULL) ? nc_px_ring_fill(s_content.q) : 0;
@@ -1878,7 +1875,7 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
         (unsigned)st_render.starved, (unsigned)st_render.late,
         (unsigned)st_render.frame_us, (unsigned)st_render.frame_max_us,
         (unsigned)st_render.enc_us, (unsigned)st_render.tx_us,
-        (unsigned)st_render.frames, (unsigned long)st_eng.eff_frames,
+        (unsigned)st_render.frames, (unsigned long)nc_px_effect_frames(),
         ring_name, (unsigned)fill,
         (unsigned)qs.puts, (unsigned)qs.drops, (unsigned)st.full);
     reply_json(ctx, NC4_CMD_PIPESTATS_RSP, j);
