@@ -188,6 +188,11 @@ void nc_task_set_safe_mode(bool on);
 // 其他任務每圈 nc_task_beat() 會收慢 10 ms，申請者自己唔受影響。
 // 申請者**必須自己 release**（唔係自動清）；規則罕用，只適合真係要讓路嘅場合。
 //   core_mask：bit0 = core0、bit1 = core1
+// 三個有意義嘅申請：core0、core1、兩個一齊（mask 組合）。
+#define NC_TASK_PAUSE_CORE0 0x1u
+#define NC_TASK_PAUSE_CORE1 0x2u
+#define NC_TASK_PAUSE_ALL   0x3u
+
 void nc_task_core_pause_hold(uint32_t core_mask);
 void nc_task_core_pause_release(uint32_t core_mask);
 
