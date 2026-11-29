@@ -14399,3 +14399,46 @@ reboot 亦改廣播（新 config 生效前板子仍是舊 cID），重啟後會�
 
 - MODE_* 經三塊板同時設定（要 Slave）＋3 板 FPS 長跑；
 - `brightness` 未支援（非 255 會 log；255 = 不改）。
+
+---
+
+### 7.476 2026-11-30（待 Slave 期間：329 KB 持續轉寄壓力測試；RX 路徑功能確認；flash3 實跑）
+
+**目的**：Slave 未接，先用 Master 做持續 4 KB 轉寄壓力測試，確認 WDT 修正同
+bridge TX 路徑在真實 OTA 流量下穩定；同時看 UART RX 路徑。
+
+**A. 持續轉寄（80 × 4,115 B ＝ 329,200 B，送去死位址 0x00F0）**
+
+- host 寫入：**4.51 s＝71.3 KB/s**（USB→master）。
+- master 轉寄：`uart0` link **frames 99、bytes 328,501、drops 0** → 全部送出。
+- **冇 WDT、冇 reboot**：`rst=3`、`up_s` 持續增加（之前 24 幀版本已驗，今次 80 幀）。
+- 壓力期間 `status` 有一次 3 s timeout（decode 忙住清 backlog），之後正常。
+
+**B. UART RX 路徑（未有 Slave）**
+
+- 壓力期間 `uart0 bus`：copied **76,800 B**、crc_err 0、bad_hdr 0，但
+  **`max_dlen=0、max_ok=0`** → 收到嘅係**浮空 RX 的串擾**，冇一個完整合法幀。
+- 即係：RX driver／producer／parser **有在工作**（有 bytes 入 ring、有 resync），
+  但冇 Slave drive 條線就冇真幀。回音量測 `echo_drop=0` 同理（master 聽唔到自己
+  完整 TX → 硬件應該有方向控制，或者 RX 未接到同一條線）。
+- 接上 Slave 之後要確認：`uart0 bus frames`／`max_ok` 會上升、`echo_drop` 仍然 0
+  （Slave 的回覆唔會匹配 master 送出的指紋）。
+
+**C. USB 側一個 CRC error（壓力下）**
+
+- 80 幀洪水期間 `usb0 crc_err` **+1**（4 KB 一次過寫、decode 又要轉寄 UART；
+  USJ RX FIFO 只有 64 B，洪水時掉 byte → 一個壞幀）。
+- **OTA 係 stop-and-wait（window=1）**，每 chunk 等 ACK，唔會撞到這個情況；
+  之前 master 自己經 bridge 配置 OTA（forward＋decode）54.8 KB/s、0 error。
+- 結論：**bridge OTA 保持 window=1**，唔好開 pipelining。
+
+**D. `flash3.py --go` 實跑（只有 Master）**
+
+- 正確：掃到 `cid=0x0001`、派 master、上角色配置（`--no-reboot`）、
+  fw 相同 → 跳過 OTA；驗證 `master cid=0x0001 @ port fw=f08dbdf`。
+- 修了兩個 lab 工具問題（`8025913`）：①`fps_sync.py` 同一個 port 多 ADDR
+  （橋模式）會各自開 Serial → macOS EBUSY；改為每個 port 共用一條連線。
+  ②`flash3` 跳過 OTA 時仍然要 reboot，否則新配置未生效（用廣播 reboot）。
+
+**E. 現況**：Master `f08dbdf`、cid 0x0001、uart0 echo=1、`rst=3`；
+未有 Slave；等用家接三塊板。
