@@ -12778,3 +12778,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 板重啟後 status 正常（見回覆）。
 - 呢個機制同時解釋咗之前「掉 ACK」的可疑來源：effect task 改緩衝驅動後會 busy 生產，
   OTA 期間同 decoder 爭 CPU；而家 OTA 期間全部 loop 收慢，ACK 穩定。
+
+---
+
+### 7.418 2026-11-29（改名＋per-core：核心讓路閘 `nc_task_core_pause_hold/release`）
+
+- 用家指正：「OTA 專心模式」唔應該以 OTA 命名 —— 好多情況都要讓路；而且應該
+  **per-core**（兩個核各一個），申請者**自己交還**。
+- API：
+  - `nc_task_core_pause_hold(core_mask)`：bit0 = core0、bit1 = core1；owner = 申請者 task。
+  - `nc_task_core_pause_release(core_mask)`：申請者自己交還（唔自動清）。
+  - `nc_task_beat()`：如果自己嗰核被 hold 且自己唔係 owner → `vTaskDelay(10 ms)`。
+- `ota_action`：BEGIN `hold(0x3)`（兩個核），END／ABORT／錯誤全部 `release(0x3)`。
+- 規則定位：罕用、只適合 OTA／大數據獨佔傳輸；唔係長期機制。
+- 實測：改名後完整 OTA `WRITE ok（147.1 s、6.2 KB/s）→ END ok → APPLY`，
+  板重啟後 `status ok（up_s 8、rst 3）`。

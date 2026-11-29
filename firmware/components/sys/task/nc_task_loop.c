@@ -144,11 +144,21 @@ esp_err_t nc_task_rt_stop(nc_task_rt_t *rt, uint32_t wait_ms)
     return ESP_OK;
 }
 
-static bool (*s_pause_fn)(void);
+static volatile uint8_t s_core_pause;              // bit0/bit1
+static TaskHandle_t s_core_pause_owner;            // 申請者（自己嗰核唔收慢）
 
-void nc_task_set_pause_check(bool (*fn)(void))
+void nc_task_core_pause_hold(uint32_t core_mask)
 {
-    s_pause_fn = fn;
+    s_core_pause_owner = xTaskGetCurrentTaskHandle();
+    s_core_pause |= (uint8_t)(core_mask & 0x3u);
+}
+
+void nc_task_core_pause_release(uint32_t core_mask)
+{
+    s_core_pause &= (uint8_t)~(core_mask & 0x3u);
+    if (s_core_pause == 0) {
+        s_core_pause_owner = NULL;
+    }
 }
 
 void nc_task_beat(void)
@@ -157,8 +167,9 @@ void nc_task_beat(void)
     if (rt != NULL) {
         rt->beats++;
     }
-    // OTA 專心模式：全部 loop 收慢到 10 ms/圈（唔會 block 死，只係讓路）。
-    if (s_pause_fn != NULL && s_pause_fn()) {
+    // 核心讓路閘：有人 hold 住我呢個核 → 收慢 10 ms/圈（申請者自己唔受影響）。
+    const uint8_t bit = (uint8_t)(1u << (xPortGetCoreID() & 1));
+    if ((s_core_pause & bit) != 0 && s_core_pause_owner != xTaskGetCurrentTaskHandle()) {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 }
