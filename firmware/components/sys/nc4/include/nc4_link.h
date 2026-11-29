@@ -80,7 +80,7 @@ esp_err_t nc4_link_set_echo(const char *name, bool on);
 // 呼叫端：parser_dispatch() 在任何轉寄／地址過濾之前問，命中即整幀丟棄。
 bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len);
 
-// {"max":6,"echo_drop":0,"links":[{"name":"CDC","frames":1,"bytes":100,"drops":0},…]}
+// {"max":6,"echo_drop":0,"links":[{"name":"CDC","frames":1,"bytes":100,"drops":0,"echo":0},…]}
 size_t nc4_link_json(char *buf, size_t cap);
 
 #ifdef __cplusplus

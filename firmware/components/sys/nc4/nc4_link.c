@@ -259,11 +259,13 @@ size_t nc4_link_json(char *buf, size_t cap)
     for (int i = 0; i < s_count; i++) {
         const nc4_link_t *l = &s_links[i];
         len = jappend(buf, cap, len,
-                      "%s{\"name\":\"%s\",\"frames\":%u,\"bytes\":%u,\"drops\":%u}",
+                      "%s{\"name\":\"%s\",\"frames\":%u,\"bytes\":%u,\"drops\":%u,"
+                      "\"echo\":%d}",
                       (i == 0) ? "" : ",", l->name,
                       (unsigned)LINK_LOAD(&l->frames),
                       (unsigned)LINK_LOAD(&l->bytes),
-                      (unsigned)LINK_LOAD(&l->drops));
+                      (unsigned)LINK_LOAD(&l->drops),
+                      l->echo_on ? 1 : 0);
     }
     len = jappend(buf, cap, len, "]}");
     return len;

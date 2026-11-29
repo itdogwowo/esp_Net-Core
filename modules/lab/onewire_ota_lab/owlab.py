@@ -213,27 +213,51 @@ def cmd_scan(args) -> int:
     return 0 if ok == len(addrs) else 1
 
 
-def _echo_drop(port: str, addr: int):
+def _link_stats(port: str, addr: int):
+    """回 (echo_drop, {link: echo_on})；讀唔到回 None。"""
     st = status(port, "net", addr, timeout=2.0)
     if st is None:
         return None
     net = st.get("net", st)
     links = net.get("links") or {}
-    v = links.get("echo_drop")
-    return v if isinstance(v, int) else None
+    drop = links.get("echo_drop")
+    flags = {}
+    for e in links.get("links") or []:
+        if isinstance(e, dict) and "name" in e:
+            flags[str(e["name"])] = int(e.get("echo", 0)) != 0
+    if not isinstance(drop, int):
+        return None
+    return drop, flags
 
 
 def cmd_echo(args) -> int:
     master = int(args.master, 16)
     dead = int(args.addr, 16)
     _say(f"回音量測：master=0x{master:04X}、死位址=0x{dead:04X}")
-    before = _echo_drop(args.port, master)
-    if before is None:
-        _say("讀唔到 master 的 net.links.echo_drop（master 冇開 echo 或者是舊 firmware）")
+
+    # 每次讀 net 都會令 master 轉寄一個 status 請求去 uart0，它自己的回音也會
+    # 計入 echo_drop。所以校準：b 讀完等回音落地 → 送死位址幀 → c 再讀，
+    # c−b 會包含「b 自己的回音」(1) ＋「死位址幀的回音」(有就 1)。
+    st = _link_stats(args.port, master)
+    if st is None:
+        _say("讀唔到 master 的 net.links（master 冇回覆／舊 firmware）")
         return 1
-    _say(f"  echo_drop 之前 = {before}")
-    # 一個正常的 STATUS_GET sys，送去不存在的節點：master 一定會轉去 uart0，
-    # 而線上半雙工會把它原樣送回 master 的 RX。
+    flags = st[1]
+    uart_echo = flags.get("uart0")
+    if uart_echo is None:
+        _say(f"  links: {flags}（搵唔到 uart0）")
+    elif not uart_echo:
+        _say("  uart0 的 links[].echo = 0 → 回音抑制冇開，echo_drop 永遠唔會動。"
+             "\n  要量硬件有冇回音：先把 master.json 的 uart0 echo 改成 1 再上配置。")
+        return 1
+    else:
+        _say("  uart0 的 links[].echo = 1（抑制已開）")
+
+    time.sleep(args.wait)
+    b = _link_stats(args.port, master)
+    if b is None:
+        return 1
+    # 送去不存在的節點：master 一定會轉去 uart0，線上半雙工會把它原樣送回 RX。
     try:
         with _open(args.port) as s:
             s.write(pack(CMD_STATUS_GET, struct.pack("<H", 3) + b"sys", dead))
@@ -241,17 +265,20 @@ def cmd_echo(args) -> int:
     except Exception as e:                                   # noqa: BLE001
         _say(f"  送出失敗：{e}")
         return 1
-    after = _echo_drop(args.port, master)
-    if after is None:
+    c = _link_stats(args.port, master)
+    if c is None:
         return 1
-    delta = after - before
-    _say(f"  echo_drop 之後 = {after}（+{delta}）")
-    if delta > 0:
+    drop_b, drop_c = b[0], c[0]
+    # c−b：b 自己那次 status 的回音（1）＋ 死位址幀的回音（有則 1）
+    extra = drop_c - drop_b
+    echo = extra >= 2
+    _say(f"  echo_drop：b={drop_b} → c={drop_c}（+{extra}；其中 1 是 b 自己的回音）")
+    if echo:
         _say("結論：這條線 **會 echo**（半雙工，master 聽到自己）→ links[].echo=1 生效，"
              "回音已被丟棄（唔會重複執行、唔會 echo 返主機）。")
     else:
-        _say("結論：冇觀察到回音。可能 (a) 硬件有方向控制／收發器，RX 在 TX 時靜音；"
-             "或 (b) echo 開關冇開。兩種都唔影響轉寄，只係多一層保護。")
+        _say("結論：冇觀察到死位址幀的回音。可能 (a) 硬件有方向控制／收發器，RX 在 TX 時靜音；"
+             "或 (b) RX 未接上同一條線。轉寄照常，只係少一層保護。")
     return 0
 
 
