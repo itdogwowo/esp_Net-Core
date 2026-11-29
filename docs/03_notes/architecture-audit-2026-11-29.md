@@ -1,64 +1,78 @@
-# 架構身體檢查（2026-11-29）
+# 架構身體檢查（2026-11-29，晚上更新）
 
 > 理念：Net-Core 把每粒 CPU／每個任務當成**獨立節點**：只經 NC4 協議收指令、
 > 只經**緩衝區**（宣告式、固定格式）交換資料；**唔知道對方內部做什麼**。
-> 呢份檢查「最近一大批修改之後，邊啲地方違反咗」。
 >
-> 判準來源：[component-layout.md](component-layout.md)（分層／五條機械規則）、
-> [system-model.md](system-model.md)、[buffers.md](buffers.md)、
-> [module-buffer-interface.md](module-buffer-interface.md)。
+> 判準來源：[component-layout.md](component-layout.md)、[system-model.md](system-model.md)、
+> [buffers.md](buffers.md)、[module-buffer-interface.md](module-buffer-interface.md)。
+
+## 0. 一句話現況
+
+**架構層面的違規已經處理完**（A1–A6 全部有定案）；`nce/nct` 契約已收斂到 v2（32 B manifest）
+而且舊世代（v1 manifest／no-manifest）已經退役。**未做的只剩可靠性與衞生項**（見 §6）。
 
 ## 1. 檢查方法
 
 1. 逐個 component 抽 `REQUIRES`／include，對照分層表（箭頭只可以向下）。
-2. 抽 `sys/ncm`＋`sw/plugin`＋`nc_px_nce` 的資料流（邊個直接讀寫邊個）。
+2. 抽 `sys/ncm`＋`sw/plugin`＋`nc_px_nce` 的資料流。
 3. 掃資料平面（`ports/*/data`）對 firmware 內建效果名的引用。
-4. 掃 `firmware/` 內的測試／示範內容（`test_*`、bench、demo effects）。
+4. 掃 `firmware/` 內的測試／示範內容。
 
-## 2. 發現（P0 = 直接違反理念；P3 = 衞生）
+## 2. 發現（A1–A6）
 
-| # | 級 | 位置 | 證據 | 為什麼違反 | 建議 |
-|---|---|---|---|---|---|
-| A1 | ✅ 用家定案：接受（2026-11-29） | `sys/ncm` → `sw/plugin` | loader 要解容器／開引擎，一定要 call plugin —— 呢個係**開機註冊**（同 transport 開機登記 link 同性質），唔係 runtime 資料路徑 | 用家：新東西先求「執行性正常」，形狀從寬；**理念**（獨立節點、只經緩衝）留住就得。runtime（runner／消費者）唔可以再依賴 sw，只認 runtime 表／ops |
-| A2 | ✅ 用家定案：接受（2026-11-29） | `sw/plugin` → `driver`／`soc` | 沙箱白名單 import 的實作點；經多一層只多 hop／stack | 條件不變：只准 `nc_gpio_*` 安全腳位 |
-| A3 | ✅ 用家定案：接受（2026-11-29） | `bus/bus_net` → `sys/nc4` | 線路交 bytes 去 decoder 係本質 | 條件不變：只經 `nc4_link_register`／bus API，唔 include nc4 私有 header |
-| A4 | ✅ 已核實無問題 | `sys/ncm` → `mod_host.h` | `mod_host.h` 的 include 喺 `#ifdef NC_MOD_HOST_TEST` 裡面（第 13 行開始），device build 唔會見到 | 之前報告誤判為「無條件 include」→ 已更正 | 冇需改 |
-| A5 | P3 | 同層互 include（sys 內部：`nc4`→`mem`／`task`，`task_manager`→`config`／`task`／`core`） | 多個 `REQUIRES` | 文件規則 5 寫「同層唔互相 include」，但 sys 係平台層，實際一直咁做。 | 在 component-layout 寫明「sys 內部互相依賴係平台層例外」，免得每次審計再討論。 |
+| # | 級 | 位置 | 結論（2026-11-29） |
+|---|---|---|---|
+| A1 | ✅ 定案：接受 | `sys/ncm` → `sw/plugin` | 開機註冊（同 transport 登記 link 同性質），唔係 runtime 資料路徑；runtime 只認 ops／表 |
+| A2 | ✅ 定案：接受 | `sw/plugin` → `driver`／`soc` | 沙箱白名單 import 實作點；只准 `nc_gpio_*` 安全腳位 |
+| A3 | ✅ 定案：接受 | `bus_net` → `sys/nc4` | 線路交 bytes 係本質；只經 `nc4_link_register`／bus API |
+| A4 | ✅ 已核實 | `sys/ncm` → `mod_host.h` | 只在 `#ifdef NC_MOD_HOST_TEST`；device build 唔會見到 |
+| A5 | ✅ **已修** | sys 同層互 include | `component-layout.md` 規則 5 已加註「sys 內部互相依賴係平台層例外」；status §7.440 |
+| A6 | ✅ **已修** | release 建置 | `EXCLUDE_COMPONENTS ncm`（release）；tests／release 都綠 |
 
-**已批核／合理例外**（文件已有依據）：
-- `tasks/render_task` → `drv_i80`／`drv_spi_led`：文件寫明「後端轉接例外」。
-- `effects/pixel_effects` → `pixel`（sw）：effects 依賴 sw 契約，正確方向。
-- `action/*` → sys／sw：正確方向。
+## 3. nce／nct 專項（B1–B4）
 
-## 3. nce／nct 專項（重點）
-
-| # | 級 | 發現 | 證據 | 建議 |
-|---|---|---|---|---|
-| B1 | ✅ **已修（2026-11-29）** | `sys/ncm/nc_mod.c` `attach_module()` 而家俾 task 模組一條 loop（`mod`，`period_ms` 由 fps 算，stack 6 KB、core=ncm core、prio 3）；`nc_mod_tick()` 見到 `self_tick` 就跳過，唔會 double tick。 | 真機：`tm: start [plugin_v2_task_lab] … loops=1`、loop `mod@c1/L3`、`status tasks` `loops=1/started=1`（以前 `loops=0`）。量測／降級（strike→bad）只有一份 `slot_tick()`，effect 同 task 共用。 |
-| B2 | P2 | OUT region 係**單一緩衝** | `nc_plugin_region_ptr()` 直接回 guest linear memory 指標；consumer 讀、guest 寫，冇 double-buffer | 現時 effect 值流有雙緩衝（`nc_px_nce_publish` memcpy＋flip，見 `nc_px_nce.c`），所以實際安全；但契約要寫明「consumer 必須喺 tick 之間讀完」或提供 copy API。 |
-| B3 | P3 | 契約版本並存 | `nc_mod.c` 有 `decl.ver` 分支、WAMR 有 `is_task`／`v2`、工具同時有 `open`／`open_v2`、status 同時有 px／fps | 遷移期設計，但要有「幾時收 v1」的期限，否則兩套契約長期並存。 |
-| B4 | ✅ | 效果值流（資料面） | guest OUT region → `ncm_nce_publish` → `nc_px_nce_publish`（雙緩衝＋seq）→ effect task | 符合「只經緩衝」：consumer 只依賴 bytes 格式，唔知模組內部。 |
+| # | 級 | 結論（2026-11-29） |
+|---|---|---|
+| B1 | ✅ **按用家定案完成** | 每模組一條 loop，**`period_ms = 0`**（唔再由 host 定 10 ms 節奏），tick 完 `taskYIELD()`。用家定案：外部只可以「啟動／運行／停止／關閉／換核」，唔干涉內部執行；「中央 runner」= 啟動器＋註冊（照 nc4 link），**唔係中央 ticker**。生命週期 API 在 `nc_mod`（內部），外部控制經 `tasks.json`。 |
+| B2 | ✅ **文件已寫** | OUT region 單一緩衝契約寫入 `module-lifecycle.md` §2：consumer 只可喺 tick 之間讀完；host 值流已有 double-buffer＋flip。 |
+| B3 | ✅ **已收斂** | **v1 manifest 退役**（loader 拒絕）、**no-manifest 退役**（拒絕，舊 pluginTask／pluginEffect 測試已刪）；只收 v2 32 B（kind/abi/mem/stack/core）。v1 parser 只留工具／診斷。 |
+| B4 | ✅ | 效果值流：guest OUT → `nc_px_nce_publish`（雙緩衝＋seq）→ effect task；只依賴 bytes。 |
 
 ## 4. firmware 內的測試／示範內容
 
-| 位置 | 內容 | 現時 gate | 判斷 |
+| 位置 | 現況 | 判斷 |
+|---|---|---|
+| `effects/pixel_effects` | `breath`／`zone1` 已移出（`modules/lab/native_effects_lab/`）；`wave`／`solid`／`ramp` 仍在 | 引擎 primitive（唔對外名字）；資料面冇引用 → 可留 |
+| `action/test_action`（0xF0xx） | 只喺 `NC_ENABLE_TESTS` 編 | 已 gate；長遠可搬 `modules/lab`（保留 native 量測） |
+| `action/test_ncm_action` | 同上 | 同上 |
+| `bench/effect_bench` | 只喺 `EffectPerf` project 編 | 已 gate |
+| `ports/*/data/pixel/modes/diag*.json` | DATA 平面 | 測試資產；建議標 `_test` |
+| `tools/hosttest/pluginTask_test`／`pluginEffect_test` | **已刪除**（只覆蓋 v1 payload ABI） | v2 由 `mod_test`＋`pluginUnified_test` 覆蓋 |
+
+## 5. 本輪追加（2026-11-29 晚）
+
+| # | 主題 | 結果 |
+|---|---|---|
+| C1 | **manifest v2 32 B** | `+24 stack u32`（0＝預設）、`+28 core i8`（-2 不講／0／1 建議；**冇 -1**）；parser 驗證、loader 使用、tools 帶 `--stack/--core`、模組重 build |
+| C2 | **tasks.json 規則** | 新條目 `{"name","level":-1,"affinity":[...],"prio":3}`；level -1＝預設關閉；affinity 反映模組建議（`[1,0]`／`[0,1]`／`[0,0]`）；prio 1..6 租戶頻帶（`NC_CFG_TASK_PRIO_MAX`）；用家設定為準 |
+| C3 | **生命週期** | 內部 API `nc_mod_start/stop/close/state`（DECLARED→STARTED→RUNNING→STOPPED→CLOSED）；**唔加 0x2Axx 指令**（用家：用設定／狀態）；外部用 `tasks.json` |
+| C4 | **WebMaster** | `container.py` 支援 v2 32 B；`96-mode.js` 顯示 `eff_frames` |
+| C5 | **state.ncst** | `/data/config` → **`/data/cache/state.ncst`**（同 `.ncc` 一齊放 derived cache） |
+| C6 | **真機驗證** | 292 B v2 模組載入（ver=2、ok=1）；`tasks.json` 新格式（level -1／affinity／prio 3）；`status ncm` 有 state／stack |
+
+## 6. 仍未做（按優先）
+
+| # | 項目 | 級 | 說明 |
 |---|---|---|---|
-| `components/effects/pixel_effects/` | ~~`breath`、`zone1`~~（**2026-11-29 已移出** → `modules/lab/native_effects_lab/`）；`wave`、`solid`、`ramp` 仍在 | 永遠編入 | `ports/*/data` **冇任何** 引用這 5 個名（用 `"name"` 掃過）；資料面的效果全部係 `effects.json` 的 JSON 效果 → 引擎示範／遺留。**breath／zone1 已移出主線**（`modules/lab/native_effects_lab/`，唔會 build，只作參考）；`wave`／`solid`／`ramp` 待逐支確認。真正的外掛版用 `.nce`（ABI v2），等 px 由 in region 寫的接線完成再放 `modules/effects/`。 |
-| `components/action/test_action`（0xF0xx） | 量測指令 | `test_` 前綴 → 只喺 `NC_ENABLE_TESTS` 編 | 已 gate；長遠可搬 `modules/lab`（但要保留 native 量測能力，屬 approved 例外）。 |
-| `components/action/test_ncm_action` | ncm 宿主／boot | 同上 | 同上。 |
-| `components/bench/effect_bench` | 效果量測 | 只喺 `NC_PROJECT=EffectPerf` 編 | 已 gate，可留。 |
-| `ports/*/data/pixel/modes/diag*.json` | 診斷模式 | DATA 平面（裝置資產） | 屬測試資產，建議標 `_test` 或搬去 `modules/lab` 的資產。 |
+| 1 | **boot-loop guard（NVS）** | 高 | RTC 版未證實觸發；參考 `mp_Net-Core/slave` 的 `boot_strict`／`soft_reboot`／lazy-arm watchdog；依用家指示放緩 |
+| 2 | **測試內容搬 modules** | 中 | `test_action`／`test_ncm_action` 仍留 firmware（已 gate）；`diag*.json` 建議標 `_test` |
+| 3 | **v1 parser 清理** | 低 | `nc_ncd_parse` 仍可解 v1（只作診斷）；`NC_NCD_MAX_FPS`／`ERR_FPS` 可刪 |
+| 4 | **板上舊 state 檔** | 低 | `/data/config/state.ncst`、`/data/state.ncst` 舊檔未清（無害，不再寫入） |
+| 5 | **新 image 上板** | — | 今次改動（state 路徑、no-manifest 退役）要下一次 OTA 才生效 |
+| 6 | **WebMaster 全面核對** | 低 | 除了 container／eff_frames，其他頁面未逐一審 |
 
-## 5. 行動計劃（按優先）
+## 7. 已批核／合理例外（不變）
 
-1. **B1**：task 模組 runner（attach 一條 loop，fps 節奏）—— 影響「獨立 CPU」理念最深。
-2. **A1**：`sys/ncm` → `sw/plugin` 依賴：先決定 (a) 下沉 `nc_ncd`＋ops 反轉，還是 (b) 列 approved exception；再動手。
-3. **第 4 節**：`pixel_effects` 5 支示範效果搬去 `modules/`（先 `breath`，用 `.nce` v2；再 `zone1`／`wave`／`solid`／`ramp` 逐支確認）。
-4. **A2／A3**：sw→driver、bus→sys 的跳層，逐個評估（可能係 approved exception）。
-5. **A4／B3**：測試 shim 收進 `#ifdef`；文件寫明 v1 契約退役期。
-
-## 6. 追加發現（2026-11-29 晚）
-
-| # | 級 | 發現 | 證據 |
-|---|---|---|---|
-| A6 | ✅ **已修（2026-11-29）** | release 建置壞咗：`ncm REQUIRES plugin`（tests-only），而 `sys/ncm` 喺 `components/sys` 之下一定會被掃到。 | 修法：`firmware/CMakeLists.txt` 喺 `project()` 之前 `if(NOT NC_ENABLE_TESTS) list(APPEND EXCLUDE_COMPONENTS ncm) endif()`。release 建置完成（40 s）、tests 建置完成（42 s）、run_all 31 支全綠。status §7.398。 |
+- `tasks/render_task` → `drv_i80`／`drv_spi_led`：文件寫明後端轉接例外。
+- `effects/pixel_effects` → `pixel`（sw）：effects 依賴 sw 契約，正確方向。
+- `action/*` → sys／sw：正確方向。
