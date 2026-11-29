@@ -142,7 +142,6 @@ typedef struct {
     uint32_t frame_max_us;
     uint32_t enc_us;
     uint32_t tx_us;
-    uint32_t fps_x10;
 } nc_px_stat_t;
 
 void   nc_render_get_stats(nc_px_stat_t *out);

@@ -1858,7 +1858,7 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
         "\"commit\":{\"avg_us\":%u,\"max_us\":%u},"
         "\"lat\":{\"avg_us\":%u,\"max_us\":%u},"
         "\"render\":{\"frames\":%u,\"fresh\":%u,\"starved\":%u,\"late\":%u,"
-        "\"frame_us\":%u,\"frame_max_us\":%u,\"enc_us\":%u,\"tx_us\":%u,\"fps_x10\":%u},"
+        "\"frame_us\":%u,\"frame_max_us\":%u,\"enc_us\":%u,\"tx_us\":%u,\"render_frames\":%u},"
         "\"ring\":\"%s\",\"fill\":%u,\"puts\":%u,\"drops\":%u,"
         "\"full\":%u}",
         (unsigned)st.eff_n, (unsigned)st.eff_avg_us,
@@ -1874,7 +1874,7 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
         (unsigned)st_render.starved, (unsigned)st_render.late,
         (unsigned)st_render.frame_us, (unsigned)st_render.frame_max_us,
         (unsigned)st_render.enc_us, (unsigned)st_render.tx_us,
-        (unsigned)st_render.fps_x10, ring_name, (unsigned)fill,
+        (unsigned)st_render.frames, ring_name, (unsigned)fill,
         (unsigned)qs.puts, (unsigned)qs.drops, (unsigned)st.full);
     reply_json(ctx, NC4_CMD_PIPESTATS_RSP, j);
 }

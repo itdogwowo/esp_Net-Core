@@ -12633,3 +12633,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `s_cfg.fps` 仍然存在（引擎相位步進用，屬下一階段），但唔再出現在統計。
 - `pixel_paint_task` 的 render 統計 `fps_x10` 保留（render 層，階段 ⑥ 一齊改）。
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+
+---
+
+### 7.408 2026-11-29（FPS 移除 ⑤：render 統計 → `render_frames`）
+
+- `nc_px_stat_t`：刪 `fps_x10`；render 只保留 **`frames`**（交出的幀，所有 lane）
+  同 frame_us／late 等時間指標。
+- `nc_render_json()`：`"fps"`／`"fps_x10"`／`"frames"` → **`"render_frames"`**。
+- `pixel_paint_task` 的 pipe 統計：`"fps_x10"` → **`"render_frames"`**（用 render 的 frames）。
+- 保留：`max_fps_x10`（bench 的一次性量測，屬觀測，唔係系統概念）。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 未做：⑥ render 用系統間隔時間（目前 timer 節拍仍在）、⑦ tasks 緩衝驅動、⑧ grep 閘。

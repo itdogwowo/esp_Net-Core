@@ -893,7 +893,6 @@ void nc_render_encode_tick(void)
     const int64_t span = after - s_px.mark_us;
     if (span >= 1000000) {
         const uint32_t n = s_px.st.frames - s_px.mark_frames;
-        s_px.st.fps_x10 = (uint32_t)(((int64_t)n * 10 * 1000000) / span);
         s_px.mark_us = after;
         s_px.mark_frames = s_px.st.frames;
         uint32_t drop = 0;
@@ -939,13 +938,12 @@ size_t nc_render_json(char *out, size_t cap)
         return 0;
     }
     int n = snprintf(out, cap,
-                     "{\"started\":%d,\"fps\":%u,\"fps_x10\":%lu,\"frames\":%lu"
+                     "{\"started\":%d,\"render_frames\":%lu"
                      ",\"fresh\":%lu,\"starved\":%lu,\"late\":%lu"
                      ",\"fail\":%lu,\"skipped\":%lu,\"drop\":%lu,\"frame_us\":%lu"
                      ",\"frame_max_us\":%lu,\"enc_us\":%lu,\"tx_us\":%lu"
                      ",\"lanes\":[",
-                     s_px.started ? 1 : 0, (unsigned)s_px.fps, (unsigned long)s_px.st.fps_x10,
-                     (unsigned long)s_px.st.frames, (unsigned long)s_px.st.fresh,
+                     s_px.started ? 1 : 0, (unsigned long)s_px.st.frames, (unsigned long)s_px.st.fresh,
                      (unsigned long)s_px.st.starved, (unsigned long)s_px.st.late,
                      (unsigned long)s_px.st.fail, (unsigned long)s_px.st.skipped,
                      (unsigned long)s_px.st.drop, (unsigned long)s_px.st.frame_us,
