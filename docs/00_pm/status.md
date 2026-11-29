@@ -12793,3 +12793,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 規則定位：罕用、只適合 OTA／大數據獨佔傳輸；唔係長期機制。
 - 實測：改名後完整 OTA `WRITE ok（147.1 s、6.2 KB/s）→ END ok → APPLY`，
   板重啟後 `status ok（up_s 8、rst 3）`。
+
+---
+
+### 7.419 2026-11-29（OTA 驗證：正常全鏈零重送；但 host 中途被 kill 會令 device wedge）
+
+- **正常全鏈**（pause gate＋排他已上板）：
+  `BEGIN ok（3.6 s）→ WRITE ok（147.3 s、6.2 KB/s、零重送）→ END ok → APPLY`；
+  板重啟後正常。
+- **重現上次問題**：喺 WRITE 約 3%（28 KB）時 kill 掉 host process：
+  - device 即刻**完全唔回覆**（`status` no reply、`--abort` no reply）；
+  - 要 **esptool hard reset** 才恢復（之後 status ok、up_s 4）。
+- 結論：
+  - 上次「掉 ACK／stale session」喺正常失敗路徑已經有 `--abort`＋重送兜底（已驗）。
+  - **新發現**：host 喺 WRITE 途中消失，device 冇 write timeout → USB／OTA 路徑會 wedge，
+    要 reset。應該加：device 端 WRITE 超時（例如 15 s 冇新 WRITE／ACL 就自動 abort 回 idle）。
