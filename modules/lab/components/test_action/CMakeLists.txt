@@ -14,7 +14,7 @@ list(APPEND _req pixel render_task)
 idf_component_register(
     SRCS "nc_test_action.c"
     INCLUDE_DIRS "include"
-    REQUIRES ${_req}
+    REQUIRES drv_usb ${_req}
     # 指令表由 NC_ACTION_TABLE_DEF 的 constructor 自己登記；main 已經唔再引用
     # nc_test_action_table，唔加 WHOLE_ARCHIVE 成個 object 會被 linker 丟掉。
     WHOLE_ARCHIVE

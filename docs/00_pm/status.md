@@ -13312,3 +13312,17 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   → loader 掃 `/data/lab` 成功；固件唔分辨測試／正式。
 - 備註：3 支 ok=0 係 lab 模組 payload ABI（v1 exports）問題，唔關框架。
 - 驗證：tests 建置綠；release 建置綠；`run_all` 全綠。
+
+---
+
+### 7.456 2026-11-30（4 續：drv_usb ＋ CDC bench 搬 lab；main 已無 CDC）
+
+- 新增 production 組件 **`driver/drv_usb`**：`nc_usb_cdc_write(itf,data,len)`、
+  `nc_usb_cdc_flush(itf,ms)`（TinyUSB 收喺 driver 層）。
+- **CDC bench 搬去 `modules/lab/components/test_action`**：
+  - `0xF00D CDC_TX_BENCH`、`0xF011 CDC_DUPLEX`（連 `s_bench_pat`、`bench_pat_fill`、
+    `cdc_stream_task`）→ lab 版用 `nc_usb_cdc_*`；表項喺 `k_actions`（NC_TEST_ALLOW_1）。
+  - `main.c` 完全冇 `s_bench_pat`／`cdc_stream_task`／`on_cdc_*`（grep 0）。
+- 仍留 main：**SD bench 0xF012–0xF019**（約 500 行，含 `__wrap_sdmmc_*` 計數、
+  main 的 mount handle）——要另開 SD bench production API 才可搬。
+- 驗證：tests 建置綠（54 s）、release 建置綠（49 s）、`run_all` 全綠、`lab_gate OK`。

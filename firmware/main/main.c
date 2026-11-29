@@ -2945,40 +2945,6 @@ static void on_route_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
 // 樣式刻意只用 hex 字元（冇 "NC"），免得干擾主機的分幀器。
 #ifdef NC_ENABLE_TESTS
 #if NC_HAS_USB
-static uint8_t s_bench_pat[4096];
-
-static void bench_pat_fill(void)
-{
-    static const char hex[] = "0123456789abcdef";
-    for (size_t i = 0; i < sizeof(s_bench_pat); i++) {
-        s_bench_pat[i] = (uint8_t)hex[i % (sizeof(hex) - 1)];
-    }
-}
-
-// 0xF011 CDC_DUPLEX：喺**獨立 task** 連續推 IN 資料 N 毫秒（或者 bytes 用完）。
-// 目的：decode 保持空閒，這樣同一時間可以由主機灌 OUT，量真正的雙向分享。
-static void cdc_stream_task(void *arg)
-{
-    const uint32_t bytes = (uint32_t)(uintptr_t)arg;
-    bench_pat_fill();
-    size_t left = bytes;
-    while (left > 0) {
-        size_t n = (left > 4096) ? 4096 : left;
-        size_t off = 0;
-        while (off < n) {
-            const size_t k = tinyusb_cdcacm_write_queue(TINYUSB_CDC_ACM_0, s_bench_pat, n - off);
-            if (k == 0) {
-                vTaskDelay(1);
-                continue;
-            }
-            off += k;
-        }
-        left -= n;
-    }
-    (void)tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, pdMS_TO_TICKS(1000));
-    vTaskDelete(NULL);
-}
-
 // 0xF012 SD_BENCH：寫 8 MB → 讀 8 MB → 回 {"wr_kbs":..,"rd_kbs":..}。
 // 用 RAM 緩衝，量的是 sdmmc + FAT 路徑（唔關 USB）。
 // 量 FATFS 每次 disk_write 帶幾個 sector（linker wrap，唔使改 IDF）。
@@ -3505,103 +3471,6 @@ static void on_sd_read_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
     reply_json(ctx, NC4_CMD_DEV_RSP, js);
 }
 
-static void on_cdc_duplex(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    uint32_t bytes = 4u * 1024u * 1024u;
-    if (f->len >= 4) {
-        bytes = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8) |
-                ((uint32_t)f->data[2] << 16) | ((uint32_t)f->data[3] << 24);
-    }
-    if (bytes == 0 || bytes > (16u << 20)) {
-        bytes = 4u << 20;
-    }
-    if (xTaskCreatePinnedToCore(cdc_stream_task, "cdc_str", 3072,
-                                (void *)(uintptr_t)bytes, 3, NULL, 0) != pdPASS) {
-        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"task\"}");
-        return;
-    }
-    char js[96];
-    snprintf(js, sizeof(js), "{\"stream\":%u}", (unsigned)bytes);
-    reply_json(ctx, NC4_CMD_DEV_RSP, js);
-}
-
-static void on_cdc_tx_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    if (f->len < 7) {
-        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"bytes/chunk/mode\"}");
-        return;
-    }
-    uint32_t bytes = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8) |
-                     ((uint32_t)f->data[2] << 16) | ((uint32_t)f->data[3] << 24);
-    const uint16_t chunk = (uint16_t)f->data[4] | ((uint16_t)f->data[5] << 8);
-    const uint8_t mode = f->data[6];
-
-    const size_t ch = (chunk == 0 || chunk > sizeof(s_bench_pat)) ? 64 : chunk;
-    if (bytes == 0 || bytes > (8u << 20)) {
-        bytes = 65536;      // 上限 8 MB（mode 3 兩條介面要有 1 秒以上才量得準），預設 64 KB
-    }
-
-    bench_pat_fill();
-    const int64_t t0 = esp_timer_get_time();
-    // 3 秒截止：主機中途唔讀（或工具被 kill）時 FIFO 永遠滿，write_queue 一直回 0。
-    // 以前係 `taskYIELD()` 無限自旋 —— 只會讓給同／更高優先級，decode 會永遠卡死
-    // （2026-11-07 實測：CDC TX 壓測中途 kill 工具 → 裝置完全唔答指令，要斷電）。
-    const int64_t deadline = t0 + 8000000;
-    uint32_t stalls = 0;
-    bool aborted = false;
-    size_t left = bytes;
-    uint32_t seq = 0;
-    (void)seq;      // 只有 CONFIG_TINYUSB_CDC_COUNT >= 2 的分支會用
-    while (left > 0) {
-        size_t n = (left > ch) ? ch : left;
-        // mode 3 = 兩條 CDC 交替（每條一條獨立 bulk endpoint）：
-        // 各自有自己的 4 KB FIFO，兩邊同時排空 → 總量應該接近 2 倍。
-        tinyusb_cdcacm_itf_t itf = TINYUSB_CDC_ACM_0;
-#if CONFIG_TINYUSB_CDC_COUNT >= 2
-        if (mode == 3 && ((seq++ & 1) != 0)) {
-            itf = TINYUSB_CDC_ACM_1;
-        }
-#endif
-        size_t off = 0;
-        while (off < n) {
-            // FIFO 滿會回比較少 → 讓 TinyUSB task（prio 5，高過 decode 的 4）排空
-            const size_t k = tinyusb_cdcacm_write_queue(itf, s_bench_pat, n - off);
-            if (k == 0) {
-                stalls++;
-                if (esp_timer_get_time() > deadline) {
-                    aborted = true;
-                    break;
-                }
-                vTaskDelay(1);      // 真阻塞：讓低優先級 task 亦有機會跑
-                continue;
-            }
-            off += k;
-        }
-        if (aborted) {
-            break;
-        }
-        left -= n;
-        if (mode == 1 || mode == 3) {
-            (void)tinyusb_cdcacm_write_flush(itf, 0);
-        }
-    }
-    (void)tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_0, pdMS_TO_TICKS(1000));
-#if CONFIG_TINYUSB_CDC_COUNT >= 2
-    if (mode == 3) {
-        (void)tinyusb_cdcacm_write_flush(TINYUSB_CDC_ACM_1, pdMS_TO_TICKS(1000));
-    }
-#endif
-    const int64_t us = esp_timer_get_time() - t0;
-
-    char js[160];
-    snprintf(js, sizeof(js),
-             "{\"bytes\":%u,\"left\":%u,\"aborted\":%d,\"chunk\":%u,\"mode\":%u,\"dev_us\":%lld,\"stalls\":%u}",
-             (unsigned)bytes, (unsigned)left, aborted ? 1 : 0, (unsigned)ch, (unsigned)mode,
-             (long long)us,
-             (unsigned)stalls);
-    ESP_LOGW(TAG, "CDC_TX_BENCH %s", js);
-    reply_json(ctx, NC4_CMD_DEV_RSP, js);
-}
 #endif   // !P4
 #endif   // NC_ENABLE_TESTS
 
@@ -3609,8 +3478,6 @@ static void on_cdc_tx_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
 #if NC_HAS_USB
 // main 自己的測試指令（0xF00B~0xF019）。表喺呢度，統計同配置交畀 nc_action。
 static const nc_action_t s_main_test_actions[] = {
-    { NC4_CMD_CDC_TX_BENCH, on_cdc_tx_bench,      "core" },
-    { 0xF011,               on_cdc_duplex,        "core" },
     { 0xF012,               on_sd_bench,          "core" },
     { 0xF013,               on_sd_bench_result,   "core" },
     { 0xF014,               on_sd_read_bench,     "core" },
