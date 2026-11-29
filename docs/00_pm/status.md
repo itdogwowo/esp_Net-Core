@@ -12808,3 +12808,13 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - 上次「掉 ACK／stale session」喺正常失敗路徑已經有 `--abort`＋重送兜底（已驗）。
   - **新發現**：host 喺 WRITE 途中消失，device 冇 write timeout → USB／OTA 路徑會 wedge，
     要 reset。應該加：device 端 WRITE 超時（例如 15 s 冇新 WRITE／ACL 就自動 abort 回 idle）。
+
+---
+
+### 7.420 2026-11-29（驗證：host 中途消失時，reboot 指令仍然有效）
+
+- 測試：OTA WRITE 約 3% 時 kill 掉 host → 立即 `nc4.py reboot`：
+  - 裝置**收到 reboot 並重啟**（serial 出 boot log），之後 `status ok、up_s 4、rst 3`。
+- 所以「host 消失」的救援路徑係 **reboot 指令**（唔需要 USB / 硬件 reset）；
+  `--abort` 喺 wedge 期間可能 no reply，但 reboot 仍然通。
+- 用家定案：只要 reboot 指令可以救，就唔需要另做 write timeout。
