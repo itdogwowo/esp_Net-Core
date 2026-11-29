@@ -177,7 +177,9 @@ static void on_begin_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
     // 整個分區（1.3 MB ≈5 s），期間 flash cache 暫停、另一核會被 park；
     // 如果 WAMR 仲喺度由 flash 執行程式碼，task watchdog 會炸（實測 rst=6）。
     s_ota.pausing = true;
-    nc_task_core_pause_hold(NC_TASK_PAUSE_ALL);     // 兩個核都讓路；END／ABORT 由自己交還
+    if (!nc_task_core_pause_hold(NC_TASK_PAUSE_ALL)) {   // 兩個核都讓路；排他
+        ESP_LOGW(TAG, "讓路閘申請唔到（已經有人 hold）→ 照做，但會慢");
+    }
     if (s_ota.busy) {
         s_ota.pausing = false;
         nc_task_core_pause_release(NC_TASK_PAUSE_ALL);

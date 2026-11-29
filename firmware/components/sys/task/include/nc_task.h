@@ -193,7 +193,8 @@ void nc_task_set_safe_mode(bool on);
 #define NC_TASK_PAUSE_CORE1 0x2u
 #define NC_TASK_PAUSE_ALL   0x3u
 
-void nc_task_core_pause_hold(uint32_t core_mask);
+// 排他：同一個核有人 hold 住就申請唔到（回 false）。誰申請誰交還。
+bool nc_task_core_pause_hold(uint32_t core_mask);
 void nc_task_core_pause_release(uint32_t core_mask);
 
 // ④ 依 layer 開 loop（0 先）。可重複呼叫，已開的跳過。

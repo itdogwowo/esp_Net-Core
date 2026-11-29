@@ -147,15 +147,27 @@ esp_err_t nc_task_rt_stop(nc_task_rt_t *rt, uint32_t wait_ms)
 static volatile uint8_t s_core_pause;              // bit0/bit1
 static TaskHandle_t s_core_pause_owner;            // 申請者（自己嗰核唔收慢）
 
-void nc_task_core_pause_hold(uint32_t core_mask)
+bool nc_task_core_pause_hold(uint32_t core_mask)
 {
+    const uint8_t mask = (uint8_t)(core_mask & 0x3u);
+    if (mask == 0) {
+        return false;
+    }
+    if ((s_core_pause & mask) != 0) {
+        return false;                 // 已經有人 hold 住（排他）
+    }
     s_core_pause_owner = xTaskGetCurrentTaskHandle();
-    s_core_pause |= (uint8_t)(core_mask & 0x3u);
+    s_core_pause |= mask;
+    return true;
 }
 
 void nc_task_core_pause_release(uint32_t core_mask)
 {
-    s_core_pause &= (uint8_t)~(core_mask & 0x3u);
+    const uint8_t mask = (uint8_t)(core_mask & 0x3u);
+    if (s_core_pause_owner != xTaskGetCurrentTaskHandle()) {
+        return;                       // 只有申請者可以交還
+    }
+    s_core_pause &= (uint8_t)~mask;
     if (s_core_pause == 0) {
         s_core_pause_owner = NULL;
     }
