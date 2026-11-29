@@ -14575,3 +14575,30 @@ reboot（重新 seed）→ 上 `hardware-uart.json`＋`master.json` → `cid=0x0
 `uart0 echo=1`、loopback off、`rst=3`。`/pixel` 資產被 fs_format 清走（pixel 階段再上）。
 
 **未完成**：UART→usb0 轉寄分支未乾淨驗到（負向實驗污染咗）；留待真 Slave 回覆。
+
+---
+
+### 7.482 2026-11-30（一鍵切換 bridge／pixel 映像：switch_image.py；Master 已回 bridge）
+
+**為什麼**：兩個測試用兩個映像（16lane 的 I80 lane 同 UART0 撞 GPIO1/2，唔可以同時）。
+手動切換要 8+ 個 FILE 上傳＋揀 OTA 映像，容易漏；做成一支命令。
+
+**工具**：`modules/lab/fps_sync_lab/switch_image.py`
+
+```bash
+# 上 16lane config ＋ /pixel 資產 ＋ 16lane 映像 → 驗 0x1005 任務、0xF081
+python3 modules/lab/fps_sync_lab/switch_image.py --port P --to pixel
+# 上 hardware-uart ＋ 角色 system ＋ plain tasks ＋ plain 映像 → 驗 cid
+python3 modules/lab/fps_sync_lab/switch_image.py --port P --to bridge --role master
+```
+
+**實測（同一塊 Master）**
+
+| 方向 | 時間 | 驗證 |
+|---|---|---|
+| → pixel | 39 s | 四條 pixel 任務（0x1005）、`0xF081 n=140/frames=140/avg=19976 µs` |
+| → bridge（master） | 28 s | cid **0x0001**、`uart0 echo=1`、`usb0`、app `5a5ed8a1` |
+
+（`fs_format` 清走的 `/pixel` 資產已由 pixel 切換自動重新上傳。）
+
+**現況**：Master `f13cc82`／`app=5a5ed8a1`／cid 0x0001、uart0 echo=1＋usb0、`rst=3`。

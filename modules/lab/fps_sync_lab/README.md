@@ -193,6 +193,21 @@ python3 modules/lab/fps_sync_lab/summarize.py --csv /tmp/fps_sync_8h.csv \
 - 只讀 CSV，唔連板；累計值會減第一個樣本（等同「由 reset 起計」）。
 - 45 分鐘單板基線就是它出的（missing +3、-22.7 ppm、overrun 0、ring drops 0）。
 
+## 5.4 映像切換（`switch_image.py`）
+
+bridge／pixel 兩個映像不能同時（I80 lane 撞 UART0 GPIO1/2）。一支命令做齊：
+上 FAT 配置（＋pixel 資產）→ OTA 對應映像 → 驗。
+
+```bash
+# 切去 pixel（上 16lane 配置＋/pixel 資產，OTA 16lane，驗任務／0xF081）
+python3 modules/lab/fps_sync_lab/switch_image.py --port P --to pixel
+# 切返 bridge（角色配置＋plain 映像，驗 cid）
+python3 modules/lab/fps_sync_lab/switch_image.py --port P --to bridge --role master
+```
+
+2026-11-30 實測（同一塊板）：→ pixel 39 s（四條任務、0xF081 ticking）；
+→ bridge 28 s（cid 0x0001、uart0 echo=1）。
+
 ## 6. 驗收標準（第一次跑要逐項填）
 
 - [ ] 三塊板 `status tasks`：`render`／`pixel_encode_task`／`pixel_paint_task`／
