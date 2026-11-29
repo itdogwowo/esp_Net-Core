@@ -143,6 +143,9 @@ void    nc_px_engine_set_dither_mode(uint8_t mode);      // 0/1/2；也接受舊
 void    nc_px_engine_set_color(uint8_t r, uint8_t g, uint8_t b);
 void    nc_px_engine_set_gain(uint8_t gain);
 void    nc_px_engine_set_fps(uint16_t fps);
+// 全域 frame 序號（唯讀）：每一步由效果引擎 +1（唯一 writer），
+// 其他層（render／計數器／模組）只可以讀。2026-11-29。
+uint32_t nc_px_engine_frame_seq(void);
 void    nc_px_engine_set_zone(int idx, uint8_t rate, uint8_t phase);
 void    nc_px_engine_set_zone_mask(uint8_t mask);
 void    nc_px_engine_set_bits(uint8_t bits);

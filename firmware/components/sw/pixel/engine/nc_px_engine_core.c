@@ -477,6 +477,13 @@ void nc_px_engine_set_gain(uint8_t gain)
     s_cfg.gain = gain;
 }
 
+// 全域 frame 序號：只在效果引擎推進一步時 +1（s_frame 已經係咁做），
+// 呢個 accessor 只係把「唯讀」變成公開契約，唔會影響任何 writer。
+uint32_t nc_px_engine_frame_seq(void)
+{
+    return s_frame;
+}
+
 void nc_px_engine_set_fps(uint16_t fps)
 {
     manual();

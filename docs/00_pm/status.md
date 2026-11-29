@@ -12610,3 +12610,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
 - 未做：③ action／status 的 fps 欄位；④ 引擎 `step(frame)`＋全域 frame 序號；
   ⑤ tasks 緩衝驅動；⑥ render 間隔時間＋`render_frames`；⑦ grep 閘。
+
+---
+
+### 7.406 2026-11-29（FPS 移除 ③：全域 frame 序號對外唯讀）
+
+- 效果引擎本來已有一個 `s_frame`（每次 render +1）—— 呢個就係用家講的「全域 frame 序號，
+  只有一個 writer（效果器）」。
+- 新增唯讀 accessor `nc_px_engine_frame_seq()`（`nc_px_engine.h` 宣告）；
+  writer 仍然只有引擎內部 `s_frame++`，其他層只可以讀。
+- 未改：`s_stat.frames`／`fps_x10`（一秒統計）同 `set_fps` 仍然存在 → 下一步（④）
+  改成 `eff_frames`（引擎步數）＋ `render_frames`（硬件真送出），刪 fps 統計。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
