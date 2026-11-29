@@ -12549,3 +12549,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   ⑥ 文件清一次；⑦ 加 grep 閘只准白名單。
 - 風險：效果畫面會變（golden 要重影、要肉眼驗收）；任務節奏曲線會變（要重量）。
 - 未開始改 code（下一步由 ① 開始，每步 build＋host 測試）。
+
+---
+
+### 7.401 2026-11-29（FPS 移除：用家補正語義 —— 任務看緩衝、render 看間隔時間、效果逐格）
+
+- `tasks/*`：paint／encode／effect **完全唔需要節拍**（只看緩衝，有空間就放／有資料就取）；
+  `render` 例外：要準確節拍，但看**系統間隔時間**（µs／DMA），唔係 fps。
+- 效果：**一步一步執行**（F = frame，同 S = second 無關）—— 每 tick 前進一格，
+  唔用時間、唔用 fps。
+- 計劃文件已按此補正（[fps-removal-plan.md](../03_notes/fps-removal-plan.md) §1／§2）。
+- 未開始改 code；下一步由 ① sys/ncm＋plugin 契約開始。

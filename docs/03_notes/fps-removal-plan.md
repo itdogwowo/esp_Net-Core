@@ -1,14 +1,20 @@
 # 把「FPS」從系統概念中移除（2026-11-29 用家指示）
 
 > 用家：「固件核心不應該有這東西，他是完全屬於某一個獨立的任務的，甚至不應該存在。
-> FPS 只是我方便和你交流時候用的。」→ **核心唔可以有 fps 概念**；時間節奏係
-> 任務／模組自己嘅事，而且唔應該以「FPS」呢個形式存在。
+> FPS 只是我方便和你交流時候用的。」→ **核心唔可以有 fps 概念**。
+>
+> 2026-11-29 補正（用家）：
+>   · `tasks/*`（paint／encode／effect）**完全唔需要節拍** —— 只看緩衝，有空間就放。
+>   · `render` 例外：需要**非常準確的節拍**，但看的是**系統間隔時間**（µs／DMA），
+>     唔係 FPS。
+>   · 效果：**一步一步執行**（F = frame；同 S = second 無關）—— 每 tick 前進一格，
+>     用 frame 序號，唔用時間、唔用 fps。
 
 ## 1. 現況盤點（`grep -rni fps firmware --include=*.c --include=*.h`，113 處）
 
 | 區域 | 處數 | 內容 | 判斷 |
 |---|---|---|---|
-| `components/tasks/*`（`pixel_*`、`render`） | 47 | 任務 loop 用 fps 計 sleep／節拍 | **政策，唔應該係系統概念**：改由緩衝區事件（環有空間／DMA done）驅動；任務自己需要節奏就自己內部處理，唔對外暴露 |
+| `components/tasks/*`（`pixel_*`、`render`） | 47 | 任務 loop 用 fps 計 sleep／節拍 | `paint`／`encode`／`effect`：**完全移除**，只看緩衝（有空間就放／有資料就取）；`render`：改成**系統間隔時間**（`esp_timer` 微秒差／DMA 節點時間），仍然要準，但唔叫 fps |
 | `components/sys/*`（ncm、nc4、status） | 26 | manifest fps、`decl.fps`、`slot->fps`、`nc_mod_period_ms()`、status JSON | **移除**：模組節奏交 runtime 表（runner design），核心只認「tick」 |
 | `components/sw/pixel/*` | 19 | 效果引擎 `fps`／`fps_x10`／`set_fps`、bench 統計 | **改成時間基準**：效果用 `time_us` 算相位（`phase = f(t)`），唔再用「每幀 +1/fps」；統計改報 `frames`／`frame_us` |
 | `components/sw/plugin/*` | 14 | manifest v1 的 `fps`、`NC_NCD_MAX_FPS`、`ERR_FPS`、註解 | v2 已經冇 fps；v1 的欄位只係**wire 遺留** → 解析後丟棄、唔准影響排程，文件標 deprecated |
@@ -20,7 +26,8 @@
 
 - **核心**：冇 fps。只有「tick」（由 buffer／runner 決定幾時叫）。
 - **模組**：v2 契約冇 fps；模組要節奏就自己用 `time_us`（tick 參數）計。
-- **效果引擎**：`nc_px_engine_step(now_us)` —— 用真實時間差算相位；`fps` 參數刪除。
+- **效果引擎**：`nc_px_engine_step(frame)` —— **一步一步**（frame 序號）；唔用時間、唔用 fps。
+  時間只喺 `render`（輸出節拍）出現，而且係「間隔時間」。
 - **任務 loop**：由緩衝事件驅動（ring space、DMA done、pipe 訊號），唔再用 `vTaskDelay(1000/fps)`。
 - **容器**：`.ncd` 的 header／manifest v1 仍有一個 fps 欄位（wire 格式），**解析但丟棄**，
   標明 legacy；v2 manifest 已經冇。
