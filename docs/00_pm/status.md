@@ -13412,3 +13412,74 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - **未驗**：真 SD 卡資料路徑（寫入／讀取／format／raw／sweep／stage）——
     本機冇 SD 卡座，要 N16R8 這類有卡座的板。邏輯同 §7.16 同一份，但**未量**，
     唔可以當成「數字冇變」。
+
+---
+
+### 7.460 2026-11-29（新硬件 Control-Panel-F：ports 落地＋真 SD 卡跑 0xF012–0xF019）
+
+**新 port**：`ports/hardware/S3/ESP32-S3-Control-Panel-F/`（＋同名 project）
+- 由舊專案 `mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F/config.json` 搬過來。
+  目錄名照 ports 公約（唔准 `_`），舊名留 `aliases`。
+- 實機（esptool）：S3 QFN56 rev v0.2、**16 MB flash、8 MB embedded octal PSRAM**、
+  USB-Serial/JTAG、MAC `68:ee:8f:41:98:30`。board.json／sdkconfig 同 N16R8 同款事實。
+- `wiring.json`：SDIO（CLK7／CMD6／D0–D3=15,16,4,5、4-bit 40 MHz）、`PIN`（TFT
+  11/12/13/10、encC 2、btn 1）、SPI×2（21/14、8/9）、I2C（18/17）、ENC（41/42）、
+  USB `usj-fs`。TFT／ENC／I2C 未 parse、WS2812 單線要 RMT（未實作）→ 相關 driver 全部
+  `enable=0`，只記錄（將來加 driver 直接沿用）。
+- project：seed hardware/system/network/tasks；tasks 空（冇 local LED），WiFi 唔編
+  （`NETCORE_WIFI=n`）。
+- 建置：release **694.6 KB**；tests（`-DNC_TEST_IDS=0,1`）**870,768 B**。
+
+**上板驗證**（tests 映像，idf=v6.1.1）
+- 首次 flash：`esptool erase_flash` ＋ `write_flash @flash_args`。燒完**板子停喺
+  download mode**（冇 log、唔 boot）——USB-Serial/JTAG 嘅 RTS reset **唔會重新取 boot
+  腳位**（esptool 官方文件明講）。解法：`--after watchdog-reset`
+  （`tools/flash.sh` 尾段已咁做）或者拔插電；之後 OTA 正常。
+- 開機 B01–B11 全 ok、合計 **≈185 ms**（`B01 7.89 | B02 148.00 | B03 0.58 |
+  B04 1.73 | B05 0.88 | B06 15.19 | B07 1.69 | B08 3.30 | B09 0.65 | B10 4.44 |
+  B11 0.17`）。B02 148 ms 幾乎全部係 SD init＋mount。
+- `SD 已掛載 /sd ← 1:`、**30,436 MB**、4-bit、40,000 kHz、probe errno=0；
+  `status storage.sd = {en:1,mb:30436,pins:"CLK7 CMD6 D0=15 D1=16 D2=4 D3=5",
+  drv:"1:",fr:0,probe:0,err:0}`；`hwcheck` 12 條 claim、**零 GPIO conflict**。
+- OTA（macOS／USJ）**6.1 KB/s**、870 KB ≈139 s（同 AGENTS 記錄的主機側慢同類）。
+
+**SD 吞吐（新工具 `tools/sd_bench.py run --reps 3`，真卡；括號 = 3 次範圍）**
+
+| 項目 | §7.16 基準（2026-11-07） | Control-Panel-F（2026-11-29） | 差 |
+|---|---:|---:|---:|
+| FAT 建立 2 MB | 10,282 KB/s | 7,404–7,680（中位 7,452） | −27% |
+| FAT 覆寫 2 MB（64 KB） | 10,404 | 7,105–8,067（中位 7,806） | −25% |
+| FAT 讀 2 MB | 15,557–15,807 | 14,142–14,370（中位 14,296） | −8～−10% |
+| FAT 讀 4K／16K／64K | 4,930／10,716／15,557 | 4,807／10,687／14,055 | −2%／0%／−10% |
+| FAT 寫 4K／16K／64K | 2,317／4,681／10,404 | 1,959／5,028／7,807 | −15%／+7%／−25% |
+| raw 讀 4K／16K／64K | 6,398／12,178／15,981 | 6,586／12,512／**15,977** | +3%／+3%／0% |
+| raw 寫／讀（0xF015） | 10,282／15,981 | 8,962／16,463 | −13%／+3% |
+| bus／freq／cluster | 4/40,000 kHz/32,768 B | 一樣 | — |
+| FATFS sector／call（64K） | ≈99 | ≈59（139 calls／8,203 sectors） | 批次較細 |
+
+- **舊專案驗收要求（`mp_Net-Core/doc/03_notes/06_raw_sd_plan.md` §1.5）：raw 讀
+  ≥ 5 MB/s → 15.98 MB/s（3.2×）PASS**；亦高於舊 MicroPython 快取路徑參考
+  （StreamReader 12.8、Storage.write_file 3.5 MB/s）。
+- **正確性閘門（逐 byte）**：`0xF012` 寫 `/sd/bench.bin`（2 MB 全 0x5A）→
+  `tools/nc4_file.py query /sd/bench.bin` 由**裝置自己算 SHA-256** =
+  `e609118b…14dc` = `sha256(2 MB × 0x5A)`，大小 2,097,152 B → 一致。
+- 判讀：raw 讀持平（15,977 vs 15,981 KB/s），但 FAT 寫慢 25%、建立慢 27%、FAT 讀慢
+  8–10%；handler 係 2026-11-30 由 main 原樣搬 lab（normalized diff 只剩 handle 替換），
+  差異集中「寫」＋每 call sector 數（59 vs 99）→ 方向指向卡／板差異，**未做同卡 A/B，
+  所以未歸因**，唔當 firmware 退步。
+- `0xF019`：4 KB 1,987、16 KB 4,614 KB/s；32／64 KB 配唔到第二塊內部 DMA
+  （64 KB bench 緩衝已喺 B07 預約，最大連續 internal 剩 31,744 B）。
+
+**順手修（都係上板先撞到）**
+1. **lab SD bench 64 KB 緩衝**：tests 映像（WAMR／任務 stack）令 largest free internal
+   DMA 只剩 ~68–86 KB，等到 `0xF012` 才配 → `{"err":"buf"}`（所有 SD 指令都跑唔到）。
+   改成 `lab_boot()`（B07、任務未開）見到 `nc_drv_sd_ready()` 就**預約 64 KB**；
+   release 冇 lab，不受影響。代價：tests 映像開機剩餘內部 92,079 B（最大連續 31,744）。
+2. **cfg loader list append bug**：`apply_pin`／`apply_pwm`／`apply_uart` 在 `enable=1`
+   時 append 落 generated 預設（FAT `hardware.json` 同 preset 一樣就 double）。本板
+   係第一個 enable `PIN` 的板 → 12 條 claim＋GPIO conflict。改成「有寫 list 就以 JSON
+   為準」（同 SDIO／SPI）；`cfgstruct_test` 加「解析數量 == JSON list 數量」回歸
+   （把 Control-Panel-F wiring 納入；203/203 通過）。
+3. 新工具 **`tools/sd_bench.py`**：0xF012–0xF019 全流程＋判準（raw read ≥5 MB/s gate）。
+
+**未驗**：TFT／encoder／I2C／WS2812（無 driver）；SD 32/64K staging；同卡另一塊板 A/B。

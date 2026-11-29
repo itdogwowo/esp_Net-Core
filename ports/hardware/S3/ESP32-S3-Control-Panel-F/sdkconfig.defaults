@@ -1,0 +1,27 @@
+# ESP32-S3-Control-Panel-F — 硬體事實（改這裡要重新 build）
+# 對應 board.json；tools/board.py check 會驗證兩者一致。
+# 來源：舊專案 mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F/config.json
+#      ＋實機 esptool flash_id（16 MB flash／8 MB embedded PSRAM／USB-Serial-JTAG）。
+
+# ── flash（實機 16 MB）──
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# ── PSRAM（實機 embedded 8 MB，N16R8 同款 octal @ 80 MHz）──
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# ── CPU ──
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# ── console：實機 USB-Serial-JTAG（esptool 也是走這條 ROM USJ）──
+# S3 的 USB-OTG 與 USJ 共用同一個 PHY，只能二選一；
+# 要改成 TinyUSB CDC（MSC／CDC）時換成 CONFIG_ESP_CONSOLE_USB_CDC=y 同時改 wiring.json 的 USB.phy。
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+
+# ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
+# 舊專案這塊板用 ESP-NOW 當面板生命線；新 firmware 要開就在 project 層
+# ports/project/<chip>/<board>/sdkconfig.defaults 加 CONFIG_NETCORE_WIFI=y。
+# 冇寫 = default n（esp_wifi 完全唔 link）。

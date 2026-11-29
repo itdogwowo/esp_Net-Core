@@ -32,6 +32,7 @@
 | T-NCM-019 | 外掛 GPIO 經 owner＋claim（現時直寫 gpio_set_level） | 安全／架構 | L0→L2 | `nc_mod_engine.c`（host_gpio_*）／`hw_gpio` | **未做**：模組寫 GPIO 繞過 `hw_gpio` owner、唔入 snapshot、無 claim | — | ⬜ 下一步（能力＋claim＋狀態一致） |
 | T-NCM-020 | `tasks.json` 的 `prio` 覆寫（租戶 loop 優先級） | 配置 | L2 | `nc_cfg_types.h`／`nc_cfg_load.c`／`nc_task.c` | 解析 **1–6**（7 以上視為無效，唔准搶核心保留區）；loop 用 override；runtime 再夾 ≤6 | 上板：`bench_a` `prio:3` → loop `prio:3`；`prio:10`（無效）→ 回落 `prio:2`；`prio:5` → `prio:5`；租戶 runtime 仍夾 ≤6 | ✅ 2026-11-18 驗證 |
 | T-NET-001 | 網絡／通道緩衝預設＝量測最優（CDC／UART／TCP／UDP／WS） | 配置 | L2 | `nc_cfg_defaults.c`／`nc4_line_net.c`／`nc4_ws.c`／`nc4_udp.c`／project `system.json` | 與 [net-results §6](../03_notes/net-results-2026-11-15.md) 對照；Matrix 過期 override 移除；legacy 對齊 | CDC 4,128×4×256；UART 1,024×4×256；TCP 2×8,205；UDP 1×8,205；WS 2×16,384 | ✅ 2026-11-18 審核 |
+| T-SD-001 | SD 卡吞吐＋sector 計數（真卡；0xF012–0xF019） | 性能 | L2 | [`modules/lab/components/test_action`](../../modules/lab/components/test_action)＋[`tools/sd_bench.py`](../../tools/sd_bench.py) | Control-Panel-F（S3 N16R8 module、microSD 4-bit 40 MHz、30,436 MB 卡）：3 reps；raw 讀 15,977 KB/s、FAT 讀 14,296、FAT 寫 7,806、raw 寫 8,962 KB/s；`/sd/bench.bin` 2 MB 全 0x5A，裝置 SHA-256 與 host 一致。§7.16 基準：raw 讀持平、FAT 寫 −25%（未歸因，疑卡／板）。見 [status §7.460](../00_pm/status.md) | 舊專案驗收 raw read ≥5 MB/s → **15.98 MB/s（3.2×）PASS**；tests 映像內部剩 92,079 B（64 KB bench 緩衝 B07 預約） | ✅ 2026-11-29 真卡驗證 |
 
 ## 2. Host 測試（完全唔入固件，L2 工具）
 

@@ -73,6 +73,48 @@ static nc_cfg_stat_t parse_res(const char *json, nc_resources_cfg_t *out)
     return st;
 }
 
+// list 段（PIN／PWM／UART／SDIO／SPI／I80）的語義：**有寫 list 就以 JSON 為準**。
+// 2026-11-29：Control-Panel-F 第一次 enable PIN 段，發現 apply_pin 在 enable=1 時
+// append 落 generated 預設（同一支腳 claim 兩次、GPIO conflict）；呢度把「解析數量
+// == JSON list 數量」變成 host 測試，四段一齊擋。
+static int count_list(const cJSON *sec, bool need_int_gpio, bool need_gpio_obj)
+{
+    const cJSON *list = cJSON_GetObjectItemCaseSensitive(sec, "list");
+    if (!cJSON_IsArray(list)) {
+        return 0;
+    }
+    int n = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, list) {
+        const cJSON *g = cJSON_GetObjectItemCaseSensitive(it, "GPIO");
+        if (need_int_gpio && !cJSON_IsNumber(g)) {
+            continue;                       // PIN／PWM：GPIO 要係數字
+        }
+        if (need_gpio_obj && !cJSON_IsObject(g)) {
+            continue;                       // UART：GPIO 要係物件
+        }
+        n++;
+    }
+    return n;
+}
+
+static void check_hw_list(const cJSON *root, const char *name, int got,
+                          bool need_int_gpio, bool need_gpio_obj)
+{
+    const cJSON *sec = cJSON_GetObjectItemCaseSensitive(root, name);
+    const cJSON *en = cJSON_IsObject(sec)
+                          ? cJSON_GetObjectItemCaseSensitive(sec, "enable") : NULL;
+    // wiring.json 寫 "enable": 1／0（數字），project 預置才係 true／false。
+    const bool enabled = cJSON_IsTrue(en) || (cJSON_IsNumber(en) && en->valuedouble != 0);
+    int want = 0;
+    if (enabled) {
+        want = count_list(sec, need_int_gpio, need_gpio_obj);
+    }
+    char msg[96];
+    snprintf(msg, sizeof(msg), "%s list 數量 == JSON（%d）", name, want);
+    ok(msg, got == want);
+}
+
 // 真的出廠 hardware.json：零 invalid／零 unknown，ETH 的 enable 要符合預期。
 static void check_preset_hw(const char *path, int expect_eth)
 {
@@ -102,6 +144,12 @@ static void check_preset_hw(const char *path, int expect_eth)
         ok("啟用時腳位齊", hw.eth.mdc >= 0 && hw.eth.mdio >= 0 && hw.eth.ref_clk >= 0);
     }
     ok("phy_type 非空", hw.eth.phy_type != NC_CFG_PHY_UNKNOWN);
+    check_hw_list(root, "PIN", hw.n_pin, true, false);
+    check_hw_list(root, "PWM", hw.n_pwm, true, false);
+    check_hw_list(root, "UART", hw.n_uart, false, true);
+    check_hw_list(root, "SDIO", hw.n_sdio, false, false);
+    check_hw_list(root, "SPI", hw.n_spi, false, false);
+    check_hw_list(root, "I80", hw.n_i80, false, false);
     cJSON_Delete(root);
 }
 
@@ -422,6 +470,7 @@ int main(void)
 #endif
 #ifdef PRESET_HARDWARE_S3
     check_preset_hw(PRESET_HARDWARE_S3, 0);   // S3 沒有 ETH
+    check_preset_hw(PRESET_HARDWARE_PANEL, 0); // Control-Panel-F（PIN／SPI enable=1）
 #endif
 
     printf("[23] 晶片能力 → 出廠預設（CDC 先、貼身、單核）\n");

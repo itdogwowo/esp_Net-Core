@@ -720,8 +720,11 @@ static void apply_pin(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
         st->invalid++;
         return;
     }
+    // 有寫 list 就以它為準（同 SDIO／SPI 一致）。以前只在 enable=0 才清，
+    // enable=1 會 append 落 generated 預設 → 同一支腳 claim 兩次（2026-11-29
+    // Control-Panel-F 第一次 enable PIN 段就撞到：hwcheck 12 條、GPIO conflict）。
+    out->n_pin = 0;
     if (!get_bool(pin, "enable", false, st)) {
-        out->n_pin = 0;
         return;
     }
     const cJSON *list = item(pin, "list");
@@ -767,8 +770,8 @@ static void apply_pwm(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
         st->invalid++;
         return;
     }
+    out->n_pwm = 0;     // 有寫 list 就以它為準（同 SDIO／SPI／PIN 一致）
     if (!get_bool(pwm, "enable", false, st)) {
-        out->n_pwm = 0;
         return;
     }
     const cJSON *list = item(pwm, "list");
@@ -811,8 +814,8 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         st->invalid++;
         return;
     }
+    out->n_uart = 0;    // 有寫 list 就以它為準（同 SDIO／SPI／PIN 一致）
     if (!get_bool(uart, "enable", false, st)) {
-        out->n_uart = 0;
         return;
     }
     const cJSON *list = item(uart, "list");

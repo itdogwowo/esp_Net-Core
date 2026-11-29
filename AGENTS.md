@@ -917,6 +917,7 @@ python3 tools/nc4.py --port <PORT> status mem
 | 建置 target 不符 | 殘留 `firmware/sdkconfig` | `make.py clean` 或刪舊檔 |
 | 0xF077 任何 variant 都 panic | decode stack 爆（j[1200]） | 大 buffer 改 static（已修，見 §1 鐵律 8） |
 | OTA 後 image 冇變 | 推錯 `.bin`（tests/release 同名） | 確認 `artifacts/<board>__<project>.bin` 時間／hash |
+| **用 esptool 直接 flash 之後板子冇 log、唔起**（S3 USB-Serial/JTAG 板） | USJ 的 RTS reset **唔會重新取 boot 腳位** → 晶片停喺 download mode | 用 `tools/flash.sh`（尾段已 `--after watchdog-reset`），或 `python -m esptool … --after watchdog-reset`；拔插電亦得 |
 | `/Volumes/NC-*` 看到但寫入失敗 | FAT 由 host 掛住，device 未接管 | `nc4_file.py claim` 或 release |
 | 9,600 px 量測 OOM | entry／值流太大 | 用 2,400 px 或分兩段量 |
 
@@ -1135,6 +1136,7 @@ commit message 說明。
 | 2026-11-27 | **state 只存數值（entry 32→12 B）**：`LED_FMT` 由 `str` 改 `enum`（名字留字典）；`nc_state_ent_t` 去掉 `bytes[16]`、`u/i` 改 union → 12 B；BYTES 明示拒絕；新增 `nc_state_enum_id()`、`get_str/set_str` 退場。`nm` 量到 `s_store` **2,052→772 B**（−1,280 B RAM）、image +32 B；host 25/25、上板 `hit=1`／`bad=0`。Matrix 典型 70 筆 → 840 B，S4 要把上限提到 96 筆（1,156 B）。status §7.293 | lead（AI） |
 | 2026-11-28 | **拆出插件工具 `sw/plugin`**：`nc_ncd`／`nc_meta`／WAMR 引擎由 `host/ncm` 搬入，新 `nc_plugin.c` 做 backend 註冊／暫停閘／四個動詞（`set_arena`／`set_backend`／`open`／`step`／`close`）；插件把手係 opaque `nc_plugin_t`，引擎唔再識 `nc_mod_t`、唔再 include `ota_action`（最後一條反向依賴消失）。`nc_mod.c` 只剩政策（掃描／arena／live／預算／attach）。順手修好 `--tests` 映像：`nc_test_action.c` 的 `0xF064` 仍在用 `asset.seg[]`（已改 `nc_px_asset_seg_add()`）。驗證：host 26/26、tests build ✔、release build 799,680 B；未上板。 | lead（AI） |
 | 2026-11-30 | **SD bench 搬 lab＋新 `driver/drv_sd`**：卡 registry／raw sector／`__wrap_sdmmc_*` 計數（`--wrap` flag 同 wrapper 同一個 component、同一個 `NC_ENABLE_TESTS` gate）；`main.c` 刪 SD bench block（551 行；0xF012–0xF019 表）＋64 KB 緩衝；handlers 住 lab test_action；順手修 N16R8 tests 的 PXBENCH link gate 同 WebMaster FILE_MKDIR 0x200C 同步。host 30/30、pytest 295 過 1 skip、lab_gate OK；SuperMini-16lane／N16R8 tests＋release 建置綠；上板 8 條指令註冊正常；真 SD 卡資料路徑未驗（本機冇卡座）。status §7.459 | lead（AI） |
+| 2026-11-29 | **新測試板 `ESP32-S3-Control-Panel-F` 落地＋真 SD 卡首測**：由舊專案 `mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F` 搬 ports/hardware＋project（S3 16 MB／8 MB octal PSRAM、microSD 4-bit 40 MHz、TFT/encoder/I2C 腳位只記錄）；新增 `tools/sd_bench.py`。第一次用真卡跑 0xF012–0xF019：**raw 讀 15,977 KB/s（舊專案驗收 ≥5 MB/s → 3.2× PASS）**、FAT 讀 14,296、FAT 寫 7,806、raw 寫 8,962 KB/s、每 call ~59 sector；`/sd/bench.bin` 2 MB 全 0x5A，裝置 SHA-256 與 host 一致。FAT 寫比 §7.16 慢 25%（未歸因，疑卡／板；raw 讀持平）。上板撞到三件事並修：USJ flash 後停 download mode（用 watchdog-reset）、tests 映像 64 KB internal DMA 配唔到（lab 改 B07 預約）、cfg loader `apply_pin/apply_pwm/apply_uart` list append bug（PIN 第一次 enable 就 12 條 claim；cfgstruct 加回歸）。status §7.460 | lead（AI） |
 
 
 ---

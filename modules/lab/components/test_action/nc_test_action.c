@@ -5281,14 +5281,35 @@ static esp_err_t sd_bench_buf_get(bool in_psram)
                                    : (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
     s_sd_bench_buf = heap_caps_aligned_alloc(512, SD_BENCH_BUF_BYTES, caps);
     if (s_sd_bench_buf == NULL) {
-        ESP_LOGE(TAG, "SD bench 緩衝配置失敗（%s %d B）",
-                 in_psram ? "PSRAM" : "內部", SD_BENCH_BUF_BYTES);
+        ESP_LOGE(TAG, "SD bench 緩衝配置失敗（%s %d B；largest free=%u B）",
+                 in_psram ? "PSRAM" : "內部", SD_BENCH_BUF_BYTES,
+                 (unsigned)heap_caps_get_largest_free_block(
+                     in_psram ? MALLOC_CAP_SPIRAM : (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL)));
         return ESP_ERR_NO_MEM;
     }
     s_sd_buf_in_psram = in_psram;
     ESP_LOGW(TAG, "SD bench 緩衝 %d B → %s（%p）", SD_BENCH_BUF_BYTES,
              in_psram ? "PSRAM" : "內部 DMA", s_sd_bench_buf);
     return ESP_OK;
+}
+
+// 開機時先預約 64 KB：SD bench 指定 512-aligned **內部 DMA**（S3 SDMMC 到不了 PSRAM）。
+// 2026-11-29 Control-Panel-F 實測：等到 0xF012 才配，內部 heap 已被 WAMR／任務 stack
+// 切碎 → largest free DMA < 64 KB → 每個指令都回 {"err":"buf"}，SD bench 完全跑唔到。
+// lab_boot（B07 commit 之後、任務未開）時仍有 ~86 KB（另一種開機次序 69.6 KB）連續
+// DMA，配得到。
+// 只在有 SD 卡（nc_drv_sd_ready）才預約，唔會白食其他板 64 KB。
+static void sd_bench_buf_reserve(void)
+{
+    if (!nc_drv_sd_ready() || s_sd_bench_buf != NULL) {
+        return;
+    }
+    const esp_err_t err = sd_bench_buf_get(false);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "SD bench 緩衝開機預約失敗：%s（largest DMA=%u B）",
+                 esp_err_to_name(err),
+                 (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+    }
 }
 
 // SD 寫入／讀取 bench：**獨立 task**（8 KB stack）。
@@ -5976,6 +5997,9 @@ void nc_test_action_init(const nc_test_action_hooks_t *hooks)
 // ── lab boot：main 起完 decoder 之後（經 nc4_diag）叫一次 ──
 static void lab_boot(void)
 {
+#if CONFIG_SOC_SDMMC_HOST_SUPPORTED && defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
+    sd_bench_buf_reserve();     // SD bench 64 KB 內部 DMA：趁 heap 未碎片化先霸
+#endif
     nc4_decoder_t *d = nc4_diag_active_decoder();
     if (d != NULL) {
         nc_test_action_espnow_boot(d);

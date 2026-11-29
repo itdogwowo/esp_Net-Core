@@ -1,0 +1,166 @@
+# ESP32-S3-Control-Panel-F — S3 控制面板（舊專案搬過來）
+
+> 來源：舊專案 repo `mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F/config.json`
+> （另一個 repo，唔喺本樹；需要時去 `../mp_Net-Core/` 睇）
+> ＋實機 `esptool flash_id`。這塊板是「上一個項目的硬件」，本目錄把它接進
+> 新 firmware（esp_Net-Core）的 ports 層。
+
+## 實機（2026-11-29 用 esptool 確認）
+
+| 項目 | 值 |
+|---|---|
+| 晶片 | ESP32-S3 QFN56 rev v0.2 |
+| Flash | 16 MB（detected；quad 4 data lines） |
+| PSRAM | **8 MB embedded**（`Embedded PSRAM 8MB (AP_3v3)`） |
+| USB | 出廠 ROM 以 **USB-Serial/JTAG** 出現；MAC `68:ee:8f:41:98:30` |
+| CPU | 240 MHz（board.json／sdkconfig） |
+
+所以 `board.json`／`sdkconfig.defaults` 跟 `ESP32-S3-N16R8` 同一組硬體事實，
+差別只在腳位（wiring）與 project 預置。
+
+## 這塊板是什麼（舊專案的描述）
+
+S3 控制面板：**ST7789 TFT（SPI，240×320）＋旋轉編碼器＋按鍵＋microSD
+（slot0 / 4-bit）＋ESP-NOW**。舊專案角色是「面板只發指令，不自己執行」，
+後來（2026-10-22~25）擴充成「面板＋本地燈」測試機（PixelLab：WS2812／APA102／
+PCA9685 輸出）。
+
+> ⚠️ 舊 README 說「沒有本地燈效」，但 2026-10-25 的 config 已把
+> `WS2812`（GPIO3，Q=2000）／`APA102`（SPI）／`PCA9685`（I2C）開成 `enable: 1`，
+> 舊 boot log 是 `WS2812: 1 channel(s)`、`APA102: 0 channel(s)`、
+> `PCA9685: no physical device found` —— 即以 config 為準、實際只接了 WS2812。
+
+## 接線（`wiring.json` 已按此填）
+
+| 模組 | 訊號 | GPIO | wiring.json 位置 |
+|---|---|---|---|
+| ST7789 | SCL | 21 | `SPI.list[0].GPIO.sck` |
+| ST7789 | SDA | 14 | `SPI.list[0].GPIO.mosi` |
+| ST7789 | RES | 13 | `PIN` → `tft_rst` |
+| ST7789 | DC | 12 | `PIN` → `tft_dc` |
+| ST7789 | CS | 11 | `PIN` → `tft_cs` |
+| ST7789 | BLK | 10 | `PIN` → `tft_bl` |
+| 旋轉編碼器 | A / B | 41 / 42 | `ENC.list[0].GPIO`（未 parse，只記錄） |
+| 旋轉編碼器 | PUSH | 2 | `PIN` → `encC` |
+| 按鍵 KO | — | 1 | `PIN` → `btn` |
+| microSD | CLK / CMD / D0–D3 | 7 / 6 / 15,16,4,5 | `SDIO.list[0].GPIO`（4-bit、40 MHz） |
+| APA102（舊測試） | SCK / DATA | 8 / 9 | `SPI.list[1]`（driver 未啟用） |
+| PCA9685（舊測試） | SCL / SDA | 18 / 17 | `I2C.list[0]`（未 parse） |
+| WS2812（舊測試） | DATA | 3 | **未有 typed 段**：新後端要 RMT，見下 |
+| UART1 | — | （39/41，舊專案已關） | `UART.enable = 0`（41 已給 encoder A） |
+
+> `data[]` 次序是 **D0,D1,D2,D3**。舊專案寫 `[15,16,4,5]` 其實就是這個次序
+> （2026-11-07 那個「反過來才通」的教訓講得很清楚）。
+
+## 新 firmware 現時支援到什麼
+
+| 硬體 | 狀態 | 說明 |
+|---|---|---|
+| **microSD（SDIO 4-bit）** | ✅ **接得起** | `sd_boot()` 掛 `/sd`；`status storage` 看得到 `mb`／`err`；SD bench `0xF012–0xF019` 可直接量（見 status §7.460） |
+| USB-Serial/JTAG（NC4） | ✅ | `usb.phy = usj-fs` → link kind `usb_jtag`；`tools/nc4.py` 照常使用 |
+| PIN（TFT／按鍵腳） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 本身冇 driver |
+| SPI 匯流排 | ✅ cfg 有 parse | 但**冇 SPI 顯示 driver**；只有 LED `spi` 後端會用 |
+| ST7789 TFT | ❌ 未有 driver | 新 firmware 冇 TFT／LVGL；`driver.json` 的 TFT 保持 `enable=0` |
+| 旋轉編碼器 / I2C | ❌ 未 parse | `ENC`／`I2C` 段在 wiring 是「鏡子」，`nc_cfg_load` 仍標未支援 |
+| WS2812（GPIO3，單線） | ❌ 後端未實作 | 需要 `rmt` 後端（[pixel-output-backends.md §4](../../../../docs/03_notes/pixel-output-backends.md)）；`driver.json` 寫 rmt 會大聲 warn 並停用 lane |
+| APA102（SPI 8/9） | ⏸ 可接但未啟用 | `spi` 後端已實作；要啟用需在 driver.json 開 `LED` 段＋project 開 pixel 設定。**未確認實機有無接燈** |
+
+## 舊專案測試留下的性能參考（「過去的測試」）
+
+舊專案 `doc/03_notes/23_pixel_lab_bringup_checklist.md`（2026-10-24，這塊板實測）：
+
+- WS2812 2000 顆 `show_all()` ≈ **85 ms/幀 → ~11.7 fps**（物理上限，`FRAME_MS=20` 的
+  50 fps gate 做不到）；4016 顆約 170 ms → 5.8 fps。
+- 要真的 50 fps：走 **APA102/SPI**（4016×32 bit / 20 MHz ≈ 6.4 ms），或減像素。
+- LVGL UI：P1 停用後 **143.9 fps**（step avg 0.54 ms）；P1 開著拖到 42.7 fps。
+
+SD 卡（舊專案 `doc/03_notes/06_raw_sd_plan.md`）：
+
+- MicroPython FAT 只 ~1.8 MB/s；**raw readblocks 驗收要求 ≥ 5 MB/s**（目標 5–8 MB/s）。
+- 新 firmware 的 C 路徑基準（status §7.16，同款 4-bit 40 MHz SDIO）：
+  FAT 寫 2 MB ≈ 9.2–10.4 MB/s、FAT 讀 ≈ 15.5–15.8 MB/s、raw 讀 ≈ 16 MB/s、
+  raw 寫 ≈ 9.5–10.3 MB/s。
+
+## 實測（2026-11-29，idf=v6.1.1，tests 映像 `NC_TEST_IDS=0,1`）
+
+### 開機（OTA 後 reboot，log 由 USB-Serial/JTAG console 收）
+
+```
+boot[B01] 7.89 | B02 148.00 | B03 0.58 | B04 1.73 | B05 0.88 | B06 15.19
+       | B07 1.69 | B08 3.30 | B09 0.65 | B10 4.44 | B11 0.17 ms   （合計 ≈185 ms）
+```
+
+- B02 148 ms 幾乎全部係 SD：`SD 卡已初始化 30436 MB（4-bit、40000 kHz、sector 512 B）`
+  → `SD 已掛載 /sd ← 1:（probe errno=0）`。
+- `status sys`：`fw=49cfab6`、`idf=v6.1.1`、`heap=92,031`、`h_dma=84,243`、
+  `h_ps=8,371,968`、`cid=0x9830`；`status storage.sd`：`en=1 mb=30436 pins=CLK7 CMD6
+  D0=15 D1=16 D2=4 D3=5 drv=1: fr=0 probe=0 err=0`。
+- `hwcheck`：12 條 claim（SDIO 6 ＋ PIN 6），**零 GPIO conflict**。
+
+### SD 吞吐（`tools/sd_bench.py --port … run --reps 3`）
+
+基準＝[status §7.16](../../../../docs/00_pm/status.md) 2026-11-07 同一 firmware 家族、
+同款 4-bit 40 MHz SDIO、同容量（30,436 MB）卡的實測（括號係本次 3 次 min–max）。
+
+| 項目 | 2026-11-07 基準 | 本次（Control-Panel-F） | 差 |
+|---|---:|---:|---:|
+| FAT 建立 2 MB（64 KB chunk） | 10,282 KB/s | 7,404–7,680（中位 7,452） | **−27%** |
+| FAT 覆寫 2 MB（64 KB chunk） | 10,404 | 7,105–8,067（中位 7,806） | **−25%** |
+| FAT 讀 2 MB | 15,557–15,807 | 14,142–14,370（中位 14,296） | −8～−10% |
+| FAT 讀 4K／16K／64K | 4,930／10,716／15,557 | 4,807／10,687／14,055 | −2%／0%／−10% |
+| FAT 寫 4K／16K／64K | 2,317／4,681／10,404 | 1,959／5,028／7,807 | −15%／+7%／−25% |
+| raw 讀 4K／16K／64K | 6,398／12,178／15,981 | 6,586／12,512／**15,977** | +3%／+3%／**0%** |
+| raw 寫（MBR 空隙，0xF015） | 10,282 | 8,962 | −13% |
+| raw 讀（0xF015） | 15,981 | 16,463 | +3% |
+| bus／freq／cluster | 4-bit／40,000 kHz／32,768 B | 4-bit／40,000 kHz／32,768 B | 一樣 |
+| FATFS 每 call 帶嘅 sector（64K） | ≈99 | ≈59（139 calls／8,203 sectors） | 批次較細 |
+
+**判讀**
+
+- **舊專案驗收要求（`doc/03_notes/06_raw_sd_plan.md` §1.5）：raw 讀 ≥ 5 MB/s**
+  → 本次 **15.98 MB/s（3.2×）**，**PASS**。舊快取路徑對照（MicroPython
+  `StreamReader` 12.8 MB/s、`Storage.write_file` 3.5 MB/s）亦全部超過。
+- 同 §7.16 基準比：**raw 讀持平（15,977 vs 15,981 KB/s）**，但 **FAT 寫慢約 25%**、
+  FAT 建立慢 27%、FAT 讀慢 8–10%。handler 係 2026-11-30 由 main **原樣搬去 lab**
+  （normalized diff 只剩 handle 替換），所以唔似 firmware 路徑回歸；差異集中在
+  「寫」＋「FATFS 每次 disk_write 帶嘅 sector 數」（本次 ~59 vs 當時 ~99）→ 方向指向
+  **卡／板差異**（寫入對卡狀態、訊號完整性更敏感）。**未做「同一張卡、另一塊板」的
+  A/B，所以未歸因**，唔當成 firmware 退步。
+- **正確性閘門（逐 byte）**：`0xF012` 寫入 `/sd/bench.bin`（2 MB、全部 0x5A）後，
+  用 `tools/nc4_file.py query /sd/bench.bin` 由**裝置自己算 SHA-256**：
+  `e609118bb7a5a46616cf9c9e5c32728012b142d413d49bed22363bc4a9dc14dc`
+  ＝ `sha256(2 MB × 0x5A)`，**完全一致**（大小 2,097,152 B）。
+- `0xF019 SD_STAGE`：4 KB 1,987 KB/s、16 KB 4,614 KB/s；
+  **32 KB／64 KB 配唔到第二塊內部 DMA**（`{"err":"mem"}`）——64 KB SD bench 緩衝已在
+  B07 預約，tests 映像開機後最大連續 internal 只剩 31,744 B。
+
+### 上板遇到、已修／已記嘅事
+
+1. **esptool 直接 flash 之後，板子會停喺 download mode（冇 log、唔 boot）**：
+   USB-Serial/JTAG 嘅 RTS reset **唔會重新取 boot 腳位**（esptool 官方文件明講）。
+   要用 `tools/flash.sh --full`（尾段自動 `--after watchdog-reset`）或者手動
+   `python -m esptool --after watchdog-reset …`；拔插電亦可。
+2. **SD bench 64 KB 緩衝配唔到**：tests 映像（WAMR／任務 stack）令 largest free
+   internal DMA 只剩 ~68–86 KB；等到 `0xF012` 才配就失敗（所有 SD 指令回
+   `{"err":"buf"}`）。lab 已改成喺 `lab_boot()`（B07、任務未開、heap 未碎片化）
+   見到 SD 已 attach 就**預約 64 KB**；release 冇 lab，不受影響。
+   代價：tests 映像開機剩餘內部 92,079 B（最大連續 31,744 B）。
+3. **第一次有人 enable `PIN` 段 → 撞到 cfg loader list append bug**：
+   `/data/config/hardware.json` 同 build preset 一樣時，`apply_pin`（同 `apply_pwm`／
+   `apply_uart`）會 append 而唔係取代 → 12 條 claim、GPIO conflict。已修
+   `nc_cfg_load.c`（有寫 list 就以 JSON 為準，同 SDIO／SPI 一致）＋ `cfgstruct_test`
+   加「解析數量 == JSON list 數量」回歸（203/203 通過）。
+4. **macOS 的 USJ OTA 只有 6.1 KB/s**（870 KB ≈ 139 s）——同 AGENTS 記錄的 CDC 慢
+   同類（主機側排程），不影響功能；量測／燒錄要預時間。
+
+### 未驗
+
+- TFT（ST7789 SPI 面板）／旋轉編碼器／I2C／WS2812：新 firmware 未有 driver（見上表）。
+- SD 32K／64K staging（內部 DMA 已被 64 KB bench 緩衝佔用；要測就要減 tests 映像 BSS）。
+- 「同一張卡、另一塊板」的 FAT 寫入 A/B（用嚟把 −25% 歸因到卡定板）。
+
+## 為什麼這塊板要留 PIN 段的 TFT 腳
+
+`PIN` 段有 typed 解析（B04 claim、hw_gpio 設定方向），填真腳位等於把「板上有什麼」
+記在唯一真相來源；TFT driver 將來落地時直接沿用，不用再猜腳位。呢個 port 亦係
+**第一個 enable `PIN` 的板**，所以順手揭發了上面第 3 點。
