@@ -13038,3 +13038,14 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   level -1＝預設關閉；affinity 反映 core=-2（不講）；prio 3 在 1..6 租戶頻帶。
 - 舊有名稱的條目唔會被改寫（`seen` 邏輯），所以仍然係舊格式；要新格式就換名或手動改。
 - 測試模組已刪、板已重啟（modules 清空）。
+
+---
+
+### 7.437 2026-11-29（`status ncm` 加 state／stack；生命週期指令設計）
+
+- `nc_mod_info_json` 每個模組多兩個欄位：`"state"`（0 DECLARED／1 STARTED／2 RUNNING／
+  3 STOPPED／4 CLOSED）、`"stack"`（模組自述，0 = 預設）。
+- 指令設計（未實作）寫入 module-lifecycle §7：`0x2A01 MOD_START`／`0x2A02 MOD_STOP`／
+  `0x2A03 MOD_CLOSE`／`0x2A04 MOD_STATE`，放 `test_ncm_action`（tests-only），
+  只轉呼叫 `nc_mod_start/stop/close/state`。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。

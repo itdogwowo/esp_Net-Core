@@ -70,3 +70,18 @@ DECLARED ──start──► STARTED ──run──► RUNNING ──stop─�
 2. v2 manifest 加 `stack`、`core`（可選）→ launcher 照用。
 3. 拿掉模組 loop 的固定 10 ms `period_ms`（改 0，由模組自己決定）。
 4. 生命週期 API：`start/run/stop/close` + 核心切換。
+
+## 7. 生命週期指令（設計，未實作）
+
+放喺 `test_ncm_action`（tests-only，已 REQUIRES ncm），用 `NC_ACTION_TABLE_DEF` 加表：
+
+| cmd | 名稱 | payload | 回覆 |
+|---|---|---|---|
+| `0x2A01` | MOD_START | `name`（str_u16）＋ `core` i8 | `{ok, state}` |
+| `0x2A02` | MOD_STOP | `name` ＋ `wait_ms` u16 | `{ok, state}` |
+| `0x2A03` | MOD_CLOSE | `name` | `{ok, state}` |
+| `0x2A04` | MOD_STATE | `name` | `{state, stack, core, prio}` |
+
+- `core`：-2 = 用模組建議、-1 = 唔改、0／1 = 指定（換核 = stop→改→start）。
+- 命令只轉呼叫 `nc_mod_start/stop/close/state`；**唔干涉模組內部**。
+- 注意：release 唔含 ncm（`EXCLUDE_COMPONENTS`），所以呢個表只喺 tests 映像。
