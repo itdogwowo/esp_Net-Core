@@ -14133,10 +14133,10 @@ Slave 的 OTA；(b) 三塊 MCU 超長時間同步跑，看 render 有冇忠實�
 
 - `bash tools/hosttest/run_all.sh` **30/30**（含新 `link_test` 回音 9 個 case）。
 - IDF **v6.1.1**（`~/esp/esp-idf`）；兩個 image build rc=0：
-  - `ESP32-S3-SuperMini` **709,872 B**（0xad4f0；sha256 `1cf50486…`）
-  - `ESP32-S3-SuperMini-16lane` **803,584 B**（0xc4300；sha256 `3cb5d5c1…`）
-  - 兩個都由 **clean worktree**（commit `9a066dc`）build，`git_dirty=false`、
-    `idf=v6.1.1`；詳見下面「D. 注意」。
+  - `ESP32-S3-SuperMini` **709,888 B**（0xad500；sha256 `793d8c37…`）
+  - `ESP32-S3-SuperMini-16lane` **803,632 B**（0xc4330；sha256 `6ca80b33…`）
+  - 兩個都在主樹用 **`--fresh`** build（commit `18e5cbd`，`git_dirty=false`、
+    `idf=v6.1.1`）；舊 build dir 的 `CONFIG_NETCORE_WIFI=y` 已清走（見 E）。
 - `tools/ota.py` 新增 `--addr`（預設 0xFFFF，舊行為完全不變）；經橋 OTA 用
   `--addr 0x0011`。
 
@@ -14187,14 +14187,13 @@ Slave 的 OTA；(b) 三塊 MCU 超長時間同步跑，看 render 有冇忠實�
 
 **E. 兩個環境注意（實測）**
 
-- **主樹的 build dir 有舊 sdkconfig（`CONFIG_NETCORE_WIFI=y`）**：同一個 commit，
-  主樹 build 出 **1,224,416 B**、clean worktree 出 **709,872 B**，差額 ~500 KB 就是
-  Wi-Fi。測試 image 用 clean worktree 那份；主樹下次 build 這個板要 `--fresh`，
-  否則會蓋走（`artifacts/` 是 gitignore，不會入 commit）。
-- 工作樹同時有另一個 session 改住 `firmware/components/bus/bus_net/nc4_line_net.c`／
-  `sys/ncm/nc_mod.c`／`sys/task_manager/nc_task.c`（未 commit）→ 上面的 image
-  **刻意**由 clean worktree（`9a066dc`）build，唔含那些未完成改動；硬件測試用
-  這份 baseline 才可重現。
+- **主樹的 build dir 有舊 sdkconfig（`CONFIG_NETCORE_WIFI=y`）**：同一個 commit
+  不 `--fresh` 出 **1,224,416 B**、`--fresh` 出 **709,888 B**，差額 ~500 KB 就是
+  Wi-Fi。已用 `--fresh` 重建測試 image；**之後改 sdkconfig／換 project 記得
+  `--fresh`**，否則會沿用舊配置（AGENTS §13 已記）。
+- 期間另一個 session 亦 commit 了 `e7bb1af`（tasks.json 自動模板 prio 跟 loop
+  宣告值）→ 對本測試無影響：橋的 tasks.json 是空的、FPS 的 16lane tasks.json
+  明列四條 pixel 任務，兩者都不會用到「自動補寫」那條路徑。
 
 
 ---
