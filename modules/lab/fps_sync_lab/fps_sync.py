@@ -60,6 +60,7 @@ class Dev:
         self.n0 = 0
         self.frames0 = 0
         self.last = None
+        self.base = None          # reset 之後第一次讀數：overrun 等係累計值，要減
         self.fail = 0
         self.first_phase_us = None
 
@@ -172,9 +173,13 @@ def summary(rows, devs, elapsed, target_us):
         last = rr[-1]
         n = last["n"]
         frames = last["frames"]
-        expected = elapsed * 1e6 / target_us if target_us else 0
+        # 用**最後一個樣本的時間**做 expected，唔好用 loop 完之後的 elapsed：
+        # 最後一次取樣之後 loop 會等（或者 break），兩者相差最多一個 interval，
+        # 會令 missing／ppm 出現假偏差（2026-11-30 單板 smoke 撞到 +100 步）。
+        t_ref = float(last["t_s"])
+        expected = t_ref * 1e6 / target_us if target_us else 0
         missing = expected - n
-        rate_ppm = (n * target_us - elapsed * 1e6) / (elapsed * 1e6) * 1e6 if elapsed else 0
+        rate_ppm = ((n * target_us - t_ref * 1e6) / (t_ref * 1e6) * 1e6) if t_ref else 0
         phase_ms = n * target_us / 1000.0
         rates.append((d.label, rate_ppm, phase_ms))
         print(f"\n{d.label}")
@@ -182,8 +187,12 @@ def summary(rows, devs, elapsed, target_us):
               f"missing={missing:+.0f} 步")
         print(f"  avg={last['avg_us']} µs  sd={last['sd_us']}  "
               f"min={last['min_us']}  max={last['max_us']}")
-        print(f"  overrun={last['overrun']}  catchup={last['catchup']}  "
-              f"starved={last['starved']}  late={last['late']}  bad={last['bad']}")
+        base = d.base or {}
+        def delta(k):
+            return int(last.get(k, 0)) - int(base.get(k, 0))
+        print(f"  overrun={delta('overrun')}  catchup={delta('catchup')}  "
+              f"starved={delta('starved')}  late={delta('late')}  bad={delta('bad')}"
+              f"（由 reset 起計；0xF081 的 reset 只清 jit，唔清這些累計值）")
         print(f"  速率 {rate_ppm:+.1f} ppm（對主機時鐘）；相位 {phase_ms/1000:.3f} s")
         if d.fail:
             print(f"  ⚠ 查詢失敗 {d.fail} 次（重連／掉線）")
@@ -272,6 +281,7 @@ def main() -> int:
     t0 = time.time()
     for d in alive:
         d.t0 = t0
+        d.base = d.last
         d.n0 = int(d.last.get("n", 0))
         d.frames0 = int(d.last.get("frames", 0))
     t_end = t0 + duration
