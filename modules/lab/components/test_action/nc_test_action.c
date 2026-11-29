@@ -5647,6 +5647,75 @@ static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
     reply_json(ctx, NC4_CMD_DEV_RSP, js);
 }
 
+// 0xF043 SD_CREATE_SWEEP：**建立**檔案吞吐 vs fwrite chunk（4/8/16/32/64 KB）。
+// 為什麼要：0xF012 的 create 只量 64 KB chunk（貴）；要搵甜蜜點就要逐個 chunk 量。
+// payload（可省）[chunk_kb u16]：只量一個；冇 payload = 5 個 chunk 全跑。
+// 每次量之前 f_unlink 舊檔，2 MB 由頭建（同 0xF012 的建立語義一致）。
+#define NC4_CMD_SD_CREATE_SWEEP 0xF043
+static void on_sd_create_sweep(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_bench_buf == NULL && sd_bench_buf_get(false) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    static const uint32_t all_chunks[] = { 4096, 8192, 16384, 32768, 65536 };
+    uint32_t chunks[5];
+    uint32_t nchunk = 0;
+    if (f->len >= 2) {
+        uint32_t kb = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8);
+        if (kb < 1) kb = 1;
+        if (kb > 64) kb = 64;
+        chunks[0] = kb * 1024u;
+        nchunk = 1;
+    } else {
+        for (uint32_t i = 0; i < sizeof(all_chunks) / sizeof(all_chunks[0]); i++) {
+            chunks[i] = all_chunks[i];
+        }
+        nchunk = sizeof(all_chunks) / sizeof(all_chunks[0]);
+    }
+    char path[96];
+    snprintf(path, sizeof(path), "%s/bench_create.bin", nc_drv_sd_mount());
+    const uint32_t total = 2u * 1024u * 1024u;
+    char js[320];
+    size_t off = 0;
+    off += snprintf(js + off, sizeof(js) - off, "{\"total\":%u,\"c\":[", (unsigned)total);
+    for (uint32_t ci = 0; ci < nchunk && off < sizeof(js); ci++) {
+        const uint32_t chunk = chunks[ci];
+        (void)remove(path);                       // 由頭建檔（VFS 路徑）
+        FILE *fp = fopen(path, "wb");
+        if (fp == NULL) {
+            off += snprintf(js + off, sizeof(js) - off, "%s{\"chunk\":%u,\"err\":\"open\"}",
+                            ci ? "," : "", (unsigned)chunk);
+            break;
+        }
+        memset(s_sd_bench_buf, 0x5A, chunk);
+        const int64_t t0 = esp_timer_get_time();
+        uint32_t written = 0;
+        while (written < total) {
+            const uint32_t n = (chunk <= total - written) ? chunk : (total - written);
+            if (fwrite(s_sd_bench_buf, 1, n, fp) != n) {
+                break;
+            }
+            written += n;
+        }
+        const int64_t t1 = esp_timer_get_time();
+        fclose(fp);
+        const double kbs = (written > 0 && t1 > t0)
+                               ? (double)written / 1024.0 / ((double)(t1 - t0) / 1e6)
+                               : 0.0;
+        off += snprintf(js + off, sizeof(js) - off,
+                        "%s{\"chunk\":%u,\"kbs\":%.0f,\"bytes\":%u}",
+                        ci ? "," : "", (unsigned)chunk, kbs, (unsigned)written);
+    }
+    off += snprintf(js + off, sizeof(js) - off, "]}");
+    (void)remove(path);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
 // 0xF017 SD_RD_SWEEP：同一個檔（/data/sd/bench.bin），用 4K/16K/64K 連續讀。
 // 看「FAT 讀取」係唔係被 chunk 大小限制（raw 已經知道 4K=6.3、64K=16 MB/s）。
 static void on_sd_read_sweep(nc4_ctx_t *ctx, const nc4_frame_t *f)
@@ -5963,6 +6032,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_SD_RD_SWEEP,  on_sd_read_sweep,   "test" },
     { NC4_CMD_SD_WR_SWEEP,  on_sd_write_sweep,  "test" },
     { NC4_CMD_SD_STAGE,     on_sd_stage,        "test" },
+    { NC4_CMD_SD_CREATE_SWEEP, on_sd_create_sweep, "test" },
     { NC4_CMD_SD_ID,        on_sd_id,           "test" },
 #endif  // SD bench
 #endif  // CONFIG_SOC_SDMMC_HOST_SUPPORTED

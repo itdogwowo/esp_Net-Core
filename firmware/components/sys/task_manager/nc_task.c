@@ -752,7 +752,14 @@ static esp_err_t start_slot(tm_slot_t *s, bool start_now)
         const esp_err_t e = s->def->on_start(s->view, s->nreq);
         if (e != ESP_OK) {
             s->start_err = e;
-            ESP_LOGE(TAG, "[%s] on_start 失敗 %s", s->name, esp_err_to_name(e));
+            // ESP_ERR_NOT_FOUND = 「冇嘢做／資源未齊，今次唔開」：預期狀態
+            // （例：ncm 冇任何模組 → 唔宣告 arena），唔應該當錯誤嚇人。
+            if (e == ESP_ERR_NOT_FOUND) {
+                ESP_LOGW(TAG, "[%s] 未啟動：冇工作／缺資源（%s）", s->name,
+                         esp_err_to_name(e));
+            } else {
+                ESP_LOGE(TAG, "[%s] on_start 失敗 %s", s->name, esp_err_to_name(e));
+            }
             return e;
         }
     }

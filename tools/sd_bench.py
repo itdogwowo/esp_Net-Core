@@ -33,6 +33,7 @@ CMD_SD_RESULT = 0xF013
 CMD_SD_READ = 0xF014
 CMD_SD_RAW_WB = 0xF015
 CMD_SD_FORMAT    = 0xF016
+CMD_SD_CREATE_SWEEP = 0xF043
 CMD_SD_ID         = 0xF05E
 CMD_CPU_LOAD      = 0xF05F
 CMD_SD_RD_SWEEP = 0xF017
@@ -223,6 +224,24 @@ def cmd_prepare(args) -> int:
             time.sleep(5.0)
             return 0
     return 1
+
+
+def cmd_create(args) -> int:
+    """0xF043：量建立檔案吞吐（指定 chunk；或全部 sweep）。"""
+    payload = b""
+    if args.chunk_kb:
+        payload = struct.pack("<H", args.chunk_kb)
+    with _open(args.port, args.baud) as s:
+        rd = Reader(s)
+        r = _rsp_json(_request(s, rd, CMD_SD_CREATE_SWEEP, payload, timeout=120.0))
+    if "c" in r:
+        for e in r["c"]:
+            kb = (e.get("chunk") or 0) / 1024
+            print(f"  create chunk {kb:5.0f} KB → {e.get('kbs')} KB/s"
+                  + (f"  err={e['err']}" if e.get("err") else ""))
+    else:
+        print(json.dumps(r, indent=2, ensure_ascii=False))
+    return 0 if "c" in r else 1
 
 
 def cmd_id(args) -> int:
@@ -416,6 +435,10 @@ def main() -> int:
     p.add_argument("--yes", action="store_true")
     p.add_argument("--timeout", type=float, default=300.0)
     p.set_defaults(fn=cmd_prepare)
+
+    p = sub.add_parser("create", help="0xF043 建檔吞吐（--chunk-kb 指定；唔指定 = 4/8/16/32/64K sweep）")
+    p.add_argument("--chunk-kb", type=int, default=0, help="只量這個 chunk（KB）")
+    p.set_defaults(fn=cmd_create)
 
     p = sub.add_parser("id", help="0xF05E SD 卡身份／能力（CID/CSD/SSR；安全）")
     p.set_defaults(fn=cmd_id)

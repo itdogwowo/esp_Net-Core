@@ -139,7 +139,7 @@ static volatile uint32_t s_frame;
 static char     s_retire[NC_MOD_NAME_MAX];   // 等兩幀才釋放的模組
 static uint32_t s_retire_at;
 static nc_mod_tick_hook_t s_tick_hook;
-static int      s_task_core = 1;
+static int      s_task_core = -1;   // -1 = CORE_ANY：由任務管理器／排程決定
 static int      s_task_prio = 3;
 
 static const char *mod_kind_name(uint8_t kind);
@@ -252,9 +252,14 @@ esp_err_t nc_mod_init(void *arena, size_t bytes)
         ESP_LOGW(TAG, "拿不到 arena（plan 沒給）→ ncm 停用");
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "arena %u B（backend=%s, task core=%d prio=%d）",
-             (unsigned)bytes, nc_plugin_backend_name(),
-             s_task_core, s_task_prio);
+    if (s_task_core < 0) {
+        ESP_LOGI(TAG, "arena %u B（backend=%s, task core=any prio=%d）",
+                 (unsigned)bytes, nc_plugin_backend_name(), s_task_prio);
+    } else {
+        ESP_LOGI(TAG, "arena %u B（backend=%s, task core=%d prio=%d）",
+                 (unsigned)bytes, nc_plugin_backend_name(),
+                 s_task_core, s_task_prio);
+    }
     return ESP_OK;
 }
 
@@ -590,8 +595,9 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
 
     // 效果只能跑在 ncm task 那一核；manifest 寫別核 = 工具鏈設定錯，載入前就擋。
     // 任務類（kind = normal）唔受此限：跑哪一核由 tasks.json 決定。
+    // ncm task 用 CORE_ANY（s_task_core < 0）時核未定 → manifest 的 core 只當提示。
     if (slot->decl.kind == NC_NCD_KIND_EFFECT && slot->decl.core != -1 &&
-        slot->decl.core != s_task_core) {
+        s_task_core >= 0 && slot->decl.core != s_task_core) {
         ESP_LOGW(TAG, "%s：宣告 core=%d 但 ncm task 在 core %d → 拒絕（先改排程）",
                  name, slot->decl.core, s_task_core);
         memset(slot, 0, sizeof(*slot));

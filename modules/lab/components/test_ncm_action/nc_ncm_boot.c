@@ -33,7 +33,13 @@
 
 static const char *TAG = "ncm";
 
-#define NCM_TASK_CORE 1
+// ncm 係「任務管理器同一層」的載入器，唔應該自己揀核心：
+//   · loop core = NC_TASK_CORE_ANY → 由 FreeRTOS 排程／任務管理器決定；
+//   · 插件任務（kind=normal）嘅核由 tasks.json affinity 決定（管理器收斂）；
+//   · 效果插件（kind=effect）唔係獨立 task，跟 ncm task 嗰刻所在嘅核執行，
+//     manifest 寫嘅 core 只當提示（CORE_ANY 時唔再硬性拒絕）。
+// 2026-11-30：之前寫死 core1；按「全部任務都可調配核心」原則移除。
+#define NCM_TASK_CORE NC_TASK_CORE_ANY
 // 測試任務的優先級要**低過** UART producer（prio 3）：同級會時間切片（10 ms/tick），
 // ncm 每 10 ms 醒一次，剛好把 uart.rx 壓住一個 tick —— 1 KB UART RX 環（11 ms）
 // 會因此偶發溢位（實測 15 分鐘 soak 4 次 CRC）。降到 2 之後 uart.rx 永遠先跑。

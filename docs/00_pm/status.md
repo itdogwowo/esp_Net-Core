@@ -13776,3 +13776,60 @@ decode 爭 core0）；(b) effect loop 改 core1（改 pipeline 排程）；(c) �
 **今次驗證**：build rc=0；tests 映像 `nm`：`esp_lcd_*`=0、`nc_px_*`=0；
 開機正常（B01–B11 ok、9 tasks 全部 pinned）；`status '?'` 冇 "nce"；
 host tests 全過；commit 未 push。
+
+
+---
+
+### 7.465 2026-11-30（按用戶指示：ncm 核心交任務管理器、.ncc 快取語義、SD create 甜蜜點、I80 舊測試捨棄）
+
+**1. ncm 係「任務管理器同一層」的載入器，唔再自己揀核心（已改）**
+
+- 移除 `NCM_TASK_CORE 1` 寫死：ncm loop 改 `.core = NC_TASK_CORE_ANY`（`-1`），
+  `nc_mod_set_task_placement(NC_TASK_CORE_ANY, prio)`。
+- 插件任務（`kind=normal`）嘅核由 **tasks.json affinity** 決定（任務管理器收斂）；
+  effect 插件唔係獨立 task，跟 ncm task 當刻所在核執行；manifest 寫嘅 core 只當
+  提示（CORE_ANY 時唔再硬性拒絕，見 `nc_mod.c`）。
+- **冇模組時**：arena=0 → 唔宣告（省 32 KB PSRAM）、`on_start` 回
+  `ESP_ERR_NOT_FOUND` → 任務管理器改為 log `W [ncm] 未啟動：冇工作／缺資源`，
+  唔再係 `E on_start 失敗`；loop 唔建立。所以「唔啟動就唔會有宣告／資源」成立。
+- **未做（要你決定）**：真正「臨時核心資源池」——ncm 開機載入／編譯完如果想歸還核心，
+  要喺 task manager 加 borrow/return（ncm 用「用完即還」模式；有 live 模組時才長期
+  佔 loop）。現時 ncm loop 只喺有模組時存在，但一旦存在就長期跑（module tick）。
+- pixel pipeline 嘅 `.core`（effect=0／paint=1／encode-render=CONFIG_NETCORE_PIXEL_CORE）
+  係**默認值**，NORMAL 任務可以用 tasks.json affinity 調配（tm 有收斂邏輯）；如要連
+  默認值都交 config，講聲再改。
+
+**2. `.ncc`（layout cache）語義（用戶問：唔啟動唔應該入 cache）**
+
+- `.ncc` 只由 **pixel_paint_task** 喺 pixel 開啟、mode／map／effects 有實際內容時寫
+  （`/data/cache/<key>.ncc`＋`names.ncc`）；key = mode_hash＋map_hash＋px＋assets_hash。
+- 改 effects／map／mode → key 變 → 舊 `.ncc` 由 `cache_cleanup_stale()` 刪（唔會無限
+  累積）；pixel 關 → paint task 唔存在 → **完全唔會寫 `.ncc`**。
+- 即係：唔啟用 → 唔產生 cache；要啟用 → 改 `/data/pixel/...` 檔案＋重啟（build 時
+  重新掃描）。同 `state.ncst`（state 派生快取）係同一個 `/data/cache` 目錄但唔同檔；
+  上次加 `mkdir /data/cache` 係為 `state.ncst`，唔會令停用嘅 pixel 產生 `.ncc`。
+
+**3. SD 建檔吞吐 vs chunk（新 `0xF043 SD_CREATE_SWEEP`；每次 fresh prepare）**
+
+| fwrite chunk | 建檔吞吐 |
+|---:|---:|
+| 4 KB | 2,034 KB/s |
+| 8 KB | 3,413 KB/s |
+| 16 KB | 4,912 KB/s |
+| 32 KB | **7,752 KB/s（64 K 的 80%）** |
+| 64 KB | 9,662 KB/s |
+
+（同 session 一次過 sweep：1,971／3,296／4,968／7,598／9,709，趨勢一致。）
+結論：64 KB 唔係唯一選擇——**32 KB 已經有 64 K 的 80% 吞吐、buffer 少一半**；
+16 KB 只剩 51%。要平價 buffer 就 32 KB；要最大吞吐就 64 KB。工具：
+`tools/sd_bench.py create [--chunk-kb N]`（每次量之前 `prepare --yes` 保持乾淨卡）。
+
+**4. I80 舊測試：完全捨棄**
+
+lab `0xF030 I80_DMA`（esp_lcd 版）已移除，tests 映像 `esp_lcd_*` 符號 0 個；
+production 用自家 `drv_i80` DIRECT（preset 已開）。歷史數字保留在
+`buffer-patterns.md`／`led-controller-plan.md`／`wifi-espnow-led-tests.md`（已標註
+指令已移除），新測試一律用 `nc_i80_drv_*`。
+
+**驗證**：build rc=0；開機 ncm 只餘 W「未啟動：冇工作／缺資源」、冇 E；
+`status rt` 9 tasks 全 pinned；`0xF043` 量到上面數字；host tests 全過；未 push。
