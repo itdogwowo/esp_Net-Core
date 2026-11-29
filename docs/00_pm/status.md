@@ -13157,3 +13157,25 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   container.py 已支援 v2（§7.441）。其他頁面未逐一肉眼審，暫記「無明顯殘留」。
 - 未做：**2** 測試內容搬 modules（需設計：native 量測組件唔可以真搬去做 `.nce`）、
   **3** v1 parser 清理（要先遷移 ncd_test 的 v1 cases）。
+
+---
+
+### 7.446 2026-11-29（架構：測試／實驗全部搬 modules/lab；lab_gate 把關）
+
+- 用家定案：**firmware 只放產品**，測試／實驗一律住 `modules/lab/`，
+  並要建立框架令下手本能跟從。
+- 搬遷：
+  - `components/action/test_action` → `modules/lab/components/test_action`
+  - `components/action/test_ncm_action` → `modules/lab/components/test_ncm_action`
+  - `components/bench/effect_bench` → `modules/lab/components/effect_bench`
+  - `ports/.../data/pixel/modes/diag*.json` ＋ `map/diag.json` → `modules/lab/data/`
+    （`registry.json` 已移除 diag 名）
+- 框架：
+  - `firmware/CMakeLists.txt`：`NC_ENABLE_TESTS` 時自動加 `modules/lab/components`
+    （release 完全唔掃）；EffectPerf 用新路徑。
+  - `main/CMakeLists.txt`：test_action include path 指去 lab（只在 tests）。
+  - `tools/lab_gate.sh`：firmware 出現 `test_*` 或 `components/bench/` → fail。
+  - `modules/lab/README.md`（SOP）＋ `AGENTS.md` 鐵律一節＋`component-layout.md` 規則 5。
+- 驗證：tests 建置綠（24 s）、release 建置綠（49 s）、`lab_gate OK`、
+  `run_all` **全綠**。
+- 例外（下一階段）：`firmware/main/main.c` 的 `#ifdef NC_ENABLE_TESTS` 量測 block。

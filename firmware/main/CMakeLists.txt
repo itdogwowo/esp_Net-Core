@@ -220,10 +220,10 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NETCORE_HAS_PRESET_DRIVER=1)
     if(NC_ENABLE_TESTS)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_ENABLE_TESTS=1 ${NC_TEST_ID_DEFS})
         # main 直接 include 測試指令的標頭（nc_test_action.h）。
-        # 不靠 PRIV_REQUIRES：組件掃描階段（component manager）睇唔到本專案的
-        # 變數（NC_ENABLE_TESTS 未定義），嗰次登記就會漏咗 include path。
+        # 2026-11-29：測試組件已搬去 modules/lab（firmware 只放產品），
+        # 呢個 include path 只喺 tests 映像存在；release 完全唔會見到。
         target_include_directories(${COMPONENT_LIB} PRIVATE
-            "${CMAKE_CURRENT_LIST_DIR}/../components/action/test_action/include")
+            "${CMAKE_CURRENT_LIST_DIR}/../../modules/lab/components/test_action/include")
     endif()
 
     # 最小映像（只印心跳，不碰 USB/MSC/ETH）：用來確認新板子的基礎能不能跑

@@ -127,7 +127,7 @@ set(_nc_extra_dirs
 # 前（project() 之前）就讀 Kconfig 的時序問題。
 if(DEFINED ENV{NC_PROJECT} AND "$ENV{NC_PROJECT}" MATCHES "EffectPerf")
     list(APPEND _nc_extra_dirs
-         "${CMAKE_CURRENT_LIST_DIR}/components/bench/effect_bench")
+         "${CMAKE_CURRENT_LIST_DIR}/../modules/lab/components/effect_bench")
 endif()
 # 外部任務宿主：插件工具（sw/plugin）＋載入器（sys/ncm）。只喺 NC_ENABLE_TESTS 編，
 # 唔編譯、唔 link、唔 fetch WAMR 依賴（components/sw/plugin/idf_component.yml）。
@@ -145,6 +145,9 @@ endif()
 # 所以新增測試元件只要放對層、叫對名，唔使再改呢個檔。
 # NC_ENABLE_TESTS=OFF 時一個都唔加入 → 唔編譯、唔 link、唔存在。
 if(NC_ENABLE_TESTS)
+    # 測試／實驗一律住 modules/lab（2026-11-29 用家定案：firmware 只放產品）。
+    list(APPEND _nc_extra_dirs
+         "${CMAKE_CURRENT_LIST_DIR}/../modules/lab/components")
     file(GLOB _nc_test_dirs CONFIGURE_DEPENDS
          "${CMAKE_CURRENT_LIST_DIR}/components/*/test_*")
     foreach(_nc_test_dir IN LISTS _nc_test_dirs)

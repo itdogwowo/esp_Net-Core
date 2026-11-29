@@ -65,7 +65,7 @@
 | # | 項目 | 級 | 說明 |
 |---|---|---|---|
 | 1 | **boot-loop guard（NVS）** | 高 | RTC 版未證實觸發；參考 `mp_Net-Core/slave` 的 `boot_strict`／`soft_reboot`／lazy-arm watchdog；依用家指示放緩 |
-| 2 | **測試內容搬 modules** | 中 | `test_action`／`test_ncm_action` 仍留 firmware（已 gate）；`diag*.json` 建議標 `_test` |
+| 2 | **測試內容搬 modules** | ✅ **完成框架** | `test_action`／`test_ncm_action`／`effect_bench` → `modules/lab/components/`；`diag*.json` → `modules/lab/data/`（registry 移除）；`tools/lab_gate.sh` 把關；AGENTS.md 加鐵律。**例外**：`main.c` 內 `#ifdef NC_ENABLE_TESTS` 量測 block 未搬（release 唔編，下一階段） |
 | 3 | **v1 parser 清理** | 低 | `nc_ncd_parse` 仍可解 v1（只作診斷）；`NC_NCD_MAX_FPS`／`ERR_FPS` 可刪 |
 | 4 | **板上舊 state 檔** | 低 | `/data/config/state.ncst`、`/data/state.ncst` 舊檔未清（無害，不再寫入） |
 | 5 | **新 image 上板** | — | 今次改動（state 路徑、no-manifest 退役）要下一次 OTA 才生效 |

@@ -1,15 +1,40 @@
-# modules/lab/ — 實驗／量測模組（唔係任務）
+# modules/lab —— 測試／實驗專用（firmware 只放產品）
 
-> 放**一次性**驗證用嘅模組：leaf 名以 **`_lab`** 結尾（例如 `bench_compare_lab/`）。
-> 呢啲唔係任務、唔會收納入固件；量完就可以移除，數字記錄喺
-> [test-register](../../docs/00_pm/test-register.md)。
+## 鐵律
 
-用途：
-- 量「外掛路徑」本身：wasm 直譯 vs AOT、API 呼叫成本、ABI 實驗；
-- host 內部量測唔應該用呢度——用 dev 固件 native 指令（`0xF050` 等）。
+`firmware/` 唔可以有任何測試／實驗內容：
 
-| 模組 | 用途 | 量測結果 |
-|---|---|---|
-| `bench_compare_lab/` | 50k LCG：直譯 vs 原生 C | 24.9 ms vs 1.68 ms（14.8×） |
-| `api_cost_lab/` | `nc_now_us`／`nc_gpio_read` 呼叫成本 | ≈2.0–2.4 µs/call |
-| `i80_pack_lab/` | Task 6 I80 波形合成 A/B（舊 wave_pack+merge8 vs pack_bus） | 9,600 px 24,018 → 6,365 µs（3.77×）；2,400 px 4,765 → 1,166 µs（4.09×） |
+- 唔可以有 `components/**/test_*` 目錄（測試指令、測試任務都唔得）；
+- 唔可以有 `components/bench/`；
+- 唔可以有「只係為量測／示範而存在」的 effect／mode／資產。
+
+測試同實驗一律住呢度：
+
+```
+modules/lab/
+├── components/     ← C 測試組件（test_action、test_ncm_action、effect_bench…）
+├── data/           ← 測試資產（diag 模式、測試 map…）
+└── README.md
+```
+
+## 建置
+
+| build | 收唔收 lab？ |
+|---|---|
+| release／production | **唔收**（`NC_ENABLE_TESTS=OFF`，連目錄都唔掃） |
+| `make.py build … --tests` | **收** `modules/lab/components`（連 `components/*/test_*` 都唔會再有） |
+| `EffectPerf` project | 收 `modules/lab/components/effect_bench` |
+
+## 為什麼
+
+- 本體（firmware）要乾淨：唔編譯、唔 link、唔註冊，連「命名上嘅測試」都唔應該存在。
+- 「唔存在」比「靠命名／runtime 開關」可靠；新嘅測試組件放 `modules/lab/components/`，
+  唔使改 `firmware/CMakeLists.txt`。
+- 用 `tools/lab_gate.sh` 檢查：firmware 一旦出現 `test_*`／`bench/` 就 fail。
+
+## 新測試組件 SOP
+
+1. 喺 `modules/lab/components/<name>/` 開 component（CMakeLists.txt 照舊）。
+2. 需要嘅 production 組件用 `REQUIRES`（同以前一樣）。
+3. `make.py build … --tests` 會自動收；release 永遠唔會見到。
+4. 唔好把測試資料放返 `ports/*/data`（放 `modules/lab/data/`）。

@@ -1142,3 +1142,25 @@ commit message 說明。
 > 你加的每一行 code，最後都要能夠回答三個問題：
 > **為什麼這樣做？點證明它work？邊份文件記錄了？**
 | 2026-11-28 | **`.nce` 的 ABI descriptor**：`nc_plugin_src_t` 加 `px`／`mem_bytes`；`nc_plugin_desc_build()`（純函式）＋ WAMR backend instantiate 後寫 28 B 去 guest offset 0、`nce_init(0)` 帶參數。fb 放唔落 → 拒絕開插件（唔開一定會 trap 的）。`status ncm` 文件同步：欄位改成實際值、註明係模組診斷唔係播放模式、排喺內建區塊之後。host 28/28、tests ✔、release 799,376 B；未上板。 | lead（AI） |
+
+---
+
+## 測試／實驗一律住 `modules/lab`（2026-11-29 用家定案，架構鐵律）
+
+**firmware 只放產品。測試、量測、實驗、示範全部住 `modules/lab/`。**
+
+| 東西 | 位置 |
+|---|---|
+| 測試 C 組件（test_action、test_ncm_action…） | `modules/lab/components/<name>/` |
+| 實驗／量測組件（effect_bench…） | `modules/lab/components/<name>/` |
+| 測試資產（diag 模式、測試 map…） | `modules/lab/data/` |
+| 測試指令／任務 | 放 lab 組件；唔好再開 `components/**/test_*` |
+
+- 建置：`make.py build … --tests` 會自動把 `modules/lab/components` 加入
+  `EXTRA_COMPONENT_DIRS`；release／production **完全唔掃**（連目錄都唔見）。
+- 檢查：`bash tools/lab_gate.sh` —— firmware 一旦出現 `test_*` 目錄或
+  `components/bench/` 就 fail。
+- 新增測試＝喺 `modules/lab/components/` 開 component，**唔使改
+  `firmware/CMakeLists.txt`**；需要 production 組件就用 `REQUIRES`。
+- 例外（暫留）：`firmware/main/main.c` 內仲有 `#ifdef NC_ENABLE_TESTS` 的量測 block
+  （CDC／SD bench、RX hooks）—— 屬下一階段搬遷，release 唔會編。
