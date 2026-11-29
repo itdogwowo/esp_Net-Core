@@ -1071,6 +1071,24 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     apply_uart(root, out, st);   // UART / RS485
     apply_i80(root, out, st);    // I80（LCD／燈鏈）：2026-11-24 起真的生效
     apply_spi(root, out, st);    // SPI（時脈式燈鏈／面板）
+    // 未型別化的段（I2C／I2S／ENC／XL9555／USB）雖然喺 root_keys 內（唔計 unknown），
+    // 但 firmware 冇對應 struct／driver：用家寫 enable=1 會**靜靜失效**。
+    // 鐵律「唔可以靜靜失效」→ 逐段大聲講（每段最多一次，boot 一次）。
+    static const char *const untyped[] = { "I2C", "I2S", "ENC", "XL9555", "USB" };
+    for (size_t i = 0; i < sizeof(untyped) / sizeof(untyped[0]); i++) {
+        const cJSON *sec = item(root, untyped[i]);
+        if (sec == NULL || !cJSON_IsObject(sec)) {
+            continue;
+        }
+        const cJSON *en = item(sec, "enable");
+        const bool on = (en != NULL) &&
+                        ((cJSON_IsBool(en) && cJSON_IsTrue(en)) ||
+                         (cJSON_IsNumber(en) && en->valueint != 0));
+        if (on) {
+            ESP_LOGW(TAG, "hardware.json 的 %s 段未型別化／未有 driver → enable=1 "
+                          "會被忽略（要加型別＋driver）", untyped[i]);
+        }
+    }
     return ESP_OK;
 }
 

@@ -8,11 +8,6 @@
     "引用匯流排一律用 bus = { type, index }：type 選種類、index 選第幾個實例（-1 = 未接）。",
     "USB 排最前：它不掛在任何匯流排上，跟 ETH 在 hardware 的地位對稱。"
   ],
-  "USB": {
-    "enable": 1,
-    "msc": 1,
-    "cdc": 1
-  },
   "TFT": {
     "enable": 0,
     "bus": {

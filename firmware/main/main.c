@@ -1430,13 +1430,18 @@ static size_t status_put_rt(char *buf, size_t cap)
     size_t off = 0;
     jappend(buf, cap, &off, "\"rt\":[");
     for (UBaseType_t i = 0; i < n && off < cap; i++) {
-        // xCoreID = affinity（-1 = 冇 pin／可遷移；0/1 = 固定）；
+        // xCoreID = affinity（tskNO_AFFINITY = 可遷移；0/1 = 固定）。
         // 需要 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y（本板已開）。
+        // 顯示時把 tskNO_AFFINITY（0x7FFFFFFF）收成 -1，主機／文件統一講 -1。
 #if (configTASKLIST_INCLUDE_COREID == 1)
+        int core = (int)st[i].xCoreID;
+        if (core == (int)tskNO_AFFINITY) {
+            core = -1;
+        }
         jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"core\":%d,\"hwm\":%u}",
                 (i != 0) ? "," : "", st[i].pcTaskName,
                 (unsigned)st[i].uxCurrentPriority,
-                (int)st[i].xCoreID,
+                core,
                 (unsigned)st[i].usStackHighWaterMark);
 #else
         jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"hwm\":%u}",
@@ -2043,14 +2048,9 @@ static void on_status_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
         return;
     }
 
-    // 整份 JSON 砌在**回覆幀的 DATA 區**（呼叫者棧上），冇 static、冇中間 part 緩衝。
-    nc4_reply_t r;
-    char *json = reply_open(&r, ctx, NC4_CMD_STATUS_RSP);
     // 尾段 3 B：more(u8) ＋ timeout_ms(u16 LE)。JSON **永遠唔准食到佢**
     // （協議見 docs/03_notes/reply-paging.md；schema 在 mp_Net-Core/slave/schema/status.json）。
     const size_t cap = NC4_REPLY_JSON_MAX + 1 - 3;
-    size_t off = 0;
-    bool first = true;
 
     // 由便宜排到貴：真係放唔落的時候，至少前面幾項係完整嘅。
     // （全部 key 加埋大約 5.8 KB，一個 2.6 KB 的幀一定裝唔落 —— 所以「空 keys」係
@@ -3530,7 +3530,8 @@ static esp_err_t ph_boot(void)
 
 // build-time 預置（hardware.json＋driver.json）同 FAT 上實際 JSON 的 hash 比對。
 // 唔同 = 用戶現場改過 config：activation 表（生成期決定）唔會跟住變；
-// 要改 enable 就要 rebuild。呢個結果喺 status cfg 的 act.fat / act.match 見到。
+// 值同已型別 enable 改完 reboot 即生效；未型別段要加型別＋driver。
+// 比對結果喺 status cfg 的 act.fat / act.match 見到。
 static void cfg_fat_hash_sync(void)
 {
     const uint32_t h = nc_cfg_raw_hash_hw_drv();

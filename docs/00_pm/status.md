@@ -13989,3 +13989,71 @@ task 類插件嘅 loop 仍由任務管理器管（core 由 tasks.json 決定）�
 
 **仍然待決**：nce buffer coherency（PSRAM vs internal）；task 類插件 loop 由任務
 管理器按 tasks.json 派核（已獨立）。
+
+
+---
+
+### 7.470 2026-11-30（最終身體檢查：逐條對「設計理念」審計；修咗 7 項，列 8 項待決）
+
+審計標準（由本 session 用戶指示歸納）：① 唔可以靜靜失效／fallback；② 全部任務可調配
+核心、唔好寫死；③ config 改檔＋reboot 生效、generated mirror 係唯一來源；④ ncm 只係
+載入器／按需服務，唔常駐；⑤ driver 層純硬件、唔識上層；⑥ lab／release 分離；⑦ 禁死
+代碼入 image；⑧ 文件／status 要講真相；⑨ 全部 gate 綠（host／lab_gate／board／sync／
+preset／build warnings）。
+
+**A. 今次檢查發現並已修（7 項）**
+
+1. **`status rt` core 顯示 2147483647**：FreeRTOS `tskNO_AFFINITY`（0x7FFFFFFF）被原樣
+   輸出，同文件講「-1=可遷移」不符 → status 映射回 -1（實測 hw_gpio = -1）。
+2. **hw_gpio（SYSTEM task）`.core = 0` 寫死**：SYSTEM task 唔受 tasks.json 管（`nc_task.c`：
+   「房東…config 管不到」）→ 真·硬限制。改 `NC_TASK_CORE_ANY`（實測 status 顯示 -1）。
+3. **未型別 hardware 段靜靜失效**：I2C／I2S／ENC／XL9555／USB 喺 `root_keys` 內（唔計
+   unknown）但冇 struct／driver，enable=1 完全冇效果亦冇警告。新增 boot `W`（本板見
+   I2C／ENC／USB 三行 W）——「唔可以靜靜失效」。
+4. **project config 同 generated mirror 漂移**：手改過 project data/config 令
+   `sync_*_presets --check` DRIFT、board check 警告。根因係 `ports/hardware/.../driver.json`
+   仍留 mp 年代 `USB` 段（generator 會生成、validator 唔認；USB 真相係 wiring USB＋
+   system links）。已移除 stale USB、用 sync 工具重生 mirror → **board check 0 warnings、
+   sync --check 0 drift、status cfg.act.match = 1**（FAT mirror == build preset）。
+5. **Build warnings**（main.c 未用 json/off/first、lab target_fs）→ build 0 warnings。
+6. **Stale 註解**（ncm「renderer」、nc_mod「由 ncm task 每 tick 叫」）→ 改成
+   「載入器／服務」「由效果器每圈叫」。
+7. （前幾輪修、今次覆核 OK）nce 只屬 pixel；I80 esp_lcd 舊測試全刪；config act build/run；
+   ncm 只 API＋按需；release 冇 lab。
+
+**B. 仍然存在、未修（連原因；屬設計決策）**
+
+1. **pixel pipeline 默認 core 寫死**：effect=0、paint=1（encode/render 用
+   `CONFIG_NETCORE_PIXEL_CORE`）。佢哋係 NORMAL task，tasks.json affinity 可以覆蓋（tm
+   有收斂），但默認值係硬編碼；要連默認都 config 就要加欄位/Kconfig。
+2. **SYSTEM task 唔可以由 config 改**：`nc4`／`net`／`ncm` 等 SYSTEM task 照 C 宣告跑
+   （房東契約）。hw_gpio 已改 CORE_ANY，但其他 SYSTEM task 揀核仍寫死——若「全部任務
+   可調配」包括 SYSTEM，要加 config 支援。
+3. **`nc_mod` 全域狀態冇鎖**：effect tick（core X）／post-start loader／STATUS（decode
+   core）／task attach 都可能同時 call（`s_live`／`s_mods`／`s_arena`），冇 mutex →
+   跨核 race 風險（而家 0 模組所以未爆）。修法：public API 包 recursive mutex。
+4. **ncm 單一 arena**（任務＋效果插件共用，B06 掃全部檔計大小）——要更獨立可控就拆
+   兩個 pool（ncm.task.arena／ncm.effect.arena）。
+5. **ncm 冇模組時仍宣告一輪**：`on_start` 回 NOT_FOUND → tm W「未啟動」，但 task 仍喺
+   declaration 表出現；要做到連宣告都冇，要 `.enabled` 鈎／延後註冊。
+6. **dead component 仍編譯**：pixel／pixel_*_task／render_task／effect_bench／drv_i80
+   即使 CONFIG off 都編譯成 archive（pixel 1.2 MB 等），但**冇 link 入 ELF**（release／
+   tests nm 0 symbols）；屬 build-time 衛生，唔影響 runtime。
+7. `status tasks` 回 `block_too_big`（hint 0x1005）——status UX 小不一致。
+8. **未驗真機**：effect／task plugin runtime、content-on、`.nct/.nce` 掃描→attach→
+   獨立跑流程（要 pixel 板＋模組檔）；SD 4 KB 寫入卡限制（已另記）。
+
+**C. 已符合理念（抽樣證據）**
+
+- driver 層純淨：6 個 driver（drv_i80／pwm／sd／spi_led／uart／usb）include 上層
+  （cfg／hw／task／pixel／status）= **0**。
+- lab gate OK；release build（另 build dir）rc=0、warnings=0、bin 712,912 B、
+  ELF 內 lab／test／pixel／ncm 符號 **0**；map 冇 libtest_action。
+- runtime：9 tasks、只有 hw_gpio unpinned（刻意）、log 0 新行、hwcheck 12 claims 零 conflict；
+  本板 cfg.act：build_en 6（pin,sdio,usb,spi,i2c,enc） vs run_en 4（pin,sdio,spi,usb）
+  —— i2c／enc 未型別如實反映。
+- gates：host tests 全過、board check 0 errors（23 個其他板 pre-existing warnings）、
+  sync_hw 0 drift、sync_drv 0 drift、preset_check OK、build 0 warnings。
+- config：改檔＋reboot 生效（PIN.enable 實測 12↔6 claims）；FAT mirror==build preset
+  （act.match=1）。
+- 文件：README 加「config 係生成 mirror＋未型別段會 W」；AGENTS 維護表更新。

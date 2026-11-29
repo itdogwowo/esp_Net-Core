@@ -327,7 +327,7 @@ static const nc_task_loop_t s_loops[] = {
 #endif
 
 static const nc_task_t s_task = {
-    // ncm 是載入器／renderer，屬核心基建（房東），不是租戶：唔寫入 tasks.json。
+    // ncm 係載入器／服務（唔係租戶、唔常駐；effect 由效果器叫、task 由管理器叫）。
     .name = "ncm", .kind = NC_TASK_SYSTEM, .level = 4, .order = 30,
     .declare = ncm_declare, .on_start = ncm_on_start,
     .loops = s_loops, .nloops = NCM_LOOP_N,

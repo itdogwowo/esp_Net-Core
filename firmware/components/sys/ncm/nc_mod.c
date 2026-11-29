@@ -434,7 +434,7 @@ static void module_loop(void *arg);   // 前置：attach_module 要填 loop 表
 static esp_err_t attach_module(nc_mod_t *slot)
 {
 #ifndef NC_MOD_HOST_TEST
-    // `.nce`（effect）唔係租戶任務：由 ncm task 每 tick 叫，唔使入 tasks registry
+    // `.nce`（effect）唔係租戶任務：由效果器（pixel_effect_task）每圈叫，唔使入 tasks registry
     // （入咗反而會佔 NC_TASK_MAX 名額，實測會 NO_MEM）。
     if (slot->decl.kind == NC_NCD_KIND_EFFECT) {
         return ESP_OK;

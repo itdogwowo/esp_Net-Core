@@ -5580,7 +5580,6 @@ static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
     int target = -1;
     uint64_t target_mb = 0, target_free_mb = 0;
     uint32_t target_clus_b = 0;
-    FATFS *target_fs = NULL;
     uint32_t target_db_lba = 0;
     char info[192];
     size_t off = 0;
@@ -5606,7 +5605,6 @@ static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
             target_mb = mb;
             target_free_mb = free_mb;
             target_clus_b = clus_b;
-            target_fs = fs;
             target_db_lba = (uint32_t)fs->database;
         }
     }

@@ -7,11 +7,6 @@
     "目前 firmware 真正支援：LED（ws2812 via i80）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
     "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。"
   ],
-  "USB": {
-    "enable": 1,
-    "msc": 1,
-    "cdc": 1
-  },
   "TFT": {
     "enable": 0,
     "bus": {

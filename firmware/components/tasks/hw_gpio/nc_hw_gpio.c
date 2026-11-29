@@ -133,7 +133,7 @@ static const nc_task_loop_t s_loops[] = {
         .fn = gpio_loop,
         .stack = 3072,
         .prio = NC_PRIO_OTHERS_MAX,
-        .core = 0,
+        .core = NC_TASK_CORE_ANY,   // SYSTEM task：由排程／任務管理器決定（唔寫死）
         .layer = 2,
         .period_ms = 0,
     },

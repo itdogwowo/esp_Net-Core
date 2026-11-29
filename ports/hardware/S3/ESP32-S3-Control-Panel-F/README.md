@@ -138,6 +138,19 @@ boot[B01] 7.89 | B02 148.00 | B03 0.58 | B04 1.73 | B05 0.88 | B06 15.19
   **32 KB／64 KB 配唔到第二塊內部 DMA**（`{"err":"mem"}`）——64 KB SD bench 緩衝已在
   B07 預約，tests 映像開機後最大連續 internal 只剩 31,744 B。
 
+**config 來源與「未型別段」規則**（2026-11-30 身體檢查）
+
+- `ports/project/.../data/config/{hardware,driver}.json` 係**工具生成鏡像**：
+  `python3 tools/sync_hardware_presets.py S3`／`sync_driver_presets.py S3`；
+  唔好手改（手改會 `--check` DRIFT、board check 警告）。runtime 嘅
+  `/data/config/*.json` 係用戶 override，唔會改 mirror。
+- `ports/hardware/.../driver.json` 已移除舊 `USB` 段（USB 真相 = `wiring.json`
+  的 USB ＋ `system.json` links；舊 driver.json USB 係 mp 年代殘留，generator
+  會帶落 mirror 但 validator 唔認 → 已清）。
+- **未型別化 hardware 段**（I2C／I2S／ENC／XL9555／USB 呢類 firmware 未有 struct
+  的段）：`enable=1` 會被**大聲 W**（`hardware.json 的 X 段未型別化…會被忽略`），
+  唔會靜靜失效；本板 I2C／ENC 有硬件但未有 driver，所以每次開機兩行 W 係預期。
+
 **卡身份與「資源 vs 卡體質」**（2026-11-30 追查）
 
 - `0xF05E SD_ID`（CID/CSD/SSR）：mfg **3＝SanDisk**、OEM `0x5344`("SD")、name **"SD32G"**、
