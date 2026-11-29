@@ -13909,3 +13909,41 @@ PIN toggle 實測 12↔6 claims；host tests 全過；未 push。
 **現況**：ncm loop 用 `CORE_ANY`（未綁核），0 模組時 host 唔存在（本板冇模組，
 所以 effect 路徑未能實機驗）；build/flash 正常。`status` 未顯示 ncm host core —
 需要時可以加落 `status ncm`。
+
+
+---
+
+### 7.468 2026-11-30（效果插件改由 pixel_effect_task 控制：ncm 只做載入器，唔再係常駐 host）
+
+**按用戶定案**：「把它變成個函數由 pixel_effect_task 去控制」——effect 插件嘅
+tick 由效果器驅動，ncm 退返做「掃描／載入／卸載」嘅載入器。
+
+**實作**
+
+- 新增 `sw/pixel` 的單 slot hook：`nc_px_effect_hook.h/.c`
+  （`nc_px_effect_set_tick_hook()`／`nc_px_effect_tick_hook()`）。
+- `pixel_effect_task` 嘅 `effect_loop` 每圈喺自己 core 叫一次 hook；nce 嘅
+  `publish` 就喺同一個 context/core 發生（writer=consumer 同核，冇跨核 mailbox）。
+- ncm `on_start` 喺 `CONFIG_NETCORE_CONTENT` 之下註冊 `ncm_effect_tick()`：
+  按 manifest fps rate-limit（`nc_mod_period_ms()`）之後叫 `nc_mod_tick()`。
+- **CONTENT 開**：ncm task `nloops=0` —— 冇常駐 ncm host loop，只有 on_start（拿
+  arena／註冊）＋ post_start（載入模組）。effect 插件 lifecycle／retire 跟住
+  effect loop 行。
+- **CONTENT 關**（本板現況）：保留舊 ncm loop fallback（`nc_mod_task()`），冇模組時
+  照樣唔啟動；所以冇 pixel 嘅板行為不變。
+- 診斷：`ncm_log_summary()` 喺第一次效果器 tick 時印 scan／load 摘要；若 effect
+  manifest 宣告 core 同效果器實際 core 唔同會出 W（之前 CORE_ANY 靜靜跳過）。
+
+**驗證**
+
+- content-off（本板 tests 映像）build rc=0、flash 後開機正常（app 4b137bc7）。
+- **content-on compile check**（另開 build dir＋sdkconfig 開 `CONFIG_NETCORE_PIXEL=y`
+  / `CONFIG_NETCORE_CONTENT=y`）：build rc=0，ELF 有
+  `nc_px_effect_set_tick_hook`／`nc_px_effect_tick_hook` 符號。
+- **未做**：真機 effect 路徑（需要 pixel 板＋`.nce` 模組檔；本板冇），所以
+  「effect task 叫插件 tick → publish nce → pair/wave/render」全程未有實機數據；
+  content-off fallback 亦未用真模組 soak。
+
+**仍然待決**：nce buffer（PSRAM）喺 effect 同 task 類模組之間嘅 coherency；以及
+task 類插件嘅 loop 仍由任務管理器管（core 由 tasks.json 決定）——effect 已經同
+效果器同 core，task 類本身 independent。

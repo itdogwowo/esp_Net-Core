@@ -26,6 +26,7 @@
 #include "nc_pipeline.h"
 #include "nc_px_engine.h"   // nc_px_engine_tables_init（正弦／gamma 表）
 #include "nc_prio.h"
+#include "nc_px_effect_hook.h"   // 效果插件 tick（ncm 載入器註冊）
 #include "nc_px_nce.h"     // .nce 值流信箱
 #include "nc_task.h"
 
@@ -354,6 +355,12 @@ static void effect_loop(void *arg)
         s_mtx = xSemaphoreCreateMutex();
     }
     while (!nc_task_exit_requested()) {
+        // 效果插件由效果器驅動：ncm 只係載入器，喺 on_start 註冊一個 tick 函數；
+        // 喺呢度（effect 自己核心、自己迴圈）叫，publish nce 都喺同一個 core。
+        const nc_px_effect_tick_fn_t tick = nc_px_effect_tick_hook();
+        if (tick != NULL) {
+            tick();
+        }
         // snapshot 直接寫入工作副本（PSRAM；唔喺棧上開 17 KB）
         if (nc_pipe_aprog_snapshot(&s_set)) {
             s_gen = s_set.plan_gen;

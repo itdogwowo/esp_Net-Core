@@ -1,0 +1,25 @@
+// nc_px_effect_hook.h — 效果器（pixel_effect_task）每圈呼叫的「效果插件 tick」鉤子。
+//
+// 為什麼要這個：effect 插件（`.nce` producer）嘅消費者係 pixel_effect_task；
+// 所以「叫插件 tick＋publish nce」應該由效果器喺自己嘅核心、自己嘅迴圈入面做，
+// 而唔係開一個常駐 ncm host task 喺另一核。ncm 只負責「載入／卸載」，載入完
+// 註冊一個函數；效果器每圈叫它一次（內部自己按 manifest fps rate-limit）。
+//
+// 契約：
+//   · 只可以有一個 hook（後註冊覆蓋先註冊；NULL = 清除）。
+//   · hook 喺 effect loop 內（effect 自己嘅 core）同步呼叫，唔可以長時間阻塞。
+//   · 冇註冊 = 乜都唔做（effect task 照行，nce 保持全 0 黑）。
+#pragma once
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef void (*nc_px_effect_tick_fn_t)(void);
+
+void nc_px_effect_set_tick_hook(nc_px_effect_tick_fn_t fn);
+nc_px_effect_tick_fn_t nc_px_effect_tick_hook(void);
+
+#ifdef __cplusplus
+}
+#endif

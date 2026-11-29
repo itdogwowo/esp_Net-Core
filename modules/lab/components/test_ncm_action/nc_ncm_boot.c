@@ -18,6 +18,7 @@
 #include "freertos/task.h"
 
 #include "esp_log.h"
+#include "esp_timer.h"
 
 #include "nc_mod.h"
 #include "nc_ncd.h"
@@ -27,6 +28,9 @@
 // .nce 只喺 pixel 開啟時有意義（consumer = pixel effect 任務）；pixel 關就唔 link。
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
 #include "nc_px_nce.h"
+#endif
+#if CONFIG_NETCORE_CONTENT
+#include "nc_px_effect_hook.h"   // 效果器每圈叫：插件 tick（ncm 只做載入）
 #endif
 #include "nc_res.h"
 #include "nc_status.h"
@@ -179,6 +183,10 @@ static void ncm_post_start(void)
     s_boot_done = NULL;
 }
 
+#if CONFIG_NETCORE_CONTENT
+static void ncm_effect_tick(void);   // 效果器每圈叫（見下面定義）
+#endif
+
 // ── ③ 啟動：arena 交插件工具，登記 post-start 同 status ──
 static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
 {
@@ -197,6 +205,11 @@ static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
     // 兩個註冊都要喺 start_all 之內完成：main 之後才 nc_task_post_run()、
     // 主機之後才問 STATUS_GET。
     nc_mod_set_tick_hook(ncm_nce_publish);
+#if CONFIG_NETCORE_CONTENT
+    // 有 pixel_effect_task（CONTENT）→ 插件 tick 交效果器驅動：佢喺自己 core 每圈
+    // 叫 ncm_effect_tick()；ncm 唔再需要常駐 host loop（s_loops nloops=0）。
+    nc_px_effect_set_tick_hook(ncm_effect_tick);
+#endif
     (void)nc_task_post_register(ncm_post_start);
     // ⚠ 契約：nc_status 的 provider 只回「值」，key 由 status_add 補。
     // nc_mod_status_json() 會自帶 "ncm": 前綴（給舊 status_add 用），
@@ -205,50 +218,77 @@ static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
     return ESP_OK;
 }
 
-// 包一層：loop 喺 B10 之後才跑（nclog 已起），所以第一次 tick 才印掃描統計，
-// 唔會好似 declare 階段嗰啲 log 咁樣掉失。
-static void ncm_loop(void *arg)
+// 開機摘要（scan／load 結果）留到 nclog 起來後才印，唔會喺 B06 掉失。
+static void ncm_log_summary(void)
 {
     static bool logged;
-    if (!logged) {
-        logged = true;
-        // ncm 係常駐 host（有 live 模組期間）：effect 類模組喺呢個 task tick，
-        // task 類模組自己有 loop（publish_hook=false，唔經 nce）。
-        // CORE_ANY → 實際落邊個核由排程決定；呢行寫低實況，方便對 manifest 宣告。
-        const int host_core = (int)xPortGetCoreID();
-        ESP_LOGI(TAG, "ncm host core=%d（%d 個模組）", host_core, s_scan.count);
-        for (int i = 0; i < s_scan.count; i++) {
-            const nc_mod_entry_t *e = &s_scan.entries[i];
-            if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
-                e->probe.decl.core >= 0 && e->probe.decl.core != host_core) {
-                ESP_LOGW(TAG, "%s 宣告 core=%d，但 ncm host 落咗 core %d"
-                              "（CORE_ANY；要綁核就喺 tasks 度調 ncm 或 manifest 改）",
-                         e->probe.name, e->probe.decl.core, host_core);
-            }
-        }
-        ESP_LOGI(TAG, "open: %s", nc_plugin_wamr_open_info());
-        ESP_LOGI(TAG, "ncm boot：scan n=%d bad=%d bytes=%u loaded=%d msg=%s",
-                 s_scan.count, s_scan.bad, (unsigned)s_scan.bytes,
-                 s_loaded, s_load_msg[0] ? s_load_msg : nc_plugin_wamr_last_error());
+    if (logged) {
+        return;
     }
-    nc_mod_task(arg);
+    logged = true;
+    const int host_core = (int)xPortGetCoreID();
+    ESP_LOGI(TAG, "open: %s", nc_plugin_wamr_open_info());
+    ESP_LOGI(TAG, "ncm boot：scan n=%d bad=%d bytes=%u loaded=%d msg=%s",
+             s_scan.count, s_scan.bad, (unsigned)s_scan.bytes,
+             s_loaded, s_load_msg[0] ? s_load_msg : nc_plugin_wamr_last_error());
+    for (int i = 0; i < s_scan.count; i++) {
+        const nc_mod_entry_t *e = &s_scan.entries[i];
+        if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
+            e->probe.decl.core >= 0 && e->probe.decl.core != host_core) {
+            ESP_LOGW(TAG, "%s 宣告 core=%d，但效果器 tick 喺 core %d"
+                          "（改 tasks.json 或 manifest 對齊）",
+                     e->probe.name, e->probe.decl.core, host_core);
+        }
+    }
 }
 
+#if CONFIG_NETCORE_CONTENT
+// 效果器每圈叫：按 manifest fps rate-limit 之後 tick live effect 模組。
+// 執行 context = pixel_effect_task（effect 自己嘅 core），nce publish 都喺同一 core。
+static void ncm_effect_tick(void)
+{
+    const int64_t now = esp_timer_get_time();
+    static int64_t next_us;
+    if (now < next_us) {
+        return;
+    }
+    uint32_t period = nc_mod_period_ms();
+    if (period == 0) {
+        period = 10;
+    }
+    next_us = now + (int64_t)period * 1000;
+    ncm_log_summary();
+    (void)nc_mod_tick();
+}
+#else
+// 冇 pixel_effect_task（CONTENT 關）→ 保持舊行為：ncm 自己開 loop tick。
+static void ncm_loop(void *arg)
+{
+    ncm_log_summary();
+    nc_mod_task(arg);
+}
+#endif
+
+#if CONFIG_NETCORE_CONTENT
+#define NCM_LOOP_N 0u
+static const nc_task_loop_t s_loops[] = { { 0 } };   // 佔位：nloops=0
+#else
+#define NCM_LOOP_N 1u
 static const nc_task_loop_t s_loops[] = {
     { .name = "ncm", .fn = ncm_loop, .arg = NULL,
       // 8 KB：tick 會經 wasm_runtime_call_wasm 入 WAMR 直譯器（C 棧），
       // 4 KB 對 task_tick + native（print/gpio）太貼。exec env 自己的 operand
       // stack 另計（WAMR_CALL_STACK）。
       .stack = 8192, .prio = NCM_TASK_PRIO, .core = NCM_TASK_CORE,
-      // period_ms = 0：幀週期由 manifest 的 fps 決定，nc_mod_task 自己延遲。
       .layer = 3, .period_ms = 0 },
 };
+#endif
 
 static const nc_task_t s_task = {
     // ncm 是載入器／renderer，屬核心基建（房東），不是租戶：唔寫入 tasks.json。
     .name = "ncm", .kind = NC_TASK_SYSTEM, .level = 4, .order = 30,
     .declare = ncm_declare, .on_start = ncm_on_start,
-    .loops = s_loops, .nloops = sizeof(s_loops) / sizeof(s_loops[0]),
+    .loops = s_loops, .nloops = NCM_LOOP_N,
     .provides = s_provides, .nprovides = sizeof(s_provides) / sizeof(s_provides[0]),
 };
 NC_TASK_AUTO_REG(ncm, &s_task);
