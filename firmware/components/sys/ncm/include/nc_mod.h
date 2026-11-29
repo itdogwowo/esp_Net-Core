@@ -68,7 +68,6 @@ typedef struct {
     int      layer;
     int      prio;
     uint32_t stack;
-    uint32_t fps;
     uint32_t px;
     uint32_t budget_us;
     uint32_t mem_bytes;

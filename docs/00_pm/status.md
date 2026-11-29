@@ -12571,3 +12571,16 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   `render_frames`（渲染層顯示／送出格數）；FPS 由主機／工具用 Δcounter/Δt 自己算，
   固件唔存、唔用、唔回 fps 參數。
 - [fps-removal-plan.md](../03_notes/fps-removal-plan.md) §2 已補「觀測」一節。
+
+---
+
+### 7.403 2026-11-29（FPS 移除 ①：ncm loader 唔再有 fps）
+
+- `sys/ncm`：`nc_mod_decl_t.fps`／`slot->fps` 刪除；`nc_mod_period_ms()` 改 **固定 tick**
+  （`MOD_DEFAULT_PERIOD_MS` 10 ms）；task 模組 loop `period_ms` 固定；載入 log／status JSON
+  唔再出 fps；v1 manifest 的 fps **解析但丟棄**（wire 遺留），唔影響排程。
+- 效果／模組的節奏改由 frame 序號（逐步執行）決定；render 之後再看系統間隔時間。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
+- 未做（接住）：② tools `--fps` 移除；③ action／status 的 fps 欄位；④ 效果引擎逐格
+  `step(frame)`；⑤ tasks 改緩衝驅動；⑥ render 用間隔時間；⑦ 兩個計數器
+  `eff_frames`／`render_frames`。

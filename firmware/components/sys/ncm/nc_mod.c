@@ -103,7 +103,6 @@ struct nc_mod {
     size_t   arena_off;        // 這塊 payload 在 arena 的位移（卸載時回收）
     uint32_t mem_bytes;
     uint32_t px;
-    uint32_t fps;
     int      level;            // 合併後的 level（-1 = 停用；attach 時用）
     uint16_t flags;
     uint8_t  fmt;              // NC_MOD_FMT_WASM / NC_MOD_FMT_AOT
@@ -112,12 +111,12 @@ struct nc_mod {
     bool     ok;               // 驗證通過、且有執行引擎
     bool     bad;              // trap 或連續超支 → 不再選用
     bool     attached;         // 已登記到 module registry（裝置端才有）
-    bool     self_tick;        // 已經有自己嘅 loop（task 模組按 fps 跑）
+    bool     self_tick;        // 已經有自己嘅 loop（task 模組自己按 frame 推進）
     uint8_t  strikes;          // 連續超支次數
 
     nc_mod_decl_t decl;                   // 解碼後的 manifest（沒 manifest 就是預設值）
 #ifndef NC_MOD_HOST_TEST
-    nc_task_loop_t loop;                  // task 模組自己的 loop（fps 節奏）
+    nc_task_loop_t loop;                  // task 模組自己的 loop（固定 tick）
 #endif
     uint32_t seq;                         // 模組自己的 tick 序號
     nc_meta_t     meta;                   // 自我描述（name / desc / requires / provides）
@@ -300,7 +299,6 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
         .layer = 3,
         .prio = 3,
         .stack = 4096,
-        .fps = h->fps,
         .px = h->px,
         .budget_us = NC_MOD_FRAME_BUDGET_US,
         .mem_bytes = h->mem_bytes,
@@ -345,11 +343,7 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
                  (unsigned)m.mem_bytes, (unsigned)h->mem_bytes);
         return ESP_ERR_INVALID_ARG;
     }
-    if (m.ver != NC_NCD_VERSION_V2 && m.fps != 0 && m.fps != h->fps) {
-        ESP_LOGW(TAG, "%s：manifest fps=%u 但檔頭 fps=%u", path,
-                 (unsigned)m.fps, (unsigned)h->fps);
-        return ESP_ERR_INVALID_ARG;
-    }
+    // fps 係 v1 wire 遺留：解析但丟棄，唔影響排程（2026-11-29）
 
     // 副檔名與 manifest 衝突：manifest 為準（副檔名只是人看的標籤）。
     if (m.kind != ext_kind) {
@@ -362,12 +356,11 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     decl->kind = m.kind;
     if (m.ver == NC_NCD_VERSION_V2) {
         // v2：manifest 只有身份＋mem_bytes。排程交 host 政策層（預設值），
-        // px 係 in region（唔喺 manifest）、fps 由消費者決定。
+        // px 係 in region（唔喺 manifest）；節奏交場景（唔再係系統概念）。
         decl->core = -1;
         decl->layer = 3;
         decl->prio = 3;
         decl->stack = 4096;
-        decl->fps = h->fps;
         decl->px = 0;
         decl->budget_us = NC_MOD_FRAME_BUDGET_US;
         decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
@@ -377,7 +370,6 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
         decl->layer = m.layer;
         decl->prio = m.prio;
         decl->stack = m.stack ? m.stack : 4096;
-        decl->fps = m.fps ? m.fps : h->fps;
         decl->px = m.px ? m.px : h->px;
         decl->budget_us = m.budget_us ? m.budget_us : NC_MOD_FRAME_BUDGET_US;
         decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
@@ -433,7 +425,6 @@ static esp_err_t attach_module(nc_mod_t *slot)
     if (slot->decl.kind == NC_NCD_KIND_EFFECT) {
         return ESP_OK;
     }
-    const uint32_t fps = slot->fps ? slot->fps : 100;      // 100 Hz 上限（10 ms）
     slot->loop = (nc_task_loop_t){
         .name = "mod",
         .fn = module_loop,
@@ -442,7 +433,7 @@ static esp_err_t attach_module(nc_mod_t *slot)
         .prio = 3,
         .core = s_task_core,
         .layer = slot->level,
-        .period_ms = (fps >= 1000u) ? 1u : (1000u / fps),
+        .period_ms = MOD_DEFAULT_PERIOD_MS,   // 固定 tick；模組自己按 frame 推進，唔用 fps
     };
     slot->task = (nc_task_t){
         .name = slot->name,
@@ -630,7 +621,6 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
     slot->payload_size = hdr.payload_size;
     slot->mem_bytes = slot->decl.mem_bytes;
     slot->px = slot->decl.px;
-    slot->fps = slot->decl.fps;
     slot->level = level;
     slot->flags = hdr.flags;
     slot->fmt = is_aot ? NC_MOD_FMT_AOT : NC_MOD_FMT_WASM;
@@ -670,9 +660,9 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
         return aerr;
     }
 
-    ESP_LOGI(TAG, "載入 %s（%s %u B, mem %u B, px %u, fps %u, target=%u, kind=%s, core=%d, 可執行=%d）",
+    ESP_LOGI(TAG, "載入 %s（%s %u B, mem %u B, px %u, target=%u, kind=%s, core=%d, 可執行=%d）",
              name, is_aot ? "aot" : "wasm", (unsigned)hdr.payload_size,
-             (unsigned)slot->mem_bytes, (unsigned)slot->px, (unsigned)slot->fps,
+             (unsigned)slot->mem_bytes, (unsigned)slot->px,
              (unsigned)hdr.target_id,
              mod_kind_name(slot->decl.kind),
              slot->decl.core, slot->ok ? 1 : 0);
@@ -1028,15 +1018,9 @@ bool nc_mod_cmd_at(const nc_mod_t *ncm, int i, uint16_t *cmd)
 
 uint32_t nc_mod_period_ms(void)
 {
-    const nc_mod_t *ncm = s_live;
-    if (ncm == NULL || ncm->decl.fps == 0) {
-        return MOD_DEFAULT_PERIOD_MS;
-    }
-    uint32_t ms = 1000u / ncm->decl.fps;
-    if (ms == 0) {
-        ms = 1;
-    }
-    return ms;
+    // 2026-11-29：fps 唔再係系統概念。核心只按固定 tick 跑；
+    // 模組／效果自己的節奏由 frame 序號決定，render 自己看系統間隔時間。
+    return MOD_DEFAULT_PERIOD_MS;
 }
 
 // ───────────────────────── 一幀 ─────────────────────────
@@ -1213,7 +1197,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
         off = mod_append(buf, cap, off,
                         "%s{\"name\":\"%s\",\"fmt\":\"%s\",\"bytes\":%u,\"ok\":%d,"
                         "\"bad\":%d,\"strikes\":%u,\"kind\":\"%s\",\"core\":%d,"
-                        "\"layer\":%d,\"prio\":%d,\"fps\":%u,\"px\":%u,"
+                        "\"layer\":%d,\"prio\":%d,\"px\":%u,"
                         "\"budget_us\":%u,\"manifest\":%d,\"ver\":%u,\"cmds\":%u,"
                         "\"attached\":%d}",
                         first ? "" : ",", m->name,
@@ -1222,7 +1206,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         m->bad ? 1 : 0, (unsigned)m->strikes,
                         mod_kind_name(d.kind),
                         d.core, d.layer, d.prio,
-                        (unsigned)d.fps, (unsigned)d.px,
+                        (unsigned)d.px,
                         (unsigned)d.budget_us,
                         d.has_manifest ? 1 : 0, (unsigned)d.ver, (unsigned)d.ncmds,
                         m->attached ? 1 : 0);
