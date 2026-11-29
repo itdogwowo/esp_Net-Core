@@ -5,9 +5,9 @@
   python3 tools/lab_pool.py list
   python3 tools/lab_pool.py deploy --port /dev/cu.usbmodem1401
 
-來源：modules/out/*.nce → /data/pixel/effects/
-       modules/out/*.nct → /data/tasks/
-（裝置冇 mkdir 指令；用返已有目錄。固件唔分辨測試／正式：loader 掃到就開。）
+來源：modules/out/*.nce → /data/lab/effects/
+       modules/out/*.nct → /data/lab/tasks/
+（路徑相對於 /data：傳 "/lab/tasks/…"，FILE_MKDIR 會先建目錄。）
 """
 import argparse
 import subprocess
@@ -27,15 +27,24 @@ def artifacts():
 
 def cmd_list(_args):
     for p in artifacts():
-        dst = "/data/%s/%s" % ("pixel/effects" if p.suffix == ".nce" else "tasks", p.name)
+        dst = "/lab/%s/%s" % ("effects" if p.suffix == ".nce" else "tasks", p.name)
         print(f"{p.name}  →  {dst}")
     return 0
 
 
+def _mkdir(port, path):
+    return subprocess.run([sys.executable, str(NC4_FILE), "--port", port,
+                           "mkdir", path]).returncode
+
+
 def cmd_deploy(args):
     rc = 0
+    for d in ("/lab/tasks", "/lab/effects"):
+        if _mkdir(args.port, d) != 0:
+            print(f"FAILED mkdir {d}")
+            return 1
     for p in artifacts():
-        dst = "/data/%s/%s" % ("pixel/effects" if p.suffix == ".nce" else "tasks", p.name)
+        dst = "/lab/%s/%s" % ("effects" if p.suffix == ".nce" else "tasks", p.name)
         r = subprocess.run([sys.executable, str(NC4_FILE), "--port", args.port,
                             "put", str(p), dst])
         if r.returncode != 0:

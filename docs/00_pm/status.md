@@ -13291,3 +13291,24 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   2. `driver/drv_sd` 或 sys：`nc_sd_bench_run(bytes, &wr_kbs, &rd_kbs)`；
   3. 之後把 bench handlers／表搬去 `modules/lab/components/test_action`。
 - 今次只完成 main 與 lab 的解耦（hooks／boot 經 `nc4_diag`）；bench 搬遷列為下一步。
+
+---
+
+### 7.455 2026-11-30（2＋6：FILE_MKDIR、lab 池部署、真機驗證）
+
+- 新增 **`FILE_MKDIR 0x200C`**（file_action，連父目錄；payload = path str_u16）；
+  `nc4_file.py mkdir <path>`。
+- `lab_pool.py`：先 `/lab/tasks`、`/lab/effects` mkdir，再上傳並檢查 `put`／`confirm`
+  回傳；路徑相對於 `/data`（`/lab/...` → `/data/lab/...`）。
+- 真機（OTA 106.6 s 後）：
+  ```
+  live: plugin_v2_lab
+  plugin_v2_lab      effect ok=1 attached=0
+  plugin_v2_task_lab task   ok=1 attached=1
+  api_cost_lab       task   ok=0 attached=1
+  bench_compare_lab  task   ok=0 attached=1
+  test_hello_tasks   task   ok=0 attached=1
+  ```
+  → loader 掃 `/data/lab` 成功；固件唔分辨測試／正式。
+- 備註：3 支 ok=0 係 lab 模組 payload ABI（v1 exports）問題，唔關框架。
+- 驗證：tests 建置綠；release 建置綠；`run_all` 全綠。

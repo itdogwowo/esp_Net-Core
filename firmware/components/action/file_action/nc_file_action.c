@@ -37,9 +37,12 @@ static const char *TAG = "nc_file_action";
 #define FILE_DELETE       0x2009
 #define FILE_UNDO         0x200A
 #define FILE_SCAN         0x200B
+#define FILE_MKDIR        0x200C   // 建目錄（連父目錄；lab 池部署用）
 #define FILE_ERROR_RSP    0x2010
 #define STATUS_SET        0x1103   // data_json(str_u16len) + persist(u8)
 #define STATUS_ACK        0x1104   // ok(u8) + message(str_u16len)
+
+static void ack(nc4_ctx_t *ctx, bool ok, const char *msg);
 
 #define PATH_MAX_LOCAL    192
 #define FILE_FULL_MAX     208      // /data/ + path + ".part" 仍夠位
@@ -999,6 +1002,54 @@ out:
 }
 
 // ── 0x2009 FILE_DELETE ──
+// 0x200C FILE_MKDIR：建目錄（連父目錄）。payload = path（str_u16）。
+static bool mkdir_p(const char *path)
+{
+    char tmp[FILE_FULL_MAX];
+    snprintf(tmp, sizeof tmp, "%s", path);
+    for (char *p = tmp + 1; *p != '\0'; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            (void)mkdir(tmp, 0777);
+            *p = '/';
+        }
+    }
+    if (mkdir(tmp, 0777) == 0) {
+        return true;
+    }
+    struct stat st;
+    return stat(tmp, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static void on_file_mkdir(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    static char req[PATH_MAX_LOCAL];
+    static char full[FILE_FULL_MAX];
+    memset(req, 0, sizeof req);
+    if (rd_str(f->data, f->len, req, sizeof req) == 0) {
+        send_error_kind(ctx, "err_write_fail", "", 0, 0);
+        return;
+    }
+    if (!lock_acquire()) {
+        send_error_kind(ctx, "err_busy", req, 0, 0);
+        return;
+    }
+    if (!resolve_path(req, false, full, sizeof full)) {
+        send_error_kind(ctx, "err_write_fail", req, 0, 0);
+        lock_release();
+        return;
+    }
+    const bool ok = mkdir_p(full);
+    lock_release();
+    if (!ok) {
+        send_error_kind(ctx, "err_write_fail", req, 0, 0);
+        return;
+    }
+    char msg[PATH_MAX_LOCAL + 16];
+    snprintf(msg, sizeof msg, "mkdir %s", req);
+    ack(ctx, true, msg);
+}
+
 static void on_file_delete(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     // decode 只有 4 KB 棧：這三條路徑改放 static（s_lock 已序列化）。
@@ -1275,6 +1326,7 @@ static const nc_action_t s_file_actions[] = {
     { FILE_DELETE,  on_file_delete,  "file" },
     { FILE_UNDO,    on_file_undo,    "file" },
     { FILE_SCAN,    on_file_scan,    "file" },
+    { FILE_MKDIR,   on_file_mkdir,   "file" },
     { STATUS_SET,   on_status_set,   "file" },
 };
 

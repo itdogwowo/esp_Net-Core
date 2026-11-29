@@ -51,5 +51,9 @@
 - ✅ 建置 profile：`--tests` 收 `modules/lab/components`；production 唔收。
 - ✅ loader 掃埋 lab 池：`nc_mod_scan_all()` 加 `/data/lab/effects`、`/data/lab/tasks`。
 - ✅ 部署工具：`python3 tools/lab_pool.py deploy --port …`（`modules/out/*.nce|.nct`
-  → `/data/lab/`）；`list` 可先睇會放咩。
-- ⏳ 未做：把 lab 產物**打包入映像**（而唔係 runtime 部署）—— 現時用部署工具放入池。
+  → `/data/lab/`）；`list` 可先睇會放咩；上傳／confirm 失敗會回非 0。
+- ✅ **FILE_MKDIR（0x200C）**：`nc4_file.py mkdir <path>`；`lab_pool` 會先建
+  `/lab/tasks`、`/lab/effects`（路徑相對於 `/data`）。
+- ✅ 真機驗證：部署後重啟，`status ncm` 見到 lab 池模組（plugin_v2_lab ok=1、
+  plugin_v2_task_lab ok=1；另外三支 lab 模組 ok=0，屬 payload ABI 問題，框架正常）。
+- ⏳ 未做：把 lab 產物**打包入映像**（而唔係 runtime 部署）。

@@ -46,6 +46,7 @@ FILE_ACK = 0x2004
 FILE_READ = 0x2007
 FILE_CHUNK_RSP = FILE_CHUNK   # READ 的回覆都係 0x2002
 FILE_QUERY = 0x2005
+FILE_MKDIR = 0x200C
 FILE_QUERY_RSP = 0x2006
 FILE_CONFIRM = 0x2008
 FILE_DELETE = 0x2009
@@ -192,6 +193,25 @@ def cmd_simple(port: str, baud: int, cmd: str, path: str) -> int:
         return 0
 
 
+def cmd_mkdir(port: str, baud: int, path: str) -> int:
+    """0x200C FILE_MKDIR：建目錄（連父目錄）。"""
+    import serial
+    with serial.Serial(port, baud, timeout=0.2) as ser:
+        time.sleep(0.6)
+        ser.reset_input_buffer()
+        r = Reader(ser)
+        ser.write(pack(FILE_MKDIR, _enc_str(path)))
+        f = _wait(r, {STATUS_ACK, FILE_ERROR_RSP}, 5.0)
+        if f is None:
+            print("mkdir 冇回覆", file=sys.stderr)
+            return 1
+        if f[0] == FILE_ERROR_RSP:
+            print(f"mkdir 失敗：{_err_name(f[1])}", file=sys.stderr)
+            return 1
+        print(f"OK mkdir {path}")
+        return 0
+
+
 def cmd_delete(port: str, baud: int, remote: str) -> int:
     import serial
     with serial.Serial(port, baud, timeout=0.2) as ser:
@@ -256,6 +276,8 @@ def main() -> int:
     g.add_argument("remote")
     g.add_argument("local")
     g.add_argument("--chunk", type=int, default=4096)
+    m = sub.add_parser("mkdir", help="建目錄（FILE_MKDIR，連父目錄）")
+    m.add_argument("path")
     d = sub.add_parser("delete", help="刪檔（FILE_DELETE）")
     d.add_argument("path")
     c = sub.add_parser("confirm", help="確認新檔、刪 .bak（FILE_CONFIRM）")
@@ -265,6 +287,9 @@ def main() -> int:
     args = ap.parse_args()
 
     import serial
+
+    if args.cmd == "mkdir":
+        return cmd_mkdir(args.port, args.baud, args.path)
 
     if args.cmd == "put":
         return cmd_put(args.port, args.baud, args.local, args.remote, args.chunk)
