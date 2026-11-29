@@ -112,7 +112,7 @@ def build_manifest_v2(args) -> bytes:
     b = bytearray(32)
     struct.pack_into("<IHBBHHIIHH", b, 0, NCD_MAGIC, 2, kind, 2, 0, 0, args.mem, 0, 0, 0)
     struct.pack_into("<I", b, 24, args.stack)
-    struct.pack_into("<b", b, 28, args.core)
+    struct.pack_into("<b", b, 28, -2 if args.core == -1 else args.core)   # -1 舊語義 → -2
     return bytes(b)
 
 

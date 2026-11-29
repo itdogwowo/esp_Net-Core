@@ -13021,3 +13021,20 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - `task-model.md`：config 管 `level`／`affinity`／`prio`；`.nct/.nce` 的 manifest v2
   只有 kind／abi／mem／stack／core 建議（layer／prio／fps／px 已移去 config／契約）。
 - 避免重複設定：之後只改 `nc_cfg_types.h` 一處，`nc_task.c` 的 assert 會 build fail 提醒。
+
+---
+
+### 7.436 2026-11-29（真機驗證：32B manifest 載入、tasks.json 新補寫格式）
+
+- 上傳 292 B v2 模組（32 B manifest、stack=4096、core=-2）→ 載入成功：
+  ```
+  live: plugin_v2_task_lab | kind=task ok=1 ver=2 attached=1
+  ```
+  （舊 firmware 會寫壞 core；修法：`ncm_build` 預設 core=-2、`ncm.py` 將舊 -1 映射 -2。）
+- 新模組（fresh_lab）第一次掃描 → `tasks.json` 補寫成：
+  ```
+  name=fresh_lab  level=-1  affinity=[0, 0]  prio=3
+  ```
+  level -1＝預設關閉；affinity 反映 core=-2（不講）；prio 3 在 1..6 租戶頻帶。
+- 舊有名稱的條目唔會被改寫（`seen` 邏輯），所以仍然係舊格式；要新格式就換名或手動改。
+- 測試模組已刪、板已重啟（modules 清空）。

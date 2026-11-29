@@ -53,7 +53,7 @@ EXT_BY_KIND = {"task": ".nct", "normal": ".nct", "effect": ".nce"}
 DEFAULTS = {
     "kind": None,       # None = 由 role 決定
     "abi": 2,           # 2 = 統一（nc_* + region）；1 已退役
-    "core": -1,
+    "core": -2,        # -2 = 唔講（v2 只接受 -2／0／1）
     "layer": 4,
     "prio": 3,
     "mem": 65536,
