@@ -112,6 +112,7 @@ struct nc_mod {
     bool     bad;              // trap 或連續超支 → 不再選用
     bool     attached;         // 已登記到 module registry（裝置端才有）
     bool     self_tick;        // 已經有自己嘅 loop（task 模組自己按 frame 推進）
+    uint8_t  state;            // nc_mod_state_t
     uint8_t  strikes;          // 連續超支次數
 
     nc_mod_decl_t decl;                   // 解碼後的 manifest（沒 manifest 就是預設值）
@@ -363,10 +364,10 @@ static esp_err_t read_manifest(FILE *f, const nc_ncm_hdr_t *h, const char *path,
     if (m.ver == NC_NCD_VERSION_V2) {
         // v2：manifest 只有身份＋mem_bytes。排程交 host 政策層（預設值），
         // px 係 in region（唔喺 manifest）；節奏交場景（唔再係系統概念）。
-        decl->core = -1;
+        decl->core = m.core;             // -2 不講／-1 不限／0／1 建議
         decl->layer = 3;
         decl->prio = 3;
-        decl->stack = 4096;
+        decl->stack = m.stack ? m.stack : 4096;   // 模組自述 stack（0 = 預設）
         decl->px = 0;
         decl->budget_us = NC_MOD_FRAME_BUDGET_US;
         decl->mem_bytes = m.mem_bytes ? m.mem_bytes : h->mem_bytes;
@@ -435,11 +436,11 @@ static esp_err_t attach_module(nc_mod_t *slot)
         .name = "mod",
         .fn = module_loop,
         .arg = slot,
-        .stack = 6144,
+        .stack = slot->decl.stack ? slot->decl.stack : 6144,
         .prio = 3,
         .core = s_task_core,
         .layer = slot->level,
-        .period_ms = MOD_DEFAULT_PERIOD_MS,   // 固定 tick；模組自己按 frame 推進，唔用 fps
+        .period_ms = 0,                       // 唔設節奏：模組自己決定內部執行
     };
     slot->task = (nc_task_t){
         .name = slot->name,
@@ -459,6 +460,7 @@ static esp_err_t attach_module(nc_mod_t *slot)
         return e;
     }
     slot->attached = true;
+    slot->state = 1;                   // STARTED
     slot->self_tick = (slot->loop.fn != NULL);
 #else
     (void)slot;                            // host 測試沒有 registry
@@ -631,6 +633,7 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
     slot->flags = hdr.flags;
     slot->fmt = is_aot ? NC_MOD_FMT_AOT : NC_MOD_FMT_WASM;
     slot->used = true;
+    slot->state = 0;                   // DECLARED
     slot->ok = nc_plugin_ready();          // 沒有執行引擎時「載入成功但不能跑」
     slot->plugin = NULL;
 
@@ -884,8 +887,9 @@ int nc_mod_merge_cfg(nc_mod_scan_t *scan)
 #ifndef NC_MOD_HOST_TEST
             char obj[160];
             snprintf(obj, sizeof(obj),
-                     "{ \"name\": \"%s\", \"level\": %d, \"affinity\": [0, 0] }",
-                     e->probe.name, e->level);
+                     "{ \"name\": \"%s\", \"level\": %d, \"affinity\": [-1, -1], "
+                     "\"pref_core\": %d }",
+                     e->probe.name, e->level, e->probe.decl.core);
             if (nc_cfg_append_obj("tasks", "tasks", obj)) {
                 ESP_LOGI(TAG, "cfg 補寫 %s", e->probe.name);
             }
@@ -1041,6 +1045,9 @@ static bool slot_tick(nc_mod_t *m, bool publish_hook)
         return false;
     }
     m->seq++;
+    if (m->state == 1) {
+        m->state = 2;                  // STARTED → RUNNING
+    }
     const int64_t t0 = mod_now_us();
     // v2 插件用 nc_tick(seq, time_us)；v1 用舊 step(frame_id)。
     const esp_err_t err = (m->decl.ver == NC_NCD_VERSION_V2)
@@ -1090,6 +1097,7 @@ static void module_loop(void *arg)
         return;
     }
     (void)slot_tick(m, false);
+    taskYIELD();                       // 冇 host period：做完就讓，其他任務照跑
 }
 #endif
 
@@ -1231,6 +1239,65 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                          (unsigned)nc_mod_period_ms(), n_used);
     }
     return mod_append(buf, cap, off, "]}");
+}
+
+// ── 生命週期 ──
+nc_mod_state_t nc_mod_state(const char *name)
+{
+    nc_mod_t *m = find_mod(name);
+    return (m == NULL || !m->used) ? NC_MOD_ST_CLOSED : (nc_mod_state_t)m->state;
+}
+
+esp_err_t nc_mod_start(const char *name, int core)
+{
+    (void)core;                        // host build 冇 loop 用；device 用喺下面
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used) {
+        return ESP_ERR_NOT_FOUND;
+    }
+#ifndef NC_MOD_HOST_TEST
+    if (!m->attached) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const int want = (core == -2) ? (int)m->decl.core : core;
+    if (want >= 0 && want <= 1 && (int)m->loop.core != want) {
+        (void)nc_task_stop(name, 1000);
+        m->loop.core = want;
+    }
+    const esp_err_t e = nc_task_start(name);
+    if (e != ESP_OK) {
+        return e;
+    }
+#endif
+    m->state = NC_MOD_ST_STARTED;
+    return ESP_OK;
+}
+
+esp_err_t nc_mod_stop(const char *name, uint32_t wait_ms)
+{
+    (void)wait_ms;                     // host build 冇 task 用；device 用喺下面
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used) {
+        return ESP_ERR_NOT_FOUND;
+    }
+#ifndef NC_MOD_HOST_TEST
+    if (!m->attached) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    (void)nc_task_stop(name, wait_ms);
+#endif
+    m->state = NC_MOD_ST_STOPPED;
+    return ESP_OK;
+}
+
+esp_err_t nc_mod_close(const char *name)
+{
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    const esp_err_t e = nc_mod_unload(name);
+    return e;
 }
 
 size_t nc_mod_status_json(char *buf, size_t cap)

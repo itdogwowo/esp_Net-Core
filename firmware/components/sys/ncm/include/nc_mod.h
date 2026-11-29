@@ -54,6 +54,22 @@ uint32_t nc_mod_period_ms(void);
 esp_err_t nc_mod_load(const char *path);
 esp_err_t nc_mod_select(const char *name);      // NULL = 停止
 esp_err_t nc_mod_unload(const char *name);
+
+// ── 生命週期（用家定案 2026-11-29）──
+// 啟動 → 運行 → 停止 → 關閉；外部只可以喺呢四個之間轉，唔干涉模組內部執行。
+typedef enum {
+    NC_MOD_ST_DECLARED = 0,   // 已掃描／已開插件，未 start
+    NC_MOD_ST_STARTED  = 1,   // start 咗，未跑第一格
+    NC_MOD_ST_RUNNING  = 2,   // 跑過至少一格
+    NC_MOD_ST_STOPPED  = 3,   // 停止（保留狀態，可再 start）
+    NC_MOD_ST_CLOSED   = 4,   // 已卸載
+} nc_mod_state_t;
+
+// core：-2 用模組自述／-1 不限／0／1 指定；-1／0／1 係「外部決定」。
+esp_err_t nc_mod_start(const char *name, int core);
+esp_err_t nc_mod_stop(const char *name, uint32_t wait_ms);
+esp_err_t nc_mod_close(const char *name);
+nc_mod_state_t nc_mod_state(const char *name);
 nc_mod_t  *nc_mod_live(void);
 // 這顆晶片吃的 AOT target（NC_MOD_TARGET_*）；0 = 未知（只收 wasm）。
 // loader 用它擋錯架構的 AOT；host 測試會覆寫。

@@ -43,6 +43,8 @@ static uint32_t rd_u32(const uint8_t *p)
 #define V2_OFF_MEM 12
 #define V2_OFF_META_OFF 16
 #define V2_OFF_META_SIZE 20
+#define V2_OFF_STACK 24
+#define V2_OFF_CORE 28
 
 static nc_ncd_err_t parse_v2(const uint8_t *p, size_t len, uint32_t file_size, nc_ncd_t *out)
 {
@@ -52,6 +54,14 @@ static nc_ncd_err_t parse_v2(const uint8_t *p, size_t len, uint32_t file_size, n
     const uint8_t kind = p[V2_OFF_KIND];
     if (kind != NC_NCD_KIND_TASK && kind != NC_NCD_KIND_EFFECT) {
         return NC_NCD_ERR_KIND;           // system（0）一律拒絕
+    }
+    const uint32_t stack = rd_u32(p + V2_OFF_STACK);
+    if (stack != 0 && (stack < 1024 || stack > NC_NCD_MAX_STACK)) {
+        return NC_NCD_ERR_STACK;          // 模組自述 stack：0 = 預設
+    }
+    const int8_t core_pref = (int8_t)p[V2_OFF_CORE];
+    if (core_pref < -2 || core_pref > 1) {
+        return NC_NCD_ERR_CORE;           // -2 不講、-1 不限、0／1 建議
     }
     if (p[V2_OFF_ABI] != NC_MOD_ABI_V2) {
         return NC_NCD_ERR_ABI;            // payload 一定要 ABI v2（兩個 kind 同一契約）
@@ -73,7 +83,7 @@ static nc_ncd_err_t parse_v2(const uint8_t *p, size_t len, uint32_t file_size, n
     out->prio = 0;
     out->fps = 0;                         // 生產者唔管節奏
     out->px = 0;                          // px 係 in region
-    out->stack = 0;
+    out->stack = stack;                  // 模組自述（0 = 預設）
     out->budget_us = 0;                   // 用 host 預設（可被政策覆寫）
     out->mem_bytes = mem;
     out->flags = rd_u16(p + V2_OFF_FLAGS);

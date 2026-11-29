@@ -209,6 +209,8 @@ def build_one(entry, out_dir: Path, build_dir: Path,
         "--prio", str(spec["prio"]),
         "--mem", str(spec["mem"]),
         "--stack", str(spec["stack"]),
+        "--core", str(spec["core"]),
+        "--stack", str(spec["stack"]),
         "--budget-us", str(spec["budget_us"]),
         "--px", str(spec["px"]),
     ]

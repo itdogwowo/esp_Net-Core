@@ -12967,3 +12967,19 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
 - 驗證：16lane tests 建置綠；`run_all` **31 支全綠**。
 - 下一步（module-lifecycle §6）：v2 manifest 加 `stack`＋可選 `core`（寫入 tasks.json，
   預設 -1 關閉，用家設定為準）；移除模組 loop 固定 10 ms；生命週期 API。
+
+---
+
+### 7.432 2026-11-29（①②③④ 一次過：manifest 32B＋stack/core、tasks.json 預設關閉、冇 host period、生命週期 API）
+
+- ① **manifest v2 32 B**：`+24 stack u32`（0 = 預設）、`+28 core i8`（-2 不講／-1 不限／0／1 建議）。
+  parser 驗證（stack 1024–32K 或 0；core -2..1）；loader 用 `decl.stack`／`decl.core`；
+  `ncm.py`／`ncm_build` 已帶 `--stack`／`--core`；三個模組重 build（292 B，32 B manifest）。
+- ② **tasks.json 新條目**：`"affinity": [-1, -1]`（預設關閉）＋`"pref_core": <模組建議>`；
+  最終由用家設定檔決定（ncm 與 task_manager 兩處都改）。
+- ③ **移除 host period**：module loop `period_ms = 0`，tick 完 `taskYIELD()`；冇固定 10 ms。
+- ④ **生命週期 API**（nc_mod.h）：`NC_MOD_ST_{DECLARED,STARTED,RUNNING,STOPPED,CLOSED}`、
+  `nc_mod_start(name, core)`（core 切換 = stop→改 loop.core→start）、`nc_mod_stop`、
+  `nc_mod_close`（unload）、`nc_mod_state`；`slot_tick` 第一次跑 → RUNNING。
+- 驗證：16lane tests 建置綠；`run_all` **31 支全綠**（task_test／ncm_test／mod_test 已同步）。
+- 未做：生命週期未接 NC4 指令（要命令表）；真機未驗新 manifest/lifecycle；boot guard 仍放緩。

@@ -318,7 +318,7 @@ int main(void)
     CHECK(cfg_stub_appended_count() == 1, "缺條目 → 補寫 1 條（實際 %d）",
           cfg_stub_appended_count());
     CHECK(cfg_stub_appended(0) != NULL &&
-          strstr(cfg_stub_appended(0), "\"affinity\": [0, 0]") != NULL,
+          strstr(cfg_stub_appended(0), "\"affinity\": [-1, -1]") != NULL,
           "補寫的條目是 (0,0)：%s", cfg_stub_appended(0) ? cfg_stub_appended(0) : "(null)");
     CHECK(!nc_task_started("tenant"), "未設定 → 唔啟動（唔宣告、唔 on_start）");
     CHECK(!mod_stub_loop_running("tenant_loop"), "loop 沒開");

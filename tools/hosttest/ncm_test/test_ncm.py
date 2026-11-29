@@ -63,7 +63,7 @@ def main() -> int:
     check(target == 0, "target = wasm")
     check(px == 64, "px = 64")
     check(fps == 0, "fps(legacy) = 0")
-    check(moff == 48 and msize == 24, "manifest @48 / 24 B（v2）")
+    check(moff == 48 and msize == 32, "manifest @48 / 32 B（v2）")
 
     (mmagic, ver, kind, mabi, mflags, rsv, mmem, moff2, msize2, rsv2) = struct.unpack_from(
         "<IHBBHHIIHH", blob, moff)
@@ -106,7 +106,7 @@ def main() -> int:
     meta_size = struct.unpack_from("<H", blob3, 48 + 20)[0]     # v2: size @ +20
     meta_off = struct.unpack_from("<I", blob3, 48 + 16)[0]      # v2: off @ +16
     check(meta_size == 540, "meta_size = 540")
-    check(meta_off == 72, "meta_off = 72（v2 layout）")
+    check(meta_off == 80, "meta_off = 80（v2 32B layout）")
     check(blob3[meta_off:meta_off + 6] == b"fire26", "meta name = fire26")
     check(blob3[meta_off + 152] == 2, "n_requires = 2")
     check(blob3[meta_off + 153] == 1, "n_provides = 1")

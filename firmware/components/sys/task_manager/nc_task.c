@@ -600,7 +600,7 @@ static void append_missing_to_cfg(void)
         }
         char obj[160];
         snprintf(obj, sizeof(obj),
-                 "{ \"name\": \"%s\", \"level\": %d, \"affinity\": [0, 0] }",
+                 "{ \"name\": \"%s\", \"level\": %d, \"affinity\": [-1, -1] }",
                  s->name, s->cfg_level);
         if (nc_cfg_append_obj("tasks", "tasks", obj)) {
             s->cfg_seen = true;          // 補過就唔好再補

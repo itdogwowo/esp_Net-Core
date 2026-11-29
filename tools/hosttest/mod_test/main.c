@@ -119,7 +119,7 @@ static void write_ncm_v2(const char *path, uint8_t kind, uint8_t payload_abi)
 {
     const unsigned char payload[] = { 'W', 'A', 'S', 'M', 1, 2, 3, 4, 5, 6, 7, 8 };
     const size_t plen = sizeof(payload);
-    uint8_t man[24];
+    uint8_t man[32];   // v2 32 B（stack@24、core@28）
     memset(man, 0, sizeof(man));
     const uint32_t magic = 0x3144434Eu;         // NC_NCD_MAGIC
     const uint16_t ver = 2;                      // NC_NCD_VERSION_V2

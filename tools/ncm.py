@@ -35,7 +35,7 @@ NCM_MAGIC = 0x314D434E          # 'N','C','M','1'
 NCD_MAGIC = 0x3144434E          # 'N','C','D','1'
 NCM_HDR = 48
 NCD_HDR = 40
-NCD_V2_HDR = 24      # manifest v2（統一）：身份＋mem_bytes
+NCD_V2_HDR = 32      # manifest v2（統一）：身份＋mem_bytes
 ABI = 0
 FLAG_AOT = 0x0001
 FLAG_MANIFEST = 0x0002
@@ -108,8 +108,12 @@ def build_manifest_v2(args) -> bytes:
     if args.cmd:
         die("--abi 2 唔支援 --cmd（cmds 交 meta／政策層）")
     # magic u32 | ver u16=2 | kind u8 | abi u8=2 | flags u16 | rsv u16 |
-    # mem u32 | meta_off u32 | meta_size u16 | rsv u16
-    return struct.pack("<IHBBHHIIHH", NCD_MAGIC, 2, kind, 2, 0, 0, args.mem, 0, 0, 0)
+    # mem u32 | meta_off u32 | meta_size u16 | rsv u16 | stack u32 | core i8 | rsv 3
+    b = bytearray(32)
+    struct.pack_into("<IHBBHHIIHH", b, 0, NCD_MAGIC, 2, kind, 2, 0, 0, args.mem, 0, 0, 0)
+    struct.pack_into("<I", b, 24, args.stack)
+    struct.pack_into("<b", b, 28, args.core)
+    return bytes(b)
 
 
 META_SIZE = 540
@@ -296,7 +300,7 @@ def cmd_dump(args) -> int:
         kind_name = {1: "normal", 2: "effect"}.get(m["kind"], "?")
         if m["ver"] == 2:
             print(f"manifest: v2 kind={kind_name}({m['kind']}) abi={m['abi']} mem={m['mem']} "
-                  f"meta={m['meta_size']}@{m['meta_off']}")
+                  f"stack={m['stack']} core={m['core']} meta={m['meta_size']}@{m['meta_off']}")
             meta_size, meta_off = m["meta_size"], m["meta_off"]
         else:
             print(f"manifest: kind={kind_name}({m['kind']}) core={m['core']} layer={m['layer']} "
@@ -336,6 +340,7 @@ def parse_manifest(blob: bytes, off: int, size: int, total: int):
             return False, None
         (magic, _ver, kind, abi, flags, rsvd,
          mem, meta_off, meta_size, rsvd2) = struct.unpack_from("<IHBBHHIIHH", blob, off)
+        _stack, _core = struct.unpack_from("<Ib", blob, off + 24)
         print(f"  manifest v2 magic=0x{magic:08X} abi={abi} flags=0x{flags:04X} rsvd={rsvd}/{rsvd2}")
         if magic != NCD_MAGIC:
             print("  ! manifest magic 不對", file=sys.stderr)
@@ -352,6 +357,7 @@ def parse_manifest(blob: bytes, off: int, size: int, total: int):
         return True, {
             "ver": 2, "kind": kind, "abi": abi, "mem": mem,
             "meta_off": meta_off, "meta_size": meta_size,
+            "stack": _stack, "core": _core,
         }
     (magic, ver, kind, core, layer, prio, fps, px, mflags,   # fps = wire 遺留
      stack, budget, mem, cmds_off, ncmds, rsvd, rsvd2) = struct.unpack_from(
