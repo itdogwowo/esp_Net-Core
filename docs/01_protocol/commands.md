@@ -312,9 +312,10 @@ Servo 由 LV2 映射成脈寬（`500 + pos × 2000/4095` µs、50 Hz）；工具
 | `0xF06D` SHOWMODE | `[mode_id:u8]` → **`0xF06E`** `{ok,queued,mode,white}`；排隊切換 mode，show loop 喺下一幀邊界 rebuild plan（唔會同 decode task 同時改 plan）。見 [show-pipeline.md](../00_pm/show-pipeline.md) |
 
 > ⚠️ 新增測試指令之前先查号：**指令碼重複時只會保留先登記的那一個**（`nc_action_init()`
-> 會在開機 `ESP_LOGE` 並丟棄後來者）。登記次序是 core →（測試的 bench／SD）→ test_action
-> → ota → file，所以生產指令永遠不會被測試表蓋掉。0xF012／0xF013 已被 SD bench 佔用；
-> 0xF005／0xF006 是 2026-11-04 刪除的舊號，不要再復用。
+> 會在開機 `ESP_LOGE` 並丟棄後來者）。登記次序是 core →（測試的 bench）→ test_action
+> → ota → file，所以生產指令永遠不會被測試表蓋掉。**SD bench（0xF012–0xF019）
+> 2026-11-30 已搬入 lab 的 test_action 表**（原本喺 main）；0xF005／0xF006 是
+> 2026-11-04 刪除的舊號，不要再復用。
 
 `0xF004` 是共用的回覆號（HUB / SLOW / UART / TX / NET_TUNE / BIG_REPLY / LINK_FWD 都用它），
 因為它們都是「量測結果」。

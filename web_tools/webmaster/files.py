@@ -31,6 +31,7 @@ CMD_FILE_CONFIRM = 0x2008
 CMD_FILE_DELETE = 0x2009
 CMD_FILE_UNDO = 0x200A
 CMD_FILE_SCAN = 0x200B
+CMD_FILE_MKDIR = 0x200C   # firmware：FILE_MKDIR（連父目錄；2026-11-30 對齊）
 CMD_FILE_ERROR_RSP = 0x2010
 
 ERROR_FIELDS = [
@@ -213,3 +214,8 @@ def confirm(link, path: str) -> dict:
 
 def undo(link, path: str) -> dict:
     return _simple(link, CMD_FILE_UNDO, path)
+
+
+def mkdir(link, path: str) -> dict:
+    """0x200C FILE_MKDIR：建目錄（連父目錄）。payload = path(str_u16)。"""
+    return _simple(link, CMD_FILE_MKDIR, path)

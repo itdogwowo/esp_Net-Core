@@ -11,6 +11,9 @@ list(APPEND _req esp_wifi esp_netif esp_event)
 # 0xF060 MATRIX / 0xF061 RENDER 只喺 Kconfig NETCORE_PIXEL=y 時有內容；component
 # 本身一定存在（測試映像），所以直接加依賴，唔靠 CONFIG_*（第一輪 configure 睇唔到）。
 list(APPEND _req pixel render_task)
+# SD bench（0xF012–0xF019）：卡／raw sector 經 production drv_sd；f_open／f_mkfs
+# 等 FATFS 對照要 fatfs（ff.h）。兩者都係 test-only 依賴，唔會入 release。
+list(APPEND _req drv_sd fatfs)
 idf_component_register(
     SRCS "nc_test_action.c"
     INCLUDE_DIRS "include"

@@ -84,8 +84,8 @@
 | 組件 | 狀態 | 內容 | 風險 |
 |---|---|---|---|
 | `driver/drv_uart` | ✅ **已抽出（2026-11-10）** | `nc_uart_drv_install/read/write/send/ready`；~120 行 | 低（本板未開，行為不變） |
-| `driver/drv_usb` | ⏸ 未抽 | TinyUSB 安裝、`cdc_read`／`cdc_send`、RX callback、`cdc.rx` 任務 | **高**（熱路徑、剛調好） |
-| `driver/drv_sd` | ⏸ 未抽 | sdmmc 掛載／卸載（FAT 擁有者仍留在 `sys/store`） | 中（開機依賴） |
+| `driver/drv_usb` | 🔶 **部分（2026-11-30）** | 生產側只露 `nc_usb_cdc_write()`／`nc_usb_cdc_flush()`（lab CDC bench 用）；TinyUSB 安裝／RX callback／`cdc.rx` 任務仍在 `main` | 中（熱路徑仍在 main） |
+| `driver/drv_sd` | ✅ **新（2026-11-30）** | 卡 registry（`nc_drv_sd_attach`／`set_drive`／`ready`／`mount`／`drive`）、raw sector 讀寫、bus 資訊；`__wrap_sdmmc_*` sector 計數（tests 映像才編）。`sd_boot()`／hardware.json 解析／VFS 掛卸／FAT 擁有者仍在 `main`＋`sys/store` | 低（只交 handle，行為不變） |
 | `driver/drv_eth` | ⏸ 未抽 | `esp_eth` ＋ `esp_netif`（P4 才有） | 低（S3 不編） |
 | `driver/drv_i2c` / `drv_spi` | ⏸ 未有 | 等真的有晶片／面板再接 | — |
 | `driver/drv_i80` | ✅ **2026-11-18** | I80（LCD_CAM 8080）＋ GDMA：腳位／PCLK／DMA 槽／完成回呼。`nc_i80_drv_install/submit/slot_done` | 低（只被 pixel_task 用） |
@@ -124,15 +124,16 @@
 | 步 | 抽邊個 | 為什麼排這裡 |
 |---|---|---|
 | ✅ 1 | **UART** | 最細、最獨立；本板未開 → 零回歸風險（已做） |
-| 2 | **SD** | 邊界清楚（掛載／卸載）；但開機依賴它，要 A/B 開機時間與 FAT 行為 |
+| 🔶 2 | **SD** | 2026-11-30 部分：卡 handle／raw sector／計數已交 `drv_sd`；掛載／卸載與 hardware.json 解析仍住 `main`（要 A/B 開機時間與 FAT 行為） |
 | 3 | **ETH**（P4） | S3 不編，風險低；但只有在 P4 才驗得到 |
-| 4 | **USB／CDC** | 熱路徑、剛調好（`kick_us` 42 µs）；**最後做**，而且要重跑整套 RTT／burst |
+| 🔶 4 | **USB／CDC** | 2026-11-30 部分：CDC raw write 已交 `drv_usb`（lab bench 用）；TinyUSB 安裝／RX 仍住 `main`（熱路徑，`kick_us` 42 µs，最後做，要重跑 RTT／burst） |
 
 ---
 
 ## 6. 已知的「仲未歸位」
 
-- `main.c` 仍有 **ETH、SD、USB、GPIO 測試、I80 測試** 的硬體碼。
+- `main.c` 仍有 **ETH、USB 安裝（TinyUSB／RX callback）、GPIO 測試、I80 測試** 的硬體碼；
+  SD 的卡 handle／raw sector 2026-11-30 已交 `driver/drv_sd`（掛卸仍在 main）。
 - `sys/store` 同時管 FAT 與 USB MSC —— **FAT 的擁有者**屬於 store，但「USB 裝置怎麼裝」屬於 `drv_usb`；
 - `pixel` 已經不再放 `sys`：環／編碼在 `sw/pixel`、效果在 `effects/pixel_effects/`（目標；
   現時仍在 `sw/pixel`）；效果宿主在 `tasks/pixel_task`、渲染在 `tasks/render_task`；

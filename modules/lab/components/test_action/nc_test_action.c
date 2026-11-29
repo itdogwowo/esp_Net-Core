@@ -32,6 +32,7 @@
 #include "freertos/semphr.h"
 #include "nvs.h"
 #include "lwip/sockets.h"
+#include <errno.h>
 #include <fcntl.h>
 
 // ESP-NOW 要有**真實 radio**：P4 的 Wi-Fi 在外掛協處理器（esp_hosted），
@@ -45,6 +46,8 @@
 #include "nc4_bus.h"
 #include "nc4.h"
 #include "nc_drv_usb.h"
+#include "nc_drv_sd.h"
+#include "ff.h"            // SD bench 繞過 VFS 的 FATFS 對照（f_open／f_mkfs）
 #include "nc4_link.h"
 #include "nc_hw.h"
 #include "nc_hw_gpio.h"
@@ -74,6 +77,15 @@ static const char *TAG = "test_action";
 #define NC4_CMD_BENCH_DATA    0x1812
 #define NC4_CMD_BENCH_RESULT  0x1813
 #define NC4_CMD_BENCH_REPORT  0x1814
+// SD bench（0xF012–0xF019，2026-11-30 由 main 搬入；卡／VFS 由 production sd_boot 建立）
+#define NC4_CMD_SD_BENCH      0xF012
+#define NC4_CMD_SD_RESULT     0xF013
+#define NC4_CMD_SD_READ       0xF014
+#define NC4_CMD_SD_RAW_WB     0xF015
+#define NC4_CMD_SD_FORMAT     0xF016
+#define NC4_CMD_SD_RD_SWEEP   0xF017
+#define NC4_CMD_SD_WR_SWEEP   0xF018
+#define NC4_CMD_SD_STAGE      0xF019
 
 static nc_test_action_hooks_t s_hooks;
 
@@ -5096,6 +5108,8 @@ static void __attribute__((unused)) on_parser_selftest(nc4_ctx_t *ctx, const nc4
 }
 
 // 0xF00D CDC_TX_BENCH／0xF011 CDC_DUPLEX（原本喺 main；經 production drv_usb）
+// 同表項用同一組 gate（NC_TEST_ALLOW_1）：ID 唔收就成段唔編，唔會 -Wunused-function。
+#if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
 static uint8_t s_bench_pat[4096];
 
 static void bench_pat_fill(void)
@@ -5229,12 +5243,571 @@ static void on_cdc_tx_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
     ESP_LOGW(TAG, "CDC_TX_BENCH %s", js);
     reply_json(ctx, NC4_CMD_DEV_RSP, js);
 }
+#endif  // CDC bench（NC_TEST_ALLOW_1）
+
+// ── 0xF012–0xF019 SD bench（原本喺 main.c 的 NC_ENABLE_TESTS 區塊）──
+//
+// 為什麼搬嚟 lab：量測指令住 modules/lab（2026-11-29 用家定案），firmware 只留產品。
+// 卡／VFS／STATUS 仍然由 main 的 production sd_boot() 管理；呢度只經 production
+// driver/drv_sd（nc_drv_sd_*）取 handle、raw sector、sector 計數 —— 同 0xF00D
+// CDC bench 經 drv_usb 取 CDC write 完全同一個做法（audit §7／handover §3）。
+//
+// 行為刻意同搬之前一模一樣（命令號、payload、JSON 欄位、數字語義都唔變），
+// 咁 status §7.16 的舊數字仍然可以直接對比。
+//
+// 同表項用同一組 gate（SOC + NC_TEST_ALLOW_1）：呢個 ID 唔收就成段唔編，
+// 唔會出現「handler 有編、表冇收」的 -Wunused-function。
+#if CONFIG_SOC_SDMMC_HOST_SUPPORTED && defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
+// 三個 SD 測試指令共用一個 64 KB、512 對齊的緩衝（互斥使用），
+// 避免每個 bench 各佔 64 KB .bss（之前三個加起來 192 KB，開機就可能爆 DRAM）。
+#define SD_BENCH_BUF_BYTES (64 * 1024)
+static uint8_t *s_sd_bench_buf;          // 按需配置（見 sd_bench_buf_get）
+static bool s_sd_buf_in_psram;
+
+// 64 KB bench 緩衝按需配置，預設放**內部 RAM**：
+// S3 的 SDMMC DMA 到不了 PSRAM（SOC_SDMMC_PSRAM_DMA_CAPABLE 只有 P4 有），
+// 放在 PSRAM 的話 IDF 會自己開一個內部 bounce buffer 再複製一次 —— 量到的
+// 速度就變成「PSRAM + 複製」，唔係卡本身。想要對照可以喺 0xF012 帶 mem=1。
+static esp_err_t sd_bench_buf_get(bool in_psram)
+{
+    if (s_sd_bench_buf != NULL && s_sd_buf_in_psram == in_psram) {
+        return ESP_OK;
+    }
+    if (s_sd_bench_buf != NULL) {
+        heap_caps_free(s_sd_bench_buf);
+        s_sd_bench_buf = NULL;
+    }
+    const uint32_t caps = in_psram ? MALLOC_CAP_SPIRAM
+                                   : (MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    s_sd_bench_buf = heap_caps_aligned_alloc(512, SD_BENCH_BUF_BYTES, caps);
+    if (s_sd_bench_buf == NULL) {
+        ESP_LOGE(TAG, "SD bench 緩衝配置失敗（%s %d B）",
+                 in_psram ? "PSRAM" : "內部", SD_BENCH_BUF_BYTES);
+        return ESP_ERR_NO_MEM;
+    }
+    s_sd_buf_in_psram = in_psram;
+    ESP_LOGW(TAG, "SD bench 緩衝 %d B → %s（%p）", SD_BENCH_BUF_BYTES,
+             in_psram ? "PSRAM" : "內部 DMA", s_sd_bench_buf);
+    return ESP_OK;
+}
+
+// SD 寫入／讀取 bench：**獨立 task**（8 KB stack）。
+// 之前寫在 decode 內 → FATFS 寫入路徑（f_write→disk_write→sdmmc）把 decode 的
+// 5,120 B stack 打爆 → 每次都重啟。搬去自己的 task 之後，decode 保持空閒。
+static volatile uint32_t s_sd_calls, s_sd_sectors;
+static volatile int s_sd_open_errno;
+static volatile int s_sd_fr2 = -1;      // 直接 f_open("N:/...") 的 FRESULT（繞過 VFS）
+static volatile int s_sd_raw_wr = -1;   // 同一刻用 raw sdmmc 寫 1 個 sector 的結果
+static volatile int s_sd_raw_rd = -1;
+static volatile uint32_t s_sd_rd_calls, s_sd_rd_sectors;
+static volatile bool s_sd_fresh;
+static volatile int s_sd_state;          // 0 idle / 1 running / 2 done / 3 error
+static double s_sd_wr_kbs, s_sd_rd_kbs, s_sd_create_kbs;
+static uint32_t s_sd_clus_b;
+static unsigned s_sd_bus;
+static int s_sd_freq_khz;
+
+static void sd_bench_task(void *arg)
+{
+    (void)arg;
+    uint8_t *buf = s_sd_bench_buf;
+    const uint32_t total = 2u * 1024u * 1024u;
+    char path[64];
+    snprintf(path, sizeof(path), "%s/bench.bin", nc_drv_sd_mount());
+    memset(buf, 0x5A, SD_BENCH_BUF_BYTES);
+
+    // 同一刻先做一次 raw 讀寫（MBR 空隙，安全）：分得清「卡／驅動壞」定「FATFS 壞」
+    {
+        uint8_t sec[512] __attribute__((aligned(512)));
+        memset(sec, 0xA5, sizeof(sec));
+        s_sd_raw_rd = (int)nc_drv_sd_read_sectors(sec, 100, 1);
+        s_sd_raw_wr = (int)nc_drv_sd_write_sectors(sec, 100, 1);
+    }
+
+    // 再繞過 VFS，直接用 FATFS 開同一個位置：分得清「VFS 壞」定「FAT 壞」
+    {
+        char fpath[32];
+        snprintf(fpath, sizeof(fpath), "%s/bench.dir.bin", nc_drv_sd_drive());
+        FIL fil;
+        const FRESULT fr = f_open(&fil, fpath, FA_CREATE_ALWAYS | FA_WRITE);
+        s_sd_fr2 = (int)fr;
+        if (fr == FR_OK) {
+            f_close(&fil);
+            (void)f_unlink(fpath);
+        }
+    }
+
+    if (s_sd_fresh) {
+        remove(path);          // 強制重新配置（對照「原地覆寫」）
+    }
+
+    // 連續寫：檔案存在且大小正確就由 offset 0 覆寫（唔重新配置 cluster → 唔會碎片化）
+    FILE *fp = fopen(path, "r+b");
+    if (fp != NULL) {
+        fseek(fp, 0, SEEK_END);
+        if (ftell(fp) != (long)total) {
+            fclose(fp);
+            remove(path);
+            fp = NULL;
+        } else {
+            fclose(fp);
+            fp = NULL;
+        }
+    }
+    if (fp == NULL) {
+        const int64_t c0 = esp_timer_get_time();
+        errno = 0;
+        fp = fopen(path, "wb");
+        s_sd_open_errno = (fp == NULL) ? (errno ? errno : -1) : 0;
+        uint32_t init = 0;
+        while (fp != NULL && init < total) {
+            const size_t n = (total - init < SD_BENCH_BUF_BYTES) ? (total - init) : SD_BENCH_BUF_BYTES;
+            if (fwrite(buf, 1, n, fp) != n) break;
+            init += (uint32_t)n;
+            // 計時迴圈內唔可以讓 CPU：1 tick = 1 ms（HZ=1000），
+            // 4 KB chunk 寫 2 MB 會憑空多 512 ms，量到嘅係延遲唔係卡速。
+        }
+        if (fp != NULL) fclose(fp);
+        s_sd_create_kbs = (esp_timer_get_time() > c0)
+                              ? (double)init / 1024.0 / ((esp_timer_get_time() - c0) / 1e6)
+                              : 0.0;
+    }
+
+    fp = fopen(path, "r+b");
+    uint32_t wr = 0;
+    const int64_t t0 = esp_timer_get_time();
+    while (fp != NULL && wr < total) {
+        const size_t n = (total - wr < SD_BENCH_BUF_BYTES) ? (total - wr) : SD_BENCH_BUF_BYTES;
+        if (fwrite(buf, 1, n, fp) != n) break;
+        wr += (uint32_t)n;
+        // 計時迴圈內唔可以讓 CPU：1 tick = 1 ms（HZ=1000），
+        // 4 KB chunk 寫 2 MB 會憑空多 512 ms，量到嘅係延遲唔係卡速。
+    }
+    if (fp != NULL) fclose(fp);
+    const int64_t t1 = esp_timer_get_time();
+    nc_sd_io_stat_t io;
+    nc_drv_sd_io_stat(&io);
+    s_sd_calls = io.wr_calls;
+    s_sd_sectors = io.wr_sectors;
+    s_sd_rd_calls = io.rd_calls;
+    s_sd_rd_sectors = io.rd_sectors;
+
+    uint32_t rd = 0;
+    fp = fopen(path, "rb");
+    const int64_t t2 = esp_timer_get_time();
+    while (fp != NULL) {
+        const size_t n = fread(buf, 1, SD_BENCH_BUF_BYTES, fp);
+        if (n == 0) break;
+        rd += (uint32_t)n;
+    }
+    if (fp != NULL) fclose(fp);
+    const int64_t t3 = esp_timer_get_time();
+    // 唔刪檔：留下來給 0xF017/0xF018 的 chunk sweep 用
+
+    s_sd_wr_kbs = (t1 > t0) ? (double)wr / 1024.0 / ((t1 - t0) / 1e6) : 0.0;
+    s_sd_rd_kbs = (t3 > t2) ? (double)rd / 1024.0 / ((t3 - t2) / 1e6) : 0.0;
+    s_sd_bus = nc_drv_sd_bus_width();
+    s_sd_freq_khz = nc_drv_sd_freq_khz();
+
+    // cluster = BPB 的 512 × sectors_per_cluster（讀 MBR→VBR）
+    s_sd_clus_b = 0;
+    static uint8_t sec[512] __attribute__((aligned(512)));
+    if (nc_drv_sd_read_sectors(sec, 0, 1) == ESP_OK) {
+        const uint32_t pl = (uint32_t)sec[446 + 8] | ((uint32_t)sec[446 + 9] << 8) |
+                            ((uint32_t)sec[446 + 10] << 16) | ((uint32_t)sec[446 + 11] << 24);
+        if (pl != 0 && nc_drv_sd_read_sectors(sec, pl, 1) == ESP_OK) {
+            s_sd_clus_b = ((uint32_t)sec[11] | ((uint32_t)sec[12] << 8)) * (uint32_t)sec[13];
+        }
+    }
+    s_sd_state = 2;
+    vTaskDelete(NULL);
+}
+
+static void on_sd_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_state == 1) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"running\"}");
+        return;
+    }
+    s_sd_fresh = (f->len >= 1 && f->data[0] == 1);
+    const bool want_psram = (f->len >= 2 && f->data[1] == 1);
+    const esp_err_t berr = sd_bench_buf_get(want_psram);
+    if (berr != ESP_OK) {
+        s_sd_state = 3;
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    s_sd_state = 1;
+    if (xTaskCreatePinnedToCore(sd_bench_task, "sdbench", 8192, NULL, 2, NULL, 0) != pdPASS) {
+        s_sd_state = 3;
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"task\"}");
+        return;
+    }
+    reply_json(ctx, NC4_CMD_DEV_RSP, "{\"started\":1}");
+}
+
+static void on_sd_bench_result(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    char js[256];
+    snprintf(js, sizeof(js),
+             "{\"state\":%d,\"wr_kbs\":%.0f,\"rd_kbs\":%.0f,\"clus_b\":%u,"
+             "\"bus\":%u,\"freq_khz\":%d,\"create_kbs\":%.0f,"
+             "\"calls\":%u,\"sectors\":%u,\"rd_calls\":%u,\"rd_sectors\":%u,"
+             "\"open_errno\":%d,\"f_open_fr\":%d,"
+             "\"raw_rd\":%d,\"raw_wr\":%d}",
+             s_sd_state, s_sd_wr_kbs, s_sd_rd_kbs, (unsigned)s_sd_clus_b,
+             s_sd_bus, s_sd_freq_khz, s_sd_create_kbs,
+             (unsigned)s_sd_calls, (unsigned)s_sd_sectors,
+             (unsigned)s_sd_rd_calls, (unsigned)s_sd_rd_sectors, s_sd_open_errno, s_sd_fr2,
+             s_sd_raw_rd, s_sd_raw_wr);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF016 SD_FORMAT：重新格式化 SD（FAT32，預設 cluster），之後要重開機。
+// 用嚟拿乾淨的檔案系統做寫入基準（反覆 create/delete 之後 FAT 會碎片化）。
+static void on_sd_format(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    // 唔用 esp_vfs_fat_sdcard_format("/data/sd")：VFS 前綴會匹配到 /data（flash），
+    // 之前就係咁樣格式化錯咗分區。這裡直接對 FATFS 的第二個邏輯磁碟（SD）動手，
+    // 而且先用容量驗身（≈30 GB 才准格式化）。
+    // 逐個 FATFS 邏輯磁碟問容量，揀「≈30 GB」嗰個（SD）才格式化；
+    // 唔靠 drive 編號假設，避免再一次誤傷 /data。
+    int target = -1;
+    uint64_t target_mb = 0;
+    char info[128];
+    size_t off = 0;
+    off += snprintf(info + off, sizeof(info) - off, "{");
+    for (int d = 0; d < 2; d++) {
+        char drv[3] = { (char)('0' + d), ':', 0 };
+        FATFS *fs = NULL;
+        DWORD fre_clust = 0;
+        const FRESULT fr = f_getfree(drv, &fre_clust, &fs);
+        uint64_t mb = 0;
+        if (fr == FR_OK && fs != NULL && fs->csize != 0) {
+            mb = ((uint64_t)fs->n_fatent - 2) * fs->csize * 512ull / (1024ull * 1024ull);
+        }
+        off += snprintf(info + off, sizeof(info) - off, "%s\"%d\":{\"fr\":%d,\"mb\":%llu}",
+                        d ? "," : "", d, (int)fr, (unsigned long long)mb);
+        if (mb > 1000) {
+            target = d;
+            target_mb = mb;
+        }
+    }
+    off += snprintf(info + off, sizeof(info) - off, "}");
+    if (target < 0) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, info);
+        return;
+    }
+    static BYTE work[4096];
+    char drv[3] = { (char)('0' + target), ':', 0 };
+    const FRESULT fr = f_mkfs(drv, NULL, work, sizeof(work));
+    char js[192];
+    snprintf(js, sizeof(js), "{\"drv\":%d,\"mb\":%llu,\"fr\":%d,\"reboot\":1}",
+             target, (unsigned long long)target_mb, (int)fr);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF017 SD_RD_SWEEP：同一個檔（/data/sd/bench.bin），用 4K/16K/64K 連續讀。
+// 看「FAT 讀取」係唔係被 chunk 大小限制（raw 已經知道 4K=6.3、64K=16 MB/s）。
+static void on_sd_read_sweep(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_bench_buf == NULL && sd_bench_buf_get(false) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    static const uint32_t sizes[] = { 4096, 16384, 65536 };
+    char js[256];
+    size_t off = 0;
+    off += snprintf(js + off, sizeof(js) - off, "{\"r\":[");
+    for (int i = 0; i < 3; i++) {
+        char path[64];
+        snprintf(path, sizeof(path), "%s/bench.bin", nc_drv_sd_mount());
+        FILE *fp = fopen(path, "rb");
+        if (fp == NULL) {
+            reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"no file\"}");
+            return;
+        }
+        uint32_t total = 0;
+        const int64_t t0 = esp_timer_get_time();
+        while (true) {
+            const size_t n = fread(s_sd_bench_buf, 1, sizes[i], fp);
+            if (n == 0) {
+                break;
+            }
+            total += (uint32_t)n;
+        }
+        const int64_t t1 = esp_timer_get_time();
+        fclose(fp);
+        off += snprintf(js + off, sizeof(js) - off, "%s{\"chunk\":%u,\"kbs\":%.0f}",
+                        i ? "," : "", (unsigned)sizes[i],
+                        (t1 > t0) ? (double)total / 1024.0 / ((t1 - t0) / 1e6) : 0.0);
+    }
+    snprintf(js + off, sizeof(js) - off, "]}");
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF018 SD_WR_SWEEP：同一個檔連續覆寫，4K/16K/64K 三種 chunk。
+static void on_sd_write_sweep(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_bench_buf == NULL && sd_bench_buf_get(false) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    static const uint32_t sizes[] = { 4096, 16384, 65536 };
+    const uint32_t total = 2u * 1024u * 1024u;
+    char js[256];
+    size_t off = 0;
+    off += snprintf(js + off, sizeof(js) - off, "{\"w\":[");
+    for (int i = 0; i < 3; i++) {
+        char path[64];
+        snprintf(path, sizeof(path), "%s/bench.bin", nc_drv_sd_mount());
+        FILE *fp = fopen(path, "r+b");
+        if (fp == NULL) {
+            reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"no file\"}");
+            return;
+        }
+        uint32_t wr = 0;
+        const int64_t t0 = esp_timer_get_time();
+        while (wr < total) {
+            const uint32_t n = (total - wr < sizes[i]) ? (total - wr) : sizes[i];
+            if (fwrite(s_sd_bench_buf, 1, n, fp) != n) {
+                break;
+            }
+            wr += n;
+            // 計時迴圈內唔可以讓 CPU：1 tick = 1 ms（HZ=1000），
+            // 4 KB chunk 寫 2 MB 會憑空多 512 ms，量到嘅係延遲唔係卡速。
+        }
+        const int64_t t1 = esp_timer_get_time();
+        fclose(fp);
+        off += snprintf(js + off, sizeof(js) - off, "%s{\"chunk\":%u,\"kbs\":%.0f}",
+                        i ? "," : "", (unsigned)sizes[i],
+                        (t1 > t0) ? (double)wr / 1024.0 / ((t1 - t0) / 1e6) : 0.0);
+    }
+    snprintf(js + off, sizeof(js) - off, "]}");
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF015 SD_RAW_WB：raw 寫／讀對照，只寫 MBR 與第一個分割區之間的「空隙」
+// （通常 1 MB，屬未使用區域，唔會踩到 FAT 資料），用嚟分辨「卡慢」還是「FATFS 慢」。
+static void on_sd_raw_wb(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_bench_buf == NULL && sd_bench_buf_get(false) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    uint8_t *wbuf = s_sd_bench_buf;
+    static uint8_t mbuf[512] __attribute__((aligned(512)));
+    uint32_t part_lba = 0;
+    if (nc_drv_sd_read_sectors(mbuf, 0, 1) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"mbr\"}");
+        return;
+    }
+    part_lba = (uint32_t)mbuf[446 + 8] | ((uint32_t)mbuf[446 + 9] << 8) |
+               ((uint32_t)mbuf[446 + 10] << 16) | ((uint32_t)mbuf[446 + 11] << 24);
+    if (part_lba < 129) {                     // 太窄，唔做
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"no gap\",\"part_lba\":0}");
+        return;
+    }
+    const uint32_t chunk_sec = 128;           // 64 KB
+    const uint32_t max_sec = part_lba - 1;    // LBA 1..part_lba-1
+    uint32_t done = 0;
+    memset(wbuf, 0x5A, (size_t)chunk_sec * 512u);   // wbuf 係指標，sizeof() 只會填 4 B
+    const int64_t t0 = esp_timer_get_time();
+    for (uint32_t sec = 1; sec + chunk_sec <= max_sec + 1; sec += chunk_sec) {
+        if (nc_drv_sd_write_sectors(wbuf, sec, chunk_sec) != ESP_OK) {
+            break;
+        }
+        done += chunk_sec;
+        // 計時迴圈內唔可以讓 CPU：1 tick = 1 ms（HZ=1000），
+        // 4 KB chunk 寫 2 MB 會憑空多 512 ms，量到嘅係延遲唔係卡速。
+    }
+    const int64_t t1 = esp_timer_get_time();
+    const double wr_kbs = (t1 > t0) ? (double)done * 512.0 / 1024.0 / ((t1 - t0) / 1e6) : 0.0;
+    uint32_t rdone = 0;
+    const int64_t t2 = esp_timer_get_time();
+    for (uint32_t sec = 1; sec + chunk_sec <= max_sec + 1; sec += chunk_sec) {
+        if (nc_drv_sd_read_sectors(wbuf, sec, chunk_sec) != ESP_OK) {
+            break;
+        }
+        rdone += chunk_sec;
+        // 計時迴圈內唔可以讓 CPU：1 tick = 1 ms（HZ=1000），
+        // 4 KB chunk 寫 2 MB 會憑空多 512 ms，量到嘅係延遲唔係卡速。
+    }
+    const int64_t t3 = esp_timer_get_time();
+    const double rd_kbs = (t3 > t2) ? (double)rdone * 512.0 / 1024.0 / ((t3 - t2) / 1e6) : 0.0;
+    char js[160];
+    snprintf(js, sizeof(js),
+             "{\"part_lba\":%u,\"sectors\":%u,\"raw_wr_kbs\":%.0f,\"raw_rd_kbs\":%.0f}",
+             (unsigned)part_lba, (unsigned)done, wr_kbs, rd_kbs);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF019 SD_STAGE stage_kb(u16)：源頭放 128 KB PSRAM，經 N KB 內部 staging 寫入 /sd。
+// 用嚟回答「細內部 + 大 PSRAM」值唔值：對照 0xF012 mem=1（整塊 PSRAM 直接寫）。
+static void on_sd_stage(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    uint32_t stage_kb = 4;
+    if (f->len >= 2) {
+        stage_kb = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8);
+    }
+    if (stage_kb < 4) {
+        stage_kb = 4;
+    }
+    if (stage_kb > 64) {
+        stage_kb = 64;
+    }
+    const size_t stage = stage_kb * 1024u;
+    const size_t src_bytes = 128u * 1024u;
+    uint8_t *src = heap_caps_aligned_alloc(64, src_bytes, MALLOC_CAP_SPIRAM);
+    uint8_t *stg = heap_caps_aligned_alloc(512, stage, MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+    if (src == NULL || stg == NULL) {
+        if (src) heap_caps_free(src);
+        if (stg) heap_caps_free(stg);
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"mem\"}");
+        return;
+    }
+    memset(src, 0xA5, src_bytes);
+
+    const uint32_t total = 2u * 1024u * 1024u;
+    char path[64];
+    snprintf(path, sizeof(path), "%s/stage.bin", nc_drv_sd_mount());
+    FILE *fp = fopen(path, "wb");
+    int64_t copy_us = 0;
+    uint32_t wr = 0;
+    const int64_t t0 = esp_timer_get_time();
+    while (fp != NULL && wr < total) {
+        size_t n = total - wr;
+        if (n > src_bytes) {
+            n = src_bytes;
+        }
+        for (size_t off = 0; off < n; off += stage) {
+            size_t k = n - off;
+            if (k > stage) {
+                k = stage;
+            }
+            const int64_t c0 = esp_timer_get_time();
+            memcpy(stg, src + off, k);
+            copy_us += esp_timer_get_time() - c0;
+            if (fwrite(stg, 1, k, fp) != k) {
+                wr = 0;
+                n = 0;
+                break;
+            }
+        }
+        if (n == 0) {
+            break;
+        }
+        wr += (uint32_t)n;
+    }
+    if (fp != NULL) {
+        fclose(fp);
+    }
+    const int64_t t1 = esp_timer_get_time();
+    heap_caps_free(src);
+    heap_caps_free(stg);
+
+    char js[160];
+    snprintf(js, sizeof(js),
+             "{\"stage_kb\":%u,\"wr_kbs\":%.0f,\"copy_ms\":%.1f,\"total_ms\":%.1f}",
+             (unsigned)stage_kb,
+             (t1 > t0) ? (double)wr / 1024.0 / ((t1 - t0) / 1e6) : 0.0,
+             (double)copy_us / 1000.0, (double)(t1 - t0) / 1000.0);
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+
+// 0xF014 SD_READ_BENCH：純讀（唔寫卡，安全）。
+//   raw read（LBA 2048 起，避開 MBR/VBR）比較 chunk 大小 4K/64K/256K，
+//   用來看「讀取係唔係被 FATFS/chunk 限制」，順便印出實際匯流排寬度同頻率。
+static void on_sd_read_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    if (!nc_drv_sd_ready()) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"sd not mounted\"}");
+        return;
+    }
+    if (s_sd_bench_buf == NULL && sd_bench_buf_get(false) != ESP_OK) {
+        reply_json(ctx, NC4_CMD_DEV_RSP, "{\"err\":\"buf\"}");
+        return;
+    }
+    uint8_t *rbuf = s_sd_bench_buf;
+    const uint32_t total = 8u * 1024u * 1024u;
+    const uint32_t base = 2048;                 // 分割區第一個 sector（安全範圍）
+    char js[256];
+    size_t off = 0;
+    off += snprintf(js + off, sizeof(js) - off, "{\"bus\":%u,\"freq_khz\":%d,\"r\":[",
+                    nc_drv_sd_bus_width(), nc_drv_sd_freq_khz());
+    const uint32_t chunks[] = { 4096, 16384, 65536 };
+    for (int i = 0; i < 3; i++) {
+        const uint32_t ch = chunks[i];
+        const uint32_t nsec = ch / 512;
+        uint32_t done = 0;
+        const int64_t t0 = esp_timer_get_time();
+        for (uint32_t b = 0; b + ch <= total; b += ch) {
+            if (nc_drv_sd_read_sectors(rbuf, base + b / 512, nsec) != ESP_OK) {
+                break;
+            }
+            done += ch;
+            if ((done & 0x3FFFF) == 0) {
+                vTaskDelay(1);
+            }
+        }
+        const int64_t t1 = esp_timer_get_time();
+        const double kbs = (t1 > t0) ? (double)done / 1024.0 / ((t1 - t0) / 1e6) : 0.0;
+        off += snprintf(js + off, sizeof(js) - off, "%s{\"chunk\":%u,\"kbs\":%.0f}",
+                        i ? "," : "", (unsigned)ch, kbs);
+    }
+    snprintf(js + off, sizeof(js) - off, "]}");
+    reply_json(ctx, NC4_CMD_DEV_RSP, js);
+}
+#endif  // SD bench：CONFIG_SOC_SDMMC_HOST_SUPPORTED && NC_TEST_ALLOW_1
 
 static const nc_action_t k_actions[] = {
 #if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
     { 0xF00D, on_cdc_tx_bench, "test" },
     { 0xF011, on_cdc_duplex,   "test" },
 #endif  // CDC bench（原本喺 main）
+#if CONFIG_SOC_SDMMC_HOST_SUPPORTED
+#if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
+    // SD bench（0xF012–0xF019，原本喺 main；2026-11-30 搬入 lab，經 driver/drv_sd）
+    { NC4_CMD_SD_BENCH,     on_sd_bench,        "test" },
+    { NC4_CMD_SD_RESULT,    on_sd_bench_result, "test" },
+    { NC4_CMD_SD_READ,      on_sd_read_bench,   "test" },
+    { NC4_CMD_SD_RAW_WB,    on_sd_raw_wb,       "test" },
+    { NC4_CMD_SD_FORMAT,    on_sd_format,       "test" },
+    { NC4_CMD_SD_RD_SWEEP,  on_sd_read_sweep,   "test" },
+    { NC4_CMD_SD_WR_SWEEP,  on_sd_write_sweep,  "test" },
+    { NC4_CMD_SD_STAGE,     on_sd_stage,        "test" },
+#endif  // SD bench
+#endif  // CONFIG_SOC_SDMMC_HOST_SUPPORTED
 #if defined(NC_TEST_ALLOW_1) && NC_TEST_ALLOW_1
     { NC4_CMD_DEV_BENCH, on_dev_bench, "test" },
 #endif  // DEV_BENCH

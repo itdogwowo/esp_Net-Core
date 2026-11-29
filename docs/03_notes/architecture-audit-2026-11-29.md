@@ -1,4 +1,4 @@
-# 架構身體檢查（2026-11-29，晚上更新）
+# 架構身體檢查（2026-11-29，2026-11-30 更新）
 
 > 理念：Net-Core 把每粒 CPU／每個任務當成**獨立節點**：只經 NC4 協議收指令、
 > 只經**緩衝區**（宣告式、固定格式）交換資料；**唔知道對方內部做什麼**。
@@ -10,6 +10,7 @@
 
 **架構層面的違規已經處理完**（A1–A6 全部有定案）；`nce/nct` 契約已收斂到 v2（32 B manifest）
 而且舊世代（v1 manifest／no-manifest）已經退役。**未做的只剩可靠性與衞生項**（見 §6）。
+（2026-11-30：§6 第 7 項「SD bench 搬 lab」已完成，見 §7。）
 
 ## 1. 檢查方法
 
@@ -70,13 +71,28 @@
 | 4 | **板上舊 state 檔** | ✅ **已清** | 已刪 `/data/config/state.ncst`、`/data/state.ncst`（status §7.445） |
 | 5 | **新 image 上板** | ✅ **已上** | 多次 OTA（最近含 `FILE_MKDIR`／lab 池）；`status ok` |
 | 6 | **WebMaster 全面核對** | ✅ **完成** | 掃過所有 `static/js/*.js`：只有 `96-mode.js` 用 `render_frames`／`eff_frames`，冇殘留 fps；container 支援 v2；pytest 295 過 1 skip |
-| 7 | **SD bench 搬 lab（drv_sd）** | ⏳ **下一步** | 見 §7；CDC 部分已完成（`drv_usb`，main 無 CDC） |
+| 7 | **SD bench 搬 lab（drv_sd）** | ✅ **完成** | 見 §7；`driver/drv_sd`（卡 registry＋raw sector＋wrap 計數）＋lab 8 條 handler；main 冇 0xF012–0xF019 |
 
-## 7. 下一步（drv_sd）詳細計劃
+## 7. 已完成（原「下一步」）：drv_sd ＋ SD bench 搬 lab（2026-11-30）
 
-見 [handover-2026-11-30.md](../00_pm/handover-2026-11-30.md) §3：開 `driver/drv_sd`，
-把 `__wrap_sdmmc_*`＋`-Wl,--wrap=…` 由 main/CMake 搬去 component，bench handlers 搬
-`modules/lab/components/test_action`，最後真機驗 SD 寫入／讀取／format／raw。
+計劃來源：[handover-2026-11-30.md](../00_pm/handover-2026-11-30.md) §3。實際落地：
+
+| 層 | 做咗咩 |
+|---|---|
+| production `driver/drv_sd` | 卡 registry（`nc_drv_sd_attach`／`set_drive`／`ready`／`mount`／`drive`）、raw sector 存取、bus 資訊；`-Wl,--wrap=sdmmc_*`＋`__wrap_*` 計數都住呢個 component（`nc_drv_sd_io.c`，同一個 `NC_ENABLE_TESTS` 開關） |
+| `main.c` | `sd_boot()` 成功後 attach、掛載後交磁碟號；刪 `#ifdef NC_ENABLE_TESTS` 的 SD bench block（551 行）＋`s_main_test_actions` 表；main 只剩 production（卡／VFS／STATUS） |
+| `modules/lab/components/test_action` | 8 條 handler（0xF012–0xF019）＋8 KB 獨立 task＋64 KB 對齊緩衝，經 `nc_drv_sd_*`；表項 `NC_TEST_ALLOW_1`＋`CONFIG_SOC_SDMMC_HOST_SUPPORTED` gate |
+| 行為 | 命令號／payload／JSON 欄位／數字語義不變（normalized diff 只剩 handle 替換），§7.16 舊數字仍可直接對比 |
+
+**偏差（有意）**：handover 原本寫 `nc_sd_bench_run()` 放 drv_sd；實際把量測邏輯全部放
+lab，drv_sd 只放「卡＋raw sector＋計數」——同 CDC bench 經 `drv_usb` 的做法一致，符合
+2026-11-29「測試／量測一律住 modules/lab、firmware 只放產品」定案。
+
+**驗證（2026-11-30，idf=v6.1.1 macOS）**：host 30/30、pytest 295 passed／1 skip、
+lab_gate OK；SuperMini-16lane `--tests`／N16R8 release／N16R8 `--tests` 建置綠；
+tests ELF 有 `__wrap_sdmmc_*`、release 冇；上板（SuperMini，冇 SD 卡座）8 條指令全部
+註冊而且回正確 `sd not mounted`／`state:0`，probe 後板健康。**真 SD 卡資料路徑未驗**
+（冇卡座；要 N16R8 類板）。詳見 [status.md §7.459](../00_pm/status.md)。
 
 ## 8. 已批核／合理例外（不變）
 

@@ -406,7 +406,7 @@ esp_Net-Core/
 │  ├─ components/sw/plugin/  插件工具：解碼 .nct／.nce ＋ 實例化 ＋ tick（唯一識 WAMR）
 │  ├─ components/tasks/      pixel_effect_task、pixel_paint_task、pixel_encode_task、render_task（公用輸出層）
 │  ├─ components/effects/    內建效果
-│  ├─ components/driver/     drv_i80、drv_spi_led
+│  ├─ components/driver/     drv_i80、drv_spi_led、drv_uart、drv_usb、drv_sd
 │  └─ components/bench/      0xF065／0xF077 量測
 ├─ ports/
 │  ├─ hardware/<chip>/<board>/   board.json／wiring.json／driver.json／sdkconfig
@@ -1134,6 +1134,7 @@ commit message 說明。
 | 2026-11-27 | **driver.json 微調指南＋中央示範「最新狀態」機制**：新增 `docs/02_guides/driver-config.md`（3 個位置／權威、LED 10 key、schema 與 parser 範圍差異、1／2 lane／SPI／mock 範例、驗證）；`tools/preset_check.py` 加 `--status／--write-status／--check-status` 生成 `ports/presets/STATUS.md`（檔案齊全、schema 覆蓋率、driver LED 實際值、兩版差異），`run_all.sh` 驗冇過期。修正「config 四個檔」舊講法（實際 6 個）、preset README 的 flat6 政策（PSRAM）。 | lead（AI） |
 | 2026-11-27 | **state 只存數值（entry 32→12 B）**：`LED_FMT` 由 `str` 改 `enum`（名字留字典）；`nc_state_ent_t` 去掉 `bytes[16]`、`u/i` 改 union → 12 B；BYTES 明示拒絕；新增 `nc_state_enum_id()`、`get_str/set_str` 退場。`nm` 量到 `s_store` **2,052→772 B**（−1,280 B RAM）、image +32 B；host 25/25、上板 `hit=1`／`bad=0`。Matrix 典型 70 筆 → 840 B，S4 要把上限提到 96 筆（1,156 B）。status §7.293 | lead（AI） |
 | 2026-11-28 | **拆出插件工具 `sw/plugin`**：`nc_ncd`／`nc_meta`／WAMR 引擎由 `host/ncm` 搬入，新 `nc_plugin.c` 做 backend 註冊／暫停閘／四個動詞（`set_arena`／`set_backend`／`open`／`step`／`close`）；插件把手係 opaque `nc_plugin_t`，引擎唔再識 `nc_mod_t`、唔再 include `ota_action`（最後一條反向依賴消失）。`nc_mod.c` 只剩政策（掃描／arena／live／預算／attach）。順手修好 `--tests` 映像：`nc_test_action.c` 的 `0xF064` 仍在用 `asset.seg[]`（已改 `nc_px_asset_seg_add()`）。驗證：host 26/26、tests build ✔、release build 799,680 B；未上板。 | lead（AI） |
+| 2026-11-30 | **SD bench 搬 lab＋新 `driver/drv_sd`**：卡 registry／raw sector／`__wrap_sdmmc_*` 計數（`--wrap` flag 同 wrapper 同一個 component、同一個 `NC_ENABLE_TESTS` gate）；`main.c` 刪 SD bench block（551 行；0xF012–0xF019 表）＋64 KB 緩衝；handlers 住 lab test_action；順手修 N16R8 tests 的 PXBENCH link gate 同 WebMaster FILE_MKDIR 0x200C 同步。host 30/30、pytest 295 過 1 skip、lab_gate OK；SuperMini-16lane／N16R8 tests＋release 建置綠；上板 8 條指令註冊正常；真 SD 卡資料路徑未驗（本機冇卡座）。status §7.459 | lead（AI） |
 
 
 ---
@@ -1162,5 +1163,8 @@ commit message 說明。
   `components/bench/` 就 fail。
 - 新增測試＝喺 `modules/lab/components/` 開 component，**唔使改
   `firmware/CMakeLists.txt`**；需要 production 組件就用 `REQUIRES`。
-- 例外（暫留）：`firmware/main/main.c` 內仲有 `#ifdef NC_ENABLE_TESTS` 的量測 block
-  （CDC／SD bench、RX hooks）—— 屬下一階段搬遷，release 唔會編。
+- 例外（暫留）：`firmware/main/main.c` 內仲有 `#ifdef NC_ENABLE_TESTS` 的小量 block
+  （UART 7/8 迴路 fallback、ESPNOW 自動 route）—— 屬下一階段搬遷，release 唔會編。
+- **CDC bench（0xF00D／0xF011）同 SD bench（0xF012–0xF019）已經搬晒去 lab**：
+  CDC 經 production `driver/drv_usb`，SD 經 production `driver/drv_sd`
+  （卡 registry＋raw sector＋`__wrap_sdmmc_*` 計數），見 status §7.459。

@@ -13350,3 +13350,65 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   常用指令、實戰陷阱（安全模式、/data 相對路徑、USB re-enum、OTA 救援）。
 - audit §7 加 drv_sd 計劃（指向交接文件 §3）。
 - 現時建置／測試全綠；下一步由 `driver/drv_sd` 開始。
+
+---
+
+### 7.459 2026-11-30（audit 7：SD bench 0xF012–0xF019 搬 lab；新 production `driver/drv_sd`）
+
+- **新 production component `firmware/components/driver/drv_sd/`**
+  - `nc_drv_sd.h`：卡 registry（`nc_drv_sd_attach()`／`set_drive()`／`ready()`／
+    `mount()`／`drive()`）、bus 寬度／頻率、raw sector
+    `nc_drv_sd_read_sectors()`／`write_sectors()`、`nc_drv_sd_io_stat()`。
+    driver 唔知 NC4／命令，亦唔配置記憶體（64 KB 緩衝留 lab）。
+  - `nc_drv_sd_io.c`：`__wrap_sdmmc_read/write_sectors` ＋ 4 個累計計數；
+    **只在 `NC_ENABLE_TESTS` 編**（release 連 wrapper 都冇，`io_stat` 回 0）。
+  - `CMakeLists.txt`：`-Wl,--wrap=sdmmc_write_sectors`／`read_sectors` 由
+    `main/CMakeLists.txt` 搬入，同 wrapper 定義**同一個** `if(NC_ENABLE_TESTS)` 開關。
+    （以前 flags 喺 main CMake、wrapper 喺 main.c 的 `#if NC_HAS_USB` 內；兩邊 gate
+    唔同就撞過 release link 失敗，見 §7.111 附近。）
+- **`main.c`**：`sd_boot()` 成功後 `nc_drv_sd_attach(s_sd_card, SD_MOUNT_POINT)`、
+  `sd_vfs_mount()` 後 `nc_drv_sd_set_drive(s_sd_drive)`、卸載設回 NULL；
+  刪掉 `#ifdef NC_ENABLE_TESTS` 的 SD bench block（551 行：`__wrap_*`、
+  `sd_bench_task`、8 條 handler、`s_main_test_actions` 表）＋ 64 KB 緩衝 block
+  （36 行）；main.c 淨 −574 行。
+  main 只剩 production SD（卡／VFS／STATUS）。
+- **`modules/lab/components/test_action`**：8 條 handler 原樣搬入（0xF012 BENCH／
+  0xF013 RESULT／0xF014 READ／0xF015 RAW_WB／0xF016 FORMAT／0xF017 RD_SWEEP／
+  0xF018 WR_SWEEP／0xF019 STAGE），連 64 KB 512 對齊緩衝、8 KB 獨立 task；
+  表項 `NC_TEST_ALLOW_1` ＋ `CONFIG_SOC_SDMMC_HOST_SUPPORTED` gate；REQUIRES 加
+  `drv_sd fatfs`。命令號／payload／JSON 欄位／數字語義**不變**（normalized diff
+  只剩 `s_sd_card`→`nc_drv_sd_*`、`s_sd_drive`→`nc_drv_sd_drive()` 之類替換），
+  所以 §7.16 的舊數字仍然可以直接對比。
+- **偏差（有意）**：handover §3 原本寫 `nc_sd_bench_run()` 住 drv_sd；實際量測邏輯
+  全部留 lab，drv_sd 只放「卡＋raw sector＋計數」——同 CDC bench 經 `drv_usb` 一樣，
+  符合 2026-11-29「測試／量測住 modules/lab、firmware 只放產品」定案。
+- **順手修（pre-existing，擋住驗證）**：
+  1. `main.c` 的 `on_pxbench` 只 gate `NC_ENABLE_TESTS`，pixel 關閉的 project
+     （N16R8）tests 映像會 `undefined reference to nc_px_bench_json`；加
+     `CONFIG_NETCORE_PIXEL` gate（release 不受影響）。
+  2. `web_tools/webmaster/files.py` 補 `CMD_FILE_MKDIR=0x200C`＋`mkdir()`：
+     `test_contract.py::test_file_cmd_ids_match` 因為 0x200C（FILE_MKDIR）未同步而
+     fail（上一輪加指令時漏）。
+  3. lab 的 CDC／SD bench 統一用 `NC_TEST_ALLOW_1`／`CONFIG_SOC_SDMMC_HOST_SUPPORTED`
+     gate（段唔收就成段唔編）：`make.py --tests` 預設只收 ID 0，以前 SD handler
+     照編但表唔收 → 8 個 `-Wunused-function`；現在 ID 0 映像 0 相關 warning。
+- **驗證**
+  - host：`tools/hosttest/run_all.sh` **30/30 綠**；`pytest web_tools/webmaster/tests`
+    **295 passed／1 skipped**；`tools/lab_gate.sh` OK。
+  - build（idf=v6.1.1 macOS）：SuperMini-16lane `--tests` ✔ 906.5 KB；
+    N16R8 release ✔ 1.2 MB；N16R8 `--tests` ✔ 1.3 MB（修 PXBENCH gate 後）；
+    SuperMini-16lane `-DNC_TEST_IDS=0,1`（SD 指令要 ID 1 才有）✔ 961,312 B。
+  - `nm`：tests ELF 有 `__wrap_sdmmc_read/write_sectors`；release ELF 冇
+    （`--wrap` 同 wrapper 一齊唔編），`nc_drv_sd_attach` 在 release 有 link。
+  - **注意**：SD／CDC bench 屬 test ID 1；`make.py --tests` 只傳 `NC_ENABLE_TESTS`，
+    想要 0xF012–0xF019 要自己 `idf.py -DNC_ENABLE_TESTS=ON -DNC_TEST_IDS=0,1` 建
+    （今次用 build dir `artifacts/build/S3_SuperMini16lane_id1/`；`verify_checks.py`
+    亦會帶 0,1）。
+  - 上板（本機只有 SuperMini CID 52E4，**冇 SD 卡座**）：OTA 961,312 B
+    （`WRITE 101.4 s／9.3 KB/s`）→ `fw=356c544-dirty`、`app=2b3eb1b0`、`rst=3`；
+    `0xF012`→`{"err":"sd not mounted"}`、`0xF013`→`state:0` 全 0 JSON、
+    `0xF014`–`0xF019` 同一個 err；`status storage` 的 `sd.en=0/err=-1` 不變，
+    probe 後板仍然健康（`up_s` 續增、無 reboot）。
+  - **未驗**：真 SD 卡資料路徑（寫入／讀取／format／raw／sweep／stage）——
+    本機冇 SD 卡座，要 N16R8 這類有卡座的板。邏輯同 §7.16 同一份，但**未量**，
+    唔可以當成「數字冇變」。

@@ -195,7 +195,7 @@ idf_component_register(
     PRIV_REQUIRES fatfs esp_timer esp_partition esp_driver_gpio esp_driver_uart esp_driver_sdmmc
               wear_levelling esp_eth esp_netif lwip esp_event esp_psram nvs_flash
               # driver/：匯流排驅動器（對照舊專案 slave/driver/*_drv.py）
-              drv_uart drv_pwm bus_core bus_uart hw hw_gpio
+              drv_uart drv_pwm drv_sd bus_core bus_uart hw hw_gpio
                    nc4 mem config ota_action task_manager core bus_net store state nclog file_action
                    # render_task＝公用輸出層（推送／渲染；Kconfig 沒開時回 NULL）
                    render_task
@@ -226,17 +226,6 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NETCORE_HAS_PRESET_DRIVER=1)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE NETCORE_MINIMAL=1)
     endif()
 
-    # SD 速度量測（sd_boot 內）：-DNC_SD_BENCH=1 才編入，正常映像唔會有。
-    # FAT 寫入量測：包住 sdmmc_write_sectors 計 sector 數。
-    # ★ 只可以在測試映像加 --wrap：__wrap_sdmmc_* 的定義在 main.c 的 NC_ENABLE_TESTS 區塊裡
-    #   （0xF012–0xF019 的 SD bench 本身就是測試指令）。無條件加就會令 release 映像
-    #   出現 undefined reference to `__wrap_sdmmc_write_sectors` —— 這裡之前就是這樣。
-    if(NC_ENABLE_TESTS AND NOT IDF_TARGET STREQUAL "esp32p4")
-        idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=sdmmc_write_sectors" APPEND)
-        idf_build_set_property(LINK_OPTIONS "-Wl,--wrap=sdmmc_read_sectors" APPEND)
-    endif()
-
-    if(NC_SD_BENCH)
-        target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_SD_BENCH=1)
-    endif()
+    # SD sector 計數的 `-Wl,--wrap=sdmmc_*` 已搬去 driver/drv_sd 的 CMakeLists
+    #（wrapper 定義同旗標必須同一個 component，2026-11-30 audit §7）。
 endif()
