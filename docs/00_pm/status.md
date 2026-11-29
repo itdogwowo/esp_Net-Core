@@ -12929,3 +12929,15 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   若連 render 節奏 = 100 × 20 ms ≈ 2 s）。
 - 性能有冇下降：render `frame_us=20,002`（目標 20,000、`late=0`）；pack bench 19,077 µs
   對比舊基線 18,788–18,827（+1.4%，屬競爭而非公式成本）。**冇明顯下降。**
+
+---
+
+### 7.429 2026-11-29（C 版兩個相位方法：時間基準 vs 報數；全整數）
+
+- 舊（時間基準）：每幀 `esp_timer_get_time()` ＋ int64 減 ＋ clamp ＋ 加。
+  新（報數）：每幀一個常數整數加（`s_phase_us += NC_PX_ENGINE_STEP_US`）。
+- host 微基準（50M 次）：舊 **25.0 ns/op**、新 **0.35 ns/op**（約 70×）。
+  就算 ESP32 的 timer 讀取貴 10×，仍然 ~0.3 µs vs ~0.01 µs/幀 —— 對比
+  effect 每格 15 µs（實測）佔 **<2%**，render `frame_us=20,002`（late=0）冇影響。
+- 浮點：frame path（engine core／layout aprog／effect task）**0 個 float/double**；
+  相位 uint32、值 uint16、公式全整數；只有 JSON 載入時解析數字（唔喺每幀路徑）。
