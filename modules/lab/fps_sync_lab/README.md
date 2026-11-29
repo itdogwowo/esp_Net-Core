@@ -162,6 +162,25 @@ python3 modules/lab/fps_sync_lab/fps_sync.py --dev /dev/cu.usbmodemX \
 - 單板 50 fps：`n=501, frames=501, avg=20000 µs, sd=6 µs, overrun=0`。
 - `0xF081` 的 reset 只清 jit；`overrun/starved` 係累計值 → 工具已改為由 reset 起計 delta。
 
+## 5.2 45 分鐘單板基線（2026-11-30，真機）
+
+`fps_sync.py --mode 2 --delay 1000 --seconds 2700 --interval 60`：
+
+| 指標 | 結果 |
+|---|---|
+| intervals / frames | 131,997 / 131,997 |
+| missing | +3 步（-22.7 ppm vs Mac 時鐘） |
+| avg / sd | 19,999 / 200 µs |
+| min / max | 19,937 / 20,074 µs |
+| overrun / starved / bad | 0 / 0 / 0 |
+| ring drops / full | 0 / 2,243,947（full = 背壓） |
+| MODE elapsed | 2,640,266 ms |
+
+- CSV 的 `overrun/catchup/starved/late/bad/ring_*` 係**絕對值**（工具保留原始讀數）；摘要
+  印的是「由 reset 起計」的差值。`mode_elapsed_ms` 係該板自己 MODE_SET 之後的毫秒數，
+  同一刻比較三塊板就係起播對齊＋晶振漂移。
+- 檔案每輪 flush，長跑中途 kill 都唔會冇數據。
+
 ## 6. 驗收標準（第一次跑要逐項填）
 
 - [ ] 三塊板 `status tasks`：`render`／`pixel_encode_task`／`pixel_paint_task`／

@@ -14442,3 +14442,40 @@ bridge TX 路徑在真實 OTA 流量下穩定；同時看 UART RX 路徑。
 
 **E. 現況**：Master `f08dbdf`、cid 0x0001、uart0 echo=1、`rst=3`；
 未有 Slave；等用家接三塊板。
+
+---
+
+### 7.477 2026-11-30（單板 45 分鐘 FPS 長跑：50.000 fps、missing +3／132,000、overrun 0、ring drops 0）
+
+**設定**：pixel 映像 `f08dbdf`（app `b9d01248`）＋16lane 配置／`/pixel` 資產；
+`MODE_SET`（0x3105）id=2（rainbow）、`start_delay_ms=1000`；每 60 s 取樣 0xF081
+（render 拍）＋0xF071（ring drops/full）＋0x3103（MODE elapsed）。
+
+| 指標 | 45 分鐘結果 |
+|---|---|
+| intervals `n` | **131,997** |
+| frames（render 推送） | **131,997**（每拍一幀） |
+| expected（主機時間 / 20 ms） | 132,000 |
+| **missing** | **+3 步**（0.0023% ≈ **-22.7 ppm** vs Mac 時鐘） |
+| avg / sd | 19,999 µs / 200 µs |
+| min / max | 19,937 / 20,074 µs（range 137 µs） |
+| overrun / catchup | **0** / 3 |
+| starved / late / bad | **0** / 0 / 0 |
+| ring drops / full | **0** / 2,243,947（full 係背壓：生產快過 3 格環，唔係丟幀） |
+| MODE elapsed | 2,640,266 ms（實際 2,640,000 ms＝44 min；first sample 349 ms） |
+
+**判讀**：
+
+- render **忠實執行 20 ms 間隔**（avg 19,999 µs、sd 200 µs、0 overrun／0 starved）；
+  「+3 步」係裝置 40 MHz 晶振同 Mac 時鐘的 ppm 差（-22.7 ppm），唔係丟拍。
+- `frames == n`、`ring drops=0`：每拍都有生產、冇被環丟棄。
+- `full` 2.24 M 次係正常背壓（paint 比 render 快，3 格環滿就等），唔影響內容。
+- 對三塊板的意義：每塊板各自都應該咁穩；板間差異會由晶振 ppm 決定
+  （幾十 ppm ≈ 幾 ms／小時），所以「超長時間同步」仍然要到 resync 或硬 sync 線
+  （見 `fps_sync_lab/README.md` §5.1）。
+
+**工具**：`fps_sync.py` 加了 0xF071／MODE_GET 取樣同 CSV 每輪 flush（45 分鐘時發現
+Python buffer 未滿 → 檔案空白；SIGKILL 會冇數據）。commit 連長跑結果一齊落。
+
+**之後**：已還原 bridge 映像＋master 配置（`f08dbdf`、cid 0x0001、uart0 echo=1），
+Master 繼續等 Slave。
