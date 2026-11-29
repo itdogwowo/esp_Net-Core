@@ -39,9 +39,15 @@ def cmd_deploy(args):
         r = subprocess.run([sys.executable, str(NC4_FILE), "--port", args.port,
                             "put", str(p), dst])
         if r.returncode != 0:
+            print(f"FAILED {p.name}: 上傳失敗（rc={r.returncode}）")
             rc = r.returncode
-        subprocess.run([sys.executable, str(NC4_FILE), "--port", args.port,
-                        "confirm", dst], stdout=subprocess.DEVNULL)
+            continue
+        c = subprocess.run([sys.executable, str(NC4_FILE), "--port", args.port,
+                            "confirm", dst])
+        if c.returncode != 0:
+            print(f"FAILED {p.name}: CONFIRM 失敗（rc={c.returncode}）")
+            rc = c.returncode
+            continue
         print(f"deployed {p.name} → {dst}")
     return rc
 

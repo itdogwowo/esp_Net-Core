@@ -13234,3 +13234,18 @@ IDE 樹：pixel/effects.json、pixel/modes/diag10.json… 都見到
   - **裝置冇 mkdir**：`/data/lab` 目錄建唔到，`lab_pool.py deploy` 上傳 `err_write_fail`，
     而且工具冇檢查回傳 → 已記錄為 audit §6-2（改用 data image 打包，或加 mkdir）。
 - audit §6 已重寫（復原體驗、lab 池打包、main.c 測試 block 等）。
+
+---
+
+### 7.451 2026-11-29（lab_pool 檢查上傳結果；WebMaster 欄位核對完成；2/3/4/6 狀態）
+
+- `tools/lab_pool.py deploy`：現在會檢查 `put`／`confirm` 回傳，失敗會 `FAILED …`
+  並回非 0（之前靜靜當成功）。
+- 實測：板子現時 FILE_* 上傳全部 `rc=1`（FS／安全模式狀態），所以 lab 池仍然
+  未能在真機驗證；`/data/lab` 亦因裝置冇 mkdir 而建唔到。
+- **WebMaster 欄位核對**：掃過所有 `static/js/*.js`，只有 `96-mode.js` 用
+  `render_frames`／`eff_frames`，**冇殘留 fps**；container.py 已支援 v2 →
+  第 5 項完成。
+- 仍未做：2（lab 池打包入 data image；repo 內冇現成 data-image 工具）、
+  3（v1 parser 清理，要先遷移 ncd_test）、4（main.c 測試 block 搬 lab，需 RX／CDC API）、
+  6（真機驗證，被 2 阻住）。
