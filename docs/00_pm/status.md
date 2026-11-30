@@ -14645,3 +14645,23 @@ plain **710,128 B**（sha `d1be1ff4…`）、16lane **805,648 B**（sha `92cb0db
 
 **現況**：只接住 Slave A（`/dev/cu.usbmodem11401`）；Master（…59:60）同第三塊
 （Slave B）未接。接好＋IO1/IO2 一線共地之後就可以 `flash3.py --go`。
+
+---
+
+### 7.484 2026-11-30（Slave A 經 USB OTA：fw／cid／角色配置跨 OTA 保持）
+
+**做咗**：`owlab.py ota --port … --addr 0x0011 --image artifacts/ESP32-S3-SuperMini.bin`
+（Slave A 直插 USB）。
+
+| 項 | 結果 |
+|---|---|
+| WRITE | 13.8 s／**50.3 KB/s**（710,128 B） |
+| END | SHA 驗證通過 |
+| 重啟後 | fw **`277df9c`**、app `2b912987`、cid **0x0011**、`rst=3` |
+| bus／links | `uart0`＋`usb0`、`uart0 echo=0` |
+| FAT `/config/system.json` | **cID `0011`、links usb0/uart0 保持** |
+
+**意義**：slave 板可以 OTA 更新而唔會失去角色／路由（用家要求「未來透過 OTA
+更新另外兩塊」）；真正經 bridge 的 Slave OTA 仍然要 Master 接住。
+
+**現況**：只接 Slave A（`/dev/cu.usbmodem11401`）；Master（…59:60）同第三塊未接。
