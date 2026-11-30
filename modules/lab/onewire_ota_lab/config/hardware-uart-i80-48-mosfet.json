@@ -17,7 +17,8 @@
     "",
     "速度：1 kΩ 上拉＋AO3400 開關，短線可以 921600；唔穩就降 460800／230400。",
     "",
-    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。",
+    "invert_tx=1 係俾 AO3400 MOSFET（MOSFET 反相）；普通 TTL 線要 0。兩邊極性要一致，否則完全唔通。"
   ],
   "UART": {
     "enable": 1,
@@ -45,7 +46,9 @@
     "list": [
       {
         "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
-        "data": [48],
+        "data": [
+          48
+        ],
         "wr": -1,
         "dc": -1,
         "cs": -1,

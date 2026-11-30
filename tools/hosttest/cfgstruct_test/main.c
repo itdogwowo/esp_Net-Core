@@ -153,6 +153,40 @@ static void check_preset_hw(const char *path, int expect_eth)
     cJSON_Delete(root);
 }
 
+// UART 反相／open-drain／loopback（2026-11-30）：用家以前唔寫呢三個 key，
+// parser 要認得、預設要係 0；寫錯就成條線唔通，所以 host 測試要釘住。
+static void check_uart_invert(void)
+{
+    printf("  —— UART invert／open_drain／loopback\n");
+    const char *json =
+        "{\"UART\":{\"enable\":1,\"list\":[{"
+        "\"id\":0,\"baudrate\":921600,\"GPIO\":{\"tx\":1,\"rx\":2},"
+        "\"invert_tx\":1,\"invert_rx\":0,\"open_drain\":1,\"loopback\":1}]}}";
+    nc_hardware_cfg_t hw;
+    nc_cfg_stat_t st = parse_hw(json, &hw);
+    ok("1 條 UART", hw.n_uart == 1);
+    ok("零 invalid", st.invalid == 0);
+    if (hw.n_uart < 1) {
+        return;
+    }
+    const nc_uart_cfg_t *u = &hw.uart[0];
+    ok("baudrate 921600", u->baud == 921600);
+    ok("invert_tx=1", u->invert_tx);
+    ok("invert_rx=0", !u->invert_rx);
+    ok("open_drain=1", u->open_drain);
+    ok("loopback=1", u->loopback);
+
+    const char *json2 =
+        "{\"UART\":{\"enable\":1,\"list\":[{\"id\":0,"
+        "\"GPIO\":{\"tx\":1,\"rx\":2}}]}}";
+    nc_hardware_cfg_t hw2;
+    (void)parse_hw(json2, &hw2);
+    ok("冇寫就係預設 0（invert/open_drain）",
+       hw2.n_uart == 1 && !hw2.uart[0].invert_tx && !hw2.uart[0].invert_rx &&
+       !hw2.uart[0].open_drain && !hw2.uart[0].loopback);
+    ok("冇寫 baudrate → 115200", hw2.n_uart == 1 && hw2.uart[0].baud == 115200);
+}
+
 // 真的出廠 resources.json（project preset）：零 invalid／零 unknown，_comment 要認得。
 // 目前每個 project 都是空表（pixel provider 未存在前留空，見 handoff 2026-11-17）。
 static void check_preset_res(const char *path)
@@ -203,6 +237,7 @@ static const nc_route_cfg_t *route(const nc_system_cfg_t *s, const char *in)
 
 int main(void)
 {
+    check_uart_invert();
     nc_system_cfg_t sys;
     nc_cfg_stat_t st;
 

@@ -17,7 +17,8 @@
     "",
     "速度：1 kΩ 上拉＋AO3400 開關，短線可以 921600；唔穩就降 460800／230400。",
     "",
-    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。",
+    "低 baud 對照用（19200）；invert_tx=1 同 mosfet 版一樣，只係 baud 唔同。"
   ],
   "UART": {
     "enable": 1,

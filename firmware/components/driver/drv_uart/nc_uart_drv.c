@@ -88,8 +88,11 @@ esp_err_t nc_uart_drv_install(const nc_uart_drv_cfg_t *cfg, uint32_t baud)
     s_cfg = *cfg;
     s_cfg.baud = baud;
     s_ready = true;
-    ESP_LOGW(TAG, "UART 已啟動：port=%d TX=%d RX=%d baud=%u（ring %d/%d%s）",
+    ESP_LOGW(TAG, "UART 已啟動：port=%d TX=%d RX=%d baud=%u invert=%d/%d "
+                  "open_drain=%d（ring %d/%d%s）",
              cfg->port, cfg->tx_pin, cfg->rx_pin, (unsigned)baud,
+             cfg->invert_tx ? 1 : 0, cfg->invert_rx ? 1 : 0,
+             cfg->open_drain ? 1 : 0,
              cfg->rx_ring, cfg->tx_ring,
              (cfg->en_pin >= 0) ? "，RS485 DE" : "");
     return ESP_OK;

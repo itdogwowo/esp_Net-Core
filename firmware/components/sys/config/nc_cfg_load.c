@@ -858,6 +858,23 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         }
         // 單線半雙工（2026-11-30）：tx == rx 合法（IDF 對同一支腳同時 route TX/RX
         // 有專門的 GPIO matrix 處理）。open_drain 令 idle 靠外部 pull-up。
+        //
+        // 2026-11-30 用家要求：以前呢三個 key 從來唔寫（靠預設 0），但單線半雙工
+        // 同 MOSFET 反相係「寫錯就完全唔通」的設定。未寫就出黃色警告，唔好靜靜
+        // 食預設——尤其 invert_tx：AO3400 把 TX 反相，冇 1 就收唔到。
+        const unsigned uidx = (unsigned)out->n_uart;
+        if (item(it, "baudrate") == NULL) {
+            ESP_LOGW(TAG, "UART[%u]：冇寫 baudrate → 用預設 115200；單線半雙工通常 "
+                          "921600（只認 \"baudrate\"，\"baud\" 會被忽略）", uidx);
+        }
+        if (item(it, "invert_tx") == NULL && item(it, "invert_rx") == NULL) {
+            ESP_LOGW(TAG, "UART[%u]：冇寫 invert_tx/invert_rx → 預設 0；如果硬體有反相 "
+                          "（AO3400 等 MOSFET 單線）要 invert_tx=1，否則完全收唔到", uidx);
+        }
+        if (e.tx == e.rx && !e.open_drain) {
+            ESP_LOGW(TAG, "UART[%u]：單線半雙工（tx==rx）但 open_drain=0；idle 要靠外部 "
+                          "pull-up（量 idle 應 3.3V），否則線可能浮空", uidx);
+        }
         if (e.open_drain && e.tx != e.rx) {
             ESP_LOGW(TAG, "UART[%u]：open_drain=1 但 tx(%d) != rx(%d)——單線半雙工通常"
                           " tx==rx（同一支腳）；照開，但兩支腳要外部並埋",

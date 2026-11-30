@@ -11,7 +11,8 @@
     "若有 RS485 收發器（DE/RE）就把 en 改成方向腳，driver 會自動拉高／放低。",
     "",
     "baudrate 921600：一幀 OTA WRITE = 4,113 B ≈ 45 ms；115200 會慢 8 倍。",
-    "rxbuf/txbuf 16 KB：要接得住一整幀 4 KB 轉寄（暫存到 ring，唔使等排空）。"
+    "rxbuf/txbuf 16 KB：要接得住一整幀 4 KB 轉寄（暫存到 ring，唔使等排空）。",
+    "普通 TTL 單線：921600、invert_tx/invert_rx 預設 0；如果硬件係 AO3400 MOSFET，改用 hardware-uart-i80-48-mosfet.json（invert_tx=1）。"
   ],
   "UART": {
     "enable": 1,

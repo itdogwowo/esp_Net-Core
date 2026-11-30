@@ -149,6 +149,54 @@ python tools/nc4.py --port COM20 status tasks    # render/prd 的 enabled／runn
 
 ---
 
+## 3.5 UART：反相／open-drain／單線半雙工（`hardware.json` `UART.list[]`）
+
+**呢三個 key 以前唔寫就靜靜食預設 0**；但單線半雙工同 MOSFET 反相係「寫錯就完全
+唔通」的設定。2026-11-30 起 parser 會出黃色警告（未寫都提你），boot log 亦會印
+effective 值。
+
+| key | 預設 | 幾時要改 |
+|---|---|---|
+| `baudrate` | **115200** | 單線半雙工通常 **921600**（只認 `baudrate`；`baud` 會被忽略） |
+| `invert_tx` | 0 | **AO3400 等 MOSFET 反相驅動** → **1**（MOSFET 把 TX 反相，唔補償就收唔到） |
+| `invert_rx` | 0 | 一般 0；如果 RX 前面有反相器才 1 |
+| `open_drain` | 0 | 單線 `tx==rx` 想用 open-drain 才 1（idle 靠外部 pull-up） |
+| `loopback` | 0 | 測試用：UART 內部 TX→RX（唔使接線，驗 RX／回音抑制） |
+
+**配對規則**（兩邊極性要一致，否則 idle 掉轉 → 完全收唔到）：
+
+| 你嘅硬件 | 你嘅 `invert_tx` | 總線極性 | 對「普通 TTL（invert=0）」 |
+|---|---|---|---|
+| 普通 TTL 線 | 0（預設） | 正常（idle 3.3V） | ✅ |
+| AO3400 MOSFET | **1** | MOSFET 再反一次 → 正常 | ✅ |
+| AO3400 MOSFET 但忘記設 | 0 | 反相（idle 0V） | ❌ |
+| 普通 TTL 線但設 1 | 1 | 反相 | ❌ |
+
+快速判斷：量條線 idle——**3.3V = 正常**、**0V = 反相**。
+
+範例（普通 TTL、921600）：
+
+```json
+"UART": {
+  "enable": 1,
+  "list": [{
+    "id": 0,
+    "baudrate": 921600,
+    "GPIO": { "tx": 1, "rx": 2, "en": -1 }
+  }]
+}
+```
+
+AO3400 版只多加 `"invert_tx": 1`（lab 現成檔：`hardware-uart-i80-48-mosfet.json`）。
+
+boot 時見到的警告：
+
+- `冇寫 baudrate → 用預設 115200…`：如果你要 921600，補 `baudrate`。
+- `冇寫 invert_tx/invert_rx → 預設 0…`：硬體有 MOSFET 就要補 `invert_tx:1`。
+- `單線半雙工（tx==rx）但 open_drain=0…`：確認線上有 pull-up（idle 量 3.3V）。
+
+---
+
 ## 4. 「我想改 X」對照表
 
 | 想改 | 改邊 | 生效 | 驗證 |
