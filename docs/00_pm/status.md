@@ -15139,3 +15139,51 @@ espnow_rx（prio 5）、pixel_effect（level 4）；core1 = render/encode/paint�
 bootloader／分割表／app header 都寫入驗證 OK，但 otadata 讀回全 0xFF、板子一直停喺
 ROM/stub（`Staying in bootloader`），似 GPIO0 被拉低（BOOT 按住／strap）或要斷電重啟；
 等用家確認後再 flash espnow 映像＋slave-a 配置。
+
+---
+
+### 7.495 2026-11-30（更正：affinity 語意係 [core0, core1]；[0,1]＝只准 core1。路由器檢查）
+
+**更正 §7.494**：上一節把 affinity 講反了。真相（用家指正，已對 code 核實）：
+
+```c
+// firmware/components/sys/config/include/nc_cfg_types.h:350
+bool aff[2];        // [core0, core1]
+```
+
+- JSON `affinity: [a, b]`：`a` 對應 **core0**、`b` 對應 **core1**，1=准跑、0=唔准跑。
+- 所以 **`[0,1]`＝只准 core1**、`[1,0]`＝只准 core0、`[0,0]`＝唔跑、`[1,1]`＝唔合法
+  （nc_task.c:723–737：宣告核唔准就跑准嘅嗰個；兩格都准只會照固件宣告）。
+- 推導：`nc_cfg_load.c`：`t.aff[k] = JSON[k] != 0`；`nc_task.c`：`a0 = cfg_aff[0]`、
+  `a1 = cfg_aff[1]`、`rt->core = a0 ? 0 : 1`（如果宣告嘅核唔准）。
+
+**修正結果**：`tasks.json` 已**改回**原意（同 project comment 一致）：
+
+| 任務 | affinity | 實際跑 |
+|---|---|---|
+| render | [0,1] | core1 |
+| pixel_encode_task | [0,1] | core1 |
+| pixel_paint_task | [0,1] | core1 |
+| pixel_effect_task | [1,0] | core0 |
+
+`status tasks` 真機確認：render/encode/paint `aff:[0,1]`、effect `aff:[1,0]`；1200 B 的
+`_comment` 亦已改正（[0,1]＝只准 core1，唔好再誤會）。
+
+**真機量測（Master，30 s，0xF081 reset 後清零）**：`avg=20000 µs、sd=87 µs、
+min=19845、max=20284、overrun=1、starved=3、late=0、bad=0`（1,532 intervals、3,482 frames）
+→ 50 fps 鎖定，冇丟步。（§7.494 的 20754/68 係 ESP-NOW 風暴期間量的，唔算 A/B 對照。）
+
+**路由器檢查（0x1105 ROUTE_GET → 0x1106）**
+
+```json
+{"set":1,"core0":2,"core1":0,
+ "routes":[
+   {"line":"usb0","core":0,"out":["decode0","ESPNOW"]},
+   {"line":"ESPNOW","core":0,"out":["decode0","usb0"]}]}
+```
+
+- 兩條線都交 core0 解，bridge 雙向轉寄（usb0↔ESPNOW）＋本地執行，同 config 一致。
+- 轉寄出口計數實測：每送一個 USB 幀（broadcast 同 unicast 都係）ESP-NOW link
+  `frames +1`、`drops +0` → router 表同出口正常運作。
+- 之前「廣播 slave 收唔到」唔係 router 表問題（master 確實有轉寄）；要 slave 在線再
+  對照 slave 端 rx。回覆風暴（reply path call esp_now_send 幾百次）仍待修。
