@@ -15426,3 +15426,33 @@ bus 1k 上拉 3V3。firmware = `hardware-uart-i80-48-mosfet-19200.json`（TX=1�
 **待做**：幫 Slave A 上 `hardware-uart-i80-48-mosfet-19200.json` ＋ `slave-a.json`
 （A 冇 USB，要換 USB 或經橋推 config），令 A 嘅 gate idle low，三塊都上 bus →
 單線 `scan 3/3` → 單線廣播 MODE_SET 三機同步 → 單線轉寄 OTA。
+
+---
+
+### 7.503 2026-11-30（**單線三機全部打通**：單線 scan 3/3、單線廣播 MODE_SET 三機同步 0–4 ms；經 ESP-NOW 橋推 config 俾 Slave A）
+
+**做法**：
+1. 用 `bridge_push.py`（新工具：chunk 級重傳＋err_offset_mismatch 用 `written` 欄位
+   判斷「其實已寫入」＋err_busy 自動 reboot 清 session）經 **ESP-NOW 橋**推
+   `hardware-uart-i80-48-mosfet-19200.json` 同 `slave-a.json` 俾 Slave A（無 USB）。
+   - 實測：1,882 B／1,401 B 都成功（重傳到 attempt 4，証明 ARQ 方案可行）。
+2. 經橋 reboot A → A 以 mosfet 配置開機（Gate idle low，唔再夾 bus）。
+3. Master 切 UART-only（`master.json`）。
+
+**真機結果（純單線，冇 ESP-NOW 參與）**：
+
+| 項目 | 結果 |
+|---|---|
+| master self-echo | PASS（RX +36 B、max_ok 5、echo_drop 2） |
+| **單線 `scan`** | **3/3**：0x0001 ✓、0x0011（Slave A）✓、0x0012（Slave B）✓ |
+| 單線廣播 `MODE_SET`（mode=2、delay=1500） | 三塊同時切 id2 |
+| **三機相位差** | 第一拍：A **+1 ms**、B **+4 ms**；第二拍 +0／+2 ms |
+| 對比 ESP-NOW 同步 | A +5 ms、B +6 ms（單線仲準少少） |
+
+**新工具**：`modules/lab/onewire_ota_lab/bridge_push.py`（可靠橋上傳檔：
+chunk 重傳、offset mismatch 智能判斷、busy 自動 reboot、END SHA 驗證）。
+
+**限制／下一步**：
+- 單線現時 19200（1k 上拉＋AO3400 開漏）；經橋 OTA 要更高 baud 先實用 →
+  下一步試 115200／460800（AO3400 + 1k 上拉應該頂得住），再跑單線經橋 OTA。
+- Slave A／B 而家都係單線配置；實驗室映像仍然有 ESP-NOW link，隨時可以切返。
