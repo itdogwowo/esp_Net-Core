@@ -440,6 +440,36 @@ python3 modules/lab/onewire_ota_lab/owlab.py wirediag --port COM15
 - 掃描清單刻意避開 26–37（flash／PSRAM）、19/20（USB）、43/44（console）、
   0/3/45/46（strapping）、48（板載 LED）——錯腳位會 crash 或者整死 USB。
 
+### 單線半雙工的外部電路（必要）＋ **IO2 唔可以用**
+
+2026-11-30 用 tests 映像（0xF025–0xF027 GPIO 指令）遠端量過，兩塊板結果一樣：
+
+| 量測 | 結果 | 意思 |
+|---|---|---|
+| IO1 pull-down / pull-up | 0 / 1 | 乾淨、浮空正常（TX 用 OK） |
+| **IO2** pull-down / pull-up | 0 / **0** | 板上有 onboard LED／負載接到 GND，內部 pull-up 都拉唔高 → **UART RX 唔可以 idle high** |
+| IO4–IO8、IO15–IO18、IO21、IO38–IO47 | 0 / 1 | 乾淨，可做 RX |
+| `wiremap.py`（master↔slave 逐腳驅動＋讀） | **冇任何一對 GPIO 跟住變** | 兩塊板之間冇 GPIO 真係接埋（線未接／插錯位／接咗電源腳） |
+
+**為什麼唔可以純粹 TX/RX 直接並聯**：UART idle 是 push-pull **high**；一塊板講嘢時其他
+板的 TX 仍然 push high，會同講嘢那塊打架（線停喺 ~1.6 V，接收端讀唔準）。所以單線
+一定要「唔講嘢時放開條線」的外部電路；而 **IO2 自己有負載**，即使加 pull-up 都上唔到
+idle high，所以 RX 一定要換腳。
+
+**三個可行方案（揀一個）**
+
+| 方案 | 外部零件 | Firmware | 備註 |
+|---|---|---|---|
+| **A. 二極管 OR ＋ pull-up（建議）** | 每塊板 1 粒 1N4148／BAT85；匯流排 1 粒 1k–2.2kΩ 上拉去 3V3 | **唔使改**（現有 push-pull TX／RX／echo 抑制就 work） | TX → 二極管陽極、陰極 → bus；RX 直接接 bus |
+| B. Open-drain TX ＋ pull-up | 匯流排 1 粒 pull-up | 要加 `open_drain` 支援（未做） | 最省零件，但要改 driver |
+| C. RS485 收發器（MAX485 等） | 每塊板 1 個 module（A/B 兩線） | 已有 `UART.en`（DE）支援 | 唔算「單線」，但距離最遠最穩 |
+
+**引腳建議（避開 IO2）**：TX 保持 **IO1**，RX 改 **IO4**
+（`config/hardware-uart-i80-48-rx4.json`；`owlab.py pixel … --hw <file>` 可直接用）。
+
+**速度**：二極管＋pull-up 的單線 TTL，921600 有機會 rise time 唔夠；先試 460800／230400
+（`--baud` 或改 JSON），穩定再上返高速。
+
 ### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
 
 ```bash

@@ -14798,3 +14798,45 @@ I80 D0/D1 = GPIO1/2 同 UART0 撞腳（status §7.482）。今次用 runtime 配
   兩塊板可能其實未通電）。所以掃唔到 Slave 唔係 firmware：TX 邏輯有出（link 計數加）
   但 pad 冇負載。
 - 工具：`owlab.py wirediag`（掃描＋pull 判讀＋TX→RX 直連測試；會自動 reboot 還原 UART）。
+
+---
+
+### 7.487 2026-11-30（單線硬件事實量清：IO2 有 onboard 負載唔可以做大 RX；兩塊板之間冇 GPIO 接埋；需要外部二極管 OR）
+
+**背景**：用家提示「單線模式要透過某種外部連接方法才能完成，你要檢查清楚能不能執行」，
+並重新接好 Master＋1 塊 Slave（兩塊都插 USB）。今次用 **兩塊板都上 tests 映像**，
+遠端量 GPIO／映射接線。
+
+**A. 工具（新）**
+
+| 工具 | 作用 |
+|---|---|
+| `owlab.py wirediag` | 單板：pull-up／pull-down 掃描（搵被外部驅動／拉低的腳）＋ TX→RX 直連（jumper）測試；自動 reboot 還原 |
+| `wiremap.py`（新 lab 工具） | 兩塊板：逐支腳驅動，另一塊全腳讀；**遠端映射實際邊支腳接埋**（唔用肉眼／萬用錶） |
+
+**B. 真機量測（Master＋Slave B、兩塊都 tests 映像 `fw=22f45678`）**
+
+| 量測 | 結果 | 判讀 |
+|---|---|---|
+| Master／Slave **IO1** pull-down / pull-up | 0 / 1 | 乾淨、浮空正常（TX 用 OK） |
+| Master／Slave **IO2** pull-down / pull-up | 0 / **0** | 板上有 onboard LED／負載接到 GND → 內部 pull-up 拉唔高 → **唔可以做大 RX（idle 上唔到 high）** |
+| IO4–IO8、IO15–IO18、IO21、IO38–IO47 | 0 / 1 | 乾淨 |
+| `wiremap` Master→Slave＋Slave→Master | **0 對腳跟住變** | 兩塊板之間冇一條 GPIO 真係接埋（線未接／插錯位／接咗電源腳） |
+
+- 之前 `echo` 見到「Master RX 0 字、TX 有出」就係因為：① 線唔係接喺 GPIO；② 就算接
+  喺 IO2，IO2 自己都上唔到 idle high。
+- 用家另外提及 Slave 的電源是由 Master 的 5V／GND 引過去（呢個只係供電，唔係 data）。
+
+**C. 結論：單線半雙工一定要外部電路（三個選擇，詳見 lab README §5.8）**
+
+| 方案 | 零件 | Firmware |
+|---|---|---|
+| **A. 二極管 OR＋pull-up（建議）** | 每塊板 1N4148／BAT85；bus 1k–2.2kΩ 上拉 3V3 | **唔使改**（現有 UART＋echo 抑制即 work） |
+| B. Open-drain TX＋pull-up | bus 一粒 pull-up | 要加 `open_drain`（未做） |
+| C. RS485 收發器 | 每塊板 module | 已有 `UART.en` DE 支援 |
+
+- **引腳**：TX 留 **IO1**、RX 改 **IO4**（避開 IO2 負載）；已備
+  `config/hardware-uart-i80-48-rx4.json`，`owlab.py pixel --hw …` 可直接上。
+- **速度**：單線二極管＋pull-up 先試 460800／230400，穩再上 921600。
+- 下一步（等用家接好外部電路）：`owlab.py pixel --hw …rx4` 上兩塊板 → `echo` 應該見
+  echo_drop 上升 → `full` 跑 scan／經橋 OTA／同步。

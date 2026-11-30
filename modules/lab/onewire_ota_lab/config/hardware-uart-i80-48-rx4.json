@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "_comment": [
+    "合併模式 hardware 段（lab）：**RX 改用 IO4**、TX 保持 IO1、板載 RGB LED = GPIO48。",
+    "",
+    "為什麼要換 RX：2026-11-30 遠端 GPIO 量測發現，呢批 ESP32-S3 SuperMini 的",
+    "GPIO2（IO2）有 onboard LED／負載接到 GND —— 內部 pull-up 都拉唔高（讀 0）。",
+    "單線半雙工條匯流排要靠 pull-up idle high；IO2 呢個負載會令 idle 唔夠高、",
+    "UART RX 永遠收唔到（舊測試 firmware 的 rxBytes=0 極可能就係呢個原因）。",
+    "IO1 本身乾淨（浮空量測 pull-down=0、pull-up=1），所以 TX 留 IO1；RX 用同樣",
+    "乾淨的 IO4（板面絲印 IO4）。",
+    "",
+    "單線半雙工仲需要**外部電路**（唔可以純粹 TX/RX 直接並聯，會 contention）：",
+    "  每塊板：IO1(TX) → 1N4148／BAT85 陽極；二極管陰極 → 匯流排；",
+    "  每塊板：IO4(RX) 直接接匯流排；匯流排一支 1k–2.2kΩ pull-up 去 3V3。",
+    "  二極管擋住「唔講嘢嘅板 idle high」→ 唔會同講緊嘅板打架。",
+    "  長線／唔穩定就先降 baud（921600 → 460800 → 230400）。",
+    "",
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 921600,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 4,
+          "en": -1
+        },
+        "en_settle_ms": 1
+      }
+    ]
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
+        "data": [48],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

@@ -633,7 +633,8 @@ def cmd_pixel(args) -> int:
     if role_file is None:
         _say(f"未知角色 {args.role}（可用：{', '.join(ROLES)}）")
         return 2
-    hw = _load_json(CONFIG / "hardware-uart-i80-48.json")
+    hw_file = Path(args.hw) if getattr(args, "hw", None) else CONFIG / "hardware-uart-i80-48.json"
+    hw = _load_json(hw_file)
     drv = _load_json(CONFIG / "driver-led48.json")
     sysdoc = _load_json(CONFIG / role_file)
     if args.baud:
@@ -991,8 +992,18 @@ def _gpio_cfg(port: str, addr: int, pin: int, mode: int, pull: int, level: int =
 
 
 def _gpio_get(port: str, addr: int, pins: list[int]):
-    return _json_query(port, CMD_GPIO_GET, CMD_TEST_RSP,
-                       bytes([len(pins)] + list(pins)), addr)
+    """0xF027 一次最多 16 支腳（超過回 {"err":"args"}）→ 自動分 chunk 合併。"""
+    pins = list(pins)
+    out: dict = {"n": 0, "levels": []}
+    for i in range(0, len(pins), 8):
+        chunk = pins[i:i + 8]
+        r = _json_query(port, CMD_GPIO_GET, CMD_TEST_RSP,
+                        bytes([len(chunk)] + chunk), addr)
+        if not isinstance(r, dict) or not isinstance(r.get("levels"), list):
+            return None
+        out["levels"].extend(r["levels"])
+        out["n"] += len(r["levels"])
+    return out
 
 
 def cmd_wirediag(args) -> int:
@@ -1014,8 +1025,13 @@ def cmd_wirediag(args) -> int:
         return 1
 
     # ② 全部掃描腳改 input＋pull-down；被外部拉高的腳 = 匯流排
+    bad_cfg = []
     for p in pins:
-        _gpio_cfg(args.port, addr, p, 1, 2)
+        r = _gpio_cfg(args.port, addr, p, 1, 2)
+        if not isinstance(r, dict) or r.get("err") not in (None, "ESP_OK"):
+            bad_cfg.append(p)
+    if bad_cfg:
+        _say(f"  ⚠ 以下腳 GPIO_CFG 失敗：{bad_cfg}")
     down = _gpio_get(args.port, addr, pins)
     hits: list[int] = []
     if isinstance(down, dict) and isinstance(down.get("levels"), list):
@@ -1143,6 +1159,9 @@ def main() -> int:
     p.add_argument("--port", required=True)
     p.add_argument("--role", required=True, choices=sorted(ROLES))
     p.add_argument("--image", default=str(PIX_IMAGE))
+    p.add_argument("--hw", default=None,
+                   help="hardware 設定檔（預設 config/hardware-uart-i80-48.json；"
+                        "例：config/hardware-uart-i80-48-rx4.json）")
     p.add_argument("--addr", type=lambda v: int(v, 0), default=None,
                    help="FILE／OTA 的目標 ADDR（經橋做 Master 時要單播 0x0001；默認廣播）")
     p.add_argument("--baud", type=int, default=0, help="覆寫 baudrate（預設跟 config）")
