@@ -167,26 +167,19 @@ int nc_uart_drv_write(const uint8_t *frame, size_t len)
         gpio_set_level(s_cfg.en_pin, 0);
         return n;
     }
-    // 低 baud 的轉寄保護（2026-11-30）：有 tx_ring 時 `uart_write_bytes()` 會
-    // block 到整幀入環為止；單線 19200 下一幀 4 KB 要 ~2 s，連續轉寄（FILE／OTA）
-    // 會把 decode 任務卡死 > 5 s → task WDT（真機踩過 rst=6）。專案規矩係「明示
-    // 失敗，唔好靜默卡住」：最多等 200 ms，仍然塞唔落就回 -1，等 link／forward
-    // 計 drop（呼叫端已有 counters），唔會無限阻塞。
+    // TX 非阻塞（2026-11-30，依 tx-path-design §9.2 的結論）：
+    // 有 tx_ring 時 `uart_write_bytes()` 會 block 到**整幀入環**為止。單線 19200
+    // 下一幀 4 KB ≈ 2 s，若對面未接通／冇回覆，主機重試會連續灌大幀 → 環滿 →
+    // decode 被 block > 5 s → task WDT（真機踩過 rst=6）。
+    // 正確語義：環夠位就整幀 copy 入去（µs 返回，硬件背景送）；**唔夠位就即刻
+    // 回 -1**，由 nc4_link 計 drops（呼叫端會 count「轉寄失敗」），decode 永遠
+    // 唔會為低 baud 等。冇時間常數、冇 vTaskDelay。
+    // 註：tx_ring 由 hardware.json 的 txbuf 決定；本 lab 兩個配置都係 16384 B
+    //     （≥ 4 幀 4 KB），正常操作（921600／單線控制指令）唔會撞滿。
     size_t free_sz = 0;
     if (uart_get_tx_buffer_free_size(s_cfg.port, &free_sz) == ESP_OK && free_sz < len) {
-        const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(200);
-        do {
-            vTaskDelay(pdMS_TO_TICKS(2));
-            if (uart_get_tx_buffer_free_size(s_cfg.port, &free_sz) != ESP_OK ||
-                free_sz >= len) {
-                break;
-            }
-        } while (xTaskGetTickCount() < deadline);
-        if (free_sz < len) {
-            return -1;      // 明示「TX 塞車」：唔好靜靜 block 住 decode
-        }
+        return -1;          // 環滿：立即明示失敗（link 計 drop），唔阻塞 decode
     }
-    // 阻塞到「整幀都排入環」為止（1 KB 環、921600 bps ⇒ 4 KB 最壞 ~44 ms）。
     return uart_write_bytes(s_cfg.port, (const char *)frame, len);
 }
 

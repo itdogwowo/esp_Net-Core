@@ -121,9 +121,16 @@
 
 1. ~~UART 要不要 TX？~~ → **要**（已接上，1 KB 環）。**要不要擴到 4,192（+3.2 KB）** 仍未決定；
    只有「要轉寄 4 KB 進 UART」才需要。
-2. **轉寄滿了怎麼辦？** 今天沿用各 transport 的語義（CDC 100 ms 後丟、UART 排空、TCP ACK）。
-   要改成「立即丟＋計數」就必須為每個 transport 提供非阻塞寫入（CDC 的 FIFO 可以，
-   TCP 要 `MSG_DONTWAIT` ＋ 續傳）。
+2. **轉寄滿了怎麼辦？** （2026-11-30 已決定：**UART 改立即丟＋計數**）
+   - **UART（已落地）**：`nc_uart_drv_write()` 先查 `uart_get_tx_buffer_free_size()`；
+     環夠位就一次 copy 入 ring 即刻返回（µs，硬件背景送），**唔夠位立即回 -1**，
+     由 `nc4_link` 計 drops。**冇任何時間常數／`vTaskDelay`**。
+     原因：舊寫法 `uart_write_bytes()` 在環滿時會「等到整幀入環」——單線 19200 下
+     4 KB ≈ 2 s，對面未接通＋主機重試會連續灌大幀，把 decode block > 5 s → task WDT
+     （真機 rst=6）。呢個係 transport fallback 行為的陷阱，唔係接線問題本身。
+     環大小由 hardware.json `txbuf` 決定（本 lab 16384 B ≥ 4 幀 4 KB）。
+   - **CDC**：TinyUSB FIFO 4 KB，保留 100 ms 保護（主機唔讀時丟）。
+   - **TCP**：`MSG_DONTWAIT` ＋ 續傳（P4，未做）。
 3. ~~8 KB 轉寄要不要納入需求？~~ → **不要**（S3 永遠不配 8 KB）。
 4. ~~共享 staging 還是每 link ring？~~ → 用各 transport 自己的 TX 緩衝（等於每 link 一個），
    冇額外共享 staging。

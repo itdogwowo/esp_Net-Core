@@ -15456,3 +15456,45 @@ chunk 重傳、offset mismatch 智能判斷、busy 自動 reboot、END SHA 驗�
 - 單線現時 19200（1k 上拉＋AO3400 開漏）；經橋 OTA 要更高 baud 先實用 →
   下一步試 115200／460800（AO3400 + 1k 上拉應該頂得住），再跑單線經橋 OTA。
 - Slave A／B 而家都係單線配置；實驗室映像仍然有 ESP-NOW link，隨時可以切返。
+
+---
+
+### 7.504 2026-11-30（修正 B2 修法：UART TX 改「環滿即丟」、零時間常數；B3/B4/B6 詳細澄清）
+
+**用家質疑**：19200 轉寄 4 KB 觸發 task WDT，點解？佢設計上 UART 唔應該阻塞、
+緩衝區放得落 4 K；並且唔喜歡「最多等 200 ms」呢種寫法。
+
+**檢討結論（用家判斷正確）**：
+- `uart_write_bytes()` 在 TX 環夠位時係即時 copy（µs）——即係佢記憶中嘅行為；
+  但**環唔夠位時佢會等**到整幀入環。當時單線未接通 → 主機收唔到回覆 → 重試／
+  繼續灌大幀 → 16 KB 環（4 幀）塞滿 → 19200 每幀 ~2 s → decode block > 5 s →
+  task WDT。根因係「**無回覆重試 × transport 滿時等待行為**」的組合，唔係 UART 慢。
+- **新修法（已 build，待上機）**：`nc_uart_drv_write()` 先查
+  `uart_get_tx_buffer_free_size()`；夠位 → copy 入 ring 即返；**唔夠位 → 立即 -1**，
+  由 `nc4_link` 計 drops。**零時間常數、零 `vTaskDelay`**。
+  已同步更新 `docs/03_notes/tx-path-design.md §9.2`（UART 轉寄滿 = 立即丟＋計數）。
+
+**B3（log／NC4 污染）澄清**：log 路徑 = vprintf hook → 每核 ring → `nc_log` task
+（prio 2）→ 直接寫 USJ／CDC；**唔經 parser、唔經 router、唔經 decode**。
+parser 只食 link RX bytes。風暴計數器 `s_now_reply_calls` 只在 `now_send_reply()`
+++，log 唔會 call 佢；修前 inject 1→2003、修後 1→1 即證。共用點只有 USJ TX FIFO
+（主機側 log 文字同 NC4 幀交錯，靠 SOF 重新同步）。待板上機後再做 log FULL／QUIET
+對照 inject 測試。
+
+**B4（幽靈 UART bus）澄清**：`kind` 決定「main 定模組擁有 transport」；`espnow`
+係模組自己 register（lab boot 做 WiFi/ESP-NOW init ＋ `nc4_link_register`），
+main 見到 `espnow` **唔建 bus／唔註冊出口**。舊 config 用 `kind:"uart"` 佔位
+→ main 誤建一條名 "ESPNOW" 的 UART bus（tests fallback TX7/RX8）→ decode0
+`bus_has_ready()` 空轉 → WDT。已加真 enum `NC_LINK_ESPNOW`＋schema 重生成；
+唔用 kind=uart enable=0（仍會污染 s_uart_name）、唔用名字特判、唔用 net/tcp。
+
+**B6（兩個 ESP-NOW task 的核心／CPU）**：`espnow_rx`（core0、prio5）由 queue
+拿 frame → parse；`espnow_tx`（core0、prio5）單一出口 `esp_now_send`、1 ms pacing、
+每 1.5 s hello。兩者大部分時間阻塞喺 queue，idle CPU 遠低於 1%，代價 2×4 KB
+stack；handlers 留 core0（FAT／USB／decoder lock），pixel 一直 core1。實測 pixel
+`0xF081 avg=19,999 µs/sd≈190/overrun=1` 冇受影響。可選精簡（未做，等用家決定）：
+合併 TX 入 RX task、或降 prio、或移 TX 去 core1。**風暴的真正修法是 esp_err_t
+契約（B3），TX queue 只係「單一出口＋去重」整理，唔係必要條件。**
+
+**狀態**：firmware 已 build（instant-drop 版，app 待上機 flash）；**硬件已全部拔走**，
+上機驗證待接返（flood 19200 期望：冇 WDT、drops 有計、scan 3/3 正常）。

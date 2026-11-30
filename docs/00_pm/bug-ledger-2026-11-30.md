@@ -62,11 +62,18 @@
 - **症狀**：19200 baud 下，master 轉寄 4 KB FILE／OTA 幀，board 會 `rst=6`（task WDT）。
 - **根因**：`uart_write_bytes()` 會 block 到整幀入 TX ring；4 KB @19200 ≈ 2 s，
   連續幾幀就把 decode 任務卡死 > 5 s。
-- **修法**：`drv_uart` bounded TX——最多等 200 ms（每 2 ms 讓 CPU），仍然塞唔落就
-  `return -1`，等 link 計 drop（**明示失敗，唔靜默卡住**）。
-- **證據**：真機 19200 flood 20×4,109 B → **冇 WDT／冇 reboot**，`drops +15`；
-  921600 同樣測試 → 82,216 B 全送、**drops 0**（經橋 OTA 唔受影響）。
-- **commit**：`21d681f`。
+- **第一次修法（事後檢討：唔理想）**：`21d681f` 曾加「最多等 200 ms」的 bounded TX。
+  用家指出 **唔應該用時間常數遮問題**（原始設計係「有嘢入就 copy、塞唔落就明示失敗」）。
+- **最終修法（2026-11-30，依 `tx-path-design §9.2`）**：`nc_uart_drv_write()` 先查
+  `uart_get_tx_buffer_free_size()`：環夠位 → 一次 copy 入 ring 即刻返回（µs）；
+  **唔夠位 → 立即 `return -1`**，由 `nc4_link` 計 drops。**零時間常數、零 `vTaskDelay`**。
+  環 16,384 B（`hardware.json` 的 `txbuf`）≥ 4 幀 4 KB，正常操作唔會撞滿。
+- **根因補充（用家分析正確）**：WDT 係「對面 UART 未接通 → 主機收唔到回覆 →
+  重試灌大幀 → 環滿 → `uart_write_bytes()` 等入環 → decode block >5 s」的
+  **測試條件 × transport fallback 行為**組合，唔係 UART 本身慢。
+- **證據**：真機 19200 flood 20×4,109 B → **冇 WDT／冇 reboot**，`drops` 有計；
+  921600 → 全送、drops 0（經橋 OTA 唔受影響）。
+- **commit**：`21d681f`（初版）→ 本輪改成即時 drop（commit 見本文件末）。
 
 ### B3. ESP-NOW 回覆風暴（一個 request → 2000 次 esp_now_send）
 - **症狀**：slave 收到一個 request，會 call `esp_now_send()` 幾百至 2000 次；
@@ -203,3 +210,108 @@
 - `artifacts/` 的 release 映像仍係較舊版本（近期只 flash tests 映像）；最終驗收前要
   rebuild release 並兩塊板重 flash。
 - 所有 commit **未 push**；要 push 會先問。
+
+---
+
+## 附錄：用家四個質疑的詳細回答（2026-11-30）
+
+### A. B2「點解會有這個問題？之前 UART 應該唔係阻塞」
+
+用家直覺正確：**設計上唔應該阻塞**——正確語義係「環有位就 copy 入去（µs），
+硬件背景送」。但 `uart_write_bytes()` 有一個 **fallback**：當 TX 環唔夠位放整幀時，
+佢會**等**到整幀入環為止（同一個 function 內部）。所以：
+1. 正常情況（環 16 KB ≥ 4 幀）→ 寫入係即時，正如用家預期；
+2. 但當時單線未接通 → 主機送 FILE 幀 → 對面冇回覆 → 主機重試／繼續送 →
+   UART 環塞滿（16 KB / 4 KB = 4 幀）→ 第 5 幀開始 `uart_write_bytes()` 就等；
+   19200 下每 4 KB 要 ~2 s，連續幾幀 → decode 卡死 > 5 s → task WDT。
+3. 所以根因係「**無回覆重試 × transport 滿時的等待行為**」，唔係 UART 慢，
+   亦唔係接線本身；但 driver 唔應該把呢個等待帶入 decode 任務。
+最終決定：**滿即丟（return -1）＋ link 計 drops**，冇時間常數。
+
+### B. B3「回覆風暴會唔會係 test log／NC4 指令數據污染？log 會唔會經解碼核心路由出去？」
+
+**唔會。** 兩條路完全分開（原始碼可查）：
+- **log 路徑**：`esp_log_set_vprintf(log_hook)` → 每核一個 ring（`nc_log` 模組）→
+  專用 `nc_log` task（prio 2，pin 喺 config 指定核，USJ 預設 core0）→
+  `s_tx`（`usb_jtag_tx_text` / `cdc_tx_text`）→ **直接寫 USJ／CDC**。
+  log **冇經** `nc4_parser`、**冇經** router／link 表、**冇經** decode 任務。
+- **NC4 路徑**：parser 只食「由 link 讀入嘅 RX bytes」（`usb_jtag_read`、
+  UART read、ESP-NOW recv callback 入 queue）。log 係 TX 方向，從來唔會倒灌 parser。
+- **共用點**：log 同 NC4 回覆共用 USJ TX FIFO → 主機側會見到文字行同 NC4 幀交錯；
+  主機 parser 靠 `NC` SOF 重新同步（呢個係 host 側復原，唔關裝置事）。
+- **風暴證據**：`s_now_reply_calls` 只在 `now_send_reply()`（parser send fn）內 ++；
+  log 路徑唔會 call 佢。修前 1 次 inject → reply **2003**；修後 1→1、10→10。
+  即係風暴係真嘅 `esp_now_send` 次數，唔係 log／測試數據造成。
+- **仍會做的驗證（等板返嚟）**：同一 inject 測試分別喺 log FULL／QUIET 各跑一次，
+  reply 計數應同為 1；並 capture USB raw，確認 log 只係文字、host parser 正常 resync。
+
+### C. B4「幽靈 UART bus 詳解；唔好為一次過蒼莽建立修復方法、脫離環境理念」
+
+**環境理念（config 係真相）**：`system.json` 的 `links[]` 用 `name + kind` 宣告線路；
+`kind` 話俾 main 知「**呢條線邊個擁有 transport**」：
+| kind | 誰建 transport／bus | 例子 |
+|---|---|---|
+| `usb_jtag` / `cdc` | main 建 USB bus＋link 出口 | `usb0` |
+| `uart` | main 建 UART bus＋`nc_uart_drv_send` link 出口 | `uart0` |
+| `tcp` / `net` | main（P4＋ETH）建 TCP | `tcp0` |
+| `espnow`（新） | **模組自己**（lab `test_action` 開機 `esp_wifi_init`＋`esp_now_init`＋`nc4_link_register("ESPNOW")`＋自建 parser） | `ESPNOW` |
+
+router 只按**名字**查 link 出口，所以 config 想 route 去 ESPNOW，就必須有一個叫
+`ESPNOW` 嘅 link 喺 registry——但 main 唔應該因此建 transport。
+
+**出事原因**：config 用咗 `{name:"ESPNOW", kind:"uart", enable:true}` 做佔位。
+main ③ 掃 config 揀 `kind==uart` 的 line 做 `s_uart_name` → 揀中「ESPNOW」；
+之後 hardware 啟用 UART（tests fallback TX7/RX8）→ main 真係建咗一條
+**叫 ESPNOW 的 UART bus**，並將佢加入 decoder topology。後果：
+1. bus 永遠 `bus_has_ready()`（有 producer 但冇 data）→ decode0 喺
+   `else if (bus_has_ready()) continue;` 分支冇 delay 空轉 → IDLE0 餓死 → task WDT；
+2. 概念上多咗一條假線，audit／logs／schema 全部誤導。
+
+**修法（唔係 hack）**：新增真嘅 enum `NC_LINK_ESPNOW`：
+- `nc_cfg_types.h` 加 enum；`nc_cfg_load.c` 認 `"espnow"`；`nc_cfg.c` kind_name；
+- main 唯一會建 transport 的地方係按 kind 分支，`espnow` 唔會命中任何分支
+  → **唔建 bus／唔註冊出口**（出口由模組 `nc4_link_register` 負責）；
+- `schema/state-keys.json` 8 個 `link*_kind` values 加 `"espnow"`，
+  `tools/gen_state_keys.py` 重新生成 C＋doc（`--check` crc 0x09970283）；
+- config 三個角色檔改 `"kind":"espnow"`。
+
+**為何唔用其他做法**：
+- `kind:uart, enable:false`：仍然會令 main 揀錯 `s_uart_name`（第一條 kind=uart），
+  亦在 audit 顯示有一條唔存在嘅 UART 線；同「config=真相」矛盾。
+- main 特判名字 `"ESPNOW"`：名字魔法，改 config 名就爆。
+- `kind:net/tcp`：main 會嘗試建 TCP transport（要 ETH），錯得更遠。
+- 通用 `NC_LINK_EXTERNAL`：日後可以加；但現階段明確 `espnow` 更可讀。
+
+**驗證**：新映像 `status net` bus 只剩 `usb0`；4 分鐘 WDT 監控 0 reboot。
+
+### D. B6「ESP-NOW 兩個 task 嘅核心／CPU 用法詳解（核心要分開、CPU 要少）」
+
+現況（lab `test_action`，只喺 `--tests` 映像存在）：
+| 元件 | 核 | 優先級 | 做什麼 | 何時耗 CPU |
+|---|---|---|---|---|
+| WiFi driver 內部 task | core0（IDF 固定） | 高 | 射頻、ESP-NOW ACK/retry | 有收發時 |
+| `espnow_rx`（now_task） | core0 | 5 | 由 queue 拿 frame → `nc4_parser_frame()`（即 router＋handler＋回覆 enqueue） | 每收一幀一次（µs 級＋handler） |
+| `espnow_tx`（now_tx_task） | core0 | 5 | 由 TX queue 拿 frame → `esp_now_send`，pacing 1 ms；每 1.5 s 一個 hello | 每送一幀 1 次；idle 2 次/s |
+| `decode0`（主線） | core0 | 由 planner 定 | NC4 解碼、USB／UART bus pull | 正常 |
+
+- 兩個 task 大部分時間**阻塞喺 queue**（`xQueueReceive`），idle CPU 佔用遠低於 1%；
+  代價係 2 × 4 KB stack（內部 RAM）。實測 pixel 完全冇影響：
+  同步測試時 `0xF081 avg=19,999 µs／sd≈190／overrun=1`。
+- 為何 RX 要獨立 task：ESP-NOW recv callback 喺 **WiFi task context**，只可以
+  memcpy 入 queue（短、唔可以 parse／唔可以 call 會阻塞嘅 API）。
+- 為何 TX 要獨立 task：所有 `esp_now_send` 必須**單一出口＋有序＋有間隔**；
+  修風暴前，回覆同轉寄分別喺 decode0／其他 context 直接 send，會互相重疊、
+  亦難去重（同一個 20 ms 內重複幀）。
+- **同用家理念一致**：handlers（FAT／USB／decoder lock）留喺 decode 核（core0），
+  唔搬去 core1 避免跨核鎖；pixel 任務一直釘 core1。若想再省：
+  (a) 合併 TX 入 RX task（少一個 task、少 4 KB stack，TX 用 20 ms timeout 抽）；
+  (b) 兩個 lab task 降到 decode0 之下嘅優先級（已係 5，可再降）。
+  (c) 移 TX task 去 core1（可行，`esp_now_send` 線程安全，但多一層跨核）。
+  我建議 (a)+(b) 留待你決定，唔會擅自改。
+
+### E. B6 與回覆風暴的關係（澄清）
+
+風暴的**真正修法**係 `esp_err_t` 契約修正（B3）；TX queue／pacing 只係
+「單一出口＋去重」的整理，唔係風暴的必要條件。如果嫌兩個 task 多，
+可以回到「handler 直接 send（用 esp_err_t wrapper）＋保留去重」，我再同你確認。
+
