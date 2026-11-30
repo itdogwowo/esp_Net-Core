@@ -15255,3 +15255,39 @@ chunk 表、經橋 OTA／FILE 指令、真機結果、已知問題、驗收次�
 板返嚟之後：先 `status sys` 確認 master 映像，必要時用備份映像 rollback；
 再 flash 兩塊板 → 驗 `0xF02A` 一 request 只一 reply（dup/txq_drop 正常）→
 再試經橋 OTA（`--chunk 224`）。
+
+---
+
+### 7.498 2026-11-30（回覆風暴真兇找到並修好：parser send fn 要用 esp_err_t；單板 inject 驗證 1:1）
+
+**真兇**（唔係 TX context、唔係 ESP-NOW 本身）：
+
+- `nc4.h`：`typedef esp_err_t (*nc4_send_fn)(void *arg, const uint8_t *frame, size_t len);`
+- lab 之前把 **int-returning** 的 `now_link_write`（回 bytes，例如 218）直接塞畀
+  `nc4_parser_create_in()` 做 `send`。編譯器唔會擋（函式指標 cast）。
+- `main.c` 的 status 分頁：`esp_err_t serr = reply_send_tail(...); while (serr != ESP_OK &&
+  (esp_timer_get_time() - t_begin) < 2000000) { vTaskDelay(1); 重試; }`
+  → 回傳 218 ≠ ESP_OK → **每 1 ms 重試，最多 2 秒 ≈ 2000 次**
+  → 呢個就係「一個 request 幾百至 2000 次 esp_now_send」的回覆風暴。
+
+**修法**：新增 `now_send_reply()`（`esp_err_t` 版本）畀 parser 用；`now_link_write`
+（int bytes）繼續只做 `nc4_link_register` 的 link 出口。另外保留 TX queue／去重／
+回覆單播（有益但唔係真兇）。
+
+**單板驗證**（新指令 `0xF02B ESP-NOW INJECT`：把 NC4 幀直接餵入 ESPNOW parser，
+唔經 air；用 `0xF02A` 前後差睇）：
+
+| 測試 | reply 次數 | dup | txq_drop |
+|---|---:|---:|---:|
+| 修之前：1 次 inject（STATUS_GET） | **2003** | 1901 | 0 |
+| 修之後：1 次 inject | **1** | 0 | 0 |
+| 修之後：10 次 inject | **10** | 0 | 0 |
+
+→ 經橋 OTA 的 ACK 路徑唔會再被風暴淹沒。
+
+**診斷欄位**（`0xF02A` 新增）：`txq_drop`／`dup`／`peers`／`parse`／`link`／`reply`／
+`ra`（最後 reply 呼叫者位址，addr2line 追到 `main.c:1282 reply_send_tail`）。
+
+**現場**：master（COM15）已上修正映像並驗證；Slave B（COM17）仍未在 USB；第三塊板
+（COM22）係 PID `303A:4001`（TinyUSB CDC，用家另一邊測試 firmware），唔講 NC4。
+Slave B 一插返就可以做：scan→經橋 OTA（`--chunk 224`）→ 同步。

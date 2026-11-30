@@ -3053,6 +3053,7 @@ static void __attribute__((unused)) on_wifi_cred(nc4_ctx_t *ctx, const nc4_frame
 #define NC4_CMD_ESPNOW_INIT   0xF028
 #define NC4_CMD_ESPNOW_SEND   0xF029
 #define NC4_CMD_ESPNOW_STATS  0xF02A
+#define NC4_CMD_ESPNOW_INJECT 0xF02B
 
 static bool s_now_ready;
 static uint8_t s_now_ch;
@@ -3088,6 +3089,9 @@ static QueueHandle_t s_now_txq;     // TX：任何 context → now_tx_task
 static TaskHandle_t s_now_task;
 static TaskHandle_t s_now_tx_task;
 static volatile uint32_t s_now_drop;      // RX queue 滿
+static volatile uint32_t s_now_parse;     // nc4_parser_frame 次數（診斷風暴）
+static volatile uint32_t s_now_link_calls, s_now_reply_calls;  // 兩個出口各被叫幾次
+static volatile void *s_now_reply_ra;   // 最後一次 now_reply_write 的呼叫者（診斷）
 static volatile uint32_t s_now_txq_drop;  // TX queue 滿
 static volatile uint32_t s_now_dup;       // 去重丟棄
 static uint8_t s_now_peer[6];             // 最後 sender
@@ -3190,14 +3194,21 @@ static int now_enqueue(const uint8_t *dst, const uint8_t *frame, size_t len)
 static int now_link_write(void *arg, const uint8_t *frame, size_t len)
 {
     (void)arg;
+    __atomic_add_fetch(&s_now_link_calls, 1, __ATOMIC_RELAXED);
     return now_enqueue(k_now_bcast, frame, len);
 }
 
-// 回覆出口（parser 用）：單播返最後一個 sender（master），有 ACK／retry。
-static int now_reply_write(void *arg, const uint8_t *frame, size_t len)
+// 回覆出口（parser 用）：**一定要 esp_err_t**（nc4_send_fn 的契約）。
+//   以前用 now_link_write（int 回 bytes）直接塞畀 parser → main.c 的
+//   reply_send_tail() 把 200 幾 bytes 當成「非 ESP_OK」→ status 分頁
+//   while(serr != ESP_OK) 重試 2 秒（每 1 ms 一次）→ 回覆風暴（真兇）。
+static esp_err_t now_send_reply(void *arg, const uint8_t *frame, size_t len)
 {
     (void)arg;
-    return now_enqueue(s_now_peer_ok ? s_now_peer : k_now_bcast, frame, len);
+    s_now_reply_ra = __builtin_return_address(0);
+    __atomic_add_fetch(&s_now_reply_calls, 1, __ATOMIC_RELAXED);
+    const int n = now_enqueue(s_now_peer_ok ? s_now_peer : k_now_bcast, frame, len);
+    return (n >= 0) ? ESP_OK : ESP_FAIL;
 }
 
 // 不在 Wi-Fi receive callback 裡 parse／send：callback 只 copy 入 queue；
@@ -3210,8 +3221,10 @@ static void now_task(void *arg)
         if (xQueueReceive(s_now_q, &m, portMAX_DELAY) != pdTRUE) {
             continue;
         }
+        now_note_peer(m.src);
         now_peer_ensure(m.src);
         if (s_now_parser != NULL) {
+            __atomic_add_fetch(&s_now_parse, 1, __ATOMIC_RELAXED);
             const esp_err_t e = nc4_parser_frame(s_now_parser, m.data, m.len);
             if (e != ESP_OK) {
                 s_now_bad++;
@@ -3259,7 +3272,6 @@ static void now_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, in
     }
     if (info != NULL && info->src_addr != NULL) {
         memcpy(s_now_last_mac, info->src_addr, 6);
-        now_note_peer(info->src_addr);
     }
     const int n = (len < (int)sizeof(s_now_last)) ? len : (int)sizeof(s_now_last);
     if (n > 0 && data != NULL) {
@@ -3306,7 +3318,7 @@ static esp_err_t now_ensure(uint8_t ch, nc4_decoder_t *dec)
         // 已經 init 過（例如 boot 自動 init）但 parser 未建立：補建。
         if (s_now_parser == NULL && dec != NULL) {
             s_now_parser = nc4_parser_create_in(s_now_ring, sizeof(s_now_ring), dec,
-                                                now_reply_write, NULL, "ESPNOW");
+                                                now_send_reply, NULL, "ESPNOW");
             ESP_LOGI(TAG, "ESP-NOW parser late create: %s", s_now_parser ? "ok" : "fail");
         }
         now_start_tasks();
@@ -3377,7 +3389,7 @@ static esp_err_t now_ensure(uint8_t ch, nc4_decoder_t *dec)
     (void)nc4_link_register("ESPNOW", now_link_write, NULL);
     if (s_now_parser == NULL && dec != NULL) {
         s_now_parser = nc4_parser_create_in(s_now_ring, sizeof(s_now_ring), dec,
-                                            now_reply_write, NULL, "ESPNOW");
+                                            now_send_reply, NULL, "ESPNOW");
         if (s_now_parser == NULL) {
             ESP_LOGE(TAG, "ESP-NOW parser 建立失敗");
         }
@@ -3424,6 +3436,37 @@ static void __attribute__((unused)) on_espnow_send(nc4_ctx_t *ctx, const nc4_fra
     reply_json(ctx, NC4_CMD_HUB_RSP, json);
 }
 
+// 0xF02B ESP-NOW INJECT：把一個 NC4 幀直接餵入 ESPNOW parser（唔經 air）。
+// 單板驗證 handler 回覆路徑（回覆風暴修復）：
+//   payload = [len:u8][frame...]；回 0xF004 {"inject":len,"err":"..."}。
+// 用 0xF02A 前後差睇：注入 N 次 → tx_ok/tx_fail 應該 ≈ N（舊版會放大幾百倍）。
+static void __attribute__((unused)) on_espnow_inject(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    if (!s_now_ready || s_now_parser == NULL) {
+        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"not_init\"}");
+        return;
+    }
+    if (f->len < 1 || f->data[0] == 0 || f->data[0] > NOW_MTU ||
+        (int)f->len < 1 + f->data[0]) {
+        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"args\"}");
+        return;
+    }
+    const uint8_t n = f->data[0];
+    // 唔可以喺 handler（decode task、decoder lock 已持有）直接 call
+    // nc4_parser_frame()：parser_dispatch 會再 lock decoder → 遞歸死鎖（實測 hang 死
+    // decode task）。所以照 RX 路徑：入 RX queue，由 now_task 解析。
+    now_msg_t m;
+    memset(&m, 0, sizeof(m));
+    memset(m.src, 0xFF, 6);     // 當 broadcast：回覆 fallback broadcast，唔會加自己做 peer
+    m.len = n;
+    memcpy(m.data, f->data + 1, n);
+    const bool queued = (xQueueSend(s_now_q, &m, 0) == pdTRUE);
+    char json[96];
+    snprintf(json, sizeof(json), "{\"inject\":%u,\"queued\":%d}",
+             (unsigned)n, queued ? 1 : 0);
+    reply_json(ctx, NC4_CMD_HUB_RSP, json);
+}
+
 static void __attribute__((unused)) on_espnow_stats(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)f;
@@ -3439,13 +3482,15 @@ static void __attribute__((unused)) on_espnow_stats(nc4_ctx_t *ctx, const nc4_fr
     char json[420];
     snprintf(json, sizeof(json),
              "{\"init\":%d,\"ch\":%u,\"rx\":%u,\"tx_ok\":%u,\"tx_fail\":%u,\"bad\":%u,\"drop\":%u,"
-             "\"txq_drop\":%u,\"dup\":%u,\"peers\":%u,"
+             "\"txq_drop\":%u,\"dup\":%u,\"peers\":%u,\"parse\":%u,\"link\":%u,\"reply\":%u,\"ra\":\"%p\",\"rlen\":%u,"
              "\"parser\":%d,\"last_len\":%d,\"last_rssi\":%d,"
              "\"last_mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"last_hex\":\"%s\"}",
              s_now_ready ? 1 : 0, (unsigned)s_now_ch,
              (unsigned)s_now_rx, (unsigned)s_now_tx_ok, (unsigned)s_now_tx_fail,
              (unsigned)s_now_bad, (unsigned)s_now_drop, (unsigned)s_now_txq_drop,
-             (unsigned)s_now_dup, (unsigned)s_now_n_peers, s_now_parser ? 1 : 0,
+             (unsigned)s_now_dup, (unsigned)s_now_n_peers,
+             (unsigned)s_now_parse, (unsigned)s_now_link_calls, (unsigned)s_now_reply_calls, s_now_reply_ra, (unsigned)s_now_last_len,
+             s_now_parser ? 1 : 0,
              s_now_last_len, s_now_last_rssi,
              s_now_last_mac[0], s_now_last_mac[1], s_now_last_mac[2],
              s_now_last_mac[3], s_now_last_mac[4], s_now_last_mac[5], hex);
@@ -6285,6 +6330,10 @@ static const nc_action_t k_actions[] = {
 
     { NC4_CMD_ESPNOW_STATS, on_espnow_stats, "test" },
 #endif  // ESPNOW_STATS
+#if defined(NC_TEST_ALLOW_2) && NC_TEST_ALLOW_2
+
+    { NC4_CMD_ESPNOW_INJECT, on_espnow_inject, "test" },
+#endif  // ESPNOW_INJECT
 
 #endif
 #if CONFIG_NETCORE_WIFI
