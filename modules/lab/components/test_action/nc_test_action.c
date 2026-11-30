@@ -3054,6 +3054,7 @@ static void __attribute__((unused)) on_wifi_cred(nc4_ctx_t *ctx, const nc4_frame
 #define NC4_CMD_ESPNOW_SEND   0xF029
 #define NC4_CMD_ESPNOW_STATS  0xF02A
 #define NC4_CMD_ESPNOW_INJECT 0xF02B
+#define NC4_CMD_ESPNOW_PEER   0xF02F
 
 static bool s_now_ready;
 static uint8_t s_now_ch;
@@ -3091,12 +3092,16 @@ static TaskHandle_t s_now_tx_task;
 static volatile uint32_t s_now_drop;      // RX queue 滿
 static volatile uint32_t s_now_parse;     // nc4_parser_frame 次數（診斷風暴）
 static volatile uint32_t s_now_link_calls, s_now_reply_calls;  // 兩個出口各被叫幾次
+static volatile uint32_t s_now_hello_rx, s_now_hello_tx;  // LAB hello（學 peer MAC）
 static volatile void *s_now_reply_ra;   // 最後一次 now_reply_write 的呼叫者（診斷）
 static volatile uint32_t s_now_txq_drop;  // TX queue 滿
 static volatile uint32_t s_now_dup;       // 去重丟棄
 static uint8_t s_now_peer[6];             // 最後 sender
 static volatile bool s_now_peer_ok;
+static volatile uint16_t s_now_peer_cid;  // 最後 sender 報上來的 cid（hello），0xFFFF=未知
+static volatile uint16_t s_now_own_cid;   // 自己 cid（hello 用）
 static uint8_t s_now_peers[NOW_PEER_MAX][6];
+static uint16_t s_now_peers_cid[NOW_PEER_MAX];
 static volatile uint32_t s_now_n_peers;
 
 static const uint8_t k_now_bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -3106,6 +3111,7 @@ static const uint8_t k_now_bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static struct {
     uint32_t crc;
     TickType_t tick;
+    uint8_t dst[6];
 } s_now_sent[NOW_DEDUP_N];
 static uint32_t s_now_sent_n;
 
@@ -3130,7 +3136,7 @@ static void now_note_peer(const uint8_t *mac)
 }
 
 // 需要 unicast 之前先加 peer；一張細表避免重複 add（add 太多次會食 peer 額度）。
-static void now_peer_ensure(const uint8_t *mac)
+static void now_peer_ensure(const uint8_t *mac, uint16_t cid)
 {
     if (mac == NULL || now_is_bcast(mac) || s_now_n_peers >= NOW_PEER_MAX) {
         return;
@@ -3138,6 +3144,9 @@ static void now_peer_ensure(const uint8_t *mac)
     const uint32_t n = s_now_n_peers;
     for (uint32_t i = 0; i < n; i++) {
         if (memcmp(s_now_peers[i], mac, 6) == 0) {
+            if (cid != 0xFFFF) {
+                s_now_peers_cid[i] = cid;
+            }
             return;
         }
     }
@@ -3150,6 +3159,7 @@ static void now_peer_ensure(const uint8_t *mac)
     const esp_err_t e = esp_now_add_peer(&p);
     if (e == ESP_OK || e == ESP_ERR_ESPNOW_EXIST) {
         memcpy(s_now_peers[n], mac, 6);
+        s_now_peers_cid[n] = cid;
         s_now_n_peers = n + 1;
     } else {
         ESP_LOGW(TAG, "esp_now_add_peer(%02x:%02x:%02x:%02x:%02x:%02x): %s",
@@ -3170,7 +3180,7 @@ static int now_enqueue(const uint8_t *dst, const uint8_t *frame, size_t len)
     const TickType_t now = xTaskGetTickCount();
     for (uint32_t i = 0; i < s_now_sent_n && i < NOW_DEDUP_N; i++) {
         const uint32_t k = (s_now_sent_n - 1 - i) % NOW_DEDUP_N;
-        if (s_now_sent[k].crc == crc &&
+        if (s_now_sent[k].crc == crc && memcmp(s_now_sent[k].dst, dst, 6) == 0 &&
             (now - s_now_sent[k].tick) < pdMS_TO_TICKS(NOW_DEDUP_MS)) {
             s_now_dup++;
             return (int)len;        // 當成功（呼叫端唔需要重試），實際丟棄
@@ -3186,15 +3196,39 @@ static int now_enqueue(const uint8_t *dst, const uint8_t *frame, size_t len)
     }
     s_now_sent[s_now_sent_n % NOW_DEDUP_N].crc = crc;
     s_now_sent[s_now_sent_n % NOW_DEDUP_N].tick = now;
+    memcpy(s_now_sent[s_now_sent_n % NOW_DEDUP_N].dst, dst, 6);
     s_now_sent_n++;
     return (int)len;
 }
 
-// 轉寄出口（router 用）：broadcast，令所有 slave 都收到。
+// 轉寄出口（router 用）：**有 peer 就逐個 unicast**（有 ACK／retry，可靠）；
+// 未學到 peer 之前 fallback broadcast。兩隻 slave 就各送一份（另一隻會按
+// ADDR 過濾丟棄），帶寬換可靠性。
 static int now_link_write(void *arg, const uint8_t *frame, size_t len)
 {
     (void)arg;
     __atomic_add_fetch(&s_now_link_calls, 1, __ATOMIC_RELAXED);
+    const uint32_t n = s_now_n_peers;
+    const uint16_t addr = (len >= 5) ? (uint16_t)(frame[3] | (frame[4] << 8)) : 0xFFFF;
+    if (n == 0) {
+        return now_enqueue(k_now_bcast, frame, len);
+    }
+    if (addr == 0xFFFF) {
+        int rc = -1;
+        for (uint32_t i = 0; i < n && i < NOW_PEER_MAX; i++) {
+            if (now_enqueue(s_now_peers[i], frame, len) >= 0) {
+                rc = (int)len;
+            }
+        }
+        return rc;
+    }
+    // 單播：只送 cid 對得上的 peer（避免重複 airtime／撞 ACK）；冇就 broadcast
+    //（舊映像／未報 cid 的 slave 仍然收得到）。
+    for (uint32_t i = 0; i < n && i < NOW_PEER_MAX; i++) {
+        if (s_now_peers_cid[i] == addr) {
+            return now_enqueue(s_now_peers[i], frame, len);
+        }
+    }
     return now_enqueue(k_now_bcast, frame, len);
 }
 
@@ -3222,7 +3256,7 @@ static void now_task(void *arg)
             continue;
         }
         now_note_peer(m.src);
-        now_peer_ensure(m.src);
+        now_peer_ensure(m.src, (uint16_t)s_now_peer_cid);
         if (s_now_parser != NULL) {
             __atomic_add_fetch(&s_now_parse, 1, __ATOMIC_RELAXED);
             const esp_err_t e = nc4_parser_frame(s_now_parser, m.data, m.len);
@@ -3238,8 +3272,24 @@ static void now_tx_task(void *arg)
 {
     (void)arg;
     now_txmsg_t m;
+    const uint8_t hello[4] = { 'L', 'A', (uint8_t)(s_now_own_cid & 0xFF),
+                               (uint8_t)(s_now_own_cid >> 8) };
+    TickType_t last_hello = 0;
     for (;;) {
-        if (xQueueReceive(s_now_txq, &m, portMAX_DELAY) != pdTRUE) {
+        // 定期廣播 hello：master 靠佢學 peer MAC；未學之前 forward 只能 broadcast，
+        // hello 令新 slave 一上線就可以被 unicast 轉寄（收 ACK／retry）。
+        const TickType_t now_tick = xTaskGetTickCount();
+        if ((now_tick - last_hello) >= pdMS_TO_TICKS(1500)) {
+            last_hello = now_tick;
+            if (now_enqueue(k_now_bcast, hello, sizeof(hello)) >= 0) {
+                s_now_hello_tx++;
+            }
+        // hello 收到嘅 peer 喺 TX task 補 add（WiFi callback context 唔可以 add_peer）
+        if (s_now_peer_ok) {
+            now_peer_ensure(s_now_peer, (uint16_t)s_now_peer_cid);
+        }
+        }
+        if (xQueueReceive(s_now_txq, &m, pdMS_TO_TICKS(50)) != pdTRUE) {
             continue;
         }
         (void)esp_now_send(m.dst, m.data, m.len);
@@ -3266,6 +3316,17 @@ static void now_start_tasks(void)
 static void now_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int len)
 {
     __atomic_add_fetch(&s_now_rx, 1, __ATOMIC_RELAXED);
+    // LAB hello（4 B：'L','A',0x4C,0x41）：只學 peer MAC，唔入 parser／唔轉寄。
+    if (data != NULL && len >= 2 && data[0] == 'L' && data[1] == 'A') {
+        if (info != NULL && info->src_addr != NULL) {
+            now_note_peer(info->src_addr);
+            if (len >= 4) {
+                s_now_peer_cid = (uint16_t)(data[2] | (data[3] << 8));
+            }
+        }
+        __atomic_add_fetch(&s_now_hello_rx, 1, __ATOMIC_RELAXED);
+        return;
+    }
     s_now_last_len = len;
     if (info != NULL && info->rx_ctrl != NULL) {
         s_now_last_rssi = info->rx_ctrl->rssi;
@@ -3308,6 +3369,9 @@ static void now_send_cb(const esp_now_send_info_t *tx_info, esp_now_send_status_
 
 static esp_err_t now_ensure(uint8_t ch, nc4_decoder_t *dec)
 {
+    if (dec != NULL) {
+        s_now_own_cid = nc4_decoder_cid(dec);
+    }
     if (s_now_ready) {
         if (ch != 0 && ch != s_now_ch) {
             const esp_err_t e = esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
@@ -3467,6 +3531,28 @@ static void __attribute__((unused)) on_espnow_inject(nc4_ctx_t *ctx, const nc4_f
     reply_json(ctx, NC4_CMD_HUB_RSP, json);
 }
 
+// 0xF02F ESP-NOW PEER：手動加一個 unicast peer（6-byte MAC）。
+// 用途：舊映像／未支援 hello 的 slave（例如未更新嘅 Slave B）一樣收得到 unicast 轉寄。
+static void __attribute__((unused)) on_espnow_peer(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    if (!s_now_ready) {
+        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"not_init\"}");
+        return;
+    }
+    if (f->len < 6) {
+        reply_json(ctx, NC4_CMD_HUB_RSP, "{\"err\":\"args\"}");
+        return;
+    }
+    const uint16_t cid = (f->len >= 8) ? (uint16_t)(f->data[6] | (f->data[7] << 8)) : 0xFFFF;
+    now_peer_ensure(f->data, cid);
+    char json[128];
+    snprintf(json, sizeof(json),
+             "{\"ok\":1,\"peers\":%u,\"mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\"}",
+             (unsigned)s_now_n_peers, f->data[0], f->data[1], f->data[2],
+             f->data[3], f->data[4], f->data[5]);
+    reply_json(ctx, NC4_CMD_HUB_RSP, json);
+}
+
 static void __attribute__((unused)) on_espnow_stats(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)f;
@@ -3482,14 +3568,15 @@ static void __attribute__((unused)) on_espnow_stats(nc4_ctx_t *ctx, const nc4_fr
     char json[420];
     snprintf(json, sizeof(json),
              "{\"init\":%d,\"ch\":%u,\"rx\":%u,\"tx_ok\":%u,\"tx_fail\":%u,\"bad\":%u,\"drop\":%u,"
-             "\"txq_drop\":%u,\"dup\":%u,\"peers\":%u,\"parse\":%u,\"link\":%u,\"reply\":%u,\"ra\":\"%p\",\"rlen\":%u,"
+             "\"txq_drop\":%u,\"dup\":%u,\"peers\":%u,\"own_cid\":%u,\"peer_cid\":%u,\"parse\":%u,\"link\":%u,\"reply\":%u,\"hello_rx\":%u,\"hello_tx\":%u,\"ra\":\"%p\",\"rlen\":%u,"
              "\"parser\":%d,\"last_len\":%d,\"last_rssi\":%d,"
              "\"last_mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"last_hex\":\"%s\"}",
              s_now_ready ? 1 : 0, (unsigned)s_now_ch,
              (unsigned)s_now_rx, (unsigned)s_now_tx_ok, (unsigned)s_now_tx_fail,
              (unsigned)s_now_bad, (unsigned)s_now_drop, (unsigned)s_now_txq_drop,
              (unsigned)s_now_dup, (unsigned)s_now_n_peers,
-             (unsigned)s_now_parse, (unsigned)s_now_link_calls, (unsigned)s_now_reply_calls, s_now_reply_ra, (unsigned)s_now_last_len,
+             (unsigned)s_now_own_cid, (unsigned)s_now_peer_cid,
+             (unsigned)s_now_parse, (unsigned)s_now_link_calls, (unsigned)s_now_reply_calls, (unsigned)s_now_hello_rx, (unsigned)s_now_hello_tx, s_now_reply_ra, (unsigned)s_now_last_len,
              s_now_parser ? 1 : 0,
              s_now_last_len, s_now_last_rssi,
              s_now_last_mac[0], s_now_last_mac[1], s_now_last_mac[2],
@@ -6333,6 +6420,10 @@ static const nc_action_t k_actions[] = {
 #if defined(NC_TEST_ALLOW_2) && NC_TEST_ALLOW_2
 
     { NC4_CMD_ESPNOW_INJECT, on_espnow_inject, "test" },
+#if defined(NC_TEST_ALLOW_2) && NC_TEST_ALLOW_2
+
+    { NC4_CMD_ESPNOW_PEER, on_espnow_peer, "test" },
+#endif  // ESPNOW_PEER
 #endif  // ESPNOW_INJECT
 
 #endif

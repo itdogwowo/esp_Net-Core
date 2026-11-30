@@ -15334,3 +15334,38 @@ espnow app 1,460,224 B，hash verify OK）＋清空 data 分區，但板仍然�
 bootloader（`Staying in bootloader`、DTR/RTS 四種組合都唔 boot app）→ 似係開關
 把 GPIO0 拉低（BOOT/download 模式）。要請用家將開關撥返去另一邊／關掉再掹插 USB，
 app 就會 boot（已燒好），之後即刻設 Slave A 做 bridge 測試。
+
+---
+
+### 7.500 2026-11-30（三塊板 ESP-NOW 全部在線：scan 3/3；hello／cid-aware 轉寄；橋上 FILE/OTA 可靠性問題定位中）
+
+**現場**：
+- Master `0x0001`（COM15，新映像 fw `61132ba4-dirty`／app `eebe0233`）
+- Slave A `0x0011`（第三塊板，COM18，同映像）
+- Slave B `0x0012`（**無 USB**，靠 ESP-NOW 在線；舊映像 fw `21d681f7`／app `5c182803`）
+
+**已做**：
+1. **WDT 根因修好**（見 §7.499）＋真機 4 分鐘 0 次 reboot。
+2. **回覆風暴真兇修好**（§7.498：parser send fn 要 esp_err_t）。
+3. **lab hello 廣播**（`'L','A',cid_lo,cid_hi`，每 1.5 s）＋master 自動學 peer MAC／cid；
+   TX task 內補 `esp_now_peer_add`（WiFi callback context 唔可以 add）。
+4. **cid-aware 轉寄**：單播幀只 unicast 去 cid 對得上的 peer（避免重複 airtime／撞 ACK）；
+   廣播幀就逐個 peer unicast；未知 cid（舊映像 B）fallback broadcast。
+5. 新指令 **`0xF02F ESP-NOW PEER`**：payload `[mac:6][cid:u16?]` 手動登記 peer（舊映像
+   未支援 hello 時用）。真機 `{"ok":1,"peers":2,...}`。
+6. 真機 **scan 3/3 全部回覆**（master 本地、A／B 經 ESP-NOW）；RTT 工具量 ~357-371 ms
+   （大部分係開 port 固定成本）。
+7. **經橋 FILE push 部分成功**：細檔（847 B）OK 過、多次驗證 sha 一致；但間歇
+   `FILE_CHUNK @224/@448 冇回覆`，重試幾次得一次成功。
+
+**橋上可靠性診斷（未解）**：
+- 失敗時 master `ESPNOW` link frames 有 +5（代表 5 個 forward 都 enqueue 成功）、
+  `tx_fail=0`；但 Slave A `rx +5（含 hello）、parse +3` → **A 只收到 3 個 NC4 幀**
+  （BEGIN＋2 chunks），第 4 個 chunk 冇到 → tool 等唔到 ACK。
+- `esp_now_send()` 在 TX task 嘅回傳值冇檢查 → 發射失敗會靜靜消失（候選真兇）。
+- Master `usb0` link drops=29／frames=32（歷史值；大多係 PC 未開 port 時轉寄失敗），
+  未見喺今次 put 期間增加。
+
+**下一步（優先）**：轉寄加 **ARQ 重送 ×3＋接收端去重**（src+crc 50 ms 窗），令 bridge
+FILE/OTA 可靠；之後先可以經橋更新 Slave B（舊映像）同量 OTA KB/s。Slave B 如果有
+USB 就快好多（可以直接 flash）。
