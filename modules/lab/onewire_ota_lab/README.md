@@ -107,6 +107,7 @@ TX 空閒時會把線拉高（UART idle high），Slave 一樣拉高 → 不會�
 | `config/master.json`、`slave-a.json`、`slave-b.json` | system 層（cID／links／routes） |
 | `owlab.py` | `role`／`scan`／`echo`／`show`／**`ota`**（經橋 OTA＋驗 fw/app） |
 | `flash3.py` | 三塊板一次過準備（派角色→先配置後 OTA→按 cID 驗證） |
+| `flash_raw.py` | **非 NC4** 板：全清重燒 bridge 映像＋派角色（erase→flash→配置→驗 cID） |
 
 ---
 

@@ -14665,3 +14665,26 @@ plain **710,128 B**（sha `d1be1ff4…`）、16lane **805,648 B**（sha `92cb0db
 更新另外兩塊」）；真正經 bridge 的 Slave OTA 仍然要 Master 接住。
 
 **現況**：只接 Slave A（`/dev/cu.usbmodem11401`）；Master（…59:60）同第三塊未接。
+
+---
+
+### 7.485 2026-11-30（flash_raw.py：非 NC4 板全清重燒＋派角色；Slave A 實測 59 s）
+
+**為什麼**：第三塊板可能跑住非 NC4 firmware（實例：`STATUS BOARD='A' ring=LED1…`），
+NC4 唔通就冇得 OTA；要一支可重複的「erase → flash → 上角色」工具（之前手動做咗一次）。
+
+**工具**：`modules/lab/onewire_ota_lab/flash_raw.py`
+
+```bash
+python3 modules/lab/onewire_ota_lab/flash_raw.py --port P --role slave-b
+# --no-erase：保留 /data（只重燒 bootloader／分割表／app）
+```
+
+做齊：`make.py flash … --full --erase --no-build` → 等 plain 預置起身 →
+上 `hardware-uart.json`＋角色 `system.json`＋plain `tasks.json` → reboot →
+按角色 cID 驗證。
+
+**實測（Slave A，同機重跑）**：全清重燒 710,128 B → 重啟（cid 0x33CC plain）→
+上 slave-a 配置 → **cid 0x0011、fw `f02e4b4`、app `cb868c9e`、rst=3**；全程 **59 s**。
+
+**產物**：兩個 artifact 已 rebuild 到 `f02e4b4`（大小不變：710,128／805,648 B）。
