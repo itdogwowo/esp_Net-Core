@@ -386,14 +386,32 @@ python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM17 --role slave-b
 
 ```bash
 python3 modules/lab/onewire_ota_lab/owlab.py echo --port COM15
-# 期望：uart0 echo=1；送出死位址幀之後 echo_drop +1（+ 讀 status 自己那個回音）
+# 正常（線通）：
+#   TX：link.uart0 frames +2、bytes +36
+#   RX：uart0 bus copied +… B、max_ok +…；echo_drop +2
+#   → 結論：這條線會 echo（回音抑制生效）
+# 線唔通（2026-11-30 實測）：
+#   TX：link.uart0 frames +2、bytes +36
+#   RX：uart0 bus copied +0 B、max_ok +0；echo_drop +0
+#   → 結論：RX 完全冇字 → IO2 冇並埋同一條 net／線未接實／對面冇電
 ```
 
-- `echo_drop` 有動、`status net` 的 `uart0 bus.copied>0` → 線同 RX 真係通。
-- `echo_drop` 唔動、`bus.copied=0`、`max_ok=0` → **IO2 冇並埋同一條 net**（線未接實／
-  接錯腳位／只有單方向 TX→RX 一條線），唔係 firmware 問題。
-- 2026-11-30 實測就係第二種：Master TX 有出（`link.uart0.frames` 增加）但
-  `bus.copied=0、echo_drop=0`；Slave 側亦 `copied=0` → 等用家查線。
+判讀：**TX 有加**（`link.uart0` frames／bytes）＝firmware 同 UART 腳有出；
+**RX 冇加**（`uart0 bus copied`／`max_ok` 不變）＝問題在線，唔在程式。
+最直接的單板測試：用一條杜邦線把 **Master 自己的 IO1 短去 IO2**，再跑一次 `echo`
+—— 見到 `echo_drop +2` 就證明 pin／驅動正常，剩返係多板並聯那段線。
+
+### 一條命令跑完全套驗收（`full`）
+
+```bash
+python3 modules/lab/onewire_ota_lab/owlab.py full --port COM15 \
+    --addrs 0001,0011,0012 --image artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin
+# 步驟：Master 合併模式 → scan → 回音／接線 → 經橋 OTA 去每塊 Slave → 廣播 MODE_SET＋相位
+# --skip-ota / --mode / --delay / --chunk 可調
+```
+
+2026-11-30 master-only 試跑：`Master 合併模式 PASS、scan 1/3 FAIL、回音 FAIL（RX 0 字）、
+廣播 FAIL（冇 Slave）`——即係工具會逐項講清楚邊一步未通。
 
 ### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
 

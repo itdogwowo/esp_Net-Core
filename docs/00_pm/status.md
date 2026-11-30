@@ -14771,3 +14771,12 @@ I80 D0/D1 = GPIO1/2 同 UART0 撞腳（status §7.482）。今次用 runtime 配
   再比（只在 Linux／Windows 有需要，macOS 行為不變）。
 - `ports/presets/STATUS.md` 由 HEAD 起已經過期（文件 bytes 數同實際 JSON 差咗），
   已跑 `python3 tools/preset_check.py --write-status` 重生成。
+
+**G. round 2 工具補充（2026-11-30）**
+
+- `owlab.py echo` 改成分 TX／RX 差分：印 `link.uart0 frames/bytes`（TX 有冇出）同
+  `uart0 bus copied/max_ok`（RX 有冇字）＋一句結論。真機（master-only）：TX +2 幀／
+  +36 B、RX +0 B、echo_drop +0 → 明確判定「IO2 未並埋同一條 net」，唔使再靠估。
+- 新增 `owlab.py full`：一條命令跑完 Master 合併模式驗收 → scan → 回音／接線 →
+  經橋 OTA 去每塊 Slave → 廣播 MODE_SET＋逐板相位，最後印 n/m 步 PASS。
+  master-only 試跑：`Master PASS、scan 1/3 FAIL、回音 FAIL（RX 0 字）、廣播 FAIL`。

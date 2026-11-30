@@ -360,56 +360,101 @@ def _link_stats(port: str, addr: int):
     return drop, flags
 
 
+def _net_snapshot(port: str, addr: int):
+    """回一個快照：echo_drop／每條 link 的 echo·frames·bytes／uart0 bus 的 RX·TX 計數。
+
+    用嚟做「送一幀之前／之後」的差分 —— 分得出「TX 有出」同「RX 有冇收到」。
+    """
+    st = status(port, "net", addr, timeout=2.0)
+    if st is None:
+        return None
+    net = st.get("net", st)
+    links = net.get("links") or {}
+    out = {"echo_drop": links.get("echo_drop"), "link": {}, "uart": None}
+    for e in links.get("links") or []:
+        if isinstance(e, dict) and "name" in e:
+            out["link"][str(e["name"])] = {
+                "echo": int(e.get("echo", 0)),
+                "frames": int(e.get("frames") or 0),
+                "bytes": int(e.get("bytes") or 0),
+            }
+    for b in net.get("bus") or []:
+        if isinstance(b, dict) and b.get("name") == "uart0":
+            out["uart"] = {k: int(b.get(k) or 0) for k in
+                           ("frames", "copied", "crc_err", "bad_hdr", "max_dlen",
+                            "max_ok", "hwm")}
+    return out
+
+
+def _measure_echo(port: str, master: int, dead: int, wait: float):
+    """量 master 的半雙工回音＋RX 有沒有字。
+
+    回 dict：before／after／drops／tx_frames／rx_bytes／max_ok_delta／verdict 或 None。
+    """
+    before = _net_snapshot(port, master)
+    if before is None:
+        return None
+    if before["link"].get("uart0", {}).get("echo") != 1:
+        return {"verdict": "echo=0", "before": before}
+    time.sleep(wait)
+    try:
+        with _open(port) as s:
+            s.write(pack(CMD_STATUS_GET, struct.pack("<H", 3) + b"sys", dead))
+            s.flush()
+            time.sleep(wait)
+    except Exception:                                        # noqa: BLE001
+        return None
+    after = _net_snapshot(port, master)
+    if after is None:
+        return None
+    d_link_frames = after["link"].get("uart0", {}).get("frames", 0) - \
+        before["link"].get("uart0", {}).get("frames", 0)
+    d_link_bytes = after["link"].get("uart0", {}).get("bytes", 0) - \
+        before["link"].get("uart0", {}).get("bytes", 0)
+    d_rx = after["uart"]["copied"] - before["uart"]["copied"] if after["uart"] else 0
+    d_max_ok = after["uart"]["max_ok"] - before["uart"]["max_ok"] if after["uart"] else 0
+    d_crc = after["uart"]["crc_err"] - before["uart"]["crc_err"] if after["uart"] else 0
+    d_drop = (after["echo_drop"] or 0) - (before["echo_drop"] or 0)
+    if d_rx == 0 and d_max_ok == 0:
+        verdict = "no-rx"
+    elif d_drop >= 2:
+        verdict = "echo"
+    else:
+        verdict = "rx-no-echo"
+    return {"before": before, "after": after, "link_frames": d_link_frames,
+            "link_bytes": d_link_bytes, "rx_bytes": d_rx, "max_ok": d_max_ok,
+            "crc_err": d_crc, "drop": d_drop, "verdict": verdict}
+
+
 def cmd_echo(args) -> int:
     master = int(args.master, 16)
     dead = int(args.addr, 16)
     _say(f"回音量測：master=0x{master:04X}、死位址=0x{dead:04X}")
-
-    # 每次讀 net 都會令 master 轉寄一個 status 請求去 uart0，它自己的回音也會
-    # 計入 echo_drop。所以校準：b 讀完等回音落地 → 送死位址幀 → c 再讀，
-    # c−b 會包含「b 自己的回音」(1) ＋「死位址幀的回音」(有就 1)。
-    st = _link_stats(args.port, master)
-    if st is None:
-        _say("讀唔到 master 的 net.links（master 冇回覆／舊 firmware）")
+    m = _measure_echo(args.port, master, dead, args.wait)
+    if m is None:
+        _say("讀唔到 master 的 net（master 冇回覆／舊 firmware）")
         return 1
-    flags = st[1]
-    uart_echo = flags.get("uart0")
-    if uart_echo is None:
-        _say(f"  links: {flags}（搵唔到 uart0）")
-    elif not uart_echo:
+    if m.get("verdict") == "echo=0":
         _say("  uart0 的 links[].echo = 0 → 回音抑制冇開，echo_drop 永遠唔會動。"
-             "\n  要量硬件有冇回音：先把 master.json 的 uart0 echo 改成 1 再上配置。")
+             "\n  要量硬件有冇回音：先把 master 的角色配置 uart0 echo 改成 1 再上配置。")
         return 1
-    else:
-        _say("  uart0 的 links[].echo = 1（抑制已開）")
-
-    time.sleep(args.wait)
-    b = _link_stats(args.port, master)
-    if b is None:
-        return 1
-    # 送去不存在的節點：master 一定會轉去 uart0，線上半雙工會把它原樣送回 RX。
-    try:
-        with _open(args.port) as s:
-            s.write(pack(CMD_STATUS_GET, struct.pack("<H", 3) + b"sys", dead))
-            time.sleep(args.wait)
-    except Exception as e:                                   # noqa: BLE001
-        _say(f"  送出失敗：{e}")
-        return 1
-    c = _link_stats(args.port, master)
-    if c is None:
-        return 1
-    drop_b, drop_c = b[0], c[0]
-    # c−b：b 自己那次 status 的回音（1）＋ 死位址幀的回音（有則 1）
-    extra = drop_c - drop_b
-    echo = extra >= 2
-    _say(f"  echo_drop：b={drop_b} → c={drop_c}（+{extra}；其中 1 是 b 自己的回音）")
-    if echo:
+    _say(f"  TX：link.uart0 frames +{m['link_frames']}、bytes +{m['link_bytes']}")
+    _say(f"  RX：uart0 bus copied +{m['rx_bytes']} B、max_ok +{m['max_ok']}、"
+         f"crc_err +{m['crc_err']}；echo_drop +{m['drop']}")
+    v = m["verdict"]
+    if v == "no-rx":
+        _say("結論：**RX 完全冇字**（連 master 自己的 TX 都收唔到）→ IO2 冇並埋同一條 net／"
+             "線未接實／對面冇電。唔係 firmware：TX 已確認有出（link.uart0 有加）。\n"
+             "  單線半雙工正確接法＝每塊板 IO1(TX)＋IO2(RX) 並埋同一條線，三塊再並埋＋共地；"
+             "接好之後這裡一定會見到 echo_drop 上升。")
+    elif v == "echo":
         _say("結論：這條線 **會 echo**（半雙工，master 聽到自己）→ links[].echo=1 生效，"
              "回音已被丟棄（唔會重複執行、唔會 echo 返主機）。")
     else:
-        _say("結論：冇觀察到死位址幀的回音。可能 (a) 硬件有方向控制／收發器，RX 在 TX 時靜音；"
-             "或 (b) RX 未接上同一條線。轉寄照常，只係少一層保護。")
-    return 0
+        _say("結論：RX 有字但唔係自己的回音（可能 (a) 硬件有方向控制／收發器，TX 時 RX 靜音；"
+             "或 (b) 匯流排上其實有其它板在講嘢）。轉寄照常。")
+    ok = v in ("echo", "rx-no-echo")
+    return 0 if ok else 1
 
 
 def cmd_show(args) -> int:
@@ -679,46 +724,10 @@ def cmd_pixel(args) -> int:
 def cmd_modesync(args) -> int:
     """廣播 MODE_SET（同一個 start_delay）→ 逐板 MODE_GET 量起播相位。"""
     addrs = [int(a, 16) for a in args.addrs.split(",") if a.strip()]
-    payload = struct.pack("<BBHB", 1, args.mode, args.delay & 0xFFFF, 255)
     _say(f"廣播 MODE_SET：mode_type=1 mode_id={args.mode} delay={args.delay} ms"
          f"（無 ACK；經 master 轉寄）")
-    try:
-        with _open(args.port, wait=0.3) as s:
-            s.reset_input_buffer()
-            s.write(pack(CMD_MODE_SET, payload, ADDR_BROADCAST))
-            # 冇 ACK 的指令：寫完即刻 close，Windows 的 CDC 會掉咗最後一筆
-            #（實測 MODE_SET 廣播冇生效）；要 flush＋等一陣才閂。
-            s.flush()
-            time.sleep(0.25)
-    except Exception as e:                                   # noqa: BLE001
-        _say(f"  送出失敗：{e}")
-        return 1
-    t0 = time.time()
-    time.sleep(max(0.2, args.delay / 1000.0 + args.first_wait))
-    rows: dict[int, int] = {}
-    ok = True
-    for k in range(args.samples):
-        now = time.time() - t0
-        parts = []
-        for a in addrs:
-            mg = _mode_get(args.port, a)
-            if mg is None:
-                ok = False
-                parts.append(f"0x{a:04X}=冇回覆")
-                continue
-            typ, mid, el, total, run = mg
-            if k == 0:
-                rows[a] = el
-            parts.append(f"0x{a:04X}=id{mid}/elapsed={el}ms/run={int(run)}")
-        _say(f"[{now:6.2f}s] " + "  ".join(parts))
-        if k + 1 < args.samples:
-            time.sleep(args.interval)
-    if rows:
-        base = rows.get(addrs[0])
-        if base is not None:
-            diffs = {a: rows[a] - base for a in addrs if a in rows}
-            _say("第一輪相位差（對 0x%04X）：%s" % (
-                addrs[0], "  ".join(f"0x{a:04X}={d:+d}ms" for a, d in diffs.items())))
+    ok, _diffs = _do_modesync(args.port, addrs, args.mode, args.delay,
+                              args.samples, args.interval, args.first_wait)
     return 0 if ok else 1
 
 
@@ -827,6 +836,142 @@ def cmd_loopback(args) -> int:
     return 0 if ok else 1
 
 
+def _ota_slave(port: str, addr: int, image: Path, chunk: int = 0):
+    """經橋／直插 OTA 一個 addr；回 (ok, WRITE 行, 原始輸出)。"""
+    cmd = [sys.executable, str(TOOLS / "ota.py"), "--port", port, "--addr", hex(addr),
+           str(image)]
+    if chunk:
+        cmd += ["--chunk", str(chunk)]
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
+    out = (r.stdout or "") + (r.stderr or "")
+    write_line = ""
+    for ln in out.replace("\r", "\n").splitlines():
+        if "WRITE ok" in ln:
+            write_line = ln.strip()
+    return r.returncode == 0, write_line, out
+
+
+def _do_modesync(port: str, addrs: list[int], mode: int, delay: int,
+                 samples: int, interval: float, first_wait: float = 0.3):
+    """廣播 MODE_SET（同一個 start_delay）→ 逐板 MODE_GET；回 (ok, 第一輪相位差字串)。"""
+    payload = struct.pack("<BBHB", 1, mode, delay & 0xFFFF, 255)
+    with _open(port, wait=0.3) as s:
+        s.reset_input_buffer()
+        s.write(pack(CMD_MODE_SET, payload, ADDR_BROADCAST))
+        s.flush()
+        time.sleep(0.25)
+    t0 = time.time()
+    time.sleep(max(0.2, delay / 1000.0 + first_wait))
+    first: dict[int, int] = {}
+    ok = True
+    for k in range(samples):
+        now = time.time() - t0
+        parts = []
+        for a in addrs:
+            mg = _mode_get(port, a)
+            if mg is None:
+                ok = False
+                parts.append(f"0x{a:04X}=冇回覆")
+                continue
+            typ, mid, el, total, run = mg
+            if k == 0:
+                first[a] = el
+            parts.append(f"0x{a:04X}=id{mid}/elapsed={el}ms/run={int(run)}")
+        _say(f"  [{now:6.2f}s] " + "  ".join(parts))
+        if k + 1 < samples:
+            time.sleep(interval)
+    diffs = ""
+    if first:
+        base = first.get(addrs[0])
+        if base is not None:
+            diffs = "  ".join(f"0x{a:04X}={first[a] - base:+d}ms"
+                              for a in addrs if a in first)
+            _say(f"  第一輪相位差（對 0x{addrs[0]:04X}）：{diffs}")
+    return ok, diffs
+
+
+def cmd_full(args) -> int:
+    """一條命令跑完成套驗收：Master 合併模式 → scan → 回音／接線 → 經橋 OTA → 3 機同步。"""
+    addrs = [int(a, 16) for a in args.addrs.split(",") if a.strip()]
+    if not addrs:
+        _say("--addrs 係空")
+        return 2
+    master = addrs[0]
+    img = Path(args.image)
+    steps: list[tuple[str, bool, str]] = []
+
+    def step(name: str, ok: bool, detail: str = "") -> bool:
+        steps.append((name, ok, detail))
+        _say(f"[{'PASS' if ok else 'FAIL'}] {name}" + (f"：{detail}" if detail else ""))
+        return ok
+
+    _say(f"== 全鏈路驗收：master=0x{master:04X}（{args.port}）、"
+         f"addrs={[hex(a) for a in addrs]} ==")
+
+    # ① Master 本身（合併模式的收貨閘門）
+    step("Master 合併模式（四任務／0xF081／I80／UART）",
+         _verify_pixel(args.port, master) == 0)
+
+    # ② 掃匯流排
+    alive = []
+    for a in addrs:
+        if status(args.port, "sys", a, timeout=args.timeout) is not None:
+            alive.append(a)
+    step("scan", len(alive) == len(addrs), f"{len(alive)}/{len(addrs)} 有回覆")
+
+    # ③ 半雙工接線（TX 有出 vs RX 有冇字）
+    m = _measure_echo(args.port, master, 0x00F0, 0.5)
+    if m is None:
+        step("回音／接線", False, "讀唔到 net")
+    elif m.get("verdict") == "no-rx":
+        step("回音／接線", False,
+             f"RX 0 字（TX {m['link_frames']} 幀有出）→ IO2 未接同一條 net")
+    elif m.get("verdict") == "echo":
+        step("回音／接線", True,
+             f"echo_drop +{m['drop']}、RX +{m['rx_bytes']} B（半雙工正常）")
+    else:
+        step("回音／接線", True,
+             f"RX +{m['rx_bytes']} B、無 self-echo（硬件有方向控制？）")
+
+    # ④ 經橋 OTA 去每個 Slave（真 Master 轉寄＋Slave 回覆路徑）
+    slaves = [a for a in alive if a != master]
+    if args.skip_ota:
+        step("經橋 OTA", True, "--skip-ota")
+    elif not slaves:
+        step("經橋 OTA", False, "冇 Slave 在線")
+    else:
+        if not img.is_file():
+            step("經橋 OTA", False, f"image 唔存在：{img}")
+        else:
+            for a in slaves:
+                ok, line, _ = _ota_slave(args.port, a, img, args.chunk)
+                step(f"經橋 OTA → 0x{a:04X}", ok, line)
+                if ok:
+                    st, _p = wait_board(args.port, a, timeout=args.timeout)
+                    if st is None:
+                        step(f"0x{a:04X} OTA 後重啟", False, "冇回覆")
+                    else:
+                        s = st.get("sys", st)
+                        step(f"0x{a:04X} OTA 後重啟", True,
+                             f"fw={s.get('fw')} app={s.get('app')} cid=0x{int(s.get('cid', 0)):04X}")
+
+    # ⑤ 三機同步起播＋相位
+    if not slaves:
+        step("廣播 MODE_SET＋逐板相位", False, "冇 Slave 在線")
+    else:
+        ok, diffs = _do_modesync(args.port, [master] + slaves, args.mode,
+                                 args.delay, 3, 2.0)
+        step("廣播 MODE_SET＋逐板相位", ok, diffs)
+
+    _say("\n== 摘要 ==")
+    for name, ok, detail in steps:
+        _say(f"  {'✓' if ok else '✗'} {name}" + (f"（{detail}）" if detail else ""))
+    nok = sum(1 for _, ok, _ in steps if ok)
+    _say(f"{nok}/{len(steps)} 步 PASS")
+    return 0 if nok == len(steps) else 1
+
+
 def cmd_verify(args) -> int:
     addr = int(args.addr, 16)
     return _verify_pixel(args.port, addr)
@@ -899,6 +1044,17 @@ def main() -> int:
     lb.add_argument("--no-upload", action="store_true", help="假設 loopback 已經係開住")
     lb.add_argument("--no-restore", action="store_true", help="測完唔還原 loopback=0")
     lb.set_defaults(fn=cmd_loopback)
+
+    f = sub.add_parser("full", help="全鏈路驗收：驗 Master→scan→回音→經橋 OTA→3 機同步")
+    f.add_argument("--port", required=True)
+    f.add_argument("--addrs", default=DEFAULT_ADDRS)
+    f.add_argument("--image", default=str(PIX_IMAGE))
+    f.add_argument("--mode", type=int, default=2)
+    f.add_argument("--delay", type=int, default=1000)
+    f.add_argument("--chunk", type=int, default=0)
+    f.add_argument("--skip-ota", action="store_true")
+    f.add_argument("--timeout", type=float, default=40.0)
+    f.set_defaults(fn=cmd_full)
 
     m = sub.add_parser("modesync", help="廣播 MODE_SET＋逐板 MODE_GET 量同步相位")
     m.add_argument("--port", required=True)
