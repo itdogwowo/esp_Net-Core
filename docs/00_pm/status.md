@@ -15099,3 +15099,43 @@ Master 0xF081 n=502 avg 19996；SlaveB n=4338 avg 19999。
 ＋共同 start timestamp）。
 
 **G. 提交**：project／configs／工具／docs；單線工作（§7.486–§7.492）保留未刪。
+
+---
+
+### 7.494 2026-11-30（核心分配修正：pixel 時序敏感任務釘 core1、effect 留 core0；50 fps 由 overrun 68 變 overrun 1）
+
+**問題**：`tasks.json` 的 `affinity` 語意係「准唔准跑該核」（[a,b] = core0/core1），
+原本 `[0,1]`＝**只准 core0**，所以 render／encode／paint 三條 50 fps 任務全部同
+USB／decode／WiFi（ESP-NOW 時 wifi task prio 23）擠 core0；effect 反而 `[1,0]` 釘 core1
+——同檔案自己 comment（effect core0、其餘 core1）相反。
+
+**修正**（`ports/project/S3/ESP32-S3-SuperMini-16lane` 與 `-16lane-espnow` 兩份）：
+
+| 任務 | 舊 affinity | 新 affinity | 跑邊個核 |
+|---|---|---|---|
+| render | [0,1] | **[1,0]** | core1 |
+| pixel_encode_task | [0,1] | **[1,0]** | core1 |
+| pixel_paint_task | [0,1] | **[1,0]** | core1 |
+| pixel_effect_task | [1,0] | **[0,1]** | core0 |
+
+→ core1 獨佔 50 fps 時序路徑（render/encode/paint＋I80 submit）；core0 留 USB／decode／
+WiFi／effect。`status tasks` 已確認真機套用（aff[1,0]／[0,1]）。
+
+**Master 真機量測（0xF081，30 秒，WiFi＋ESP-NOW 影像）**
+
+| 指標 | 改之前（WiFi 開） | 改之後 |
+|---|---:|---:|
+| avg | 20,754 µs | **20,000 µs** |
+| sd | — | **11 µs** |
+| overrun | 68（~2.3k 幀） | **1（1,513 幀）** |
+| bad／late | — | 0／0 |
+| 幀數 | — | 21,870 frames 累計、50 fps 鎖定 |
+
+**CPU 分配**：core0 = nc4/decode、net、hw_gpio、USB、WiFi driver（prio 23）、
+espnow_rx（prio 5）、pixel_effect（level 4）；core1 = render/encode/paint（level 4）＋I80 DMA。
+
+**現場變化**：COM17（Slave B，2C:2C:30）已唔在 USB；新出現 COM18 =
+第三塊板（24:EC:4A:2C:33:CC）。第三塊板**冇 app 回應**：esptool 可連（flash 4MB）、
+bootloader／分割表／app header 都寫入驗證 OK，但 otadata 讀回全 0xFF、板子一直停喺
+ROM/stub（`Staying in bootloader`），似 GPIO0 被拉低（BOOT 按住／strap）或要斷電重啟；
+等用家確認後再 flash espnow 映像＋slave-a 配置。
