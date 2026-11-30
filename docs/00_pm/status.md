@@ -14983,3 +14983,40 @@ G=TX、bus 有 1kΩ 上拉去 3V3`（MOSFET 會反相 TX）。所以 firmware �
 - 新 lab 工具 `make_wiring_guide.py` → `artifacts/wiring-guide.png`：畫清楚兩塊板
   pin 1–10、標紅 pin 6（IO1）、單線點接、IO2 唔好用、加 1k 上拉可 921600、AO3400
   正確腳位備註。用家照圖接一條 IO1↔IO1 線就可以即刻 `scan`。
+
+---
+
+### 7.491 2026-11-30（差分測試再證兩板之間冇線；Master 曾 rst=6（低 baud 轉寄塞死風險）；release 映像備好；partial acceptance 3/5）
+
+**A. 差分測試（master TX 有出 vs slave RX 有冇字）**
+
+| 動作 | master uart0 bus | slave uart0 bus |
+|---|---|---|
+| 送一幀去 0x0012（master 轉寄 uart0） | `link.frames +2`、`bus.copied +36`、`echo_drop +2` | `copied +0`、`frames +0` |
+
+→ master 自己的 open-drain 單腳路（TX→自家 RX）完全正常；但 slave RX **0 字** →
+兩塊板之間仍然冇資料線接埋。同 `wiremap` 結論一致。
+
+**B. Master 曾 task WDT（`rst=6`）**：round 開始時見到 `rst=6、up=19s`，之後 reboot 後
+7 個任務全部正常。最可能係**19200 baud 下轉寄大幀**（FILE／OTA 4 KB 約 2.1 s）塞爆 TX
+ring → decode 卡住 >5 s → task WDT。**低 baud 只用控制指令**；經橋 OTA／檔案一定要
+921600（或更高）。如再遇到，reboot 一次即復原。
+
+**C. Slave 自己嘅 echo 測試**：slave role `usb0→[decode0]` 冇轉寄（設計如此），所以
+「送死位址看 echo」只適用 master；已還原 slave-b.json（cU 0x0012）＋reboot，slave 正常
+（up 遞增、rst=3）。
+
+**D. Release 映像已備好**：`artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin`
+**807,344 B**、sha256 `684be40f…`（含 open-drain／invert／boot guard 修正）；兩塊板
+目前仍係 tests 映像（app 2be2dd13），接好線之後會 OTA 換 release 做最終驗收。
+
+**E. Partial acceptance（`owlab full --skip-ota`，兩塊板冇線）**：3/5 PASS
+
+- ✓ Master 合併模式（四任務／0xF081 n=7740 avg 19997／I80 1lane8bit px1 fail=0）
+- ✗ scan（1/3；0x0012 冇回覆）
+- ✓ 回音／接線（echo_drop +2、RX +36 B）
+- ✓ 經橋 OTA（--skip-ota）
+- ✗ 廣播 MODE_SET＋逐板相位（冇 Slave 在線）
+
+日誌：`artifacts/acceptance-partial.log`。**最後一步仍然係用家落一條 IO1↔IO1 線**
+（接線指引圖 `artifacts/wiring-guide.png`）。
