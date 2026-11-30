@@ -14944,3 +14944,42 @@ G=TX、bus 有 1kΩ 上拉去 3V3`（MOSFET 會反相 TX）。所以 firmware �
 **D. 現況**：Master 用 tests 映像（為 GPIO 診斷）＋ mosfet/rxinv 設定；Slave B 用 release
 反相映像＋ mosfet 設定。等用家檢查硬件／選擇方向之後，即可上回對應 config 再
 `scan → 經橋 OTA → modesync`。
+
+---
+
+### 7.490 2026-11-30（兩板同步機制／轉寄 loopback 再驗；wiremap 擴腳仍然 0 對接；單線接線指引圖）
+
+**目標未完成的部分**：三塊板的「Master 經單線控制兩塊 Slave」仲差物理接線。今輪做咗
+可以在冇單線的情況下驗到的所有部分：
+
+**A. 兩塊板各自 USB 的同步機制（同一 `MODE_SET` delay，fps_sync）**
+
+`fps_sync.py --dev COM15@0001 --dev COM17@0012 --mode 2 --delay 1000 --seconds 30`
+
+| 板 | n／frames | avg／sd | overrun／bad | ring drops |
+|---|---|---|---|---|
+| Master 0x0001 | 1251／1251 | 19999 µs／200 | 0／0 | 0 |
+| Slave B 0x0012 | 1252／1252 | 19999 µs／199 | 0／0 | 0 |
+
+- 兩塊都忠實 50 fps；`MODE_GET elapsed` 板間差 306→337 ms（因為工具逐個 port 送 MODE_SET，
+  唔係同一刻廣播——**真正同步起播要經單線廣播一次**，正是未驗的部分）。
+- 意義：`MODE_SET start_delay`＋四條 pixel 任務＋0xF081 的同步機制本身已 work，只差
+  匯流排。
+
+**B. 轉寄路徑 loopback 再驗（現行 firmware，含 open-drain／反相支援）**
+
+`owlab.py loopback`：自己位址 STATUS_GET 只回 **1** 次、uart0 bus `max_ok=5`、
+`echo_drop=2`、pixel `n=77／fail=0`；還原 loopback=0 之後 uart0 frames=0。→
+`usb0→uart0→（RX）→parser→uart0→usb0` 轉寄＋回音抑制在現行 firmware 全部正常。
+
+**C. wiremap 擴腳再掃**：加入 GPIO3、9、10、11、12、13、14（原本只掃 1,2,4–8,15–18,21,
+38–44,47）。Master↔Slave 仍然 **0 對腳有連接**。→ 兩塊板之間真係冇資料線接埋
+（唔係插喺 GPIO9–14 之類）。已排除「插錯落其他 GPIO」的可能。
+
+**D. 現況**
+
+- 兩塊板都已切到**真·單線 open-drain 模式**（TX=RX=IO1、19200、internal pull-up）：
+  Master self-echo PASS（RX+36 B、max_ok+5、echo_drop+2）；Slave 同一 config。
+- 新 lab 工具 `make_wiring_guide.py` → `artifacts/wiring-guide.png`：畫清楚兩塊板
+  pin 1–10、標紅 pin 6（IO1）、單線點接、IO2 唔好用、加 1k 上拉可 921600、AO3400
+  正確腳位備註。用家照圖接一條 IO1↔IO1 線就可以即刻 `scan`。
