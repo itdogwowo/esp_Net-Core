@@ -24,7 +24,7 @@
     "list": [
       {
         "id": 0,
-        "baudrate": 921600,
+        "baudrate": 19200,
         "rxbuf": 16384,
         "txbuf": 16384,
         "GPIO": {
@@ -36,8 +36,7 @@
         "loopback": 0,
         "open_drain": 0,
         "invert_tx": 1,
-        "invert_rx": 0,
-        "baud": 19200
+        "invert_rx": 0
       }
     ]
   },

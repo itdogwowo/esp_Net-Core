@@ -15498,3 +15498,46 @@ stack；handlers 留 core0（FAT／USB／decoder lock），pixel 一直 core1。
 
 **狀態**：firmware 已 build（instant-drop 版，app 待上機 flash）；**硬件已全部拔走**，
 上機驗證待接返（flood 19200 期望：冇 WDT、drops 有計、scan 3/3 正常）。
+
+---
+
+### 7.505 2026-11-30（轉寄測試結果＋兩個新發現：AO3400 單線其實一直跑 921600；decode0 的 `bus_has_ready` 分支會 tight loop 觸發 WDT）
+
+#### 1) 更正：AO3400 單線實際 baud = 921600（唔係 19200）
+- `hardware.json` 的 UART 只認 **`baudrate`** 欄位；之前我加嘅 `"baud": 19200` 被忽略。
+  `hardware-uart-i80-48-mosfet.json` 的 `baudrate` 係 **921600** → 三機單線一直係
+  921600 跑（所以 scan／同步咁順）。
+- `hardware-uart-i80-48-mosfet-19200.json` 已修正成真 `baudrate: 19200`（做低速對照用）。
+
+#### 2) 轉寄壓力測試（真機、更正後事實）
+- **300 幀 × 4,109 B（payload 4,096）→ 0x0012**：10.42 s、link frames +226、
+  bytes +920,452、**drops +76（環滿，明示丟）**、echo_drop +198；master **冇卡死／
+  冇 reboot**（up 47→59 s）。→ 轉寄本體正常，drop 行為符合「唔阻塞 decode」。
+- **真 19200 + 20 幀**：link frames +5、bytes +12,363、**drops +16**、**冇 WDT**
+  （instant-drop 修法驗證通過）。
+
+#### 3) 新 bug（真兇）：decode0 `bus_has_ready()` 分支冇 yield → bridge OTA 期間 task WDT
+- 症狀：經單線橋 OTA 去 Slave B，master 約 2%（~35 KB）就 `rst=6`；
+  WDT dump：`IDLE0 (CPU 0) not reset`、`CPU 0: decode0`，
+  backtrace 用 addr2line 解到 `nc4_bus_task_entry`（`nc4_bus.c:658`，decode loop）。
+- 根因：`else if (bus_has_ready(my_core)) { continue; }` —— 当 `occ>0` 但本輪冇讀到
+  資料（預算用盡／kick 邊界）時會**無 delay 死循環**，IDLE0 永遠冇機會餵 WDT。
+- 修法（`2c9b2df8` 之後）：呢個分支每 64 次 `vTaskDelay(1)`，其餘 `taskYIELD()`。
+  正常路徑唔會入呢個分支，所以冇吞吐影響。
+- 效果：同一條橋 OTA（chunk 4096）由 **2% → 56.6%（827 KB）** 先至因為
+  「WRITE ACK 遺失」而停；**master 全程冇再 WDT**（up_s 正常增長）。
+
+#### 4) 仍然未完成：橋上 OTA 中途失敗（ACK 遺失）
+- chunk 4096：去到 827,392 B（56.6%）停；chunk 1024：去到 36,864 B 停。
+- 兩者都係 `WRITE 冇 ACK → 重送 1/3 → 收到 ERROR`；工具冇 offset 容錯。
+- 下一步：把 `bridge_push.py` 的 offset-mismatch 容錯搬去 OTA 工具（重送時收到
+  `err_write_offset_mismatch` 且 written 已前進 → 當成功），同埋查 ACK 遺失源
+  （master→usb0 轉寄 vs B 回覆單播／廣播）。
+
+#### 5) PSRAM 決定
+- **UART TX/RX ring、parser region 留 internal SRAM**：S3 UART 冇 DMA，ring 由
+  CPU／ISR 搬；PSRAM 經 cache 有延遲同 jitter，放熱路徑只會更慢。16 KB TX ring
+  已經 ≥ 3.7 幀 4 KB（921600 一幀 44 ms），足夠。
+- **跨核轉寄 staging（`fwd.c0/c1`）本來就係 PSRAM**，只係 copy staging，唔影響
+  熱路徑，維持現狀。
+- 結論：**唔需要改 PSRAM 配置**；速度瓶頸唔喺 buffer 位置。

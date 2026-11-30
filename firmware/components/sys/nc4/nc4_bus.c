@@ -634,6 +634,7 @@ void nc4_bus_task_entry(void *arg)
     // task WDT（2026-11-30 真機：IDLE0 not reset、decode0 喺 nc4_bus_task_entry）。
     // 每 256 輪讓 1 tick：成本 = 0.4% 時間，換返 IDLE 有機會餵 WDT。
     uint32_t busy_spins = 0;
+    uint32_t ready_spins = 0;
     for (;;) {
         nc_task_beat();     // 長跑 loop：自己報心跳（停滯偵測靠它）
         if (s_tick_hook != NULL) {
@@ -764,8 +765,16 @@ void nc4_bus_task_entry(void *arg)
                 taskYIELD();
             }
         } else if (bus_has_ready(my_core)) {
-            // 仲有已 commit 的格：唔好睡（唔靠 kick 也不怕 kick 遺失）
-            continue;
+            // 仲有已 commit 的格：唔好睡（唔靠 kick 也不怕 kick 遺失）。
+            // 但**唔可以無限 tight loop**：occ>0 但本輪冇讀到（預算用盡或 kick 邊界）
+            // 時，純 continue 會令 IDLE0 永遠冇機會跑 → task WDT（2026-11-30 真機：
+            // bridge OTA 期間 IDLE0 not reset、decode0 喺呢個 loop）。
+            // 每 64 次讓 1 tick：確保 WDT 一定餵得到，正常路徑唔會入呢個分支。
+            if ((++ready_spins & 0x3Fu) == 0u) {
+                vTaskDelay(1);
+            } else {
+                taskYIELD();
+            }
         } else {
             // PUSH：等 producer 的同核 kick。**不可無限等**：kick 只會在 commit 之後發，
             // 一旦插槽全部卡在「writing」或 kick 在邊界遺失，decode 就會永遠睡，producer
