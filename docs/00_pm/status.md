@@ -15608,3 +15608,21 @@ APPLY 已送出，板子重啟中…
 - 單線：master 上 `hardware-uart-i80-48-mosfet.json`＋`master.json` 就回到單線模式
   （B 已是新映像，可直接再測／再推 OTA）。
 - OTA：`tools/ota.py --port COM15 --addr 0x00XX [--chunk 224|4096] <image>`。
+
+---
+
+### 7.508 2026-11-30（收工交接文件：回家跟進用）
+
+用家要求「寫進文件，回家跟進」。已新增
+**[handover-2026-11-30.md](handover-2026-11-30.md)**，內容：
+1. 五分鐘上手＋現時台面（角色／cID／MAC／USB／映像／config）；
+2. 模式切換（ESP-NOW ↔ 單線）可直接 copy-paste 嘅指令；
+3. 常用操作（scan／echo／flood／wiremap／USB OTA／單線橋 OTA／bridge_push）；
+4. 今日修好嘅 8 個 bug 摘要＋驗證數字；
+5. 已知坑（A 舊映像 WDT、AO3400 gate floating、config 只認 baudrate、
+   ESP-NOW 幀 250 B、FILE session err_busy、0xF081 經橋限制）；
+6. 回家跟進清單 P0–P3（先插 USB 更新 Slave A → 單線三機驗收 → bus_espnow 重構
+   → host run_all／release rebuild；**push 前問用家**）；
+7. 今日 commit 清單（全部未 push）＋關鍵檔案索引＋量測基準數字。
+
+之後接手：照 `handover-2026-11-30.md` §7 做即可。
