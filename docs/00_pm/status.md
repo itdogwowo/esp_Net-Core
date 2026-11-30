@@ -15369,3 +15369,35 @@ app 就會 boot（已燒好），之後即刻設 Slave A 做 bridge 測試。
 **下一步（優先）**：轉寄加 **ARQ 重送 ×3＋接收端去重**（src+crc 50 ms 窗），令 bridge
 FILE/OTA 可靠；之後先可以經橋更新 Slave B（舊映像）同量 OTA KB/s。Slave B 如果有
 USB 就快好多（可以直接 flash）。
+
+---
+
+### 7.501 2026-11-30（按用家限制：最多兩塊板插 USB → 暫時用 ESP-NOW；三塊板全部同映像；**三機燈效同步達成**，板間相位差 2–6 ms）
+
+**拓撲（用家最多插兩塊 USB）**：
+- Master `0x0001`（COM15，USB）
+- Slave B `0x0012`（COM17，USB）——已用 USB 直接 OTA 上新映像
+- Slave A `0x0011`（第三塊板，**無 USB**，只靠 ESP-NOW；有獨立供電）
+三塊都係 **fw `61132ba4-dirty`／app `eebe0233`**。
+
+**真機結果**：
+
+1. **`scan` 3/3**：master 本地、A（ESP-NOW）、B（ESP-NOW）全部回覆。
+2. **三機燈效同步（廣播 MODE_SET）**：經 master USB 送 **broadcast MODE_SET（addr 0xFFFF，
+   mode=2 rainbow，delay=1500 ms）** → master 本地執行＋轉寄比所有 peer；三塊都切同一 mode：
+   - 第一拍 `MODE_GET`：master el=522 ms、A el=527 ms、B el=528 ms
+     → **相位差 A +5 ms、B +6 ms**；之後兩拍穩定 +2/+3 ms。
+   - 即係「一個 master 控制兩個 slave ＋ 三塊燈效同步」喺 ESP-NOW 上**已達成**（<10 ms）。
+3. **50 fps 穩定**（10 s，各自 USB）：master `n=501 avg=19999 sd=186 overrun=1 bad=0`；
+   slave B `n=500 avg=19999 sd=197 overrun=1 bad=0`。
+4. 限制：經橋**唔可以**讀 A 的 `0xF081`（回覆 >250 B ESP-NOW 上限）；同步驗收用 `MODE_GET`
+   （細回覆）就無問題。
+
+**單線（IO1）**：仍未通（已量：master 送 4 幀，slave B `uart0 copied +0`；master 側
+self-echo PASS）——用家最多兩塊 USB，暫時按指示用 ESP-NOW，單線遲啲再查（要三塊板
+同時上線＋接線）。
+
+**下一步**：
+1. 橋上 FILE／OTA 可靠性（ACK 間歇遺失）→ 轉寄 ARQ 重送 ×3＋接收端 src+crc 去重。
+2. 修好後經橋更新 A（而家已經同映像，主要用嚟做 3 機同步長跑）＋量 OTA KB/s。
+3. 長跑同步（0xF081/MODE_GET）＋記錄漂移。
