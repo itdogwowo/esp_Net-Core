@@ -28,6 +28,27 @@ CRC_LEN = 4
 RS = 0x1E
 
 
+def open_serial(port: str, baud: int = 115200, timeout: float = 0.2, **kw):
+    """開 NC4 的序列埠，**唔會 reset 板子**。
+
+    為什麼要專門一支：Windows 的 pyserial 開 port 時預設拉高 DTR＋RTS，
+    ESP32-S3 的 USB-Serial-JTAG 會把這個組合當成 reset 序列 → 每開一次 port
+    板子就重啟一次（`rst=11`、`up_s` 歸零），量 sync／長跑時全部數字都假。
+    先設 dtr／rts 為 False 再 open，三個平台都不會 reset（macOS 本身冇事）。
+    """
+    import serial
+    s = serial.Serial()
+    s.port = port
+    s.baudrate = baud
+    s.timeout = timeout
+    s.dtr = False
+    s.rts = False
+    for k, v in kw.items():
+        setattr(s, k, v)
+    s.open()
+    return s
+
+
 def pack(cmd: int, payload: bytes = b"", addr: int = ADDR_BROADCAST) -> bytes:
     body = struct.pack("<BHHH", VERSION, addr, cmd, len(payload)) + payload
     crc = binascii.crc32(body, 0) & 0xFFFFFFFF

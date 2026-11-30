@@ -23,7 +23,7 @@ import os
 
 # 協議實作只有一份：tools/nc4_demux.py（嚴格 CRC、失敗只前進 1 byte）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from nc4_demux import ADDR_BROADCAST, SOF, VERSION, pack, Reader, Demux  # noqa: E402
+from nc4_demux import ADDR_BROADCAST, SOF, VERSION, open_serial, pack, Reader, Demux  # noqa: E402
 
 CMD_REBOOT = 0x100F
 CMD_STATUS_GET = 0x1101
@@ -55,9 +55,7 @@ def main() -> int:
 
     args = ap.parse_args()
 
-    import serial  # pyserial
-
-    with serial.Serial(args.port, args.baud, timeout=0.2) as s:
+    with open_serial(args.port, args.baud) as s:
         # 等 DTR 建立（TinyUSB CDC 需要一點時間才會收資料）
         time.sleep(0.6)
 
@@ -127,7 +125,7 @@ def main() -> int:
             out = s.read(4096)
             if out:
                 sys.stdout.write(out.decode("utf-8", "replace"))
-        except (serial.SerialException, OSError):
+        except (OSError,):          # 埠已消失（reset 後重新枚舉）
             pass
 
     return 0

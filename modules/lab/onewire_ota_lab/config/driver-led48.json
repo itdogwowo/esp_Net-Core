@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "_comment": [
+    "應用硬件（device）層：板載 RGB LED（GPIO48）1 條 WS2812 線、1 顆 px。",
+    "",
+    "放上裝置 /config/driver.json（store-relative）→ reboot 生效；render 會優先用它，",
+    "唔再讀 build-time 的 16lane Kconfig（16 lane × 600 px）。",
+    "",
+    "對應 hardware.json 的 I80.list[0]（data=[48]、8-bit）。LED_WS2812 每 item = 一條線，",
+    "list 的次序就係 bus.index（0 起）；px = 該條線的像素數（板載只有 1 顆）。",
+    "order 只影響 W 通道判斷（RGB 冇 W → ws2812）；timing 由 driver 內建波形。"
+  ],
+  "LED_WS2812": {
+    "enable": 1,
+    "list": [
+      {
+        "bus": {
+          "type": "i80",
+          "index": 0
+        },
+        "px": 1,
+        "order": "RGB",
+        "d_stay": 0
+      }
+    ]
+  }
+}

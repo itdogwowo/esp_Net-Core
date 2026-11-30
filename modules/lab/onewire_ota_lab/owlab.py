@@ -20,11 +20,23 @@
     python3 tools/ota.py --port /dev/cu.usbmodemXXXX --addr 0x0011 \
         artifacts/ESP32-S3-SuperMini.bin
 
+合併測試（UART 一線半雙工＋板載 RGB LED GPIO48 同一時間）：
+    # 上合併配置（hardware-uart-i80-48＋driver-led48＋角色＋pixel tasks／資產）
+    # ＋OTA 16lane 映像；起返之後驗四條 pixel 任務／0xF081／I80 lane
+    python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM15 --role master
+    python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM17 --role slave-b
+
+    # 三機同步起播（廣播 MODE_SET＋逐板 MODE_GET 對相位）
+    python3 modules/lab/onewire_ota_lab/owlab.py modesync --port COM15 --mode 2 \
+        --delay 1000 --samples 3 --interval 2
+
 角色配置在 config/：
-    hardware-uart.json  IO1=TX／IO2=RX、921600、16 KB ring
-    master.json         cID 0001；usb0→[decode0,uart0]、uart0→[decode0,usb0]；echo=1
-    slave-a.json        cID 0011；usb0→decode0、uart0→decode0
-    slave-b.json        cID 0012；同上
+    hardware-uart.json        IO1=TX／IO2=RX、921600、16 KB ring
+    hardware-uart-i80-48.json 以上＋I80 直驅 1 條 data=GPIO48（板載 RGB LED）
+    driver-led48.json         /config/driver.json：LED_WS2812 1 線 × 1 px
+    master.json               cID 0001；usb0→[decode0,uart0]、uart0→[decode0,usb0]；echo=1
+    slave-a.json              cID 0011；usb0→decode0、uart0→decode0
+    slave-b.json              cID 0012；同上
 """
 from __future__ import annotations
 
@@ -44,7 +56,7 @@ TOOLS = ROOT / "tools"
 CONFIG = Path(__file__).resolve().parent / "config"
 sys.path.insert(0, str(TOOLS))
 
-from nc4_demux import ADDR_BROADCAST, Reader, pack  # noqa: E402
+from nc4_demux import ADDR_BROADCAST, Reader, open_serial, pack  # noqa: E402
 
 CMD_REBOOT = 0x100F
 CMD_STATUS_GET = 0x1101
@@ -57,6 +69,39 @@ ROLES = {
 }
 DEFAULT_ADDRS = "0001,0011,0012"
 
+# ── 合併測試（bridge ＋ 板載 RGB LED）────────────────────────────────
+# 同一個映像（16lane：NC4＋pixel＋MODE_*／0xF081）＋ runtime 配置：
+#   hardware-uart-i80-48.json → UART0 IO1/IO2 半雙工、I80 直驅 1 lane = GPIO48
+#   driver-led48.json         → LED_WS2812 1 條線 × 1 px（板載單顆 RGB）
+#   tasks.json（16lane）      → render／pixel_encode／pixel_paint／pixel_effect
+PIX_PROJECT = ROOT / "ports" / "project" / "S3" / "ESP32-S3-SuperMini-16lane"
+PIX_IMAGE = ROOT / "artifacts" / "ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin"
+PIX_ASSETS = (
+    "effects/effects.json",
+    "map/textkit.json",
+    "modes/rainbow.json",
+    "modes/rgb_breath.json",
+    "modes/white_breath.json",
+    "registry.json",
+)
+
+CMD_SYS_TASK_QUERY = 0x1005
+CMD_SYS_TASK_RSP = 0x1006
+CMD_PIPESTATS = 0xF071
+CMD_PIPESTATS_RSP = 0xF072
+CMD_PIXDIAG = 0xF079
+CMD_PIXDIAG_RSP = 0xF07A
+CMD_FPS = 0xF081
+CMD_FPS_RSP = 0xF082
+CMD_MODE_LIST = 0x3101
+CMD_MODE_LIST_RSP = 0x3102
+CMD_MODE_GET = 0x3103
+CMD_MODE_GET_RSP = 0x3104
+CMD_MODE_SET = 0x3105
+CMD_MODE_STOP = 0x3106
+
+PIX_TASK_NAMES = ("render", "pixel_encode_task", "pixel_paint_task", "pixel_effect_task")
+
 
 def _say(msg: str) -> None:
     print(msg, flush=True)
@@ -66,8 +111,8 @@ def _say(msg: str) -> None:
 
 
 def _open(port: str, wait: float = 0.4):
-    import serial
-    s = serial.Serial(port, 115200, timeout=0.2)
+    # open_serial：Windows 開 port 唔好拉 DTR／RTS，否則每開一次就 reset 板子。
+    s = open_serial(port)
     time.sleep(wait)
     return s
 
@@ -113,15 +158,35 @@ def reboot(port: str, addr: int) -> None:
         time.sleep(0.3)
 
 
+def _ports() -> list[str]:
+    """現時插住的 NC4 USB port 清單（Windows COM／macOS usbmodem）。
+
+    Windows 的 COM 號重啟後可能改變，所以 wait_board 要掃返全部。
+    """
+    if sys.platform.startswith("win"):
+        try:
+            from serial.tools import list_ports
+        except Exception:                                   # noqa: BLE001
+            return []
+        out = []
+        for p in list_ports.comports():
+            hwid = (p.hwid or "").upper()
+            desc = (p.description or "").upper()
+            if "VID:PID=303A" in hwid or "USB SERIAL DEVICE" in desc:
+                out.append(p.device)
+        return sorted(out)
+    return sorted(glob.glob("/dev/cu.usbmodem*"))
+
+
 def wait_board(port: str, addr: int, timeout: float = 25.0):
     """等板子重啟完、新 cID 起到為止。回 (status, 實際 port) 或 (None, None)。
 
-    重啟之後 macOS 的 usbmodem 號可能變（USJ 重新枚舉），所以原 port 開唔到時
-    會掃 /dev/cu.usbmodem* 逐個試（lab 用：一次只插一塊板做角色設定）。
+    重啟之後 port 名可能變（USJ 重新枚舉；Windows 的 COM 號亦會變），所以原
+    port 開唔到時會掃一次全部 NC4 port 逐個試（lab 用：一次只插一塊板做設定）。
     """
     t_end = time.time() + timeout
     while time.time() < t_end:
-        cands = [port] + [p for p in sorted(glob.glob("/dev/cu.usbmodem*")) if p != port]
+        cands = [port] + [p for p in _ports() if p != port]
         for p in cands:
             st = status(p, "sys", addr, timeout=0.8, verbose=False)
             if st is not None:
@@ -134,15 +199,65 @@ def wait_board(port: str, addr: int, timeout: float = 25.0):
 #   "/config/system.json" → 裝置 /data/config/system.json
 #   寫 "/data/config/system.json" 會變成 /data/data/config/system.json（實測踩過：
 #   上傳成功、FILE_QUERY 讀得返，但開機 cfg 仍然讀舊檔）。
-def _put(port: str, local: Path, remote: str) -> bool:
-    r = subprocess.run([sys.executable, str(TOOLS / "nc4_file.py"),
-                        "--port", port, "put", str(local), remote],
-                       capture_output=True, text=True)
+def _put(port: str, local: Path, remote: str, addr: int | None = None) -> bool:
+    cmd = [sys.executable, str(TOOLS / "nc4_file.py"), "--port", port]
+    if addr is not None:
+        cmd += ["--addr", hex(addr)]
+    cmd += ["put", str(local), remote]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if r.returncode != 0:
         _say(f"  上傳失敗 {local.name} → {remote}\n{r.stdout}{r.stderr}")
         return False
     _say("  " + (r.stdout.strip() or f"OK {local.name} → {remote}"))
     return True
+
+
+def _mkdir(port: str, path: str, addr: int | None = None) -> None:
+    """FILE_MKDIR（store-relative；會連父目錄）。已存在都當成功。"""
+    cmd = [sys.executable, str(TOOLS / "nc4_file.py"), "--port", port]
+    if addr is not None:
+        cmd += ["--addr", hex(addr)]
+    cmd += ["mkdir", path]
+    subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+
+def _bin_query(port: str, cmd: int, rsp: int, payload: bytes = b"",
+               addr: int = ADDR_BROADCAST, timeout: float = 3.0):
+    """送一個指令、等指定回覆；回 payload bytes 或 None。"""
+    try:
+        with _open(port, wait=0.35) as s:
+            s.reset_input_buffer()
+            s.write(pack(cmd, payload, addr))
+            rd = Reader(s)
+            f = rd.wait_for({rsp}, timeout)
+    except Exception as e:                                  # noqa: BLE001
+        _say(f"  cmd 0x{cmd:04X} @ 0x{addr:04X} 失敗：{e}")
+        return None
+    return None if f is None else f[1]
+
+
+def _json_query(port: str, cmd: int, rsp: int, payload: bytes = b"",
+                addr: int = ADDR_BROADCAST, timeout: float = 3.0):
+    """送指令＋解析 [len u16][JSON] 回覆（reply_json 的格式）。"""
+    p = _bin_query(port, cmd, rsp, payload, addr, timeout)
+    if p is None or len(p) < 2:
+        return None
+    n = struct.unpack_from("<H", p)[0]
+    try:
+        return json.loads(p[2:2 + n].decode("utf-8", "replace"))
+    except json.JSONDecodeError:
+        return None
+
+
+def _mode_get(port: str, addr: int):
+    """0x3103 MODE_GET → (mode_type, mode_id, elapsed_ms, total_ms, running) 或 None。"""
+    p = _bin_query(port, CMD_MODE_GET, CMD_MODE_GET_RSP, addr=addr, timeout=2.0)
+    if p is None or len(p) < 11:
+        return None
+    typ, mid = p[0], p[1]
+    elapsed = struct.unpack_from("<I", p, 2)[0]
+    total = struct.unpack_from("<I", p, 6)[0]
+    return typ, mid, elapsed, total, p[10] != 0
 
 
 # ── 子命令 ──────────────────────────────────────────────────────────
@@ -177,9 +292,9 @@ def cmd_role(args) -> int:
             return 0
         else:
             # 次序：hardware 先（UART 起唔到頂多冇 uart0，USB 仍然在），system 後。
-            if not _put(args.port, hw_path, "/config/hardware.json"):
+            if not _put(args.port, hw_path, "/config/hardware.json", args.addr):
                 return 1
-            if not _put(args.port, sys_path, "/config/system.json"):
+            if not _put(args.port, sys_path, "/config/system.json", args.addr):
                 return 1
 
     if args.no_reboot:
@@ -334,7 +449,7 @@ def cmd_ota(args) -> int:
     if not args.apply:
         cmd += ["--no-apply"]
     _say("OTA：" + " ".join(cmd[2:]))
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     out = (r.stdout or "") + (r.stderr or "")
     # 進度行用 CR 覆寫同一行；拆成多行只留最後 14 行
     lines = [ln.strip() for ln in out.replace(chr(13), chr(10)).splitlines() if ln.strip()]
@@ -344,7 +459,7 @@ def cmd_ota(args) -> int:
         _say("OTA 失敗 → 試 --abort 清 session")
         subprocess.run([sys.executable, str(TOOLS / "ota.py"),
                         "--port", args.port, "--addr", hex(addr), "--abort"],
-                       capture_output=True, text=True)
+                       capture_output=True, text=True, encoding="utf-8", errors="replace")
         return r.returncode
     if not args.apply:
         _say("--no-apply：已驗證但未切換")
@@ -358,6 +473,363 @@ def cmd_ota(args) -> int:
     _say(f"OTA 後：0x{addr:04X} fw={b.get('fw')} app={b.get('app')} rst={b.get('rst')}"
          + (f"（port {port_new}）" if port_new != args.port else ""))
     return 0
+
+
+def _load_json(path: Path) -> dict:
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _tasks_of(tasks) -> dict:
+    """0x1006 compact list → {name: (level, loops, started)}。"""
+    out: dict = {}
+    if not isinstance(tasks, list):
+        return out
+    for t in tasks:
+        if isinstance(t, dict) and "name" in t:
+            out[str(t["name"])] = (int(t.get("level", -9)), int(t.get("loops", 0)),
+                                   int(t.get("started", 0)))
+    return out
+
+
+def _verify_pixel(port: str, addr: int, image: Path | None = None) -> int:
+    """合併模式的收貨閘門：cID／UART link／四條 pixel 任務／0xF081／I80 1×8bit×px1。"""
+    ok = True
+    st = status(port, "sys", addr)
+    if st is None:
+        _say("  ✗ status sys 冇回覆")
+        return 1
+    s = st.get("sys", st)
+    cid = int(s.get("cid", 0))
+    _say(f"  status：cid=0x{cid:04X} fw={s.get('fw')} app={s.get('app')} "
+         f"rst={s.get('rst')} up={s.get('up_s')}s")
+    if cid != addr:
+        ok = False
+        _say(f"  ✗ cID 0x{cid:04X} ≠ 期望 0x{addr:04X}（role 配置冇生效？）")
+
+    net = status(port, "net", addr)
+    if net is None:
+        ok = False
+        _say("  ✗ status net 冇回覆")
+    else:
+        n = net.get("net", net)
+        links = n.get("links") or {}
+        ln = links.get("links") or []
+        names = [e.get("name") for e in ln if isinstance(e, dict)]
+        ech = {e.get("name"): e.get("echo") for e in ln if isinstance(e, dict)}
+        buses = [b.get("name") for b in (n.get("bus") or []) if isinstance(b, dict)]
+        _say(f"  bus={buses} links={names} echo={ech} echo_drop={links.get('echo_drop')}")
+        if "uart0" not in names:
+            ok = False
+            _say("  ✗ 冇 uart0 link（UART 冇起？）")
+        if "usb0" not in names:
+            ok = False
+            _say("  ✗ 冇 usb0 link（USB route 冇了？）")
+
+    tl = _tasks_of(_json_query(port, CMD_SYS_TASK_QUERY, CMD_SYS_TASK_RSP, addr=addr))
+    if not tl:
+        ok = False
+        _say("  ✗ 0x1005 任務清單讀唔到")
+    else:
+        desc = ", ".join(f"{n}=lv{tl[n][0]}/loop{tl[n][1]}/st{tl[n][2]}"
+                         for n in PIX_TASK_NAMES if n in tl)
+        _say(f"  pixel 任務：{desc or '（一個都冇）'}")
+        for n in PIX_TASK_NAMES:
+            if n not in tl:
+                ok = False
+                _say(f"  ✗ 缺任務 {n}（pixel 映像？tasks.json？）")
+            elif tl[n][0] != 4 or tl[n][2] != 1 or tl[n][1] < 1:
+                ok = False
+                _say(f"  ✗ 任務 {n} 未起：level={tl[n][0]} started={tl[n][2]} loops={tl[n][1]}")
+
+    fps = _json_query(port, CMD_FPS, CMD_FPS_RSP, addr=addr)
+    if not isinstance(fps, dict) or not fps.get("target_us"):
+        ok = False
+        _say(f"  ✗ 0xF081 冇節拍：{fps}")
+    else:
+        _say(f"  0xF081：target={fps.get('target_us')}us n={fps.get('n')} "
+             f"frames={fps.get('frames')} avg={fps.get('avg_us')} "
+             f"overrun={fps.get('overrun')} starved={fps.get('starved')}")
+
+    dg = _json_query(port, CMD_PIXDIAG, CMD_PIXDIAG_RSP, addr=addr)
+    if not isinstance(dg, dict):
+        ok = False
+        _say("  ✗ 0xF079 冇回覆")
+    else:
+        rj = dg.get("render") or {}
+        lanes = rj.get("lanes") or []
+        l0 = lanes[0] if lanes and isinstance(lanes[0], dict) else {}
+        _say(f"  0xF079：px={dg.get('px')} jobs={dg.get('jobs')} runs={dg.get('runs')} "
+             f"mode={dg.get('mode')} render_frames={rj.get('render_frames')} "
+             f"fail={rj.get('fail')} lane0={l0.get('be')}/{l0.get('lanes')}lane/"
+             f"{l0.get('width')}bit/px{l0.get('px')}")
+        if dg.get("jobs", 0) < 1:
+            ok = False
+            _say("  ✗ layout 冇 job（mode／group／effect 名對唔上？）")
+        if l0.get("be") != "i80" or l0.get("lanes") != 1 or l0.get("width") != 8:
+            ok = False
+            _say("  ✗ I80 lane 唔係 1 lane／8-bit（driver.json／hardware.json 冇生效？）")
+        if l0.get("px") != 1:
+            ok = False
+            _say("  ✗ I80 px 唔係 1")
+        if not rj.get("render_frames", 0):
+            ok = False
+            _say("  ✗ render 冇推過幀")
+        if rj.get("fail", 0):
+            ok = False
+            _say(f"  ✗ render fail={rj.get('fail')}")
+
+    _say("合併模式驗證：" + ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
+def cmd_pixel(args) -> int:
+    """上合併配置（UART 半雙工＋板載 RGB GPIO48）＋pixel 資產＋OTA 16lane 映像。"""
+    role_file = ROLES.get(args.role)
+    if role_file is None:
+        _say(f"未知角色 {args.role}（可用：{', '.join(ROLES)}）")
+        return 2
+    hw = _load_json(CONFIG / "hardware-uart-i80-48.json")
+    drv = _load_json(CONFIG / "driver-led48.json")
+    sysdoc = _load_json(CONFIG / role_file)
+    if args.baud:
+        hw["UART"]["list"][0]["baudrate"] = args.baud
+    addr = int(str(sysdoc["cID"]), 16)
+    u = hw["UART"]["list"][0]
+    led = drv["LED_WS2812"]["list"][0]
+    _say(f"合併模式 {args.role}：cID=0x{addr:04X}｜UART TX=IO{u['GPIO']['tx']}"
+         f" RX=IO{u['GPIO']['rx']}@{u['baudrate']}｜I80 data={hw['I80']['list'][0]['data']}"
+         f"｜LED {led['px']} px（{led['order']}）")
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td)
+        hw_path, drv_path, sys_path = (tmp / "hardware.json", tmp / "driver.json",
+                                       tmp / "system.json")
+        hw_path.write_text(json.dumps(hw, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        drv_path.write_text(json.dumps(drv, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        sys_path.write_text(json.dumps(sysdoc, ensure_ascii=False, indent=2) + "\n",
+                            encoding="utf-8")
+        if args.dry_run:
+            _say(f"[dry-run] hardware {hw_path} → /config/hardware.json")
+            _say(f"[dry-run] driver   {drv_path} → /config/driver.json")
+            _say(f"[dry-run] system   {sys_path} → /config/system.json")
+            _say(f"[dry-run] tasks    {PIX_PROJECT / 'data/config/tasks.json'} → /config/tasks.json")
+            _say(f"[dry-run] assets   {len(PIX_ASSETS)} 個 → /pixel/…")
+            _say(f"[dry-run] OTA      {args.image}")
+            return 0
+        # 次序：hardware → driver → system → tasks → pixel 資產；之後 OTA。
+        if not _put(args.port, hw_path, "/config/hardware.json", args.addr):
+            return 1
+        if not _put(args.port, drv_path, "/config/driver.json", args.addr):
+            return 1
+        if not _put(args.port, sys_path, "/config/system.json", args.addr):
+            return 1
+        if not _put(args.port, PIX_PROJECT / "data" / "config" / "tasks.json",
+                    "/config/tasks.json", args.addr):
+            return 1
+        if not args.skip_assets:
+            for d in ("/pixel/effects", "/pixel/map", "/pixel/modes"):
+                _mkdir(args.port, d, args.addr)
+            for rel in PIX_ASSETS:
+                if not _put(args.port, PIX_PROJECT / "data" / "pixel" / rel,
+                            f"/pixel/{rel}", args.addr):
+                    return 1
+
+    if args.no_ota:
+        _say("--no-ota：配置已上（唔 OTA）")
+    else:
+        img = Path(args.image)
+        if not img.is_file():
+            _say(f"image 唔存在：{img}")
+            return 1
+        _say(f"OTA {img.name}（{img.stat().st_size} B）…")
+        cmd = [sys.executable, str(TOOLS / "ota.py"), "--port", args.port]
+        if args.addr is not None:
+            # 經 master：單播（廣播會被轉寄、再由匯流排上所有板一齊執行 OTA）
+            cmd += ["--addr", hex(args.addr)]
+        cmd += [str(img)]
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        out = (r.stdout or "") + (r.stderr or "")
+        lines = [ln.strip() for ln in out.replace(chr(13), chr(10)).splitlines() if ln.strip()]
+        for ln in lines[-10:]:
+            _say("  " + ln)
+        if r.returncode != 0:
+            _say("OTA 失敗 → 試 --abort 清 session")
+            subprocess.run([sys.executable, str(TOOLS / "ota.py"), "--port", args.port,
+                            "--abort"], capture_output=True, text=True, encoding="utf-8", errors="replace")
+            return r.returncode
+
+    if args.no_reboot:
+        _say("--no-reboot：唔重啟（下次 reboot 才生效）")
+        return 0
+    _say("reboot…")
+    try:
+        reboot(args.port, ADDR_BROADCAST)
+    except Exception as e:                                   # noqa: BLE001
+        _say(f"  reboot 送出失敗（可能已經 reset）：{e}")
+    st, port_new = wait_board(args.port, addr, timeout=args.timeout)
+    if st is None:
+        _say(f"重啟後 {args.timeout:g} s 內冇回覆（addr 0x{addr:04X}／USB port？）")
+        return 1
+    if port_new != args.port:
+        _say(f"port 變成 {port_new}（之後用這個）")
+    return _verify_pixel(port_new, addr)
+
+
+def cmd_modesync(args) -> int:
+    """廣播 MODE_SET（同一個 start_delay）→ 逐板 MODE_GET 量起播相位。"""
+    addrs = [int(a, 16) for a in args.addrs.split(",") if a.strip()]
+    payload = struct.pack("<BBHB", 1, args.mode, args.delay & 0xFFFF, 255)
+    _say(f"廣播 MODE_SET：mode_type=1 mode_id={args.mode} delay={args.delay} ms"
+         f"（無 ACK；經 master 轉寄）")
+    try:
+        with _open(args.port, wait=0.3) as s:
+            s.reset_input_buffer()
+            s.write(pack(CMD_MODE_SET, payload, ADDR_BROADCAST))
+            # 冇 ACK 的指令：寫完即刻 close，Windows 的 CDC 會掉咗最後一筆
+            #（實測 MODE_SET 廣播冇生效）；要 flush＋等一陣才閂。
+            s.flush()
+            time.sleep(0.25)
+    except Exception as e:                                   # noqa: BLE001
+        _say(f"  送出失敗：{e}")
+        return 1
+    t0 = time.time()
+    time.sleep(max(0.2, args.delay / 1000.0 + args.first_wait))
+    rows: dict[int, int] = {}
+    ok = True
+    for k in range(args.samples):
+        now = time.time() - t0
+        parts = []
+        for a in addrs:
+            mg = _mode_get(args.port, a)
+            if mg is None:
+                ok = False
+                parts.append(f"0x{a:04X}=冇回覆")
+                continue
+            typ, mid, el, total, run = mg
+            if k == 0:
+                rows[a] = el
+            parts.append(f"0x{a:04X}=id{mid}/elapsed={el}ms/run={int(run)}")
+        _say(f"[{now:6.2f}s] " + "  ".join(parts))
+        if k + 1 < args.samples:
+            time.sleep(args.interval)
+    if rows:
+        base = rows.get(addrs[0])
+        if base is not None:
+            diffs = {a: rows[a] - base for a in addrs if a in rows}
+            _say("第一輪相位差（對 0x%04X）：%s" % (
+                addrs[0], "  ".join(f"0x{a:04X}={d:+d}ms" for a, d in diffs.items())))
+    return 0 if ok else 1
+
+
+def _count_replies(port: str, cmd: int, rsp: int, payload: bytes, addr: int,
+                   timeout: float = 2.0) -> int:
+    """送一幀，數指定回覆幀的數量（用嚟驗「自己位址只回一個」）。"""
+    n = 0
+    try:
+        with _open(port, wait=0.3) as s:
+            s.reset_input_buffer()
+            s.write(pack(cmd, payload, addr))
+            rd = Reader(s)
+            while rd.wait_for({rsp}, timeout) is not None:
+                n += 1
+                timeout = 0.4          # 第一幀之後只等短時間收重複
+    except Exception as e:                                   # noqa: BLE001
+        _say(f"  數回覆失敗：{e}")
+    return n
+
+
+def cmd_loopback(args) -> int:
+    """冇 Slave 時用 UART 內部 loopback 驗 RX／parser／轉寄／回音抑制（combined 模式）。"""
+    addr = int(args.addr, 16)
+    st = status(args.port, "sys", addr)
+    if st is None:
+        _say("板子冇回覆（port／addr？）")
+        return 1
+    _say(f"開始：0x{addr:04X}（{args.port}）")
+
+    if not args.no_upload:
+        if not _put(args.port, CONFIG / "hardware-uart-i80-48-loopback.json",
+                    "/config/hardware.json", addr):
+            return 1
+        _say("reboot（loopback=1）…")
+        reboot(args.port, ADDR_BROADCAST)
+        st, port = wait_board(args.port, addr, timeout=args.timeout)
+        if st is None:
+            _say(f"重啟後 {args.timeout:g} s 內冇回覆")
+            return 1
+        args.port = port
+
+    ok = True
+    # ① 自己位址 STATUS_GET：冇回音抑制會回 2 次（USB 一次＋loopback 一次）
+    kb = b"sys"
+    payload = struct.pack("<H", len(kb)) + kb
+    n = _count_replies(args.port, CMD_STATUS_GET, CMD_STATUS_RSP, payload, addr)
+    _say(f"① 自己位址 STATUS_GET 回覆數 = {n}（正常 1；echo 抑制失效會係 2）")
+    if n != 1:
+        ok = False
+
+    # ② RX／parser／回音表
+    net = status(args.port, "net", addr)
+    if net is None:
+        _say("② status net 冇回覆")
+        ok = False
+    else:
+        nw = net.get("net", net)
+        uart = next((b for b in (nw.get("bus") or [])
+                     if isinstance(b, dict) and b.get("name") == "uart0"), None)
+        links = nw.get("links") or {}
+        drop = links.get("echo_drop")
+        _say(f"② uart0 bus：frames={uart.get('frames')} copied={uart.get('copied')} "
+             f"max_dlen={uart.get('max_dlen')} max_ok={uart.get('max_ok')} "
+             f"crc_err={uart.get('crc_err')} bad_hdr={uart.get('bad_hdr')}；"
+             f"echo_drop={drop}")
+        if not uart or not uart.get("max_ok"):
+            _say("   ✗ RX／parser 冇收到完整幀")
+            ok = False
+        if not drop:
+            _say("   ✗ echo_drop = 0（回音抑制冇動過？）")
+            ok = False
+
+    # ③ pixel 管線同時要正常（combined 模式的意義）
+    fps = _json_query(args.port, CMD_FPS, CMD_FPS_RSP, addr=addr)
+    dg = _json_query(args.port, CMD_PIXDIAG, CMD_PIXDIAG_RSP, addr=addr)
+    if not isinstance(fps, dict) or not fps.get("target_us"):
+        _say(f"③ px／0xF081 唔正常：{fps}")
+        ok = False
+    else:
+        rj = (dg or {}).get("render") or {}
+        l0 = (rj.get("lanes") or [{}])[0]
+        _say(f"③ 0xF081：n={fps.get('n')} frames={fps.get('frames')} "
+             f"avg={fps.get('avg_us')} overrun={fps.get('overrun')}；"
+             f"px={(dg or {}).get('px')} lane0={l0.get('be')}/{l0.get('lanes')}lane/"
+             f"{l0.get('width')}bit/px{l0.get('px')} fail={rj.get('fail')}")
+        if not rj.get("render_frames", 0) or rj.get("fail", 0):
+            ok = False
+
+    if not args.no_restore and not args.no_upload:
+        _say("還原：上回 hardware-uart-i80-48.json（loopback=0）＋reboot…")
+        if not _put(args.port, CONFIG / "hardware-uart-i80-48.json",
+                    "/config/hardware.json", addr):
+            return 1
+        reboot(args.port, ADDR_BROADCAST)
+        st, port = wait_board(args.port, addr, timeout=args.timeout)
+        if st is None:
+            _say(f"還原後 {args.timeout:g} s 內冇回覆")
+            return 1
+        net = status(port, "net", addr)
+        nw = (net or {}).get("net", net or {})
+        uart = next((b for b in (nw.get("bus") or [])
+                     if isinstance(b, dict) and b.get("name") == "uart0"), None)
+        _say(f"還原後 uart0 bus frames={(uart or {}).get('frames')} "
+             f"echo_drop={(nw.get('links') or {}).get('echo_drop')}")
+    _say("loopback 自測：" + ("PASS" if ok else "FAIL"))
+    return 0 if ok else 1
+
+
+def cmd_verify(args) -> int:
+    addr = int(args.addr, 16)
+    return _verify_pixel(args.port, addr)
 
 
 def main() -> int:
@@ -400,6 +872,44 @@ def main() -> int:
     w.add_argument("--addr", default="0001")
     w.add_argument("--timeout", type=float, default=3.0)
     w.set_defaults(fn=cmd_show)
+
+    p = sub.add_parser("pixel", help="合併模式：UART 半雙工＋板載 RGB LED（上配置／OTA／驗證）")
+    p.add_argument("--port", required=True)
+    p.add_argument("--role", required=True, choices=sorted(ROLES))
+    p.add_argument("--image", default=str(PIX_IMAGE))
+    p.add_argument("--addr", type=lambda v: int(v, 0), default=None,
+                   help="FILE／OTA 的目標 ADDR（經橋做 Master 時要單播 0x0001；默認廣播）")
+    p.add_argument("--baud", type=int, default=0, help="覆寫 baudrate（預設跟 config）")
+    p.add_argument("--skip-assets", action="store_true")
+    p.add_argument("--no-ota", action="store_true")
+    p.add_argument("--no-reboot", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--timeout", type=float, default=40.0)
+    p.set_defaults(fn=cmd_pixel)
+
+    v = sub.add_parser("verify", help="驗合併模式（任務／0xF081／I80 lane／UART link）")
+    v.add_argument("--port", required=True)
+    v.add_argument("--addr", default="0001")
+    v.set_defaults(fn=cmd_verify)
+
+    lb = sub.add_parser("loopback", help="冇 Slave 時用 UART 內部 loopback 自測 RX／回音（combined）")
+    lb.add_argument("--port", required=True)
+    lb.add_argument("--addr", default="0001")
+    lb.add_argument("--timeout", type=float, default=40.0)
+    lb.add_argument("--no-upload", action="store_true", help="假設 loopback 已經係開住")
+    lb.add_argument("--no-restore", action="store_true", help="測完唔還原 loopback=0")
+    lb.set_defaults(fn=cmd_loopback)
+
+    m = sub.add_parser("modesync", help="廣播 MODE_SET＋逐板 MODE_GET 量同步相位")
+    m.add_argument("--port", required=True)
+    m.add_argument("--mode", type=int, default=2, help="mode id（default 2 = rainbow）")
+    m.add_argument("--delay", type=int, default=1000, help="start_delay_ms")
+    m.add_argument("--addrs", default=DEFAULT_ADDRS)
+    m.add_argument("--samples", type=int, default=3)
+    m.add_argument("--interval", type=float, default=2.0)
+    m.add_argument("--first-wait", type=float, default=0.3,
+                   help="delay 到之後再等幾秒才第一輪取樣")
+    m.set_defaults(fn=cmd_modesync)
 
     args = ap.parse_args()
     return args.fn(args)

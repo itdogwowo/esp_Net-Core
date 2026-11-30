@@ -31,7 +31,7 @@ import time
 
 # 協議實作只有一份：tools/nc4_demux.py（嚴格 CRC、失敗只前進 1 byte）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from nc4_demux import ADDR_BROADCAST, SOF, VERSION, pack, str_u16, Reader  # noqa: E402
+from nc4_demux import ADDR_BROADCAST, SOF, VERSION, pack, str_u16, Reader, open_serial  # noqa: E402
 
 CMD_BEGIN = 0x2201
 CMD_WRITE = 0x2202
@@ -198,7 +198,7 @@ def main() -> int:
 
     import serial
 
-    with serial.Serial(args.port, 115200, timeout=0.01) as ser:
+    with open_serial(args.port, 115200, timeout=0.01) as ser:
         time.sleep(0.5)
         rd = Reader(ser)
 

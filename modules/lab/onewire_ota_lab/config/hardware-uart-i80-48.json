@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "_comment": [
+    "1-wire bridge＋pixel 合併的 hardware 段（lab；唔係板子事實）。",
+    "",
+    "用途：同一塊板同時要有",
+    "  · UART0：TX=IO1、RX=IO2、921600、單線半雙工（IO1 同 IO2 接同一條線）",
+    "  · LED ：板載 WS2812 單顆（GPIO48）→ I80 直驅 1 條 data、8-bit bus",
+    "舊版用 16lane 專案時 I80 D0/D1 = GPIO1/2 會同 UART0 撞腳，所以 bridge／pixel",
+    "兩個測試唔可以同時做；這份把 I80 收窄到只剩 GPIO48，兩者就可以並存。",
+    "",
+    "直驅版（CONFIG_NETCORE_PIXEL_I80_DIRECT）的 wr／dc／cs 全部 -1 = 唔 route。",
+    "bus_width 由 data 的有效腳數推出：1 支 → 8-bit。",
+    "",
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json（唔係 /data/config/...）。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 921600,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 2,
+          "en": -1
+        },
+        "en_settle_ms": 1
+      }
+    ]
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
+        "data": [48],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

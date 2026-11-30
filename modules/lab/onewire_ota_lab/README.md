@@ -1,6 +1,9 @@
 # onewire_ota_lab — 一線半雙工匯流排：Master 橋接 ＋ 按 ADDR 做 Slave OTA
 
-> **狀態**：環境／配置／工具已就緒（2026-11-30），**未上板**。硬件一到就照 §5 跑。
+> **狀態**：環境／配置／工具已就緒；**2026-11-30 真機**：合併模式（單線 UART
+> IO1/IO2 ＋ 板載 RGB LED GPIO48 同時）在 Master／Slave B 兩塊 SuperMini 上
+> **PASS**（四條 pixel 任務、0xF081、I80 1 lane×8-bit×px1、UART link 全部起齊；
+> 60 s 基線 missing +0／overrun 0）。三塊板齊線之後照 §5.7／§5.8 跑全鏈路。
 > **範圍**：這一包只做「測試台」——配置、角色切換、掃位址、回音量測。
 > OTA 本身用 production 工具 `tools/ota.py --addr`（本 lab 只加了 `--addr` 這一格）。
 
@@ -104,8 +107,11 @@ TX 空閒時會把線拉高（UART idle high），Slave 一樣拉高 → 不會�
 | 檔案 | 作用 |
 |---|---|
 | `config/hardware-uart.json` | UART0 腳位／baud／ring |
+| `config/hardware-uart-i80-48.json` | 上面＋I80 直驅 **1 條 data = GPIO48**（板載 RGB LED），令 UART 同 LED 可以同時 |
+| `config/hardware-uart-i80-48-loopback.json` | 同上但 `loopback=1`：冇 Slave 時自測 RX／parser／轉寄／回音抑制 |
+| `config/driver-led48.json` | `/config/driver.json`：`LED_WS2812` 1 條線 × 1 px（板載單顆 RGB） |
 | `config/master.json`、`slave-a.json`、`slave-b.json` | system 層（cID／links／routes） |
-| `owlab.py` | `role`／`scan`／`echo`／`show`／**`ota`**（經橋 OTA＋驗 fw/app） |
+| `owlab.py` | `role`／`scan`／`echo`／`show`／**`ota`**（經橋 OTA＋驗 fw/app）／**`pixel`**（合併模式上配置＋OTA＋驗收）／**`verify`**／**`loopback`**／**`modesync`** |
 | `flash3.py` | 三塊板一次過準備（派角色→先配置後 OTA→按 cID 驗證） |
 | `flash_raw.py` | **非 NC4** 板：全清重燒 bridge 映像＋派角色（erase→flash→配置→驗 cID） |
 
@@ -324,8 +330,85 @@ python3 modules/lab/fps_sync_lab/fps_sync.py --dev <p1> --dev <p2> --dev <p3> \
 python3 modules/lab/fps_sync_lab/summarize.py --csv /tmp/fps3.csv --title "3 板 1 h"
 ```
 
-注意：pixel 映像冇 UART0（I80 撞 GPIO1/2），所以第 5 步之後三塊要**各自插 USB**；
-bridge 測試同 pixel 測試唔可以同一時間做。
+注意：**舊做法** pixel 映像冇 UART0（I80 D0/D1 = GPIO1/2 撞腳），第 5 步之後要各自
+插 USB、bridge／pixel 分兩輪做。**2026-11-30 起用 §5.8 的合併模式可以同時做**（I80
+只留 GPIO48 一支 data 腳）。
+
+## 5.8 合併模式：單線 UART ＋ 板載 RGB LED（GPIO48）同一時間（真機 PASS）
+
+**為什麼**：用家接線係 tx=IO1／rx=IO2／RGB LED=IO48，而且要求「一個 Master 控制兩個
+Slave，三塊都要跑 LED 燈效驗同步」——即係 bridge 轉寄同 pixel 燈效要**同時**存在。
+原本 16lane 映像的 I80 D0/D1（GPIO1/2）同 UART0 TX/RX 撞腳，所以把 I80 收窄到只剩
+板載 LED 那一支：
+
+| 層 | 檔案 | 內容 |
+|---|---|---|
+| hardware | `/config/hardware.json` ← `config/hardware-uart-i80-48.json` | UART0 TX=1 RX=2 921600、I80 `data=[48]`（1 支有效 → 8-bit bus、wr/dc/cs=-1） |
+| device | `/config/driver.json` ← `config/driver-led48.json` | `LED_WS2812` 1 條線 × 1 px（板載單顆 RGB） |
+| 角色 | `/config/system.json` ← `master.json`／`slave-a/b.json` | cID、links（uart0 echo）、routes |
+| 任務 | `/config/tasks.json` ← 16lane project | 四層四任務（render／pixel_encode／pixel_paint／pixel_effect） |
+| 映像 | `artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin` | NC4＋pixel＋MODE_*／0xF081，**三塊板同一支** |
+
+render 會優先讀 runtime 的 `/data/config/driver.json`，唔再讀 build-time 的 16 lane ×
+600 px；開機 log 會印 `drv_i80: I80 直驅就緒：1 lane、8-bit、…一筆 272 B、3 槽`。
+
+### 上配置（每塊板各自插 USB 一次；之後可以只 3V3 供電）
+
+```bash
+# Master 自己插 USB：FILE／OTA 都要 **單播**（--addr 0x0001）。廣播幀會被 Master 轉寄，
+# 再由匯流排上所有板一齊執行 FILE／OTA（2026-11-30 實測過：broadcast 會 double-execute）。
+python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM15 --role master --addr 0x0001
+
+# Slave A／B 各自插 USB（slave 的 usb0 唔轉寄，broadcast 只會打到自己）
+python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM17 --role slave-b
+```
+
+`pixel` 會：上合併 hardware → driver → 角色 system → 16lane tasks → `/pixel` 六個資產
+→ OTA 16lane 映像 → reboot → 驗收（cID／UART link／四條 pixel 任務／0xF081／I80 lane）。
+之後用 `owlab.py verify --port <port> --addr 0x00xx` 可以重驗。
+
+### 2026-11-30 真機結果（兩塊 SuperMini，合併模式）
+
+| 板 | poll port | cID | fw／app | UART links | pixel 任務 | 0xF079 |
+|---|---|---|---|---|---|---|
+| Master（MAC …59:60） | COM15 | 0x0001 | ae32f902／7b410129 | uart0 **echo=1**＋usb0 | 四條 lv4／st1／loop1 | px=1、i80 1lane/8bit/px1、fail=0 |
+| Slave B（MAC …2C:30） | COM17 | 0x0012 | ae32f902／7b410129 | uart0 echo=0＋usb0 | 四條 lv4／st1／loop1 | 同上 |
+
+- 60 s 基線（Master，UART 已開、線上空閒）：`n=2500 frames=2500 missing=+0、
+  avg=20000 µs、sd=16、overrun/starved/late/bad=0、ring drops=0`。
+- 合併模式**唔會**令 pixel 掉幀：UART 只係另一條 link，idle 時零成本。
+
+### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
+
+```bash
+python3 modules/lab/onewire_ota_lab/owlab.py loopback --port COM15 --addr 0x0001
+```
+
+真機（Master、pixel 同時跑）：自己位址 STATUS_GET **只回 1 次**、uart0 bus
+`max_ok=5`、`echo_drop=2`、pixel `n=79／fail=0`；還原 loopback=0 之後
+`uart0 frames=0、echo_drop=0`。
+
+### 三塊板同步起播／相位比較
+
+```bash
+python3 modules/lab/onewire_ota_lab/owlab.py modesync --port COM15 --mode 2 --delay 1000 \
+    --addrs 0001,0011,0012 --samples 3 --interval 2
+```
+
+廣播 `MODE_SET`（同一個 `start_delay_ms`）→ 逐板 `MODE_GET` 比 `elapsed`：第一輪差
+＝起播對齊差；之後的增長差＝各板晶振 ppm（物理限制見 `fps_sync_lab/README.md` §5.1）。
+
+### ⚠ Windows：開 COM port 會 reset 板子（已修，2026-11-30）
+
+pyserial 喺 Windows 開 port 預設拉高 DTR／RTS，ESP32-S3 的 USB-Serial-JTAG 當成 reset
+序列 → **每開一次 port 板子就重啟**（`rst=11`、`up_s` 歸零）。更麻煩的是它會餵大
+boot-loop guard（連續 3 次 20 s 內死 → **安全模式跳過 pixel／render，等 OTA**）；
+症狀係「四條 pixel 任務 `level=4` 但 `started=0`、`0xF081 target_us=0`、`0xF079 px=0`」。
+2026-11-30 實測喺 config／OTA 一輪多次連線後累積到 **28 次假早崩**。
+
+修法：`tools/nc4_demux.py` 新增 `open_serial()`（先 `dtr=False; rts=False` 再 `open()`），
+`nc4.py`／`nc4_file.py`／`ota.py`／`owlab.py`／`fps_sync.py` 全部改用它。修完 `up_s`
+唔會再無故歸零；安全模式自己喺開機 20 s 後清 guard，reboot 一次就返正常。
 
 ## 6. 驗收標準（第一次跑要逐項填）
 

@@ -36,7 +36,11 @@ if [ "${1:-}" = "--update" ] || [ ! -f "$FXT/golden.txt" ]; then
     exit 0
 fi
 
-if diff -u "$FXT/golden.txt" "$OUT/out.txt" > "$OUT/golden.diff"; then
+# golden 對比：Windows 的 git checkout 會把 golden.txt 轉成 CRLF（core.autocrlf），
+# 但測試輸出係 LF → 逐行「睇落一樣但 diff 全紅」。先正規化換行再比。
+GOLDEN_NORM="$OUT/golden.norm.txt"
+tr -d '\r' < "$FXT/golden.txt" > "$GOLDEN_NORM"
+if diff -u "$GOLDEN_NORM" "$OUT/out.txt" > "$OUT/golden.diff"; then
     echo "pxEngine_test OK（golden 一致）"
 else
     echo "✘ pxEngine_test：畫面同 golden 唔一樣"

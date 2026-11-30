@@ -1,4 +1,12 @@
 // host 測試用的平台 shim（Mac 上 cc 直接編，不需要 IDF）
+//
+// ⚠ Linux／glibc：`-std=c11` 之下 clock_gettime() 唔會自動宣告，
+//   要開 POSIX feature macro（macOS 預設就有）。呢個 define 一定要放喺
+//   任何 #include 之前（2026-11-30 WSL 上 nce_test／status_test 就係因為
+//   implicit declaration 而 fail）。
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <time.h>

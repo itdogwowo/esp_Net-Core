@@ -33,12 +33,20 @@ import os
 
 # 協議實作只有一份：tools/nc4_demux.py（嚴格 CRC、失敗只前進 1 byte）
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from nc4_demux import Reader, parse_frames, pack  # noqa: E402
+from nc4_demux import ADDR_BROADCAST, Reader, open_serial, parse_frames, pack  # noqa: E402
 
 STATUS_GET = 0x1101
 STATUS_RSP = 0x1102
 STATUS_SET = 0x1103
 STATUS_ACK = 0x1104
+# FILE 指令的目標位址（--addr；預設廣播）。經 1-wire 橋存取 Slave 時要單播，
+# 否則廣播幀會先被 Master 轉寄、再由匯流排上所有板一齊執行。
+_ADDR = ADDR_BROADCAST
+
+
+def _pack(cmd, payload=b""):
+    return pack(cmd, payload, _ADDR)
+
 FILE_BEGIN = 0x2001
 FILE_CHUNK = 0x2002
 FILE_END = 0x2003
@@ -89,14 +97,14 @@ def cmd_get(port: str, baud: int, remote: str, local: str, chunk: int = 4096) ->
     """FILE_READ（0x2007）：分塊下載直到 short read；回覆 0x2002（off u32 + data）。"""
     import serial
     data = bytearray()
-    with serial.Serial(port, baud, timeout=0.2) as ser:
+    with open_serial(port, baud) as ser:
         time.sleep(0.6)
         ser.reset_input_buffer()
         r = Reader(ser)
         off = 0
         while True:
             payload = _enc_str(remote) + struct.pack("<IH", off, chunk)
-            ser.write(pack(FILE_READ, payload))
+            ser.write(_pack(FILE_READ, payload))
             f = _wait(r, {FILE_CHUNK_RSP, FILE_ERROR_RSP}, 8.0)
             if f is None:
                 print(f"FILE_READ @{off} 冇回覆", file=sys.stderr)
@@ -130,11 +138,11 @@ def cmd_put(port: str, baud: int, local: str, remote: str, chunk: int = 2048) ->
     sha = hashlib.sha256(data).digest()
     fid = random.randint(1, 0xFFFF)
     begin = struct.pack("<HIH", fid, len(data), chunk) + sha + _enc_str(remote)
-    with serial.Serial(port, baud, timeout=0.2) as ser:
+    with open_serial(port, baud) as ser:
         time.sleep(0.6)
         ser.reset_input_buffer()
         r = Reader(ser)
-        ser.write(pack(FILE_BEGIN, begin))
+        ser.write(_pack(FILE_BEGIN, begin))
         f = _wait(r, {FILE_ACK, FILE_ERROR_RSP}, 8.0)
         if f is None:
             print("FILE_BEGIN 冇回覆（裝置 app 未起？）", file=sys.stderr)
@@ -146,7 +154,7 @@ def cmd_put(port: str, baud: int, local: str, remote: str, chunk: int = 2048) ->
         t0 = time.time()
         while off < len(data):
             part = data[off:off + chunk]
-            ser.write(pack(FILE_CHUNK, struct.pack("<HI", fid, off) + part))
+            ser.write(_pack(FILE_CHUNK, struct.pack("<HI", fid, off) + part))
             f = _wait(r, {FILE_ACK, FILE_ERROR_RSP}, 8.0)
             if f is None:
                 print(f"FILE_CHUNK @{off} 冇回覆", file=sys.stderr)
@@ -159,7 +167,7 @@ def cmd_put(port: str, baud: int, local: str, remote: str, chunk: int = 2048) ->
                 print(f"FILE_CHUNK ACK offset 唔對：{ack_off} != {off}", file=sys.stderr)
                 return 1
             off += len(part)
-        ser.write(pack(FILE_END, struct.pack("<H", fid)))
+        ser.write(_pack(FILE_END, struct.pack("<H", fid)))
         f = _wait(r, {FILE_QUERY_RSP, FILE_ERROR_RSP}, 8.0)
         dt = time.time() - t0
         if f is None:
@@ -177,11 +185,11 @@ def cmd_simple(port: str, baud: int, cmd: str, path: str) -> int:
     """confirm（0x2008）／undo（0x200A）：payload = str_u16(path)。"""
     import serial
     op = FILE_CONFIRM if cmd == "confirm" else FILE_UNDO
-    with serial.Serial(port, baud, timeout=0.2) as ser:
+    with open_serial(port, baud) as ser:
         time.sleep(0.6)
         ser.reset_input_buffer()
         r = Reader(ser)
-        ser.write(pack(op, _enc_str(path)))
+        ser.write(_pack(op, _enc_str(path)))
         f = _wait(r, {FILE_QUERY_RSP, FILE_ERROR_RSP}, 5.0)
         if f is None:
             print(f"{cmd} 冇回覆", file=sys.stderr)
@@ -196,11 +204,11 @@ def cmd_simple(port: str, baud: int, cmd: str, path: str) -> int:
 def cmd_mkdir(port: str, baud: int, path: str) -> int:
     """0x200C FILE_MKDIR：建目錄（連父目錄）。"""
     import serial
-    with serial.Serial(port, baud, timeout=0.2) as ser:
+    with open_serial(port, baud) as ser:
         time.sleep(0.6)
         ser.reset_input_buffer()
         r = Reader(ser)
-        ser.write(pack(FILE_MKDIR, _enc_str(path)))
+        ser.write(_pack(FILE_MKDIR, _enc_str(path)))
         f = _wait(r, {STATUS_ACK, FILE_ERROR_RSP}, 5.0)
         if f is None:
             print("mkdir 冇回覆", file=sys.stderr)
@@ -214,11 +222,11 @@ def cmd_mkdir(port: str, baud: int, path: str) -> int:
 
 def cmd_delete(port: str, baud: int, remote: str) -> int:
     import serial
-    with serial.Serial(port, baud, timeout=0.2) as ser:
+    with open_serial(port, baud) as ser:
         time.sleep(0.6)
         ser.reset_input_buffer()
         r = Reader(ser)
-        ser.write(pack(FILE_DELETE, _enc_str(remote)))
+        ser.write(_pack(FILE_DELETE, _enc_str(remote)))
         f = _wait(r, {FILE_QUERY_RSP, FILE_ERROR_RSP}, 5.0)
         if f is None:
             print("FILE_DELETE 冇回覆", file=sys.stderr)
@@ -259,6 +267,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", required=True)
     ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--addr", type=lambda v: int(v, 0), default=ADDR_BROADCAST,
+                    help="目標 ADDR（經橋存取 Slave 用單播；預設 broadcast）")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("claim")
@@ -285,6 +295,8 @@ def main() -> int:
     u = sub.add_parser("undo", help="退回 .bak（FILE_UNDO）")
     u.add_argument("path")
     args = ap.parse_args()
+    global _ADDR
+    _ADDR = args.addr
 
     import serial
 
@@ -315,10 +327,10 @@ def main() -> int:
         cmd, payload = STATUS_SET, enc_str(body) + bytes([0])
         wait = 2.0
 
-    with serial.Serial(args.port, args.baud, timeout=0.2) as s:
+    with open_serial(args.port, args.baud) as s:
         time.sleep(0.6)
         s.reset_input_buffer()
-        s.write(pack(cmd, payload))
+        s.write(_pack(cmd, payload))
         got = []
         try:
             if args.cmd in ("claim", "release"):

@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "_comment": [
+    "合併模式（UART 一線半雙工＋板載 RGB LED GPIO48）的 **loopback 自測**版本。",
+    "",
+    "只改一樣：UART.list[0].loopback = 1（TX 內部回 RX，唔需要外接線）。",
+    "用途：冇 Slave 在線時，用一塊 Master 驗 RX／parser／轉寄／回音抑制，",
+    "      而且係「pixel 四條任務同時跑」的情況下驗（combined 模式）。",
+    "",
+    "測完要上回 hardware-uart-i80-48.json（loopback=0）＋reboot。",
+    "",
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 921600,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 2,
+          "en": -1
+        },
+        "en_settle_ms": 1,
+        "loopback": 1
+      }
+    ]
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
+        "data": [48],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

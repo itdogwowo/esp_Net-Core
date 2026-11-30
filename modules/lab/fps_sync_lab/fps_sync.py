@@ -37,7 +37,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "tools"))
-from nc4_demux import ADDR_BROADCAST, Reader, pack  # noqa: E402
+from nc4_demux import ADDR_BROADCAST, Reader, open_serial, pack  # noqa: E402
 
 CMD_FPS = 0xF081
 RSP_FPS = 0xF082
@@ -59,8 +59,8 @@ def _port_open(port: str):
     ent = _PORTS.get(port)
     if ent is not None:
         return ent
-    import serial
-    s = serial.Serial(port, 115200, timeout=0.05)
+    # open_serial：Windows 開 port 唔好拉 DTR／RTS（否則每次連線都 reset 板子）。
+    s = open_serial(port, 115200, timeout=0.05)
     time.sleep(0.35)
     ent = (s, Reader(s))
     _PORTS[port] = ent

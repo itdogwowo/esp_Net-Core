@@ -14688,3 +14688,86 @@ python3 modules/lab/onewire_ota_lab/flash_raw.py --port P --role slave-b
 上 slave-a 配置 → **cid 0x0011、fw `f02e4b4`、app `cb868c9e`、rst=3**；全程 **59 s**。
 
 **產物**：兩個 artifact 已 rebuild 到 `f02e4b4`（大小不變：710,128／805,648 B）。
+
+---
+
+### 7.486 2026-11-30（合併模式：單線 UART IO1/IO2 ＋ 板載 RGB GPIO48 同時；Windows DTR/RTS reset 陷阱；Master＋Slave B PASS，總線仍未有字）
+
+**背景（用家指定）**：三塊一樣的 SuperMini，接線 **tx=IO1／rx=IO2／RGB LED=IO48**，
+單線半雙工；要驗「一個 Master 控制兩個 Slave」的轉寄通訊／轉寄 OTA，三塊一齊跑
+燈效驗同步。原本 lab 的兩個映像互斥：plain 有 UART 冇 pixel、16lane 有 pixel 但
+I80 D0/D1 = GPIO1/2 同 UART0 撞腳（status §7.482）。今次用 runtime 配置解決。
+
+**A. 做法：同一支 16lane 映像 ＋ runtime 把 I80 收窄到 GPIO48（零 firmware 改動）**
+
+| 層 | 內容 |
+|---|---|
+| `hardware-uart-i80-48.json` | UART0 TX=IO1／RX=IO2 921600 16 KB ring；`I80.list[0].data=[48]`（1 支有效 → 8-bit bus、wr/dc/cs=-1，直驅只 route 真腳） |
+| `driver-led48.json` | `/config/driver.json`：`LED_WS2812` 1 條線 × 1 px（板載單顆 RGB） |
+| 角色 `system.json` | master.json（cID 0001、uart0 echo=1）／slave-a.json（0x0011）／slave-b.json（0x0012） |
+| `tasks.json` | 16lane project 的四層四任務 |
+| 映像 | `ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane.bin`（HEAD 重建，805,808 B，sha256 `087338da…`，`idf=v6.1.1 (WSL)`、`PROJECT_VER=ae32f902`） |
+
+- render 優先讀 runtime `/data/config/driver.json`；開機 log 實見
+  `drv_i80: I80 直驅就緒：1 lane、8-bit、pclk 2500000 Hz、一筆 272 B、3 槽`、
+  `px_out: 輸出層就緒：1 道 lane；lane0 = i80`。
+- 工具：`modules/lab/onewire_ota_lab/owlab.py` 新增 `pixel`（上配置＋資產＋OTA＋驗收）、
+  `verify`、`loopback`（combined 模式的 RX／回音自測）、`modesync`（廣播 MODE_SET＋逐板
+  MODE_GET 相位）；`tools/nc4_file.py` 加 `--addr`（經橋存取 Slave 的 FILE 要單播）。
+
+**B. 真機結果（兩塊 SuperMini，同一 hub）**
+
+| 板 | port | cID | fw／app | UART | pixel 任務 | 0xF079 |
+|---|---|---|---|---|---|---|
+| Master（MAC …59:60） | COM15 | 0x0001 | ae32f902／7b410129 | uart0 **echo=1**＋usb0 | 四條 lv4／st1／loop1 | px=1、i80 1lane/8bit/px1、render_frames 遞增、fail=0 |
+| Slave B（MAC …2C:30） | COM17 | 0x0012 | ae32f902／7b410129 | uart0 echo=0＋usb0 | 四條 lv4／st1／loop1 | 同上 |
+
+- 60 s 基線（Master、UART 已開但線上空閒）：`n=2500 frames=2500 expected=2500、
+  missing=+0、avg=20000 µs、sd=16、overrun/starved/late/bad=0、ring drops=0、
+  MODE elapsed=50322 ms`。→ UART 同 pixel 同時存在唔影響 50 fps。
+- loopback 自測（Master、pixel 同時跑）：自己位址 STATUS_GET **只回 1 次**、
+  `uart0 bus max_dlen/max_ok=5`、`echo_drop=2`、pixel `n=79／fail=0`；還原
+  loopback=0 後 `uart0 frames=0、echo_drop=0`。（status §7.478 的結論在合併映像重現。）
+- `modesync`（Master 自己）：廣播 `MODE_SET id=2 delay=500` → log `換場（預建 swap）：
+  rainbow、156 µs` → `MODE_GET id=2 elapsed` 遞增、`running=1`。
+
+**C. 新發現／已修：Windows 開 COM port 會 reset 板子（嚴重，會誤導所有量測）**
+
+- pyserial 在 Windows 開 port 預設拉高 DTR／RTS，ESP32-S3 USB-Serial-JTAG 當成 reset
+  序列 → 每開一次 port 板子重啟（`rst=11`、`up_s` 歸零）。
+- 連帶效應：boot-loop guard（連續 3 次 20 s 內死 → 安全模式跳過 pixel／render／ncm）
+  被假崩潰餵大，實測 **28 次假早崩**；症狀＝四條 pixel 任務 `level=4` 但 `started=0`、
+  `0xF081 target_us=0`、`0xF079 px=0`。修好連線方式＋reboot 一次即正常。
+- 修法：`tools/nc4_demux.py` 新增 `open_serial()`（`dtr=False; rts=False` 再 `open()`）；
+  `nc4.py`／`nc4_file.py`／`ota.py`／`owlab.py`／`fps_sync.py` 全部改用。
+- 教訓：Windows 上任何「每次量都好似 reboot 過」的假象先查 DTR／RTS，唔好當成
+  firmware crash。macOS 冇這個問題（所以之前一直冇發現）。
+
+**D. 總線現況（未通，等硬件）**
+
+- Master `uart0` link TX 正常（scan／status 期間 frames 14、bytes 237），但 **RX 完全
+  冇字**：`uart0 bus copied=0、hdr/crc=0、echo_drop=0`。即係連 Master 自己的 TX 都
+  冇回音 → IO2 未接在同一條 net，或線未接實。
+- 對應 Slave（當時插住 USB）`uart0 bus copied=0`：Master 的 TX 亦冇到 Slave RX。
+- 第三塊板未見 USB（只見到 COM15／COM17）；用家回覆「已三塊並埋一條線＋共地，
+  會再查接鬆」，之後再 scan 仍 0x0011／0x0012 冇回覆。
+- 下一輪（接線／供電搞好之後）：`scan 3/3` → `echo` → 經橋 OTA 去 0x0011／0x0012
+  （記 KB/s）→ `modesync --addrs 0001,0011,0012` 比三塊相位 → 小時級 fps 長跑。
+
+**E. 未做／已知限制**
+
+- 三塊板齊線之後的「經橋 OTA」同「3 板同步」未做（硬件未通）。
+- 廣播 FILE／OTA 會被 Master 轉寄、再由匯流排上所有板一齊執行（實測 double-execute）；
+  所以對 Master 的 FILE／OTA 要用 `--addr 0x0001` 單播。經橋對 Slave 用 `--addr 0x00xx`。
+- `brightness≠255` 未支援（維持 §7.474 的明示 log）。
+
+**F. 閘門**
+
+- `bash tools/hosttest/run_all.sh`：**全部通過**（30 支 C 測試＋schema／preset／lab gates）。
+  過程中順手修兩個 Windows／WSL 環境的假失敗（唔關功能）：
+  ① `tools/hosttest/hostshim/mod_host.c` 喺 glibc `-std=c11` 冇宣告 `clock_gettime`
+  → 加 `_POSIX_C_SOURCE`（nce_test／status_test）；② pxEngine golden.txt 被
+  Windows checkout 轉成 CRLF，逐行「睇落一樣但 diff 全紅」→ run.sh 先 `tr -d '\r'`
+  再比（只在 Linux／Windows 有需要，macOS 行為不變）。
+- `ports/presets/STATUS.md` 由 HEAD 起已經過期（文件 bytes 數同實際 JSON 差咗），
+  已跑 `python3 tools/preset_check.py --write-status` 重生成。
