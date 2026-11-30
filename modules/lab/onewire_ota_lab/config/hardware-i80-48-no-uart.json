@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "_comment": [
+    "ESP-NOW lab 測試用 hardware：只開 I80（GPIO48 板載 RGB，1 條 data、8-bit、px=1）。",
+    "UART 唔寫（保持板級預設 disabled）——ESP-NOW 測試唔需要單線 UART，避免低 baud 轉寄干擾。"
+  ],
+  "UART": {
+    "enable": 0,
+    "list": []
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "data": [
+          48
+        ],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

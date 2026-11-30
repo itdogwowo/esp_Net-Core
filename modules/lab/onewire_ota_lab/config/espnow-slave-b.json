@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "_comment": [
+    "ESP-NOW Slave：只收（usb0/ESPNOW → decode0），回覆由 handler 經收到幀的 link（ESPNOW）廣播返。",
+    "ESP-NOW link 由 lab test_action（tests 映像）開機自動 init 並 register；",
+    "config 只放一條同名佔位 link（kind=uart,index=1,enable=1），令 router 接受 routes 的 ESPNOW 目的地。",
+    "硬體 UART 冇啟用 → 佔位 link 唔會建 transport。"
+  ],
+  "cID": "0012",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "log_debug_mode": 0,
+  "usb": {
+    "cdc_log": 1
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0",
+        "kind": "usb",
+        "index": 0
+      },
+      {
+        "name": "ESPNOW",
+        "kind": "uart",
+        "index": 1,
+        "enable": 1
+      }
+    ],
+    "routes": [
+      {
+        "in": "usb0",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "ESPNOW",
+        "out": [
+          "decode0"
+        ]
+      }
+    ]
+  }
+}

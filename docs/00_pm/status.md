@@ -15052,3 +15052,50 @@ Master 0xF081 n=502 avg 19996；SlaveB n=4338 avg 19999。
 **D. 仍然卡住的一步**：兩塊板之間仍然冇資料線（wiremap 掃到 33–37 都係 0 對接；差分
 測試 Slave RX +0）。等用家實體接一條 **IO1（pin 6）↔ IO1（pin 6）**（唔使 FET／電阻，
 19200 內建 pull-up 已驗證）。接好即可以跑 `scan → 經橋 OTA（記住要 921600）→ 3 機同步`。
+
+---
+
+### 7.493 2026-11-30（改用 ESP-NOW：lab 測試台＋真機結果；單線 half-duplex 暫時擱置）
+
+**背景**：用家指示跳過單線硬件驗證，改用 ESP-NOW 做 master→slave 測試（唔好再拖）。
+
+**A. 新 lab project：`ports/project/S3/ESP32-S3-SuperMini-16lane-espnow`**
+- 同 16lane 一樣（I80 GPIO48 一粒燈＋pixel 四任務），但 `sdkconfig.defaults` 加
+  `CONFIG_NETCORE_WIFI=y`；建置用 `make.py build ESP32-S3-SuperMini
+  --project ESP32-S3-SuperMini-16lane-espnow --tests`。
+- 為了有 `0xF02A`（ESP-NOW stats），另外喺 build dir 直接
+  `cmake -DNC_TEST_IDS=0,2 . && ninja`（make.py 目前冇 `--tests-ids`）。
+- 映像 1,458,208 B（app `5c182803`、fw `21d681f7`），分區剩 7%。
+
+**B. Lab 配置（`modules/lab/onewire_ota_lab/config/`）**
+- `hardware-i80-48-no-uart.json`：I80 48、UART 唔開（ESP-NOW 測試唔要 UART）。
+- `espnow-master.json`：cID 0001；links `usb0`＋佔位 `ESPNOW`（kind=uart,index=1,
+  enable=1——router 只認 config 有 enable 的同名 link，transport 由 lab test_action
+  `nc4_link_register("ESPNOW")` 提供）；routes `usb0→[decode0,ESPNOW]`、
+  `ESPNOW→[decode0,usb0]`。
+- `espnow-slave-a/b.json`：cID 0x0011/0x0012；routes `usb0→[decode0]`、
+  `ESPNOW→[decode0]`（回覆由 handler 經收到幀的 link 廣播返）。
+
+**C. 新工具 `modules/lab/espnow_lab/espnow_lab.py`**
+- `setup`（上配置＋可選 OTA＋reboot＋驗 cID／四任務／0xF081／0xF079／ESP-NOW link）、
+  `stats`（0xF02A）、`probe`、`sync`（逐 cID 單播 MODE_SET＋各自 USB 讀 MODE_GET 比相位）。
+
+**D. 真機結果（COM15 master 0x0001、COM17 slave B 0x0012，兩塊都 1.4 MB espnow 映像）**
+
+| 項目 | 結果 |
+|---|---|
+| ESP-NOW init | 兩塊都 `init=1 ch=1`（0xF02A） |
+| 單播轉寄（PC USB→master→ESP-NOW→slave） | **成功**：unicast MODE_SET id=2 抵達 slave，`MODE_GET` elapsed=1272 ms ✓ |
+| scan 經 master | 2/3（0x0001＋0x0012；0x0011 未接） |
+| 同步（逐 cID 單播 MODE_SET，各自 USB 量） | 一次 trial 板間差 **3 ms**；工具正常路徑 **123 ms**（要再收窄）|
+| 廣播（0xFFFF）轉寄 | **唔可靠**：master 本地執行，slave 經常收唔到（broadcast STATUS_GET 只有 master 回覆） |
+| ESP-NOW 回覆路徑 | **有風暴 bug**：slave 由 RX task dispatch 一個 request，會 call `esp_now_send` 幾百次（master rx 數百、drop 數百、slave 自己 reboot）；`0xF029` 同樣發送只 +1，所以係 reply 路徑問題，唔係 radio |
+
+**E. 暫時做法**：控制方向（USB→master→ESP-NOW）用單播；量測/回覆方向改用**各自 USB**
+（避開回覆風暴）——`espnow_lab sync` 已咁做。
+
+**F. 待辦**：① 修 ESP-NOW bridge（回覆改 unicast 去 master MAC、queue 限流、廣播轉寄
+加計數／重試）；② 第三塊板（0x0011）插 USB 一次做設定；③ 收窄板間相位差（廣播同步
+＋共同 start timestamp）。
+
+**G. 提交**：project／configs／工具／docs；單線工作（§7.486–§7.492）保留未刪。

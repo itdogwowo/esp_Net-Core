@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "auto_play": false,
+  "_comment": [
+    "診斷：auto_play=false → 0xF06D 選邊個就停喺邊個（唔會每 500 幀跳）。"
+  ],
+  "list": [
+    "rgb_breath",
+    "rainbow",
+    "white_breath"
+  ]
+}
