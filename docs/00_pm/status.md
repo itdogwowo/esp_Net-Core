@@ -15576,3 +15576,35 @@ APPLY 已送出，板子重啟中…
 - 解決：改走 **ESP-NOW 空中 OTA**（ESP-NOW 由 lab parser 直接 dispatch，唔經
   nc4_bus decode loop，避開舊 bug）：master 切 espnow-only 配置（關 UART），
   `scan` 確認 3/3（A／B 都經 air 回），再用容錯版工具 `--chunk 224` 推 A。
+
+---
+
+### 7.507 2026-11-30（用家指示：暫時跳過未完成項，只保留現在能用的；現況結論）
+
+**現時台面設定**：master（COM15）＝ ESP-NOW 配置（UART 關）；Slave B＝新映像
+（`fw=2c9b2df8-dirty app=1b9dbbaf`）；Slave A＝舊映像（`eebe0233`，曾多次 rst=6，
+現在只答 status、pixel `MODE_GET` 唔答 → 已降級，暫時唔追）。
+
+**現在確實可用（今日真機驗證）**：
+1. **ESP-NOW**：`scan 3/3`（master／A／B）；master＋B 同映像（含 WDT yield 修）；
+   廣播 `MODE_SET` 兩板同步第一拍差 **≈5 ms**；50 fps 穩定（`avg=19,999 µs、overrun=1`）。
+2. **AO3400 單線（TX=IO1／RX=IO2，實際 921600）**：master＋B echo／scan 3/3；
+   **經單線橋 OTA 一次過推完**：`WRITE ok 54.3 s（26.3 KB/s）`、`END 驗證通過`、
+   B 成功上新映像（總 126.7 s 含 erase）。
+3. **USB 直推 OTA**：51 KB/s 穩定。
+4. 已修好並上機：decode loop `bus_has_ready` tight-loop WDT（yield）；
+   UART TX 環滿即丟（零時間常數）；幽靈 UART bus（NC_LINK_ESPNOW）；
+   回覆風暴（esp_err_t 契約）；boot guard 誤入安全模式；TX queue／unicast／hello／peer。
+5. 工具：`ota.py` 容錯（自動清 session／offset 容錯／`--restarts`）、`bridge_push.py`（ARQ）、
+   `owlab.py`／`flood.py`／`wiremap.py`。
+
+**暫時放低（已記錄、唔阻現用）**：
+- Slave A 更新到最新映像（需插 USB 或再試 ESP-NOW 空中 OTA；A 舊映像會自己 WDT）。
+- `bus_espnow` 由 lab 搬入 `firmware/components/bus`（PUSH 資源、零 task、零 queue）——設計已定，未實作。
+- 單線三機同步（全部新映像）重驗。
+
+**現時可用流程**：
+- ESP-NOW：`owlab scan --port COM15` → 3/3；`MODE_SET` 廣播控制。
+- 單線：master 上 `hardware-uart-i80-48-mosfet.json`＋`master.json` 就回到單線模式
+  （B 已是新映像，可直接再測／再推 OTA）。
+- OTA：`tools/ota.py --port COM15 --addr 0x00XX [--chunk 224|4096] <image>`。
