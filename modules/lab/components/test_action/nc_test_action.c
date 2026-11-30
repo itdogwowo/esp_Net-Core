@@ -15,6 +15,7 @@
 #include "esp_cache.h"
 #include "soc/soc_caps.h"
 #if CONFIG_NETCORE_WIFI
+#include "esp_rom_crc.h"
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_now.h"
@@ -3063,23 +3064,154 @@ static volatile int s_now_last_n;
 static nc4_parser_t *s_now_parser;
 static uint8_t s_now_ring[64];
 
+#define NOW_MTU       250
+#define NOW_Q_LEN     8
+#define NOW_TXQ_LEN   16
+#define NOW_PEER_MAX  4
+#define NOW_DEDUP_N   8
+#define NOW_DEDUP_MS  20
+
 typedef struct {
+    uint8_t src[6];                 // 來自邊個 MAC（reply 要單播返佢）
     uint16_t len;
-    uint8_t data[250];
+    uint8_t data[NOW_MTU];
 } now_msg_t;
 
-static QueueHandle_t s_now_q;
-static TaskHandle_t s_now_task;
-static volatile uint32_t s_now_drop;
+typedef struct {
+    uint8_t dst[6];
+    uint16_t len;
+    uint8_t data[NOW_MTU];
+} now_txmsg_t;
 
-// 不在 Wi-Fi receive callback 裡 parse：ESP-NOW 在 callback 內再 send 會失敗。
-// callback 只 copy 入 queue；由 task 做 parser_frame／handler／回覆。
+static QueueHandle_t s_now_q;       // RX：Wi-Fi callback → now_task
+static QueueHandle_t s_now_txq;     // TX：任何 context → now_tx_task
+static TaskHandle_t s_now_task;
+static TaskHandle_t s_now_tx_task;
+static volatile uint32_t s_now_drop;      // RX queue 滿
+static volatile uint32_t s_now_txq_drop;  // TX queue 滿
+static volatile uint32_t s_now_dup;       // 去重丟棄
+static uint8_t s_now_peer[6];             // 最後 sender
+static volatile bool s_now_peer_ok;
+static uint8_t s_now_peers[NOW_PEER_MAX][6];
+static volatile uint32_t s_now_n_peers;
+
+static const uint8_t k_now_bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+
+// 去重：同樣內容嘅幀喺 20 ms 內只送一次（回覆風暴／重播保護）。
+// 唯一 TX 出口係 now_tx_task，所以呢張表只有一個 writer。
+static struct {
+    uint32_t crc;
+    TickType_t tick;
+} s_now_sent[NOW_DEDUP_N];
+static uint32_t s_now_sent_n;
+
+static bool now_is_bcast(const uint8_t *mac)
+{
+    for (int i = 0; i < 6; i++) {
+        if (mac[i] != 0xFF) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// 記住 sender，reply 可以單播返佢（unicast 有 ACK/retry，broadcast 冇）。
+static void now_note_peer(const uint8_t *mac)
+{
+    if (mac == NULL || now_is_bcast(mac)) {
+        return;
+    }
+    memcpy(s_now_peer, mac, 6);
+    s_now_peer_ok = true;
+}
+
+// 需要 unicast 之前先加 peer；一張細表避免重複 add（add 太多次會食 peer 額度）。
+static void now_peer_ensure(const uint8_t *mac)
+{
+    if (mac == NULL || now_is_bcast(mac) || s_now_n_peers >= NOW_PEER_MAX) {
+        return;
+    }
+    const uint32_t n = s_now_n_peers;
+    for (uint32_t i = 0; i < n; i++) {
+        if (memcmp(s_now_peers[i], mac, 6) == 0) {
+            return;
+        }
+    }
+    esp_now_peer_info_t p;
+    memset(&p, 0, sizeof(p));
+    memcpy(p.peer_addr, mac, 6);
+    p.channel = 0;
+    p.ifidx = WIFI_IF_STA;
+    p.encrypt = false;
+    const esp_err_t e = esp_now_add_peer(&p);
+    if (e == ESP_OK || e == ESP_ERR_ESPNOW_EXIST) {
+        memcpy(s_now_peers[n], mac, 6);
+        s_now_n_peers = n + 1;
+    } else {
+        ESP_LOGW(TAG, "esp_now_add_peer(%02x:%02x:%02x:%02x:%02x:%02x): %s",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5], esp_err_to_name(e));
+    }
+}
+
+// 唯一 TX 出口：任何 context 都只 enqueue，由 now_tx_task 做 esp_now_send。
+// 舊版喺 RX task 的 handler 回覆路徑直接 call esp_now_send，實測一個 request
+// 會放大幾百次 send callback（回覆風暴）；集中一個 TX 任務＋去重就唔會。
+static int now_enqueue(const uint8_t *dst, const uint8_t *frame, size_t len)
+{
+    if (!s_now_ready || s_now_txq == NULL || dst == NULL || frame == NULL ||
+        len == 0 || len > NOW_MTU) {
+        return -1;
+    }
+    const uint32_t crc = esp_rom_crc32_le(0, frame, len);
+    const TickType_t now = xTaskGetTickCount();
+    for (uint32_t i = 0; i < s_now_sent_n && i < NOW_DEDUP_N; i++) {
+        const uint32_t k = (s_now_sent_n - 1 - i) % NOW_DEDUP_N;
+        if (s_now_sent[k].crc == crc &&
+            (now - s_now_sent[k].tick) < pdMS_TO_TICKS(NOW_DEDUP_MS)) {
+            s_now_dup++;
+            return (int)len;        // 當成功（呼叫端唔需要重試），實際丟棄
+        }
+    }
+    now_txmsg_t m;
+    memcpy(m.dst, dst, 6);
+    m.len = (uint16_t)len;
+    memcpy(m.data, frame, len);
+    if (xQueueSend(s_now_txq, &m, 0) != pdTRUE) {
+        s_now_txq_drop++;
+        return -1;
+    }
+    s_now_sent[s_now_sent_n % NOW_DEDUP_N].crc = crc;
+    s_now_sent[s_now_sent_n % NOW_DEDUP_N].tick = now;
+    s_now_sent_n++;
+    return (int)len;
+}
+
+// 轉寄出口（router 用）：broadcast，令所有 slave 都收到。
+static int now_link_write(void *arg, const uint8_t *frame, size_t len)
+{
+    (void)arg;
+    return now_enqueue(k_now_bcast, frame, len);
+}
+
+// 回覆出口（parser 用）：單播返最後一個 sender（master），有 ACK／retry。
+static int now_reply_write(void *arg, const uint8_t *frame, size_t len)
+{
+    (void)arg;
+    return now_enqueue(s_now_peer_ok ? s_now_peer : k_now_bcast, frame, len);
+}
+
+// 不在 Wi-Fi receive callback 裡 parse／send：callback 只 copy 入 queue；
+// now_task 解析＋handler；handler 的回覆經 now_reply_write 入 TX queue。
 static void now_task(void *arg)
 {
     (void)arg;
     now_msg_t m;
     for (;;) {
-        if (xQueueReceive(s_now_q, &m, portMAX_DELAY) == pdTRUE && s_now_parser != NULL) {
+        if (xQueueReceive(s_now_q, &m, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        now_peer_ensure(m.src);
+        if (s_now_parser != NULL) {
             const esp_err_t e = nc4_parser_frame(s_now_parser, m.data, m.len);
             if (e != ESP_OK) {
                 s_now_bad++;
@@ -3088,15 +3220,34 @@ static void now_task(void *arg)
     }
 }
 
-// 轉寄出口：把整幀交給 ESP-NOW（broadcast）。>250 B 先回 -1（之後可加 fragmentation）。
-static int now_link_write(void *arg, const uint8_t *frame, size_t len)
+// TX 任務：逐幀送出（1 ms pacing ≈ 1000 幀/s；細 chunk OTA 夠用）。
+static void now_tx_task(void *arg)
 {
     (void)arg;
-    if (!s_now_ready || frame == NULL || len == 0 || len > 250) {
-        return -1;
+    now_txmsg_t m;
+    for (;;) {
+        if (xQueueReceive(s_now_txq, &m, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        (void)esp_now_send(m.dst, m.data, m.len);
+        vTaskDelay(1);
     }
-    static const uint8_t bcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-    return (esp_now_send(bcast, frame, len) == ESP_OK) ? (int)len : -1;
+}
+
+static void now_start_tasks(void)
+{
+    if (s_now_q == NULL) {
+        s_now_q = xQueueCreate(NOW_Q_LEN, sizeof(now_msg_t));
+        if (s_now_q != NULL) {
+            xTaskCreatePinnedToCore(now_task, "espnow_rx", 4096, NULL, 5, &s_now_task, 0);
+        }
+    }
+    if (s_now_txq == NULL) {
+        s_now_txq = xQueueCreate(NOW_TXQ_LEN, sizeof(now_txmsg_t));
+        if (s_now_txq != NULL) {
+            xTaskCreatePinnedToCore(now_tx_task, "espnow_tx", 4096, NULL, 5, &s_now_tx_task, 0);
+        }
+    }
 }
 
 static void now_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, int len)
@@ -3108,6 +3259,7 @@ static void now_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, in
     }
     if (info != NULL && info->src_addr != NULL) {
         memcpy(s_now_last_mac, info->src_addr, 6);
+        now_note_peer(info->src_addr);
     }
     const int n = (len < (int)sizeof(s_now_last)) ? len : (int)sizeof(s_now_last);
     if (n > 0 && data != NULL) {
@@ -3115,11 +3267,15 @@ static void now_recv_cb(const esp_now_recv_info_t *info, const uint8_t *data, in
     }
     s_now_last_n = n;
 
-    // 收到的是 NC4 幀就 copy 入 queue；由 now_task 解析（唔在 Wi-Fi callback 內 send）。
+    // 收到的是 NC4 幀就 copy 入 queue；由 now_task 解析。
     if (s_now_q != NULL && s_now_parser != NULL && data != NULL &&
-        len >= NC4_HDR_LEN && len <= 250 &&
+        len >= NC4_HDR_LEN && len <= NOW_MTU &&
         data[0] == NC4_SOF_0 && data[1] == NC4_SOF_1) {
         now_msg_t m;
+        memset(&m, 0, sizeof(m));
+        if (info != NULL && info->src_addr != NULL) {
+            memcpy(m.src, info->src_addr, 6);
+        }
         m.len = (uint16_t)len;
         memcpy(m.data, data, (size_t)len);
         if (xQueueSend(s_now_q, &m, 0) != pdTRUE) {
@@ -3150,15 +3306,10 @@ static esp_err_t now_ensure(uint8_t ch, nc4_decoder_t *dec)
         // 已經 init 過（例如 boot 自動 init）但 parser 未建立：補建。
         if (s_now_parser == NULL && dec != NULL) {
             s_now_parser = nc4_parser_create_in(s_now_ring, sizeof(s_now_ring), dec,
-                                                now_link_write, NULL, "ESPNOW");
+                                                now_reply_write, NULL, "ESPNOW");
             ESP_LOGI(TAG, "ESP-NOW parser late create: %s", s_now_parser ? "ok" : "fail");
         }
-        if (s_now_q == NULL) {
-            s_now_q = xQueueCreate(8, sizeof(now_msg_t));
-            if (s_now_q != NULL) {
-                xTaskCreatePinnedToCore(now_task, "espnow_rx", 4096, NULL, 5, &s_now_task, 0);
-            }
-        }
+        now_start_tasks();
         return ESP_OK;
     }
     esp_err_t e = esp_netif_init();
@@ -3226,17 +3377,12 @@ static esp_err_t now_ensure(uint8_t ch, nc4_decoder_t *dec)
     (void)nc4_link_register("ESPNOW", now_link_write, NULL);
     if (s_now_parser == NULL && dec != NULL) {
         s_now_parser = nc4_parser_create_in(s_now_ring, sizeof(s_now_ring), dec,
-                                            now_link_write, NULL, "ESPNOW");
+                                            now_reply_write, NULL, "ESPNOW");
         if (s_now_parser == NULL) {
             ESP_LOGE(TAG, "ESP-NOW parser 建立失敗");
         }
     }
-    if (s_now_q == NULL) {
-        s_now_q = xQueueCreate(8, sizeof(now_msg_t));
-        if (s_now_q != NULL) {
-            xTaskCreatePinnedToCore(now_task, "espnow_rx", 4096, NULL, 5, &s_now_task, 0);
-        }
-    }
+    now_start_tasks();
     return ESP_OK;
 }
 
@@ -3290,14 +3436,16 @@ static void __attribute__((unused)) on_espnow_stats(nc4_ctx_t *ctx, const nc4_fr
     if (n == 0) {
         hex[0] = '\0';
     }
-    char json[320];
+    char json[420];
     snprintf(json, sizeof(json),
              "{\"init\":%d,\"ch\":%u,\"rx\":%u,\"tx_ok\":%u,\"tx_fail\":%u,\"bad\":%u,\"drop\":%u,"
+             "\"txq_drop\":%u,\"dup\":%u,\"peers\":%u,"
              "\"parser\":%d,\"last_len\":%d,\"last_rssi\":%d,"
              "\"last_mac\":\"%02x:%02x:%02x:%02x:%02x:%02x\",\"last_hex\":\"%s\"}",
              s_now_ready ? 1 : 0, (unsigned)s_now_ch,
              (unsigned)s_now_rx, (unsigned)s_now_tx_ok, (unsigned)s_now_tx_fail,
-             (unsigned)s_now_bad, (unsigned)s_now_drop, s_now_parser ? 1 : 0,
+             (unsigned)s_now_bad, (unsigned)s_now_drop, (unsigned)s_now_txq_drop,
+             (unsigned)s_now_dup, (unsigned)s_now_n_peers, s_now_parser ? 1 : 0,
              s_now_last_len, s_now_last_rssi,
              s_now_last_mac[0], s_now_last_mac[1], s_now_last_mac[2],
              s_now_last_mac[3], s_now_last_mac[4], s_now_last_mac[5], hex);

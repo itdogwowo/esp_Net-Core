@@ -15225,3 +15225,33 @@ python tools/nc4_file.py --port COM15 --addr 0x0012 put --chunk 224 <file> /conf
 
 **D. 已加 lab 文件**：`modules/lab/espnow_lab/README.md`（前置、router 設定、250 B
 chunk 表、經橋 OTA／FILE 指令、真機結果、已知問題、驗收次序）。
+
+---
+
+### 7.497 2026-11-30（ESP-NOW TX 集中化＋去重＋回覆單播：修回覆風暴嘅實作；映像建好但上機途中板被拔）
+
+**背景**：經橋 OTA（PC→master→ESP-NOW→slave）要靠 ACK，而回覆風暴（一個 request
+會 call `esp_now_send` 幾百次）會淹沒 ACK。改 lab `test_action` 的 ESP-NOW 層：
+
+**A. 改動（`modules/lab/components/test_action/nc_test_action.c`）**
+
+1. **唯一 TX 出口**：新 `now_txq` queue＋`now_tx_task`（prio 5 core0，1 ms pacing）；
+   `now_link_write`／新 `now_reply_write` 只 enqueue，**唔再喺 RX task 直接
+   `esp_now_send`**（舊版 reply 路徑喺呢個 context 放大幾百次）。
+2. **回覆單播**：recv callback 記住 sender MAC（`s_now_peer`），新 `now_reply_write`
+   把 handler 回覆 unicast 返 master（有 ACK/retry），**轉寄出口維持 broadcast**
+   （兩個 slave 都收到）。peer 自動登記（最多 4 個，避免重複 add）。
+3. **去重**：同內容幀 20 ms 內只送一次（CRC＋tick ring，8 格）→ 回覆風暴／重播保護。
+4. **stats 擴充**：`0xF02A` 加 `txq_drop`／`dup`／`peers`，方便下次一睇就知有冇風暴。
+5. RX 路徑：callback 只 copy（連 src MAC）入 queue；`now_task` 做 peer 登記＋parse。
+
+**B. 建置**：`make.py build ESP32-S3-SuperMini --project ESP32-S3-SuperMini-16lane-espnow
+--tests` 成功，映像 **1,463,856 B（0x1645d0，app 待驗）**；舊映像備份
+`artifacts/espnow_lab_prev.bin`。
+
+**C. 上機受阻**：OTA 去 master 途中 USB 斷（ClearCommError），之後**全部 ESP32 板
+由 USB 消失**（只剩 COM3 Intel AMT）——似係用家拔咗線／hub 斷電。所以
+① master 究竟上咗新映像未未知；② 新 TX 路徑未做真機驗證（未有第二塊板）。
+板返嚟之後：先 `status sys` 確認 master 映像，必要時用備份映像 rollback；
+再 flash 兩塊板 → 驗 `0xF02A` 一 request 只一 reply（dup/txq_drop 正常）→
+再試經橋 OTA（`--chunk 224`）。
