@@ -378,6 +378,23 @@ python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM17 --role slave-b
   avg=20000 µs、sd=16、overrun/starved/late/bad=0、ring drops=0`。
 - 合併模式**唔會**令 pixel 掉幀：UART 只係另一條 link，idle 時零成本。
 
+### 接線自檢（單線一定會聽到自己）
+
+單線半雙工的物理意義：**每塊板的 IO1（TX）同 IO2（RX）都並埋同一條線**，任何一塊
+講嘢時其他塊（包括自己）都聽到。所以接線正確時，Master 送一個幀會喺自己的 RX 見到
+回音（`links.echo_drop` 會加）。
+
+```bash
+python3 modules/lab/onewire_ota_lab/owlab.py echo --port COM15
+# 期望：uart0 echo=1；送出死位址幀之後 echo_drop +1（+ 讀 status 自己那個回音）
+```
+
+- `echo_drop` 有動、`status net` 的 `uart0 bus.copied>0` → 線同 RX 真係通。
+- `echo_drop` 唔動、`bus.copied=0`、`max_ok=0` → **IO2 冇並埋同一條 net**（線未接實／
+  接錯腳位／只有單方向 TX→RX 一條線），唔係 firmware 問題。
+- 2026-11-30 實測就係第二種：Master TX 有出（`link.uart0.frames` 增加）但
+  `bus.copied=0、echo_drop=0`；Slave 側亦 `copied=0` → 等用家查線。
+
 ### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
 
 ```bash
