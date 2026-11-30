@@ -291,6 +291,41 @@ python3 modules/lab/onewire_ota_lab/flash3.py --go
 
 ---
 
+## 5.7 三塊板當日流程（checklist）
+
+```bash
+# 0) 硬件：三塊 USB；IO1(TX)/IO2(RX) 同一條線＋共地；Master = 之前 …59:60
+ls /dev/cu.usbmodem*                     # 應該三個
+
+# 1) 派角色＋先配置後 OTA＋按 cID 驗證（Master 0x0001／A 0x0011／B 0x0012）
+python3 modules/lab/onewire_ota_lab/flash3.py          # 先乾跑
+python3 modules/lab/onewire_ota_lab/flash3.py --go
+
+# 2) 三塊都應答？
+python3 modules/lab/onewire_ota_lab/owlab.py scan --port <master>
+python3 modules/lab/onewire_ota_lab/owlab.py echo --port <master>
+
+# 3) 真 Slave 經橋 OTA（window=1；記 KB/s）
+python3 modules/lab/onewire_ota_lab/owlab.py ota --port <master> \
+    --addr 0x0011 --image artifacts/ESP32-S3-SuperMini.bin
+
+# 4) 兩個 Slave 同時回覆（半雙工碰撞，預期會撞／要協調）
+python3 tools/nc4.py --port <master> --addr 0xFFFF status sys   # 觀察
+
+# 5) 轉 pixel（三塊各自做）＋同一個 start_delay
+python3 modules/lab/fps_sync_lab/switch_image.py --port <p1> --to pixel
+python3 modules/lab/fps_sync_lab/switch_image.py --port <p2> --to pixel
+python3 modules/lab/fps_sync_lab/switch_image.py --port <p3> --to pixel
+python3 modules/lab/fps_sync_lab/fps_sync.py --dev <p1> --dev <p2> --dev <p3> \
+    --mode 2 --delay 1000 --seconds 3600 --interval 60 --csv /tmp/fps3.csv
+
+# 6) 摘要
+python3 modules/lab/fps_sync_lab/summarize.py --csv /tmp/fps3.csv --title "3 板 1 h"
+```
+
+注意：pixel 映像冇 UART0（I80 撞 GPIO1/2），所以第 5 步之後三塊要**各自插 USB**；
+bridge 測試同 pixel 測試唔可以同一時間做。
+
 ## 6. 驗收標準（第一次跑要逐項填）
 
 - [ ] 三塊板都上到角色配置，`role` 印得出 `cid`／`fw`／`app`。
