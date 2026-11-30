@@ -15020,3 +15020,35 @@ ring → decode 卡住 >5 s → task WDT。**低 baud 只用控制指令**；經
 
 日誌：`artifacts/acceptance-partial.log`。**最後一步仍然係用家落一條 IO1↔IO1 線**
 （接線指引圖 `artifacts/wiring-guide.png`）。
+
+---
+
+### 7.492 2026-11-30（低 baud 轉寄唔再 WDT：bounded TX；19200 flood PASS、921600 0 drop；兩塊板換 release）
+
+**背景**：§7.491 見過 Master `rst=6`（task WDT）——19200 低 baud 下 `uart_write_bytes()`
+會 block 到整幀入 ring，4 KB 約 2 s，連續轉寄（FILE／OTA）就會卡死 decode > 5 s。
+
+**A. Firmware：`drv_uart` bounded TX（明示失敗，唔靜默卡住）**
+
+```c
+// free < len：最多等 200 ms（每 2 ms 讓 CPU），仍然唔夠位 → return -1
+// 呼叫端（link／forward）已有 drops counter；唔會無限 block decode。
+```
+
+- 只用 `uart_get_tx_buffer_free_size()`＋`xTaskGetTickCount()`（冇新增 component 依賴）。
+- 高 baud 正常情況 free 足夠 → 完全唔會改行為。
+
+**B. 真機 flood（`modules/lab/onewire_ota_lab/flood.py`，release `fw=94c70e9e-dirty/app=12c36994`）**
+
+| baud | 送 20 × 4,109 B（去死位址，Master 一定轉寄） | 結果 |
+|---|---|---|
+| **19200**（1wire open-drain、internal pull-up） | 4.61 s、link frames +7、**drops +15**、echo_drop +3、bus max_ok=4096 | **PASS：冇 WDT、冇 reboot**（up_s 15→21、rst 仍 3）；大幀明示 drop |
+| **921600** | 1.56 s、link bytes +82,216、**drops +0** | **PASS：全部照送，冇回歸**（經橋 OTA 路徑正常） |
+
+**C. 兩塊板已換 release 映像**：`fw=94c70e9e-dirty`、`app=12c36994`、1wire 19200、
+四條 pixel 任務 running、`0xF079 px=1 i80 1lane/8bit fail=0`——**verify PASS（兩塊）**。
+Master 0xF081 n=502 avg 19996；SlaveB n=4338 avg 19999。
+
+**D. 仍然卡住的一步**：兩塊板之間仍然冇資料線（wiremap 掃到 33–37 都係 0 對接；差分
+測試 Slave RX +0）。等用家實體接一條 **IO1（pin 6）↔ IO1（pin 6）**（唔使 FET／電阻，
+19200 內建 pull-up 已驗證）。接好即可以跑 `scan → 經橋 OTA（記住要 921600）→ 3 機同步`。

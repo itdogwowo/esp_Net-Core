@@ -42,8 +42,12 @@ CMD_REBOOT = 0x100F
 # 避開 26–37（in-package flash/PSRAM）、19/20（USB）、43/44（呢塊板 console 走
 # USJ，43/44 其實係自由腳，但板頭 label TX/RX 好容易插錯，所以照掃）、
 # 0/3/45/46（strapping）、48（板載 LED）。
+# 33–37 喺 espboards 的 SuperMini 表係 break out 的 GPIO（IO33–IO37）。呢塊係
+# ESP32-S3FH4R2（in-package quad flash+PSRAM 用 26–32），33–37 唔係內部 flash 腳；
+# repo 的 nc_hw_reserved 保守地列 26–37，但為咗搵用家實際插咗邊支腳，最後才掃
+# 33–37（如果撞到內部功能，板只會 reboot，唔會壞）。
 PINS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 21,
-        38, 39, 40, 41, 42, 43, 44, 47]
+        38, 39, 40, 41, 42, 43, 44, 47, 33, 34, 35, 36, 37]
 
 
 def say(msg: str) -> None:

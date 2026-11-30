@@ -167,6 +167,25 @@ int nc_uart_drv_write(const uint8_t *frame, size_t len)
         gpio_set_level(s_cfg.en_pin, 0);
         return n;
     }
+    // 低 baud 的轉寄保護（2026-11-30）：有 tx_ring 時 `uart_write_bytes()` 會
+    // block 到整幀入環為止；單線 19200 下一幀 4 KB 要 ~2 s，連續轉寄（FILE／OTA）
+    // 會把 decode 任務卡死 > 5 s → task WDT（真機踩過 rst=6）。專案規矩係「明示
+    // 失敗，唔好靜默卡住」：最多等 200 ms，仍然塞唔落就回 -1，等 link／forward
+    // 計 drop（呼叫端已有 counters），唔會無限阻塞。
+    size_t free_sz = 0;
+    if (uart_get_tx_buffer_free_size(s_cfg.port, &free_sz) == ESP_OK && free_sz < len) {
+        const TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(200);
+        do {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            if (uart_get_tx_buffer_free_size(s_cfg.port, &free_sz) != ESP_OK ||
+                free_sz >= len) {
+                break;
+            }
+        } while (xTaskGetTickCount() < deadline);
+        if (free_sz < len) {
+            return -1;      // 明示「TX 塞車」：唔好靜靜 block 住 decode
+        }
+    }
     // 阻塞到「整幀都排入環」為止（1 KB 環、921600 bps ⇒ 4 KB 最壞 ~44 ms）。
     return uart_write_bytes(s_cfg.port, (const char *)frame, len);
 }
