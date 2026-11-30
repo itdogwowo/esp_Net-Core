@@ -15626,3 +15626,31 @@ APPLY 已送出，板子重啟中…
 7. 今日 commit 清單（全部未 push）＋關鍵檔案索引＋量測基準數字。
 
 之後接手：照 `handover-2026-11-30.md` §7 做即可。
+
+---
+
+### 7.509 2026-11-30（單線三機：A 更新到 85c8457、echo 抑制、MODE_SET 同步 5 ms、橋 OTA 去 A 32.0 KB/s）
+
+**背景**：接手 handover-2026-11-30 的 P0／P1；A 舊映像（61132ba4）之前 USB OTA 一直 WRITE 冇 ACK。
+查出 A 的 otadata 選 **ota_1（0x1a0000）**，之前寫 ota_0（0x20000）所以「燒咗唔生效」；改為
+download mode 寫 ota_1 後 A boot 新映像。
+
+**A 更新**
+
+- 直接燒 ota_1：1,324,032 B、Hash 驗證通過 → boot `fw 85c8457 / app 3f1802fe`、cid 0x0011。
+- USB OTA 測試（新 app）：`BEGIN 5.3 s`、**`WRITE ok 25.8 s／50.1 KB/s`**、`END` 驗證、`APPLY`。
+
+**單線三機（master 用 `hardware-uart-i80-48-mosfet.json`＋`master.json`；uart0 echo=1）**
+
+| 項 | 結果 |
+|---|---|
+| scan | **3/3**（0x0001／0x0011／0x0012；A `85c8457`、B `2c9b2df8`） |
+| echo（3 個死位址幀） | `echo_drop +4`、`uart0 bus max_ok 5`、`copied +73`、link `drops 0` → 回音抑制在真機有效 |
+| MODE_SET 廣播（mode=2、delay=1500） | elapsed：0x0001 **710 ms**、0x0011 **713 ms**、0x0012 **715 ms** → **板間差 5 ms** |
+| 橋 OTA 去 A（chunk 4096） | `BEGIN 5.4 s`、**`WRITE ok 40.4 s／32.0 KB/s`**、`END` 驗證、`APPLY`；A 重啟 `rst=3`、cid 0x0011 |
+
+**操作注意（重要）**：Master 這顆映像 **每次開 USB port 都會 reset**（`up_s=0、rst=11`）。
+所以用 `owlab.py scan` 這類「每個 addr 重新開 port」的工具會在中途斷（`Device not configured`）；
+多查詢測試要**同一個連線**做完（本次三機 scan／echo／MODE_GET 都係單連線）。
+
+**未做**：長時間（30–60 min）三機同步漂移／丟步統計。
