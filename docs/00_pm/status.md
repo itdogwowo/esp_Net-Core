@@ -14840,3 +14840,61 @@ I80 D0/D1 = GPIO1/2 同 UART0 撞腳（status §7.482）。今次用 runtime 配
 - **速度**：單線二極管＋pull-up 先試 460800／230400，穩再上 921600。
 - 下一步（等用家接好外部電路）：`owlab.py pixel --hw …rx4` 上兩塊板 → `echo` 應該見
   echo_drop 上升 → `full` 跑 scan／經橋 OTA／同步。
+
+---
+
+### 7.488 2026-11-30（真·單線 half-duplex 落地：open-drain TX ＋ TX=RX 同一支腳；self-echo 19200 PASS；boot guard 誤觸修正）
+
+**背景**：§7.487 量清咗「純 TX/RX 並聯會 contention、IO2 有 onboard 負載唔可以做大 RX」。
+用家講明「單線模式要透過某種外部連接方法才能完成」——所以直接把「外部方法」收進
+firmware：**open-drain TX（只拉低，idle 靠 pull-up）＋ TX=RX 同一支腳**，每塊板只需要
+一支腳一條線；外部只需要一粒 pull-up（冇都得，低 baud）。
+
+**A. Firmware（production 路徑，runtime 可設，唔使重 build 改腳）**
+
+| 位置 | 改動 |
+|---|---|
+| `hardware.json` UART.list[] | 新 key **`open_drain`**（bool）；**`GPIO.tx == GPIO.rx` 合法**（同一支腳＝一條線） |
+| `nc_cfg_types.h` / `nc_cfg_load.c` | `nc_uart_cfg_t.open_drain`；parser `get_bool("open_drain")`；tx!=rx＋open_drain 會大聲 warn |
+| `drv_uart` | `open_drain` → `gpio_od_enable(TX)`；`tx==rx` 時同時 `gpio_set_pull_mode(PULLUP_ONLY)`（internal ~45 kΩ 做基本 idle） |
+| `main.c` | UART 安裝時 log「單線半雙工（open-drain，TX=n RX=n，同一支腳）」 |
+
+- IDF 本身對 tx==rx 有專門處理（GPIO matrix 同時 route TX 出／RX 入），所以同一支腳
+  是官方支援的行為，唔係 hack。
+- 角色 `links[].uart0.echo=1`（master）照舊：TX/RX 同一支腳，board 一定聽到自己。
+
+**B. 真機驗證（Master、**完全冇外接線**——只靠 TX=RX 同一支腳的 self-echo）**
+
+| baud | 結果 |
+|---|---|
+| **19200** | ✅ `RX copied +36 B、max_ok +5、crc_err 0、echo_drop +2` → 單線路由／open-drain／回音抑制全部 work |
+| 115200 | 只收到 19 B、`max_ok +0` → internal 45 kΩ pull-up rise time 唔夠；**加 1–2.2 kΩ 外接 pull-up 就可以上高 baud** |
+
+**C. 順手修一個會誤判的 bug：boot guard 每 boot 都 ++**
+
+- 舊邏輯：`s_boot_guard++` 每次開機都加，開機 20 s 內 reboot 就當「早崩」；lab 連續
+  reboot 三次（OTA／改 config／量測）就誤入**安全模式**跳過 pixel（今次真機踩到：
+  `安全模式（連續 3 次早崩）…`、四條 pixel 任務 `started=0`）。
+- 修法：只有 `esp_reset_reason()` 係 **panic／INT_WDT／TASK_WDT／WDT／BROWNOUT** 才
+  當早死 ++；軟件 reset／上電唔計。log 加埋 `reset_reason=`。
+
+**D. 產物／配置**
+
+- `config/hardware-uart-i80-48-1wire.json`：TX=RX=IO1、`open_drain:1`、baud **19200**
+  （冇外接電阻的安全值）；加 1–2.2 kΩ pull-up 之後改 921600。
+- release 16lane 映像（含以上改動）**806,672 B**、`fw=de612df4-dirty`（build 時工作樹未
+  commit）、`idf=v6.1.1 (WSL)`；已 OTA 上 Master 驗證 self-echo。
+- 下一步：用家把三塊板的 **IO1 並埋同一條線**（可選：一粒 1 kΩ 去 3V3）→ `owlab scan`
+  → 經橋 OTA → `modesync` 三機同步。
+
+**E. 真機後續（OTA／轉寄的坑）**
+
+- Master 上 1wire 配置（19200）之後，**經 USB 直推 Master** 的 OTA 喺 40 KB 就 WRITE 失敗：
+  cause = Master 把 USB 入嘅幀全部轉寄去 UART（forward 在 ADDR 過濾之前），19200 排空
+  4 KB 要 ~2 s，塞爆 16 KB TX ring → decode 卡住 → OTA 冇 ACK。**經橋 OTA 一定要
+  921600（或更高）**，低 baud 只做控制指令。
+- 暫時做法：OTA 前把 UART 臨時改 921600（同一份 1wire 配置，無外接 pull-up 都夠排空），
+  OTA 完再改返 19200 測 bus。Master 已 OTA 到 **`fw=de612df4-dirty`、`app=e5059d54`**
+  （含 boot guard 修正）；Slave B 同樣到 `e5059d54`、cwd 0x0012、1wire 19200。
+- 而家兩塊板都係「單腳 IO1、open-drain、internal pull-up」待接線狀態；`scan` 仍然
+  0x0012 冇回覆 → 只差用家把兩塊板（日後三塊）的 **IO1 並埋同一條線**。

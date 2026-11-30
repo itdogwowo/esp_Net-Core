@@ -29,6 +29,10 @@ typedef struct {
     int en_pin;        // RS485 DE/RE；-1 = 純 UART
     uint16_t en_settle_ms;
     bool loopback;     // 測試用：UART 內部 TX→RX loopback（驗 RX／回音）
+    // 單線半雙工：TX 用 open-drain（只拉低、idle 靠外部 pull-up 拉高）。
+    // `rx_pin == tx_pin` 就係「一支腳一線」的單線模式（IDF 會用 GPIO matrix
+    // 同時 route TX 出／RX 入；本驅動會幫那支腳開 internal pull-up 做基本 idle）。
+    bool open_drain;
 } nc_uart_drv_cfg_t;
 
 // 安裝（idempotent：已安裝就回 ESP_OK）。

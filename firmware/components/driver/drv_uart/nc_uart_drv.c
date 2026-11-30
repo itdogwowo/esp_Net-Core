@@ -45,6 +45,20 @@ esp_err_t nc_uart_drv_install(const nc_uart_drv_cfg_t *cfg, uint32_t baud)
         const esp_err_t le = uart_set_loop_back(cfg->port, true);
         ESP_LOGW(TAG, "UART 內部 loopback：%s（測試用）", esp_err_to_name(le));
     }
+    if (cfg->open_drain) {
+        // 單線半雙工（2026-11-30）：TX 只拉低，唔 push high；idle 靠匯流排外部
+        // pull-up。`tx == rx` 時 IDF 已經用 GPIO matrix 同時 route 兩個方向，
+        // 這裡再幫同一支腳開 internal pull-up（~45 kΩ）——冇外接電阻時低 baud
+        // 都行得；要高 baud 就一定要外接 1–2.2 kΩ。
+        const esp_err_t oe = gpio_od_enable((gpio_num_t)cfg->tx_pin);
+        if (cfg->rx_pin == cfg->tx_pin) {
+            (void)gpio_set_pull_mode((gpio_num_t)cfg->tx_pin, GPIO_PULLUP_ONLY);
+        }
+        ESP_LOGW(TAG, "UART TX=%d open-drain（單線半雙工 %s）：%s",
+                 cfg->tx_pin,
+                 (cfg->rx_pin == cfg->tx_pin) ? "TX==RX 一支腳" : "TX/RX 要外部並埋",
+                 esp_err_to_name(oe));
+    }
     if (cfg->en_pin >= 0) {
         gpio_config_t io = {
             .pin_bit_mask = (1ULL << cfg->en_pin),

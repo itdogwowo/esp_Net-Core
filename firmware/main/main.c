@@ -2326,7 +2326,12 @@ static esp_err_t uart_owner_init(void *arg)
         .rx_ring = rx_ring, .tx_ring = tx_ring,
         .en_pin = en, .en_settle_ms = settle,
         .loopback = (u != NULL) ? u->loopback : false,
+        .open_drain = (u != NULL) ? u->open_drain : false,
     };
+    if (ucfg.open_drain) {
+        ESP_LOGW(TAG, "UART：單線半雙工（open-drain，TX=%d RX=%d%s）", tx, rx,
+                 (tx == rx) ? "，同一支腳" : "");
+    }
     return nc_uart_drv_install(&ucfg, baud);
 }
 
@@ -4393,15 +4398,24 @@ void app_main(void)
     }
 #endif
 
+    // 只計「真係早死」（panic／中斷 WDT／任務 WDT／WDT／brownout）的 reset。
+    // 以前每 boot 都 ++，結果 lab 連環 reboot（OTA、改 config、量測）三次就誤入
+    // 安全模式，pixel 任務全部跳過（2026-11-30 實測踩過）。軟件 reset／上電唔計。
+    const esp_reset_reason_t rr = esp_reset_reason();
+    const bool prev_early_death = (rr == ESP_RST_PANIC || rr == ESP_RST_INT_WDT ||
+                                   rr == ESP_RST_TASK_WDT || rr == ESP_RST_WDT ||
+                                   rr == ESP_RST_BROWNOUT);
     if ((s_boot_guard & 0xFFFF0000u) != BOOT_GUARD_MAGIC) {
         s_boot_guard = BOOT_GUARD_MAGIC;
     }
-    s_boot_guard++;
+    if (prev_early_death) {
+        s_boot_guard++;
+    }
     const bool safe_mode = ((s_boot_guard & 0xFFFFu) >= 3u);
     nc_task_set_safe_mode(safe_mode);
     if (safe_mode) {
-        ESP_LOGW(TAG, "安全模式（連續 %u 次早崩）：跳過 pixel／render／ncm，等 OTA",
-                 (unsigned)(s_boot_guard & 0xFFFFu));
+        ESP_LOGW(TAG, "安全模式（連續 %u 次早崩，reset_reason=%d）：跳過 pixel／render／ncm，等 OTA",
+                 (unsigned)(s_boot_guard & 0xFFFFu), (int)rr);
     }
     const esp_timer_create_args_t guard_args = { .callback = boot_guard_ok };
     if (esp_timer_create(&guard_args, &s_guard_timer) == ESP_OK) {

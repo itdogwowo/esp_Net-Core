@@ -848,9 +848,17 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         e.en = get_pin_opt(g, "en", st);
         e.en_settle_ms = (uint16_t)get_int(it, "en_settle_ms", 1, 0, 1000, st);
         e.loopback = get_bool(it, "loopback", false, st);
+        e.open_drain = get_bool(it, "open_drain", false, st);
         if (e.tx < 0 || e.rx < 0) {
             st->defaulted++;     // 未接線 → 這條不建立
             continue;
+        }
+        // 單線半雙工（2026-11-30）：tx == rx 合法（IDF 對同一支腳同時 route TX/RX
+        // 有專門的 GPIO matrix 處理）。open_drain 令 idle 靠外部 pull-up。
+        if (e.open_drain && e.tx != e.rx) {
+            ESP_LOGW(TAG, "UART[%u]：open_drain=1 但 tx(%d) != rx(%d)——單線半雙工通常"
+                          " tx==rx（同一支腳）；照開，但兩支腳要外部並埋",
+                     (unsigned)(out->n_uart), (int)e.tx, (int)e.rx);
         }
         out->uart[out->n_uart++] = e;
     }

@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "_comment": [
+    "合併模式 hardware 段（lab）：**真·單線半雙工**——TX/RX 同一支 GPIO1、open-drain。",
+    "",
+    "拓撲：每塊板只接一支腳（IO1）去同一條匯流排；匯流排一支 pull-up 去 3V3。",
+    "  · open_drain=1：TX 只會拉低，放開時由 pull-up 拉高（唔會同其他板 push high 打架）。",
+    "  · tx == rx == 1：IDF 用 GPIO matrix 同時 route TX 出／RX 入同一支腳；",
+    "    本驅動會幫 IO1 開 internal pull-up（~45 kΩ）做基本 idle。",
+    "  · echo：master 會由同一支腳聽到自己送出的幀 → 角色配置 uart0 echo=1 照舊有效。",
+    "",
+    "速度：internal pull-up（~45 kΩ）只夠低 baud 測試（預設 115200，甚至 19200 更穩）；",
+    "要 921600 一定要外接 1–2.2 kΩ pull-up（短線）；2026-11-30 實測：純 internal（45 kΩ）\n   在 19200 self-echo 完全正常（max_ok+5、echo_drop+2），115200 只收到 19 B 唔夠齊\n   → 冇外接電阻時預設用 19200；加 1k–2.2k 之後改 921600。",
+    "",
+    "IO2 唔用：呢批 SuperMini 的 GPIO2 有 onboard LED／負載接到 GND，idle 上唔到 high。",
+    "",
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 19200,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 1,
+          "en": -1
+        },
+        "en_settle_ms": 1,
+        "loopback": 0,
+        "open_drain": 1
+      }
+    ]
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
+        "data": [48],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

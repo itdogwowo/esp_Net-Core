@@ -210,6 +210,10 @@ typedef struct {
     // 測試用：UART 內部 loopback（TX 直接回到 RX，唔需要外接線）。
     // 用嚟驗半雙工回音抑制／RX 路徑；production 預設 0。
     bool     loopback;
+    // 單線半雙工（2026-11-30）：TX 用 open-drain（只拉低、唔 push high），
+    // idle 靠匯流排外部 pull-up 拉高；`tx == rx` 就係「一支腳一線」的單線模式
+    // （IDF 對 tx/rx 同一支腳有專門的 GPIO matrix 處理）。
+    bool     open_drain;
 } nc_uart_cfg_t;
 
 // I80（LCD_CAM 8080）：舊專案原形狀 `{enable, data[], wr, cs, freq}`。

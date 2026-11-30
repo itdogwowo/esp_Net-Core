@@ -460,15 +460,44 @@ idle high，所以 RX 一定要換腳。
 
 | 方案 | 外部零件 | Firmware | 備註 |
 |---|---|---|---|
-| **A. 二極管 OR ＋ pull-up（建議）** | 每塊板 1 粒 1N4148／BAT85；匯流排 1 粒 1k–2.2kΩ 上拉去 3V3 | **唔使改**（現有 push-pull TX／RX／echo 抑制就 work） | TX → 二極管陽極、陰極 → bus；RX 直接接 bus |
-| B. Open-drain TX ＋ pull-up | 匯流排 1 粒 pull-up | 要加 `open_drain` 支援（未做） | 最省零件，但要改 driver |
+| A. 二極管 OR ＋ pull-up | 每塊板 1 粒 1N4148／BAT85；匯流排 1 粒 1k–2.2kΩ 上拉去 3V3 | 唔使改 | TX → 二極管陽極、陰極 → bus；RX 直接接 bus |
+| **B. Open-drain TX（真·單線）（已實作）** | **匯流排 1 粒 1k–2.2kΩ pull-up** | `GPIO.tx == GPIO.rx`＋`open_drain:1` | 每塊板只接**一支腳**去匯流排；最省零件 |
 | C. RS485 收發器（MAX485 等） | 每塊板 1 個 module（A/B 兩線） | 已有 `UART.en`（DE）支援 | 唔算「單線」，但距離最遠最穩 |
 
-**引腳建議（避開 IO2）**：TX 保持 **IO1**，RX 改 **IO4**
+**雙腳版（方案 A 之二極管 OR／或兩支腳外部並埋）**：TX 保持 **IO1**、RX 改 **IO4**
 （`config/hardware-uart-i80-48-rx4.json`；`owlab.py pixel … --hw <file>` 可直接用）。
+速度：二極管＋pull-up 的單線 TTL，921600 有機會 rise time 唔夠；先試 460800／230400。
 
-**速度**：二極管＋pull-up 的單線 TTL，921600 有機會 rise time 唔夠；先試 460800／230400
-（`--baud` 或改 JSON），穩定再上返高速。
+### 真·單線模式（open-drain，TX=RX 同一支腳）—— 已實作
+
+```jsonc
+// /config/hardware.json 的 UART 段（3 塊板同一份）
+"UART": {"enable": 1, "list": [{
+  "id": 0, "baudrate": 921600, "rxbuf": 16384, "txbuf": 16384,
+  "GPIO": {"tx": 1, "rx": 1, "en": -1},   // ← 同一支腳 = 一條線
+  "open_drain": 1                          // ← 只拉低，idle 靠 pull-up
+}]}
+```
+
+- 接法：所有板的 **IO1（或任何乾淨 GPIO）並埋同一條線**，加 **一粒 1–2.2 kΩ
+  pull-up 去 3V3**（冇電阻時，internal ~45 kΩ 只夠 19200／115200 低 baud 測試）。
+- 為什麼得：`open_drain` 令 TX 只「拉低」，放開時由 pull-up 拉高 → 唔會同其它板
+  push-high 打架；`tx == rx` 時 IDF 用 GPIO matrix 同時 route 同一支腳的 TX 出／RX 入，
+  所以板自己會聽到自己的 TX（echo），master 角色照舊要 `links[].uart0.echo=1`。
+- 已備 config：`config/hardware-uart-i80-48-1wire.json`（115200 版，內建 pull-up 測試用；
+  上外部電阻之後改 `baudrate` 做 921600 再上）。
+- 自測（**唔需要接線**）：上好 1wire 配置＋reboot 之後跑
+  `owlab.py echo --port COM15` → 因為 TX/RX 同一支腳，應該即刻見到 `echo_drop` 上升
+  （證明 open-drain／同腳路由／回音抑制全部 work）。
+  **2026-11-30 真機**：19200 → `RX copied +36 B、max_ok +5、crc_err 0、echo_drop +2` PASS；
+  115200 → 只收到 19 B、`max_ok +0`（internal 45 kΩ rise time 唔夠，要外接 pull-up）。
+- **三塊板接法**：每塊板只需要 **IO1（header pin 6）** 一條線並埋同一條匯流排；
+  GND 一定要共地（Slave 由 Master 5V/GND 借電就已經共地）。
+  冇外接電阻先跑 19200；加一粒 1–2.2 kΩ 由匯流排去 3V3 就可以上 921600。
+- ⚠ **經橋 OTA 唔好喺低 baud 做**：Master 會將所有 USB 入嘅幀（**包括 OTA 的 4 KB
+  WRITE**）轉寄去 UART；19200 排空 4 KB 要 ~2 s，會塞爆 16 KB TX ring 兼卡住 decode，
+  實測 WRITE 喺 ~40 KB 就 timeout。要經橋 OTA 就先上 921600（外接 pull-up），
+  或者臨時拆走 usb0→uart0 的 forward。
 
 ### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
 
