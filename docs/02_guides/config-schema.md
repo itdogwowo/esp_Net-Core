@@ -48,7 +48,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | net | `NC_KEY_NET_WIFI_TIMEOUT` | u16 | struct | 1..600 | `network.json:wifi.timeout_s` | reboot |
 | net | `NC_KEY_NET_WIFI_MODE` | enum | struct | enum：sta／ap | `network.json:wifi.mode` | reboot |
 | link | `NC_KEY_LINK0_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[0].enable` | reboot |
-| link | `NC_KEY_LINK0_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[0].kind` | reboot |
+| link | `NC_KEY_LINK0_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[0].kind` | reboot |
 | link | `NC_KEY_LINK0_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[0].index` | reboot |
 | link | `NC_KEY_LINK0_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[0].msc` | reboot |
 | link | `NC_KEY_LINK0_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[0].port` | reboot |
@@ -56,7 +56,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK0_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[0].service` | reboot |
 | link | `NC_KEY_LINK0_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[0].mem` | reboot |
 | link | `NC_KEY_LINK1_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[1].enable` | reboot |
-| link | `NC_KEY_LINK1_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[1].kind` | reboot |
+| link | `NC_KEY_LINK1_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[1].kind` | reboot |
 | link | `NC_KEY_LINK1_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[1].index` | reboot |
 | link | `NC_KEY_LINK1_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[1].msc` | reboot |
 | link | `NC_KEY_LINK1_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[1].port` | reboot |
@@ -64,7 +64,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK1_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[1].service` | reboot |
 | link | `NC_KEY_LINK1_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[1].mem` | reboot |
 | link | `NC_KEY_LINK2_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[2].enable` | reboot |
-| link | `NC_KEY_LINK2_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[2].kind` | reboot |
+| link | `NC_KEY_LINK2_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[2].kind` | reboot |
 | link | `NC_KEY_LINK2_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[2].index` | reboot |
 | link | `NC_KEY_LINK2_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[2].msc` | reboot |
 | link | `NC_KEY_LINK2_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[2].port` | reboot |
@@ -72,7 +72,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK2_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[2].service` | reboot |
 | link | `NC_KEY_LINK2_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[2].mem` | reboot |
 | link | `NC_KEY_LINK3_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[3].enable` | reboot |
-| link | `NC_KEY_LINK3_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[3].kind` | reboot |
+| link | `NC_KEY_LINK3_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[3].kind` | reboot |
 | link | `NC_KEY_LINK3_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[3].index` | reboot |
 | link | `NC_KEY_LINK3_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[3].msc` | reboot |
 | link | `NC_KEY_LINK3_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[3].port` | reboot |
@@ -80,7 +80,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK3_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[3].service` | reboot |
 | link | `NC_KEY_LINK3_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[3].mem` | reboot |
 | link | `NC_KEY_LINK4_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[4].enable` | reboot |
-| link | `NC_KEY_LINK4_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[4].kind` | reboot |
+| link | `NC_KEY_LINK4_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[4].kind` | reboot |
 | link | `NC_KEY_LINK4_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[4].index` | reboot |
 | link | `NC_KEY_LINK4_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[4].msc` | reboot |
 | link | `NC_KEY_LINK4_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[4].port` | reboot |
@@ -88,7 +88,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK4_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[4].service` | reboot |
 | link | `NC_KEY_LINK4_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[4].mem` | reboot |
 | link | `NC_KEY_LINK5_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[5].enable` | reboot |
-| link | `NC_KEY_LINK5_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[5].kind` | reboot |
+| link | `NC_KEY_LINK5_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[5].kind` | reboot |
 | link | `NC_KEY_LINK5_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[5].index` | reboot |
 | link | `NC_KEY_LINK5_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[5].msc` | reboot |
 | link | `NC_KEY_LINK5_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[5].port` | reboot |
@@ -96,7 +96,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK5_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[5].service` | reboot |
 | link | `NC_KEY_LINK5_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[5].mem` | reboot |
 | link | `NC_KEY_LINK6_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[6].enable` | reboot |
-| link | `NC_KEY_LINK6_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[6].kind` | reboot |
+| link | `NC_KEY_LINK6_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[6].kind` | reboot |
 | link | `NC_KEY_LINK6_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[6].index` | reboot |
 | link | `NC_KEY_LINK6_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[6].msc` | reboot |
 | link | `NC_KEY_LINK6_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[6].port` | reboot |
@@ -104,7 +104,7 @@ state.ncst（稀疏快取，可重建）← nc_state_boot_sync() ← 派生自�
 | link | `NC_KEY_LINK6_SVC` | enum | struct | enum：auto／nc4／web | `system.json:nc4.links[6].service` | reboot |
 | link | `NC_KEY_LINK6_MEM` | enum | struct | enum：auto／sram／psram | `system.json:nc4.links[6].mem` | reboot |
 | link | `NC_KEY_LINK7_ENABLE` | bool | struct | 0..1 | `system.json:nc4.links[7].enable` | reboot |
-| link | `NC_KEY_LINK7_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag | `system.json:nc4.links[7].kind` | reboot |
+| link | `NC_KEY_LINK7_KIND` | enum | struct | enum：usb／cdc／uart／tcp／udp／ws／http／usb_jtag／espnow | `system.json:nc4.links[7].kind` | reboot |
 | link | `NC_KEY_LINK7_INDEX` | u8 | struct | 0..15 | `system.json:nc4.links[7].index` | reboot |
 | link | `NC_KEY_LINK7_MSC` | i8 | struct | -1..1 | `system.json:nc4.links[7].msc` | reboot |
 | link | `NC_KEY_LINK7_PORT` | u16 | struct | 0..65535 | `system.json:nc4.links[7].port` | reboot |

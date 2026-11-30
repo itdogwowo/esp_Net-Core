@@ -51,6 +51,9 @@ typedef enum {
     // USB-Serial-JTAG 的資料通道（C3／C6／H2：沒有 OTG，但同一顆 peripheral
     // 本身就是一個 CDC-ACM，RX/TX 都是硬件 FIFO）。kind 名 = "usb_jtag"。
     NC_LINK_USBJTAG,
+    // ESP-NOW（lab／驅動自己 nc4_link_register；config 只放一條同名 link
+    // 令 router 接受 routes 的目的地，唔會建 transport／bus）。
+    NC_LINK_ESPNOW,
     NC_LINK_KIND_MAX,
 } nc_link_kind_t;
 

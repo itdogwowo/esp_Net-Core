@@ -1,3540 +1,3548 @@
 {
-  "version": 2,
-  "_comment": [
-    "NCSTATE schema：**全專案唯一一份**（key id／unit／type／範圍／enum 值）。",
-    "改能力＝改呢個檔（加／刪 key、加 unit）→ 跑 tools/gen_state_keys.py → 完。",
-    "生成：nc_state_keys.h（id）＋ nc_state_schema_data.[ch]（runtime 表）；",
-    "run_all.sh 用 --check 驗三份生成檔同步（唔同步 = 測試失敗）。",
-    "type：u8/u16/u32/i8/i32/bool/enum/str；str 要寫 max_len（唔含 NUL）。",
-    "min/max：set 時的範圍（int64 比較）；u8/i8 的型別上下限由生成器再夾一次。",
-    "key id 規矩 = domain(8b) | unit(8b) | index(8b) | field(8b)（u32）；",
-    "所以 key 的 unit 一定要等於 id 的 unit byte（生成器會驗）；index 用嚟分通道／lane／pin。",
-    "class：value = 會入 store（開機由 cfg 造 record、可回寫）；struct = 字典登記＋驗證，但由 cfg 直接消費（links／routes／tasks／wifi），唔佔 store。",
-    "S5（2026-11-27）：RMT／PCNT／ADC／TWAI／MCPWM／PARLIO／LCD／TOUCH／CAM 共 185 key 入字典（class=struct，未有 driver 消費）。",
-    "2026-11-27：移除 task unit——任務管理器會熱插拔（.nct 隨時載入），靜態字典一定失效；改由任務管理器提供 ID／名，state 用 name-hash 動態 key（見 docs/03_notes/state-dynamic-keys.md）。"
-  ],
-  "units": [
-    {
-      "id": 0,
-      "name": "sys",
-      "desc": "系統層（system.json）"
-    },
-    {
-      "id": 7,
-      "name": "i80",
-      "desc": "I80／LCD_CAM 匯流排（hardware.json）"
-    },
-    {
-      "id": 8,
-      "name": "spi",
-      "desc": "SPI 匯流排（hardware.json）"
-    },
-    {
-      "id": 12,
-      "name": "led",
-      "desc": "燈鏈（driver.json 的 LED 段）"
-    },
-    {
-      "id": 1,
-      "name": "net",
-      "desc": "網絡層（network.json wifi）"
-    },
-    {
-      "id": 2,
-      "name": "link",
-      "desc": "NC4 通道（system.json nc4.links）"
-    },
-    {
-      "id": 3,
-      "name": "route",
-      "desc": "路由表（system.json nc4.routes）"
-    },
-    {
-      "id": 5,
-      "name": "rmt",
-      "desc": "RMT（遙控／WS2812／IR；S3/P4 8 ch、C3 4 ch）"
-    },
-    {
-      "id": 6,
-      "name": "pcnt",
-      "desc": "PCNT 計數器（S3/P4 4 unit；C3 冇）"
-    },
-    {
-      "id": 9,
-      "name": "adc",
-      "desc": "ADC（S3 20 ch／P4 14／C3 6）"
-    },
-    {
-      "id": 10,
-      "name": "twai",
-      "desc": "TWAI／CAN（S3 1／P4 3／C3 1；要外加收發器）"
-    },
-    {
-      "id": 11,
-      "name": "mcpwm",
-      "desc": "MCPWM 馬達 PWM（S3/P4 2 unit；C3 冇）"
-    },
-    {
-      "id": 13,
-      "name": "parlio",
-      "desc": "PARLIO 並列輸出（P4 專有，≤16-bit）"
-    },
-    {
-      "id": 14,
-      "name": "lcd",
-      "desc": "LCD RGB 面板（S3 8–16-bit／P4 8–24-bit）"
-    },
-    {
-      "id": 15,
-      "name": "touch",
-      "desc": "電容觸摸（S3/P4 14 ch；C3 冇）"
-    },
-    {
-      "id": 16,
-      "name": "cam",
-      "desc": "DVP／CSI 相機（S3 8–16-bit／P4 8/16）"
-    }
-  ],
-  "keys": [
-    {
-      "id": "0x00000002",
-      "name": "NC_KEY_SYS_FRAME_MS",
-      "unit": "sys",
-      "type": "u16",
-      "min": 1,
-      "max": 1000,
-      "path": "system.json:frame_interval_ms",
-      "desc": "節拍間隔 ms",
-      "class": "value"
-    },
-    {
-      "id": "0x00000003",
-      "name": "NC_KEY_SYS_NUM_PIXELS",
-      "unit": "sys",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:num_pixels",
-      "desc": "總像素數（資訊用）",
-      "class": "value"
-    },
-    {
-      "id": "0x00000004",
-      "name": "NC_KEY_SYS_LOG_DEBUG",
-      "unit": "sys",
-      "type": "u8",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:log_debug_mode",
-      "desc": "log 除錯模式",
-      "class": "value"
-    },
-    {
-      "id": "0x00070001",
-      "name": "NC_KEY_I80_COUNT",
-      "unit": "i80",
-      "type": "u8",
-      "min": 0,
-      "max": 16,
-      "path": "hardware.json:I80.list[0].data",
-      "desc": "真正接燈的資料腳數（稀疏非 -1）",
-      "class": "value"
-    },
-    {
-      "id": "0x00070002",
-      "name": "NC_KEY_I80_WR",
-      "unit": "i80",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:I80.list[0].wr",
-      "desc": "WR pin（-1 = 未用）",
-      "class": "value"
-    },
-    {
-      "id": "0x00070003",
-      "name": "NC_KEY_I80_DC",
-      "unit": "i80",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:I80.list[0].dc",
-      "desc": "DC pin（-1 = 未用）",
-      "class": "value"
-    },
-    {
-      "id": "0x00070004",
-      "name": "NC_KEY_I80_CS",
-      "unit": "i80",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:I80.list[0].cs",
-      "desc": "CS pin（-1 = 未用）",
-      "class": "value"
-    },
-    {
-      "id": "0x00070005",
-      "name": "NC_KEY_I80_FREQ",
-      "unit": "i80",
-      "type": "u32",
-      "min": 1000000,
-      "max": 80000000,
-      "path": "hardware.json:I80.list[0].freq",
-      "desc": "LCD PCLK Hz",
-      "class": "value"
-    },
-    {
-      "id": "0x00080001",
-      "name": "NC_KEY_SPI_ENABLE",
-      "unit": "spi",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:SPI.enable",
-      "desc": "SPI 是否啟用",
-      "class": "value"
-    },
-    {
-      "id": "0x00080002",
-      "name": "NC_KEY_SPI_BAUD",
-      "unit": "spi",
-      "type": "u32",
-      "min": 100000,
-      "max": 80000000,
-      "path": "hardware.json:SPI.list[0].baudrate",
-      "desc": "SPI 時鐘",
-      "class": "value"
-    },
-    {
-      "id": "0x00080003",
-      "name": "NC_KEY_SPI_PHASE",
-      "unit": "spi",
-      "type": "u8",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:SPI.list[0].phase",
-      "desc": "phase（0/1）",
-      "class": "value"
-    },
-    {
-      "id": "0x00080004",
-      "name": "NC_KEY_SPI_POL",
-      "unit": "spi",
-      "type": "u8",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:SPI.list[0].polarity",
-      "desc": "polarity（0/1）",
-      "class": "value"
-    },
-    {
-      "id": "0x00080005",
-      "name": "NC_KEY_SPI_SCK",
-      "unit": "spi",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:SPI.list[0].GPIO.sck",
-      "desc": "SCLK pin",
-      "class": "value"
-    },
-    {
-      "id": "0x00080006",
-      "name": "NC_KEY_SPI_MOSI",
-      "unit": "spi",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:SPI.list[0].GPIO.mosi",
-      "desc": "MOSI（單線 / data0）",
-      "class": "value"
-    },
-    {
-      "id": "0x00080007",
-      "name": "NC_KEY_SPI_MISO",
-      "unit": "spi",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:SPI.list[0].GPIO.miso",
-      "desc": "MISO（-1 = 冇）",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0001",
-      "name": "NC_KEY_LED_ENABLE",
-      "unit": "led",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "driver.json:LED.enable",
-      "desc": "燈鏈啟用",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0002",
-      "name": "NC_KEY_LED_BACKEND",
-      "unit": "led",
-      "type": "enum",
-      "values": [
-        "none",
-        "i80",
-        "spi",
-        "rmt",
-        "parlio",
-        "direct",
-        "mock"
-      ],
-      "path": "driver.json:LED.backend",
-      "desc": "nc_led_backend_t",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0003",
-      "name": "NC_KEY_LED_BUS",
-      "unit": "led",
-      "type": "i8",
-      "min": -1,
-      "max": 15,
-      "path": "driver.json:LED.bus.index",
-      "desc": "引用 hardware 同類 list 的 index",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0004",
-      "name": "NC_KEY_LED_LANES",
-      "unit": "led",
-      "type": "u8",
-      "min": 1,
-      "max": 16,
-      "path": "driver.json:LED.lanes",
-      "desc": "真的接燈的 lane 數",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0005",
-      "name": "NC_KEY_LED_PX",
-      "unit": "led",
-      "type": "u16",
-      "min": 1,
-      "max": 65535,
-      "path": "driver.json:LED.px",
-      "desc": "每條 lane 幾顆",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0006",
-      "name": "NC_KEY_LED_FMT",
-      "unit": "led",
-      "type": "enum",
-      "values": [
-        "ws2812",
-        "ws2812w",
-        "ws2815",
-        "ws2801",
-        "apa102"
-      ],
-      "path": "driver.json:LED.format",
-      "desc": "線材格式（= nc_px_format_t 的 index）",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0007",
-      "name": "NC_KEY_LED_CLK",
-      "unit": "led",
-      "type": "u32",
-      "min": 0,
-      "max": 80000000,
-      "path": "driver.json:LED.timing.pclk_hz",
-      "desc": "I80 PCLK / SPI 時鐘",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0008",
-      "name": "NC_KEY_LED_BIT_CELLS",
-      "unit": "led",
-      "type": "u8",
-      "min": 0,
-      "max": 64,
-      "path": "driver.json:LED.timing.bit_cells",
-      "desc": "每 bit 幾個 cell",
-      "class": "value"
-    },
-    {
-      "id": "0x000C0009",
-      "name": "NC_KEY_LED_T0H",
-      "unit": "led",
-      "type": "u8",
-      "min": 0,
-      "max": 64,
-      "path": "driver.json:LED.timing.t0h",
-      "desc": "0 的高電平 cell 數",
-      "class": "value"
-    },
-    {
-      "id": "0x000C000A",
-      "name": "NC_KEY_LED_T1H",
-      "unit": "led",
-      "type": "u8",
-      "min": 0,
-      "max": 64,
-      "path": "driver.json:LED.timing.t1h",
-      "desc": "1 的高電平 cell 數",
-      "class": "value"
-    },
-    {
-      "id": "0x00000001",
-      "name": "NC_KEY_SYS_CID",
-      "unit": "sys",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:cID",
-      "desc": "16-bit cID；0 = 由 MAC 推導",
-      "class": "value"
-    },
-    {
-      "id": "0x00010001",
-      "name": "NC_KEY_NET_WIFI_ENABLE",
-      "unit": "net",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "network.json:wifi.enable",
-      "desc": "WiFi 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00010002",
-      "name": "NC_KEY_NET_WIFI_TIMEOUT",
-      "unit": "net",
-      "type": "u16",
-      "min": 1,
-      "max": 600,
-      "path": "network.json:wifi.timeout_s",
-      "desc": "連線 timeout 秒",
-      "class": "struct"
-    },
-    {
-      "id": "0x00010003",
-      "name": "NC_KEY_NET_WIFI_MODE",
-      "unit": "net",
-      "type": "enum",
-      "values": [
-        "sta",
-        "ap"
-      ],
-      "path": "network.json:wifi.mode",
-      "desc": "sta／ap",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020001",
-      "name": "NC_KEY_LINK0_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[0].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020002",
-      "name": "NC_KEY_LINK0_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[0].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020003",
-      "name": "NC_KEY_LINK0_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[0].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020004",
-      "name": "NC_KEY_LINK0_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[0].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020005",
-      "name": "NC_KEY_LINK0_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[0].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020006",
-      "name": "NC_KEY_LINK0_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[0].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020007",
-      "name": "NC_KEY_LINK0_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[0].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020008",
-      "name": "NC_KEY_LINK0_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[0].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020101",
-      "name": "NC_KEY_LINK1_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[1].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020102",
-      "name": "NC_KEY_LINK1_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[1].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020103",
-      "name": "NC_KEY_LINK1_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[1].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020104",
-      "name": "NC_KEY_LINK1_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[1].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020105",
-      "name": "NC_KEY_LINK1_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[1].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020106",
-      "name": "NC_KEY_LINK1_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[1].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020107",
-      "name": "NC_KEY_LINK1_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[1].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020108",
-      "name": "NC_KEY_LINK1_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[1].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020201",
-      "name": "NC_KEY_LINK2_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[2].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020202",
-      "name": "NC_KEY_LINK2_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[2].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020203",
-      "name": "NC_KEY_LINK2_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[2].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020204",
-      "name": "NC_KEY_LINK2_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[2].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020205",
-      "name": "NC_KEY_LINK2_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[2].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020206",
-      "name": "NC_KEY_LINK2_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[2].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020207",
-      "name": "NC_KEY_LINK2_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[2].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020208",
-      "name": "NC_KEY_LINK2_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[2].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020301",
-      "name": "NC_KEY_LINK3_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[3].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020302",
-      "name": "NC_KEY_LINK3_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[3].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020303",
-      "name": "NC_KEY_LINK3_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[3].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020304",
-      "name": "NC_KEY_LINK3_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[3].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020305",
-      "name": "NC_KEY_LINK3_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[3].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020306",
-      "name": "NC_KEY_LINK3_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[3].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020307",
-      "name": "NC_KEY_LINK3_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[3].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020308",
-      "name": "NC_KEY_LINK3_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[3].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020401",
-      "name": "NC_KEY_LINK4_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[4].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020402",
-      "name": "NC_KEY_LINK4_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[4].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020403",
-      "name": "NC_KEY_LINK4_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[4].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020404",
-      "name": "NC_KEY_LINK4_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[4].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020405",
-      "name": "NC_KEY_LINK4_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[4].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020406",
-      "name": "NC_KEY_LINK4_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[4].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020407",
-      "name": "NC_KEY_LINK4_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[4].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020408",
-      "name": "NC_KEY_LINK4_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[4].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020501",
-      "name": "NC_KEY_LINK5_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[5].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020502",
-      "name": "NC_KEY_LINK5_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[5].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020503",
-      "name": "NC_KEY_LINK5_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[5].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020504",
-      "name": "NC_KEY_LINK5_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[5].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020505",
-      "name": "NC_KEY_LINK5_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[5].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020506",
-      "name": "NC_KEY_LINK5_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[5].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020507",
-      "name": "NC_KEY_LINK5_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[5].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020508",
-      "name": "NC_KEY_LINK5_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[5].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020601",
-      "name": "NC_KEY_LINK6_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[6].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020602",
-      "name": "NC_KEY_LINK6_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[6].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020603",
-      "name": "NC_KEY_LINK6_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[6].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020604",
-      "name": "NC_KEY_LINK6_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[6].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020605",
-      "name": "NC_KEY_LINK6_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[6].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020606",
-      "name": "NC_KEY_LINK6_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[6].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020607",
-      "name": "NC_KEY_LINK6_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[6].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020608",
-      "name": "NC_KEY_LINK6_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[6].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020701",
-      "name": "NC_KEY_LINK7_ENABLE",
-      "unit": "link",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "system.json:nc4.links[7].enable",
-      "desc": "通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020702",
-      "name": "NC_KEY_LINK7_KIND",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "usb",
-        "cdc",
-        "uart",
-        "tcp",
-        "udp",
-        "ws",
-        "http",
-        "usb_jtag"
-      ],
-      "path": "system.json:nc4.links[7].kind",
-      "desc": "通道類型（複合名用 iface）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020703",
-      "name": "NC_KEY_LINK7_INDEX",
-      "unit": "link",
-      "type": "u8",
-      "min": 0,
-      "max": 15,
-      "path": "system.json:nc4.links[7].index",
-      "desc": "同類線編號",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020704",
-      "name": "NC_KEY_LINK7_MSC",
-      "unit": "link",
-      "type": "i8",
-      "min": -1,
-      "max": 1,
-      "path": "system.json:nc4.links[7].msc",
-      "desc": "USB MSC（0/1；-1 未寫）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020705",
-      "name": "NC_KEY_LINK7_PORT",
-      "unit": "link",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.links[7].port",
-      "desc": "TCP/UDP/WS/HTTP 端口",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020706",
-      "name": "NC_KEY_LINK7_IFACE",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "any",
-        "eth",
-        "wifi"
-      ],
-      "path": "system.json:nc4.links[7].iface",
-      "desc": "綁哪個網絡介面",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020707",
-      "name": "NC_KEY_LINK7_SVC",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "nc4",
-        "web"
-      ],
-      "path": "system.json:nc4.links[7].service",
-      "desc": "auto／nc4／web",
-      "class": "struct"
-    },
-    {
-      "id": "0x00020708",
-      "name": "NC_KEY_LINK7_MEM",
-      "unit": "link",
-      "type": "enum",
-      "values": [
-        "auto",
-        "sram",
-        "psram"
-      ],
-      "path": "system.json:nc4.links[7].mem",
-      "desc": "緩衝位置 auto／sram／psram",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030001",
-      "name": "NC_KEY_ROUTE0_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[0].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030101",
-      "name": "NC_KEY_ROUTE1_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[1].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030201",
-      "name": "NC_KEY_ROUTE2_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[2].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030301",
-      "name": "NC_KEY_ROUTE3_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[3].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030401",
-      "name": "NC_KEY_ROUTE4_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[4].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030501",
-      "name": "NC_KEY_ROUTE5_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[5].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030601",
-      "name": "NC_KEY_ROUTE6_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[6].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00030701",
-      "name": "NC_KEY_ROUTE7_MASK",
-      "unit": "route",
-      "type": "u32",
-      "min": 0,
-      "max": 65535,
-      "path": "system.json:nc4.routes[7].out",
-      "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050001",
-      "name": "NC_KEY_RMT0_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[0].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050002",
-      "name": "NC_KEY_RMT0_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[0].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050003",
-      "name": "NC_KEY_RMT0_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[0].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050004",
-      "name": "NC_KEY_RMT0_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[0].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050101",
-      "name": "NC_KEY_RMT1_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[1].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050102",
-      "name": "NC_KEY_RMT1_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[1].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050103",
-      "name": "NC_KEY_RMT1_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[1].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050104",
-      "name": "NC_KEY_RMT1_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[1].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050201",
-      "name": "NC_KEY_RMT2_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[2].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050202",
-      "name": "NC_KEY_RMT2_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[2].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050203",
-      "name": "NC_KEY_RMT2_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[2].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050204",
-      "name": "NC_KEY_RMT2_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[2].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050301",
-      "name": "NC_KEY_RMT3_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[3].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050302",
-      "name": "NC_KEY_RMT3_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[3].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050303",
-      "name": "NC_KEY_RMT3_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[3].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050304",
-      "name": "NC_KEY_RMT3_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[3].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050401",
-      "name": "NC_KEY_RMT4_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[4].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050402",
-      "name": "NC_KEY_RMT4_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[4].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050403",
-      "name": "NC_KEY_RMT4_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[4].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050404",
-      "name": "NC_KEY_RMT4_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[4].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050501",
-      "name": "NC_KEY_RMT5_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[5].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050502",
-      "name": "NC_KEY_RMT5_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[5].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050503",
-      "name": "NC_KEY_RMT5_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[5].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050504",
-      "name": "NC_KEY_RMT5_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[5].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050601",
-      "name": "NC_KEY_RMT6_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[6].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050602",
-      "name": "NC_KEY_RMT6_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[6].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050603",
-      "name": "NC_KEY_RMT6_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[6].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050604",
-      "name": "NC_KEY_RMT6_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[6].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050701",
-      "name": "NC_KEY_RMT7_ENABLE",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[7].enable",
-      "desc": "RMT 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050702",
-      "name": "NC_KEY_RMT7_GPIO",
-      "unit": "rmt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:RMT.list[7].gpio",
-      "desc": "訊號腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050703",
-      "name": "NC_KEY_RMT7_MODE",
-      "unit": "rmt",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:RMT.list[7].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x00050704",
-      "name": "NC_KEY_RMT7_DMA",
-      "unit": "rmt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:RMT.list[7].dma",
-      "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060001",
-      "name": "NC_KEY_PCNT0_ENABLE",
-      "unit": "pcnt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:PCNT.list[0].enable",
-      "desc": "PCNT 單元啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060002",
-      "name": "NC_KEY_PCNT0_GPIO_A",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[0].gpio_a",
-      "desc": "A 相腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060003",
-      "name": "NC_KEY_PCNT0_GPIO_B",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[0].gpio_b",
-      "desc": "B 相腳（-1=單相）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060101",
-      "name": "NC_KEY_PCNT1_ENABLE",
-      "unit": "pcnt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:PCNT.list[1].enable",
-      "desc": "PCNT 單元啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060102",
-      "name": "NC_KEY_PCNT1_GPIO_A",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[1].gpio_a",
-      "desc": "A 相腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060103",
-      "name": "NC_KEY_PCNT1_GPIO_B",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[1].gpio_b",
-      "desc": "B 相腳（-1=單相）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060201",
-      "name": "NC_KEY_PCNT2_ENABLE",
-      "unit": "pcnt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:PCNT.list[2].enable",
-      "desc": "PCNT 單元啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060202",
-      "name": "NC_KEY_PCNT2_GPIO_A",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[2].gpio_a",
-      "desc": "A 相腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060203",
-      "name": "NC_KEY_PCNT2_GPIO_B",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[2].gpio_b",
-      "desc": "B 相腳（-1=單相）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060301",
-      "name": "NC_KEY_PCNT3_ENABLE",
-      "unit": "pcnt",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:PCNT.list[3].enable",
-      "desc": "PCNT 單元啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060302",
-      "name": "NC_KEY_PCNT3_GPIO_A",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[3].gpio_a",
-      "desc": "A 相腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x00060303",
-      "name": "NC_KEY_PCNT3_GPIO_B",
-      "unit": "pcnt",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PCNT.list[3].gpio_b",
-      "desc": "B 相腳（-1=單相）",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090001",
-      "name": "NC_KEY_ADC0_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[0].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090002",
-      "name": "NC_KEY_ADC0_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[0].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090003",
-      "name": "NC_KEY_ADC0_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[0].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090101",
-      "name": "NC_KEY_ADC1_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[1].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090102",
-      "name": "NC_KEY_ADC1_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[1].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090103",
-      "name": "NC_KEY_ADC1_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[1].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090201",
-      "name": "NC_KEY_ADC2_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[2].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090202",
-      "name": "NC_KEY_ADC2_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[2].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090203",
-      "name": "NC_KEY_ADC2_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[2].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090301",
-      "name": "NC_KEY_ADC3_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[3].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090302",
-      "name": "NC_KEY_ADC3_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[3].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090303",
-      "name": "NC_KEY_ADC3_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[3].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090401",
-      "name": "NC_KEY_ADC4_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[4].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090402",
-      "name": "NC_KEY_ADC4_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[4].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090403",
-      "name": "NC_KEY_ADC4_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[4].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090501",
-      "name": "NC_KEY_ADC5_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[5].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090502",
-      "name": "NC_KEY_ADC5_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[5].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090503",
-      "name": "NC_KEY_ADC5_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[5].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090601",
-      "name": "NC_KEY_ADC6_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[6].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090602",
-      "name": "NC_KEY_ADC6_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[6].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090603",
-      "name": "NC_KEY_ADC6_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[6].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090701",
-      "name": "NC_KEY_ADC7_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[7].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090702",
-      "name": "NC_KEY_ADC7_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[7].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090703",
-      "name": "NC_KEY_ADC7_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[7].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090801",
-      "name": "NC_KEY_ADC8_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[8].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090802",
-      "name": "NC_KEY_ADC8_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[8].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090803",
-      "name": "NC_KEY_ADC8_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[8].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090901",
-      "name": "NC_KEY_ADC9_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[9].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090902",
-      "name": "NC_KEY_ADC9_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[9].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090903",
-      "name": "NC_KEY_ADC9_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[9].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090A01",
-      "name": "NC_KEY_ADC10_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[10].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090A02",
-      "name": "NC_KEY_ADC10_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[10].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090A03",
-      "name": "NC_KEY_ADC10_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[10].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090B01",
-      "name": "NC_KEY_ADC11_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[11].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090B02",
-      "name": "NC_KEY_ADC11_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[11].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090B03",
-      "name": "NC_KEY_ADC11_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[11].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090C01",
-      "name": "NC_KEY_ADC12_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[12].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090C02",
-      "name": "NC_KEY_ADC12_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[12].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090C03",
-      "name": "NC_KEY_ADC12_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[12].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090D01",
-      "name": "NC_KEY_ADC13_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[13].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090D02",
-      "name": "NC_KEY_ADC13_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[13].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090D03",
-      "name": "NC_KEY_ADC13_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[13].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090E01",
-      "name": "NC_KEY_ADC14_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[14].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090E02",
-      "name": "NC_KEY_ADC14_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[14].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090E03",
-      "name": "NC_KEY_ADC14_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[14].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090F01",
-      "name": "NC_KEY_ADC15_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[15].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090F02",
-      "name": "NC_KEY_ADC15_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[15].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00090F03",
-      "name": "NC_KEY_ADC15_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[15].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091001",
-      "name": "NC_KEY_ADC16_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[16].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091002",
-      "name": "NC_KEY_ADC16_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[16].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091003",
-      "name": "NC_KEY_ADC16_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[16].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091101",
-      "name": "NC_KEY_ADC17_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[17].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091102",
-      "name": "NC_KEY_ADC17_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[17].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091103",
-      "name": "NC_KEY_ADC17_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[17].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091201",
-      "name": "NC_KEY_ADC18_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[18].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091202",
-      "name": "NC_KEY_ADC18_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[18].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091203",
-      "name": "NC_KEY_ADC18_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[18].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091301",
-      "name": "NC_KEY_ADC19_ENABLE",
-      "unit": "adc",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:ADC.list[19].enable",
-      "desc": "ADC 通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091302",
-      "name": "NC_KEY_ADC19_UNIT",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "adc1",
-        "adc2"
-      ],
-      "path": "hardware.json:ADC.list[19].unit",
-      "desc": "adc1／adc2",
-      "class": "struct"
-    },
-    {
-      "id": "0x00091303",
-      "name": "NC_KEY_ADC19_ATTEN",
-      "unit": "adc",
-      "type": "enum",
-      "values": [
-        "0db",
-        "2_5db",
-        "6db",
-        "12db"
-      ],
-      "path": "hardware.json:ADC.list[19].atten",
-      "desc": "衰減",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0001",
-      "name": "NC_KEY_TWAI0_ENABLE",
-      "unit": "twai",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TWAI.list[0].enable",
-      "desc": "CAN 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0002",
-      "name": "NC_KEY_TWAI0_TX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[0].tx",
-      "desc": "TX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0003",
-      "name": "NC_KEY_TWAI0_RX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[0].rx",
-      "desc": "RX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0004",
-      "name": "NC_KEY_TWAI0_BITRATE",
-      "unit": "twai",
-      "type": "u32",
-      "min": 10000,
-      "max": 1000000,
-      "path": "hardware.json:TWAI.list[0].bitrate",
-      "desc": "位元率（bps）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0005",
-      "name": "NC_KEY_TWAI0_MODE",
-      "unit": "twai",
-      "type": "enum",
-      "values": [
-        "normal",
-        "listen"
-      ],
-      "path": "hardware.json:TWAI.list[0].mode",
-      "desc": "normal／listen",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0101",
-      "name": "NC_KEY_TWAI1_ENABLE",
-      "unit": "twai",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TWAI.list[1].enable",
-      "desc": "CAN 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0102",
-      "name": "NC_KEY_TWAI1_TX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[1].tx",
-      "desc": "TX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0103",
-      "name": "NC_KEY_TWAI1_RX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[1].rx",
-      "desc": "RX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0104",
-      "name": "NC_KEY_TWAI1_BITRATE",
-      "unit": "twai",
-      "type": "u32",
-      "min": 10000,
-      "max": 1000000,
-      "path": "hardware.json:TWAI.list[1].bitrate",
-      "desc": "位元率（bps）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0105",
-      "name": "NC_KEY_TWAI1_MODE",
-      "unit": "twai",
-      "type": "enum",
-      "values": [
-        "normal",
-        "listen"
-      ],
-      "path": "hardware.json:TWAI.list[1].mode",
-      "desc": "normal／listen",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0201",
-      "name": "NC_KEY_TWAI2_ENABLE",
-      "unit": "twai",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TWAI.list[2].enable",
-      "desc": "CAN 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0202",
-      "name": "NC_KEY_TWAI2_TX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[2].tx",
-      "desc": "TX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0203",
-      "name": "NC_KEY_TWAI2_RX",
-      "unit": "twai",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:TWAI.list[2].rx",
-      "desc": "RX 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0204",
-      "name": "NC_KEY_TWAI2_BITRATE",
-      "unit": "twai",
-      "type": "u32",
-      "min": 10000,
-      "max": 1000000,
-      "path": "hardware.json:TWAI.list[2].bitrate",
-      "desc": "位元率（bps）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000A0205",
-      "name": "NC_KEY_TWAI2_MODE",
-      "unit": "twai",
-      "type": "enum",
-      "values": [
-        "normal",
-        "listen"
-      ],
-      "path": "hardware.json:TWAI.list[2].mode",
-      "desc": "normal／listen",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0001",
-      "name": "NC_KEY_MCPWM0_ENABLE",
-      "unit": "mcpwm",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:MCPWM.list[0].enable",
-      "desc": "MCPWM 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0002",
-      "name": "NC_KEY_MCPWM0_TIMER",
-      "unit": "mcpwm",
-      "type": "u8",
-      "min": 0,
-      "max": 2,
-      "path": "hardware.json:MCPWM.list[0].timer",
-      "desc": "timer 0..2",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0003",
-      "name": "NC_KEY_MCPWM0_GPIO_A",
-      "unit": "mcpwm",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:MCPWM.list[0].gpio_a",
-      "desc": "PWMxA 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0004",
-      "name": "NC_KEY_MCPWM0_GPIO_B",
-      "unit": "mcpwm",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:MCPWM.list[0].gpio_b",
-      "desc": "PWMxB 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0005",
-      "name": "NC_KEY_MCPWM0_FREQ",
-      "unit": "mcpwm",
-      "type": "u32",
-      "min": 1,
-      "max": 40000000,
-      "path": "hardware.json:MCPWM.list[0].freq",
-      "desc": "頻率 Hz",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0006",
-      "name": "NC_KEY_MCPWM0_DUTY",
-      "unit": "mcpwm",
-      "type": "u16",
-      "min": 0,
-      "max": 1000,
-      "path": "hardware.json:MCPWM.list[0].duty",
-      "desc": "初始 duty（0..1000‰）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0101",
-      "name": "NC_KEY_MCPWM1_ENABLE",
-      "unit": "mcpwm",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:MCPWM.list[1].enable",
-      "desc": "MCPWM 啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0102",
-      "name": "NC_KEY_MCPWM1_TIMER",
-      "unit": "mcpwm",
-      "type": "u8",
-      "min": 0,
-      "max": 2,
-      "path": "hardware.json:MCPWM.list[1].timer",
-      "desc": "timer 0..2",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0103",
-      "name": "NC_KEY_MCPWM1_GPIO_A",
-      "unit": "mcpwm",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:MCPWM.list[1].gpio_a",
-      "desc": "PWMxA 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0104",
-      "name": "NC_KEY_MCPWM1_GPIO_B",
-      "unit": "mcpwm",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:MCPWM.list[1].gpio_b",
-      "desc": "PWMxB 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0105",
-      "name": "NC_KEY_MCPWM1_FREQ",
-      "unit": "mcpwm",
-      "type": "u32",
-      "min": 1,
-      "max": 40000000,
-      "path": "hardware.json:MCPWM.list[1].freq",
-      "desc": "頻率 Hz",
-      "class": "struct"
-    },
-    {
-      "id": "0x000B0106",
-      "name": "NC_KEY_MCPWM1_DUTY",
-      "unit": "mcpwm",
-      "type": "u16",
-      "min": 0,
-      "max": 1000,
-      "path": "hardware.json:MCPWM.list[1].duty",
-      "desc": "初始 duty（0..1000‰）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0001",
-      "name": "NC_KEY_PARLIO0_ENABLE",
-      "unit": "parlio",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:PARLIO.list[0].enable",
-      "desc": "PARLIO 啟用（P4 專有）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0002",
-      "name": "NC_KEY_PARLIO0_WIDTH",
-      "unit": "parlio",
-      "type": "u8",
-      "min": 0,
-      "max": 16,
-      "path": "hardware.json:PARLIO.list[0].data_width",
-      "desc": "1/2/4/8/16 bit",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0003",
-      "name": "NC_KEY_PARLIO0_CLK",
-      "unit": "parlio",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PARLIO.list[0].clk",
-      "desc": "時鐘腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0004",
-      "name": "NC_KEY_PARLIO0_D0",
-      "unit": "parlio",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:PARLIO.list[0].data[0]",
-      "desc": "D0",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0005",
-      "name": "NC_KEY_PARLIO0_FREQ",
-      "unit": "parlio",
-      "type": "u32",
-      "min": 1000000,
-      "max": 40000000,
-      "path": "hardware.json:PARLIO.list[0].freq",
-      "desc": "IO clock Hz（≤40 MHz）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000D0006",
-      "name": "NC_KEY_PARLIO0_MODE",
-      "unit": "parlio",
-      "type": "enum",
-      "values": [
-        "tx",
-        "rx"
-      ],
-      "path": "hardware.json:PARLIO.list[0].mode",
-      "desc": "tx／rx",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0001",
-      "name": "NC_KEY_LCD0_ENABLE",
-      "unit": "lcd",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:LCD.list[0].enable",
-      "desc": "RGB 面板啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0002",
-      "name": "NC_KEY_LCD0_WIDTH",
-      "unit": "lcd",
-      "type": "u8",
-      "min": 0,
-      "max": 24,
-      "path": "hardware.json:LCD.list[0].data_width",
-      "desc": "8/16/24 bit",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0003",
-      "name": "NC_KEY_LCD0_PCLK",
-      "unit": "lcd",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:LCD.list[0].pclk",
-      "desc": "PCLK 腳",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0004",
-      "name": "NC_KEY_LCD0_HSYNC",
-      "unit": "lcd",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:LCD.list[0].hsync",
-      "desc": "HSYNC",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0005",
-      "name": "NC_KEY_LCD0_VSYNC",
-      "unit": "lcd",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:LCD.list[0].vsync",
-      "desc": "VSYNC",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0006",
-      "name": "NC_KEY_LCD0_DE",
-      "unit": "lcd",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:LCD.list[0].de",
-      "desc": "DE",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0007",
-      "name": "NC_KEY_LCD0_FREQ",
-      "unit": "lcd",
-      "type": "u32",
-      "min": 1000000,
-      "max": 80000000,
-      "path": "hardware.json:LCD.list[0].freq",
-      "desc": "PCLK Hz（8-bit<80M／16-bit<40M）",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0008",
-      "name": "NC_KEY_LCD0_HPX",
-      "unit": "lcd",
-      "type": "u16",
-      "min": 0,
-      "max": 4096,
-      "path": "hardware.json:LCD.list[0].h_res",
-      "desc": "水平像素",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E0009",
-      "name": "NC_KEY_LCD0_VPX",
-      "unit": "lcd",
-      "type": "u16",
-      "min": 0,
-      "max": 4096,
-      "path": "hardware.json:LCD.list[0].v_res",
-      "desc": "垂直像素",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E000A",
-      "name": "NC_KEY_LCD0_HSYNC_PW",
-      "unit": "lcd",
-      "type": "u16",
-      "min": 0,
-      "max": 1024,
-      "path": "hardware.json:LCD.list[0].hsync_pw",
-      "desc": "HSYNC 寬度",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E000B",
-      "name": "NC_KEY_LCD0_VSYNC_PW",
-      "unit": "lcd",
-      "type": "u16",
-      "min": 0,
-      "max": 1024,
-      "path": "hardware.json:LCD.list[0].vsync_pw",
-      "desc": "VSYNC 寬度",
-      "class": "struct"
-    },
-    {
-      "id": "0x000E000C",
-      "name": "NC_KEY_LCD0_BIG_ENDIAN",
-      "unit": "lcd",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:LCD.list[0].big_endian",
-      "desc": "RGB 順序",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0001",
-      "name": "NC_KEY_TOUCH0_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[0].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0002",
-      "name": "NC_KEY_TOUCH0_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[0].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0101",
-      "name": "NC_KEY_TOUCH1_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[1].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0102",
-      "name": "NC_KEY_TOUCH1_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[1].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0201",
-      "name": "NC_KEY_TOUCH2_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[2].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0202",
-      "name": "NC_KEY_TOUCH2_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[2].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0301",
-      "name": "NC_KEY_TOUCH3_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[3].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0302",
-      "name": "NC_KEY_TOUCH3_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[3].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0401",
-      "name": "NC_KEY_TOUCH4_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[4].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0402",
-      "name": "NC_KEY_TOUCH4_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[4].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0501",
-      "name": "NC_KEY_TOUCH5_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[5].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0502",
-      "name": "NC_KEY_TOUCH5_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[5].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0601",
-      "name": "NC_KEY_TOUCH6_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[6].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0602",
-      "name": "NC_KEY_TOUCH6_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[6].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0701",
-      "name": "NC_KEY_TOUCH7_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[7].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0702",
-      "name": "NC_KEY_TOUCH7_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[7].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0801",
-      "name": "NC_KEY_TOUCH8_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[8].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0802",
-      "name": "NC_KEY_TOUCH8_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[8].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0901",
-      "name": "NC_KEY_TOUCH9_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[9].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0902",
-      "name": "NC_KEY_TOUCH9_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[9].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0A01",
-      "name": "NC_KEY_TOUCH10_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[10].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0A02",
-      "name": "NC_KEY_TOUCH10_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[10].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0B01",
-      "name": "NC_KEY_TOUCH11_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[11].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0B02",
-      "name": "NC_KEY_TOUCH11_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[11].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0C01",
-      "name": "NC_KEY_TOUCH12_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[12].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0C02",
-      "name": "NC_KEY_TOUCH12_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[12].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0D01",
-      "name": "NC_KEY_TOUCH13_ENABLE",
-      "unit": "touch",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:TOUCH.list[13].enable",
-      "desc": "觸摸通道啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x000F0D02",
-      "name": "NC_KEY_TOUCH13_THRESHOLD",
-      "unit": "touch",
-      "type": "u16",
-      "min": 0,
-      "max": 65535,
-      "path": "hardware.json:TOUCH.list[13].threshold",
-      "desc": "觸發門檻",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100001",
-      "name": "NC_KEY_CAM0_ENABLE",
-      "unit": "cam",
-      "type": "bool",
-      "min": 0,
-      "max": 1,
-      "path": "hardware.json:CAM.list[0].enable",
-      "desc": "相機啟用",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100002",
-      "name": "NC_KEY_CAM0_WIDTH",
-      "unit": "cam",
-      "type": "u8",
-      "min": 0,
-      "max": 16,
-      "path": "hardware.json:CAM.list[0].data_width",
-      "desc": "8/16 bit",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100003",
-      "name": "NC_KEY_CAM0_PCLK",
-      "unit": "cam",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:CAM.list[0].pclk",
-      "desc": "PCLK",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100004",
-      "name": "NC_KEY_CAM0_VSYNC",
-      "unit": "cam",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:CAM.list[0].vsync",
-      "desc": "VSYNC",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100005",
-      "name": "NC_KEY_CAM0_HREF",
-      "unit": "cam",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:CAM.list[0].href",
-      "desc": "HREF",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100006",
-      "name": "NC_KEY_CAM0_XCLK",
-      "unit": "cam",
-      "type": "i8",
-      "min": -1,
-      "max": 54,
-      "path": "hardware.json:CAM.list[0].xclk",
-      "desc": "XCLK",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100007",
-      "name": "NC_KEY_CAM0_XCLK_FREQ",
-      "unit": "cam",
-      "type": "u32",
-      "min": 1000000,
-      "max": 40000000,
-      "path": "hardware.json:CAM.list[0].xclk_freq",
-      "desc": "XCLK Hz",
-      "class": "struct"
-    },
-    {
-      "id": "0x00100008",
-      "name": "NC_KEY_CAM0_SCCB_ADDR",
-      "unit": "cam",
-      "type": "u8",
-      "min": 0,
-      "max": 127,
-      "path": "hardware.json:CAM.list[0].sccb_addr",
-      "desc": "SCCB 位址",
-      "class": "struct"
-    }
-  ]
+ "version": 2,
+ "_comment": [
+  "NCSTATE schema：**全專案唯一一份**（key id／unit／type／範圍／enum 值）。",
+  "改能力＝改呢個檔（加／刪 key、加 unit）→ 跑 tools/gen_state_keys.py → 完。",
+  "生成：nc_state_keys.h（id）＋ nc_state_schema_data.[ch]（runtime 表）；",
+  "run_all.sh 用 --check 驗三份生成檔同步（唔同步 = 測試失敗）。",
+  "type：u8/u16/u32/i8/i32/bool/enum/str；str 要寫 max_len（唔含 NUL）。",
+  "min/max：set 時的範圍（int64 比較）；u8/i8 的型別上下限由生成器再夾一次。",
+  "key id 規矩 = domain(8b) | unit(8b) | index(8b) | field(8b)（u32）；",
+  "所以 key 的 unit 一定要等於 id 的 unit byte（生成器會驗）；index 用嚟分通道／lane／pin。",
+  "class：value = 會入 store（開機由 cfg 造 record、可回寫）；struct = 字典登記＋驗證，但由 cfg 直接消費（links／routes／tasks／wifi），唔佔 store。",
+  "S5（2026-11-27）：RMT／PCNT／ADC／TWAI／MCPWM／PARLIO／LCD／TOUCH／CAM 共 185 key 入字典（class=struct，未有 driver 消費）。",
+  "2026-11-27：移除 task unit——任務管理器會熱插拔（.nct 隨時載入），靜態字典一定失效；改由任務管理器提供 ID／名，state 用 name-hash 動態 key（見 docs/03_notes/state-dynamic-keys.md）。"
+ ],
+ "units": [
+  {
+   "id": 0,
+   "name": "sys",
+   "desc": "系統層（system.json）"
+  },
+  {
+   "id": 7,
+   "name": "i80",
+   "desc": "I80／LCD_CAM 匯流排（hardware.json）"
+  },
+  {
+   "id": 8,
+   "name": "spi",
+   "desc": "SPI 匯流排（hardware.json）"
+  },
+  {
+   "id": 12,
+   "name": "led",
+   "desc": "燈鏈（driver.json 的 LED 段）"
+  },
+  {
+   "id": 1,
+   "name": "net",
+   "desc": "網絡層（network.json wifi）"
+  },
+  {
+   "id": 2,
+   "name": "link",
+   "desc": "NC4 通道（system.json nc4.links）"
+  },
+  {
+   "id": 3,
+   "name": "route",
+   "desc": "路由表（system.json nc4.routes）"
+  },
+  {
+   "id": 5,
+   "name": "rmt",
+   "desc": "RMT（遙控／WS2812／IR；S3/P4 8 ch、C3 4 ch）"
+  },
+  {
+   "id": 6,
+   "name": "pcnt",
+   "desc": "PCNT 計數器（S3/P4 4 unit；C3 冇）"
+  },
+  {
+   "id": 9,
+   "name": "adc",
+   "desc": "ADC（S3 20 ch／P4 14／C3 6）"
+  },
+  {
+   "id": 10,
+   "name": "twai",
+   "desc": "TWAI／CAN（S3 1／P4 3／C3 1；要外加收發器）"
+  },
+  {
+   "id": 11,
+   "name": "mcpwm",
+   "desc": "MCPWM 馬達 PWM（S3/P4 2 unit；C3 冇）"
+  },
+  {
+   "id": 13,
+   "name": "parlio",
+   "desc": "PARLIO 並列輸出（P4 專有，≤16-bit）"
+  },
+  {
+   "id": 14,
+   "name": "lcd",
+   "desc": "LCD RGB 面板（S3 8–16-bit／P4 8–24-bit）"
+  },
+  {
+   "id": 15,
+   "name": "touch",
+   "desc": "電容觸摸（S3/P4 14 ch；C3 冇）"
+  },
+  {
+   "id": 16,
+   "name": "cam",
+   "desc": "DVP／CSI 相機（S3 8–16-bit／P4 8/16）"
+  }
+ ],
+ "keys": [
+  {
+   "id": "0x00000002",
+   "name": "NC_KEY_SYS_FRAME_MS",
+   "unit": "sys",
+   "type": "u16",
+   "min": 1,
+   "max": 1000,
+   "path": "system.json:frame_interval_ms",
+   "desc": "節拍間隔 ms",
+   "class": "value"
+  },
+  {
+   "id": "0x00000003",
+   "name": "NC_KEY_SYS_NUM_PIXELS",
+   "unit": "sys",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:num_pixels",
+   "desc": "總像素數（資訊用）",
+   "class": "value"
+  },
+  {
+   "id": "0x00000004",
+   "name": "NC_KEY_SYS_LOG_DEBUG",
+   "unit": "sys",
+   "type": "u8",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:log_debug_mode",
+   "desc": "log 除錯模式",
+   "class": "value"
+  },
+  {
+   "id": "0x00070001",
+   "name": "NC_KEY_I80_COUNT",
+   "unit": "i80",
+   "type": "u8",
+   "min": 0,
+   "max": 16,
+   "path": "hardware.json:I80.list[0].data",
+   "desc": "真正接燈的資料腳數（稀疏非 -1）",
+   "class": "value"
+  },
+  {
+   "id": "0x00070002",
+   "name": "NC_KEY_I80_WR",
+   "unit": "i80",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:I80.list[0].wr",
+   "desc": "WR pin（-1 = 未用）",
+   "class": "value"
+  },
+  {
+   "id": "0x00070003",
+   "name": "NC_KEY_I80_DC",
+   "unit": "i80",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:I80.list[0].dc",
+   "desc": "DC pin（-1 = 未用）",
+   "class": "value"
+  },
+  {
+   "id": "0x00070004",
+   "name": "NC_KEY_I80_CS",
+   "unit": "i80",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:I80.list[0].cs",
+   "desc": "CS pin（-1 = 未用）",
+   "class": "value"
+  },
+  {
+   "id": "0x00070005",
+   "name": "NC_KEY_I80_FREQ",
+   "unit": "i80",
+   "type": "u32",
+   "min": 1000000,
+   "max": 80000000,
+   "path": "hardware.json:I80.list[0].freq",
+   "desc": "LCD PCLK Hz",
+   "class": "value"
+  },
+  {
+   "id": "0x00080001",
+   "name": "NC_KEY_SPI_ENABLE",
+   "unit": "spi",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:SPI.enable",
+   "desc": "SPI 是否啟用",
+   "class": "value"
+  },
+  {
+   "id": "0x00080002",
+   "name": "NC_KEY_SPI_BAUD",
+   "unit": "spi",
+   "type": "u32",
+   "min": 100000,
+   "max": 80000000,
+   "path": "hardware.json:SPI.list[0].baudrate",
+   "desc": "SPI 時鐘",
+   "class": "value"
+  },
+  {
+   "id": "0x00080003",
+   "name": "NC_KEY_SPI_PHASE",
+   "unit": "spi",
+   "type": "u8",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:SPI.list[0].phase",
+   "desc": "phase（0/1）",
+   "class": "value"
+  },
+  {
+   "id": "0x00080004",
+   "name": "NC_KEY_SPI_POL",
+   "unit": "spi",
+   "type": "u8",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:SPI.list[0].polarity",
+   "desc": "polarity（0/1）",
+   "class": "value"
+  },
+  {
+   "id": "0x00080005",
+   "name": "NC_KEY_SPI_SCK",
+   "unit": "spi",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:SPI.list[0].GPIO.sck",
+   "desc": "SCLK pin",
+   "class": "value"
+  },
+  {
+   "id": "0x00080006",
+   "name": "NC_KEY_SPI_MOSI",
+   "unit": "spi",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:SPI.list[0].GPIO.mosi",
+   "desc": "MOSI（單線 / data0）",
+   "class": "value"
+  },
+  {
+   "id": "0x00080007",
+   "name": "NC_KEY_SPI_MISO",
+   "unit": "spi",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:SPI.list[0].GPIO.miso",
+   "desc": "MISO（-1 = 冇）",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0001",
+   "name": "NC_KEY_LED_ENABLE",
+   "unit": "led",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "driver.json:LED.enable",
+   "desc": "燈鏈啟用",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0002",
+   "name": "NC_KEY_LED_BACKEND",
+   "unit": "led",
+   "type": "enum",
+   "values": [
+    "none",
+    "i80",
+    "spi",
+    "rmt",
+    "parlio",
+    "direct",
+    "mock"
+   ],
+   "path": "driver.json:LED.backend",
+   "desc": "nc_led_backend_t",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0003",
+   "name": "NC_KEY_LED_BUS",
+   "unit": "led",
+   "type": "i8",
+   "min": -1,
+   "max": 15,
+   "path": "driver.json:LED.bus.index",
+   "desc": "引用 hardware 同類 list 的 index",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0004",
+   "name": "NC_KEY_LED_LANES",
+   "unit": "led",
+   "type": "u8",
+   "min": 1,
+   "max": 16,
+   "path": "driver.json:LED.lanes",
+   "desc": "真的接燈的 lane 數",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0005",
+   "name": "NC_KEY_LED_PX",
+   "unit": "led",
+   "type": "u16",
+   "min": 1,
+   "max": 65535,
+   "path": "driver.json:LED.px",
+   "desc": "每條 lane 幾顆",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0006",
+   "name": "NC_KEY_LED_FMT",
+   "unit": "led",
+   "type": "enum",
+   "values": [
+    "ws2812",
+    "ws2812w",
+    "ws2815",
+    "ws2801",
+    "apa102"
+   ],
+   "path": "driver.json:LED.format",
+   "desc": "線材格式（= nc_px_format_t 的 index）",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0007",
+   "name": "NC_KEY_LED_CLK",
+   "unit": "led",
+   "type": "u32",
+   "min": 0,
+   "max": 80000000,
+   "path": "driver.json:LED.timing.pclk_hz",
+   "desc": "I80 PCLK / SPI 時鐘",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0008",
+   "name": "NC_KEY_LED_BIT_CELLS",
+   "unit": "led",
+   "type": "u8",
+   "min": 0,
+   "max": 64,
+   "path": "driver.json:LED.timing.bit_cells",
+   "desc": "每 bit 幾個 cell",
+   "class": "value"
+  },
+  {
+   "id": "0x000C0009",
+   "name": "NC_KEY_LED_T0H",
+   "unit": "led",
+   "type": "u8",
+   "min": 0,
+   "max": 64,
+   "path": "driver.json:LED.timing.t0h",
+   "desc": "0 的高電平 cell 數",
+   "class": "value"
+  },
+  {
+   "id": "0x000C000A",
+   "name": "NC_KEY_LED_T1H",
+   "unit": "led",
+   "type": "u8",
+   "min": 0,
+   "max": 64,
+   "path": "driver.json:LED.timing.t1h",
+   "desc": "1 的高電平 cell 數",
+   "class": "value"
+  },
+  {
+   "id": "0x00000001",
+   "name": "NC_KEY_SYS_CID",
+   "unit": "sys",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:cID",
+   "desc": "16-bit cID；0 = 由 MAC 推導",
+   "class": "value"
+  },
+  {
+   "id": "0x00010001",
+   "name": "NC_KEY_NET_WIFI_ENABLE",
+   "unit": "net",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "network.json:wifi.enable",
+   "desc": "WiFi 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00010002",
+   "name": "NC_KEY_NET_WIFI_TIMEOUT",
+   "unit": "net",
+   "type": "u16",
+   "min": 1,
+   "max": 600,
+   "path": "network.json:wifi.timeout_s",
+   "desc": "連線 timeout 秒",
+   "class": "struct"
+  },
+  {
+   "id": "0x00010003",
+   "name": "NC_KEY_NET_WIFI_MODE",
+   "unit": "net",
+   "type": "enum",
+   "values": [
+    "sta",
+    "ap"
+   ],
+   "path": "network.json:wifi.mode",
+   "desc": "sta／ap",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020001",
+   "name": "NC_KEY_LINK0_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[0].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020002",
+   "name": "NC_KEY_LINK0_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[0].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020003",
+   "name": "NC_KEY_LINK0_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[0].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020004",
+   "name": "NC_KEY_LINK0_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[0].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020005",
+   "name": "NC_KEY_LINK0_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[0].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020006",
+   "name": "NC_KEY_LINK0_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[0].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020007",
+   "name": "NC_KEY_LINK0_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[0].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020008",
+   "name": "NC_KEY_LINK0_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[0].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020101",
+   "name": "NC_KEY_LINK1_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[1].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020102",
+   "name": "NC_KEY_LINK1_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[1].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020103",
+   "name": "NC_KEY_LINK1_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[1].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020104",
+   "name": "NC_KEY_LINK1_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[1].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020105",
+   "name": "NC_KEY_LINK1_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[1].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020106",
+   "name": "NC_KEY_LINK1_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[1].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020107",
+   "name": "NC_KEY_LINK1_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[1].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020108",
+   "name": "NC_KEY_LINK1_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[1].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020201",
+   "name": "NC_KEY_LINK2_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[2].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020202",
+   "name": "NC_KEY_LINK2_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[2].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020203",
+   "name": "NC_KEY_LINK2_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[2].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020204",
+   "name": "NC_KEY_LINK2_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[2].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020205",
+   "name": "NC_KEY_LINK2_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[2].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020206",
+   "name": "NC_KEY_LINK2_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[2].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020207",
+   "name": "NC_KEY_LINK2_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[2].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020208",
+   "name": "NC_KEY_LINK2_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[2].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020301",
+   "name": "NC_KEY_LINK3_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[3].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020302",
+   "name": "NC_KEY_LINK3_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[3].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020303",
+   "name": "NC_KEY_LINK3_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[3].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020304",
+   "name": "NC_KEY_LINK3_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[3].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020305",
+   "name": "NC_KEY_LINK3_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[3].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020306",
+   "name": "NC_KEY_LINK3_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[3].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020307",
+   "name": "NC_KEY_LINK3_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[3].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020308",
+   "name": "NC_KEY_LINK3_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[3].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020401",
+   "name": "NC_KEY_LINK4_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[4].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020402",
+   "name": "NC_KEY_LINK4_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[4].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020403",
+   "name": "NC_KEY_LINK4_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[4].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020404",
+   "name": "NC_KEY_LINK4_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[4].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020405",
+   "name": "NC_KEY_LINK4_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[4].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020406",
+   "name": "NC_KEY_LINK4_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[4].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020407",
+   "name": "NC_KEY_LINK4_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[4].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020408",
+   "name": "NC_KEY_LINK4_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[4].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020501",
+   "name": "NC_KEY_LINK5_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[5].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020502",
+   "name": "NC_KEY_LINK5_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[5].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020503",
+   "name": "NC_KEY_LINK5_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[5].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020504",
+   "name": "NC_KEY_LINK5_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[5].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020505",
+   "name": "NC_KEY_LINK5_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[5].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020506",
+   "name": "NC_KEY_LINK5_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[5].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020507",
+   "name": "NC_KEY_LINK5_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[5].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020508",
+   "name": "NC_KEY_LINK5_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[5].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020601",
+   "name": "NC_KEY_LINK6_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[6].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020602",
+   "name": "NC_KEY_LINK6_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[6].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020603",
+   "name": "NC_KEY_LINK6_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[6].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020604",
+   "name": "NC_KEY_LINK6_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[6].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020605",
+   "name": "NC_KEY_LINK6_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[6].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020606",
+   "name": "NC_KEY_LINK6_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[6].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020607",
+   "name": "NC_KEY_LINK6_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[6].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020608",
+   "name": "NC_KEY_LINK6_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[6].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020701",
+   "name": "NC_KEY_LINK7_ENABLE",
+   "unit": "link",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "system.json:nc4.links[7].enable",
+   "desc": "通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020702",
+   "name": "NC_KEY_LINK7_KIND",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "usb",
+    "cdc",
+    "uart",
+    "tcp",
+    "udp",
+    "ws",
+    "http",
+    "usb_jtag",
+    "espnow"
+   ],
+   "path": "system.json:nc4.links[7].kind",
+   "desc": "通道類型（複合名用 iface）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020703",
+   "name": "NC_KEY_LINK7_INDEX",
+   "unit": "link",
+   "type": "u8",
+   "min": 0,
+   "max": 15,
+   "path": "system.json:nc4.links[7].index",
+   "desc": "同類線編號",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020704",
+   "name": "NC_KEY_LINK7_MSC",
+   "unit": "link",
+   "type": "i8",
+   "min": -1,
+   "max": 1,
+   "path": "system.json:nc4.links[7].msc",
+   "desc": "USB MSC（0/1；-1 未寫）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020705",
+   "name": "NC_KEY_LINK7_PORT",
+   "unit": "link",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.links[7].port",
+   "desc": "TCP/UDP/WS/HTTP 端口",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020706",
+   "name": "NC_KEY_LINK7_IFACE",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "any",
+    "eth",
+    "wifi"
+   ],
+   "path": "system.json:nc4.links[7].iface",
+   "desc": "綁哪個網絡介面",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020707",
+   "name": "NC_KEY_LINK7_SVC",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "nc4",
+    "web"
+   ],
+   "path": "system.json:nc4.links[7].service",
+   "desc": "auto／nc4／web",
+   "class": "struct"
+  },
+  {
+   "id": "0x00020708",
+   "name": "NC_KEY_LINK7_MEM",
+   "unit": "link",
+   "type": "enum",
+   "values": [
+    "auto",
+    "sram",
+    "psram"
+   ],
+   "path": "system.json:nc4.links[7].mem",
+   "desc": "緩衝位置 auto／sram／psram",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030001",
+   "name": "NC_KEY_ROUTE0_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[0].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030101",
+   "name": "NC_KEY_ROUTE1_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[1].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030201",
+   "name": "NC_KEY_ROUTE2_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[2].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030301",
+   "name": "NC_KEY_ROUTE3_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[3].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030401",
+   "name": "NC_KEY_ROUTE4_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[4].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030501",
+   "name": "NC_KEY_ROUTE5_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[5].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030601",
+   "name": "NC_KEY_ROUTE6_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[6].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00030701",
+   "name": "NC_KEY_ROUTE7_MASK",
+   "unit": "route",
+   "type": "u32",
+   "min": 0,
+   "max": 65535,
+   "path": "system.json:nc4.routes[7].out",
+   "desc": "decode 目標 bitmask（bit0=decode0；0=只轉發）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050001",
+   "name": "NC_KEY_RMT0_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[0].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050002",
+   "name": "NC_KEY_RMT0_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[0].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050003",
+   "name": "NC_KEY_RMT0_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[0].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050004",
+   "name": "NC_KEY_RMT0_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[0].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050101",
+   "name": "NC_KEY_RMT1_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[1].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050102",
+   "name": "NC_KEY_RMT1_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[1].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050103",
+   "name": "NC_KEY_RMT1_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[1].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050104",
+   "name": "NC_KEY_RMT1_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[1].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050201",
+   "name": "NC_KEY_RMT2_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[2].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050202",
+   "name": "NC_KEY_RMT2_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[2].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050203",
+   "name": "NC_KEY_RMT2_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[2].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050204",
+   "name": "NC_KEY_RMT2_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[2].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050301",
+   "name": "NC_KEY_RMT3_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[3].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050302",
+   "name": "NC_KEY_RMT3_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[3].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050303",
+   "name": "NC_KEY_RMT3_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[3].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050304",
+   "name": "NC_KEY_RMT3_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[3].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050401",
+   "name": "NC_KEY_RMT4_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[4].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050402",
+   "name": "NC_KEY_RMT4_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[4].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050403",
+   "name": "NC_KEY_RMT4_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[4].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050404",
+   "name": "NC_KEY_RMT4_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[4].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050501",
+   "name": "NC_KEY_RMT5_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[5].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050502",
+   "name": "NC_KEY_RMT5_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[5].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050503",
+   "name": "NC_KEY_RMT5_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[5].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050504",
+   "name": "NC_KEY_RMT5_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[5].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050601",
+   "name": "NC_KEY_RMT6_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[6].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050602",
+   "name": "NC_KEY_RMT6_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[6].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050603",
+   "name": "NC_KEY_RMT6_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[6].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050604",
+   "name": "NC_KEY_RMT6_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[6].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050701",
+   "name": "NC_KEY_RMT7_ENABLE",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[7].enable",
+   "desc": "RMT 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050702",
+   "name": "NC_KEY_RMT7_GPIO",
+   "unit": "rmt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:RMT.list[7].gpio",
+   "desc": "訊號腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050703",
+   "name": "NC_KEY_RMT7_MODE",
+   "unit": "rmt",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:RMT.list[7].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x00050704",
+   "name": "NC_KEY_RMT7_DMA",
+   "unit": "rmt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:RMT.list[7].dma",
+   "desc": "用 GDMA（S3/P4 TX3／RX7；C3 冇）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060001",
+   "name": "NC_KEY_PCNT0_ENABLE",
+   "unit": "pcnt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:PCNT.list[0].enable",
+   "desc": "PCNT 單元啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060002",
+   "name": "NC_KEY_PCNT0_GPIO_A",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[0].gpio_a",
+   "desc": "A 相腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060003",
+   "name": "NC_KEY_PCNT0_GPIO_B",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[0].gpio_b",
+   "desc": "B 相腳（-1=單相）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060101",
+   "name": "NC_KEY_PCNT1_ENABLE",
+   "unit": "pcnt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:PCNT.list[1].enable",
+   "desc": "PCNT 單元啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060102",
+   "name": "NC_KEY_PCNT1_GPIO_A",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[1].gpio_a",
+   "desc": "A 相腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060103",
+   "name": "NC_KEY_PCNT1_GPIO_B",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[1].gpio_b",
+   "desc": "B 相腳（-1=單相）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060201",
+   "name": "NC_KEY_PCNT2_ENABLE",
+   "unit": "pcnt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:PCNT.list[2].enable",
+   "desc": "PCNT 單元啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060202",
+   "name": "NC_KEY_PCNT2_GPIO_A",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[2].gpio_a",
+   "desc": "A 相腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060203",
+   "name": "NC_KEY_PCNT2_GPIO_B",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[2].gpio_b",
+   "desc": "B 相腳（-1=單相）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060301",
+   "name": "NC_KEY_PCNT3_ENABLE",
+   "unit": "pcnt",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:PCNT.list[3].enable",
+   "desc": "PCNT 單元啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060302",
+   "name": "NC_KEY_PCNT3_GPIO_A",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[3].gpio_a",
+   "desc": "A 相腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x00060303",
+   "name": "NC_KEY_PCNT3_GPIO_B",
+   "unit": "pcnt",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PCNT.list[3].gpio_b",
+   "desc": "B 相腳（-1=單相）",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090001",
+   "name": "NC_KEY_ADC0_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[0].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090002",
+   "name": "NC_KEY_ADC0_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[0].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090003",
+   "name": "NC_KEY_ADC0_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[0].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090101",
+   "name": "NC_KEY_ADC1_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[1].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090102",
+   "name": "NC_KEY_ADC1_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[1].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090103",
+   "name": "NC_KEY_ADC1_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[1].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090201",
+   "name": "NC_KEY_ADC2_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[2].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090202",
+   "name": "NC_KEY_ADC2_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[2].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090203",
+   "name": "NC_KEY_ADC2_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[2].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090301",
+   "name": "NC_KEY_ADC3_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[3].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090302",
+   "name": "NC_KEY_ADC3_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[3].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090303",
+   "name": "NC_KEY_ADC3_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[3].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090401",
+   "name": "NC_KEY_ADC4_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[4].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090402",
+   "name": "NC_KEY_ADC4_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[4].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090403",
+   "name": "NC_KEY_ADC4_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[4].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090501",
+   "name": "NC_KEY_ADC5_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[5].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090502",
+   "name": "NC_KEY_ADC5_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[5].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090503",
+   "name": "NC_KEY_ADC5_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[5].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090601",
+   "name": "NC_KEY_ADC6_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[6].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090602",
+   "name": "NC_KEY_ADC6_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[6].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090603",
+   "name": "NC_KEY_ADC6_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[6].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090701",
+   "name": "NC_KEY_ADC7_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[7].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090702",
+   "name": "NC_KEY_ADC7_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[7].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090703",
+   "name": "NC_KEY_ADC7_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[7].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090801",
+   "name": "NC_KEY_ADC8_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[8].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090802",
+   "name": "NC_KEY_ADC8_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[8].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090803",
+   "name": "NC_KEY_ADC8_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[8].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090901",
+   "name": "NC_KEY_ADC9_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[9].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090902",
+   "name": "NC_KEY_ADC9_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[9].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090903",
+   "name": "NC_KEY_ADC9_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[9].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090A01",
+   "name": "NC_KEY_ADC10_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[10].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090A02",
+   "name": "NC_KEY_ADC10_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[10].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090A03",
+   "name": "NC_KEY_ADC10_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[10].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090B01",
+   "name": "NC_KEY_ADC11_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[11].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090B02",
+   "name": "NC_KEY_ADC11_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[11].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090B03",
+   "name": "NC_KEY_ADC11_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[11].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090C01",
+   "name": "NC_KEY_ADC12_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[12].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090C02",
+   "name": "NC_KEY_ADC12_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[12].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090C03",
+   "name": "NC_KEY_ADC12_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[12].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090D01",
+   "name": "NC_KEY_ADC13_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[13].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090D02",
+   "name": "NC_KEY_ADC13_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[13].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090D03",
+   "name": "NC_KEY_ADC13_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[13].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090E01",
+   "name": "NC_KEY_ADC14_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[14].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090E02",
+   "name": "NC_KEY_ADC14_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[14].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090E03",
+   "name": "NC_KEY_ADC14_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[14].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090F01",
+   "name": "NC_KEY_ADC15_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[15].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090F02",
+   "name": "NC_KEY_ADC15_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[15].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00090F03",
+   "name": "NC_KEY_ADC15_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[15].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091001",
+   "name": "NC_KEY_ADC16_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[16].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091002",
+   "name": "NC_KEY_ADC16_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[16].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091003",
+   "name": "NC_KEY_ADC16_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[16].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091101",
+   "name": "NC_KEY_ADC17_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[17].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091102",
+   "name": "NC_KEY_ADC17_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[17].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091103",
+   "name": "NC_KEY_ADC17_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[17].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091201",
+   "name": "NC_KEY_ADC18_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[18].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091202",
+   "name": "NC_KEY_ADC18_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[18].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091203",
+   "name": "NC_KEY_ADC18_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[18].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091301",
+   "name": "NC_KEY_ADC19_ENABLE",
+   "unit": "adc",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:ADC.list[19].enable",
+   "desc": "ADC 通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091302",
+   "name": "NC_KEY_ADC19_UNIT",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "adc1",
+    "adc2"
+   ],
+   "path": "hardware.json:ADC.list[19].unit",
+   "desc": "adc1／adc2",
+   "class": "struct"
+  },
+  {
+   "id": "0x00091303",
+   "name": "NC_KEY_ADC19_ATTEN",
+   "unit": "adc",
+   "type": "enum",
+   "values": [
+    "0db",
+    "2_5db",
+    "6db",
+    "12db"
+   ],
+   "path": "hardware.json:ADC.list[19].atten",
+   "desc": "衰減",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0001",
+   "name": "NC_KEY_TWAI0_ENABLE",
+   "unit": "twai",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TWAI.list[0].enable",
+   "desc": "CAN 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0002",
+   "name": "NC_KEY_TWAI0_TX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[0].tx",
+   "desc": "TX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0003",
+   "name": "NC_KEY_TWAI0_RX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[0].rx",
+   "desc": "RX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0004",
+   "name": "NC_KEY_TWAI0_BITRATE",
+   "unit": "twai",
+   "type": "u32",
+   "min": 10000,
+   "max": 1000000,
+   "path": "hardware.json:TWAI.list[0].bitrate",
+   "desc": "位元率（bps）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0005",
+   "name": "NC_KEY_TWAI0_MODE",
+   "unit": "twai",
+   "type": "enum",
+   "values": [
+    "normal",
+    "listen"
+   ],
+   "path": "hardware.json:TWAI.list[0].mode",
+   "desc": "normal／listen",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0101",
+   "name": "NC_KEY_TWAI1_ENABLE",
+   "unit": "twai",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TWAI.list[1].enable",
+   "desc": "CAN 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0102",
+   "name": "NC_KEY_TWAI1_TX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[1].tx",
+   "desc": "TX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0103",
+   "name": "NC_KEY_TWAI1_RX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[1].rx",
+   "desc": "RX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0104",
+   "name": "NC_KEY_TWAI1_BITRATE",
+   "unit": "twai",
+   "type": "u32",
+   "min": 10000,
+   "max": 1000000,
+   "path": "hardware.json:TWAI.list[1].bitrate",
+   "desc": "位元率（bps）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0105",
+   "name": "NC_KEY_TWAI1_MODE",
+   "unit": "twai",
+   "type": "enum",
+   "values": [
+    "normal",
+    "listen"
+   ],
+   "path": "hardware.json:TWAI.list[1].mode",
+   "desc": "normal／listen",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0201",
+   "name": "NC_KEY_TWAI2_ENABLE",
+   "unit": "twai",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TWAI.list[2].enable",
+   "desc": "CAN 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0202",
+   "name": "NC_KEY_TWAI2_TX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[2].tx",
+   "desc": "TX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0203",
+   "name": "NC_KEY_TWAI2_RX",
+   "unit": "twai",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:TWAI.list[2].rx",
+   "desc": "RX 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0204",
+   "name": "NC_KEY_TWAI2_BITRATE",
+   "unit": "twai",
+   "type": "u32",
+   "min": 10000,
+   "max": 1000000,
+   "path": "hardware.json:TWAI.list[2].bitrate",
+   "desc": "位元率（bps）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000A0205",
+   "name": "NC_KEY_TWAI2_MODE",
+   "unit": "twai",
+   "type": "enum",
+   "values": [
+    "normal",
+    "listen"
+   ],
+   "path": "hardware.json:TWAI.list[2].mode",
+   "desc": "normal／listen",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0001",
+   "name": "NC_KEY_MCPWM0_ENABLE",
+   "unit": "mcpwm",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:MCPWM.list[0].enable",
+   "desc": "MCPWM 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0002",
+   "name": "NC_KEY_MCPWM0_TIMER",
+   "unit": "mcpwm",
+   "type": "u8",
+   "min": 0,
+   "max": 2,
+   "path": "hardware.json:MCPWM.list[0].timer",
+   "desc": "timer 0..2",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0003",
+   "name": "NC_KEY_MCPWM0_GPIO_A",
+   "unit": "mcpwm",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:MCPWM.list[0].gpio_a",
+   "desc": "PWMxA 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0004",
+   "name": "NC_KEY_MCPWM0_GPIO_B",
+   "unit": "mcpwm",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:MCPWM.list[0].gpio_b",
+   "desc": "PWMxB 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0005",
+   "name": "NC_KEY_MCPWM0_FREQ",
+   "unit": "mcpwm",
+   "type": "u32",
+   "min": 1,
+   "max": 40000000,
+   "path": "hardware.json:MCPWM.list[0].freq",
+   "desc": "頻率 Hz",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0006",
+   "name": "NC_KEY_MCPWM0_DUTY",
+   "unit": "mcpwm",
+   "type": "u16",
+   "min": 0,
+   "max": 1000,
+   "path": "hardware.json:MCPWM.list[0].duty",
+   "desc": "初始 duty（0..1000‰）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0101",
+   "name": "NC_KEY_MCPWM1_ENABLE",
+   "unit": "mcpwm",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:MCPWM.list[1].enable",
+   "desc": "MCPWM 啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0102",
+   "name": "NC_KEY_MCPWM1_TIMER",
+   "unit": "mcpwm",
+   "type": "u8",
+   "min": 0,
+   "max": 2,
+   "path": "hardware.json:MCPWM.list[1].timer",
+   "desc": "timer 0..2",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0103",
+   "name": "NC_KEY_MCPWM1_GPIO_A",
+   "unit": "mcpwm",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:MCPWM.list[1].gpio_a",
+   "desc": "PWMxA 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0104",
+   "name": "NC_KEY_MCPWM1_GPIO_B",
+   "unit": "mcpwm",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:MCPWM.list[1].gpio_b",
+   "desc": "PWMxB 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0105",
+   "name": "NC_KEY_MCPWM1_FREQ",
+   "unit": "mcpwm",
+   "type": "u32",
+   "min": 1,
+   "max": 40000000,
+   "path": "hardware.json:MCPWM.list[1].freq",
+   "desc": "頻率 Hz",
+   "class": "struct"
+  },
+  {
+   "id": "0x000B0106",
+   "name": "NC_KEY_MCPWM1_DUTY",
+   "unit": "mcpwm",
+   "type": "u16",
+   "min": 0,
+   "max": 1000,
+   "path": "hardware.json:MCPWM.list[1].duty",
+   "desc": "初始 duty（0..1000‰）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0001",
+   "name": "NC_KEY_PARLIO0_ENABLE",
+   "unit": "parlio",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:PARLIO.list[0].enable",
+   "desc": "PARLIO 啟用（P4 專有）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0002",
+   "name": "NC_KEY_PARLIO0_WIDTH",
+   "unit": "parlio",
+   "type": "u8",
+   "min": 0,
+   "max": 16,
+   "path": "hardware.json:PARLIO.list[0].data_width",
+   "desc": "1/2/4/8/16 bit",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0003",
+   "name": "NC_KEY_PARLIO0_CLK",
+   "unit": "parlio",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PARLIO.list[0].clk",
+   "desc": "時鐘腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0004",
+   "name": "NC_KEY_PARLIO0_D0",
+   "unit": "parlio",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:PARLIO.list[0].data[0]",
+   "desc": "D0",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0005",
+   "name": "NC_KEY_PARLIO0_FREQ",
+   "unit": "parlio",
+   "type": "u32",
+   "min": 1000000,
+   "max": 40000000,
+   "path": "hardware.json:PARLIO.list[0].freq",
+   "desc": "IO clock Hz（≤40 MHz）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000D0006",
+   "name": "NC_KEY_PARLIO0_MODE",
+   "unit": "parlio",
+   "type": "enum",
+   "values": [
+    "tx",
+    "rx"
+   ],
+   "path": "hardware.json:PARLIO.list[0].mode",
+   "desc": "tx／rx",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0001",
+   "name": "NC_KEY_LCD0_ENABLE",
+   "unit": "lcd",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:LCD.list[0].enable",
+   "desc": "RGB 面板啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0002",
+   "name": "NC_KEY_LCD0_WIDTH",
+   "unit": "lcd",
+   "type": "u8",
+   "min": 0,
+   "max": 24,
+   "path": "hardware.json:LCD.list[0].data_width",
+   "desc": "8/16/24 bit",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0003",
+   "name": "NC_KEY_LCD0_PCLK",
+   "unit": "lcd",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:LCD.list[0].pclk",
+   "desc": "PCLK 腳",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0004",
+   "name": "NC_KEY_LCD0_HSYNC",
+   "unit": "lcd",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:LCD.list[0].hsync",
+   "desc": "HSYNC",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0005",
+   "name": "NC_KEY_LCD0_VSYNC",
+   "unit": "lcd",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:LCD.list[0].vsync",
+   "desc": "VSYNC",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0006",
+   "name": "NC_KEY_LCD0_DE",
+   "unit": "lcd",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:LCD.list[0].de",
+   "desc": "DE",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0007",
+   "name": "NC_KEY_LCD0_FREQ",
+   "unit": "lcd",
+   "type": "u32",
+   "min": 1000000,
+   "max": 80000000,
+   "path": "hardware.json:LCD.list[0].freq",
+   "desc": "PCLK Hz（8-bit<80M／16-bit<40M）",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0008",
+   "name": "NC_KEY_LCD0_HPX",
+   "unit": "lcd",
+   "type": "u16",
+   "min": 0,
+   "max": 4096,
+   "path": "hardware.json:LCD.list[0].h_res",
+   "desc": "水平像素",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E0009",
+   "name": "NC_KEY_LCD0_VPX",
+   "unit": "lcd",
+   "type": "u16",
+   "min": 0,
+   "max": 4096,
+   "path": "hardware.json:LCD.list[0].v_res",
+   "desc": "垂直像素",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E000A",
+   "name": "NC_KEY_LCD0_HSYNC_PW",
+   "unit": "lcd",
+   "type": "u16",
+   "min": 0,
+   "max": 1024,
+   "path": "hardware.json:LCD.list[0].hsync_pw",
+   "desc": "HSYNC 寬度",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E000B",
+   "name": "NC_KEY_LCD0_VSYNC_PW",
+   "unit": "lcd",
+   "type": "u16",
+   "min": 0,
+   "max": 1024,
+   "path": "hardware.json:LCD.list[0].vsync_pw",
+   "desc": "VSYNC 寬度",
+   "class": "struct"
+  },
+  {
+   "id": "0x000E000C",
+   "name": "NC_KEY_LCD0_BIG_ENDIAN",
+   "unit": "lcd",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:LCD.list[0].big_endian",
+   "desc": "RGB 順序",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0001",
+   "name": "NC_KEY_TOUCH0_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[0].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0002",
+   "name": "NC_KEY_TOUCH0_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[0].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0101",
+   "name": "NC_KEY_TOUCH1_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[1].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0102",
+   "name": "NC_KEY_TOUCH1_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[1].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0201",
+   "name": "NC_KEY_TOUCH2_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[2].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0202",
+   "name": "NC_KEY_TOUCH2_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[2].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0301",
+   "name": "NC_KEY_TOUCH3_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[3].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0302",
+   "name": "NC_KEY_TOUCH3_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[3].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0401",
+   "name": "NC_KEY_TOUCH4_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[4].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0402",
+   "name": "NC_KEY_TOUCH4_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[4].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0501",
+   "name": "NC_KEY_TOUCH5_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[5].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0502",
+   "name": "NC_KEY_TOUCH5_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[5].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0601",
+   "name": "NC_KEY_TOUCH6_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[6].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0602",
+   "name": "NC_KEY_TOUCH6_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[6].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0701",
+   "name": "NC_KEY_TOUCH7_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[7].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0702",
+   "name": "NC_KEY_TOUCH7_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[7].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0801",
+   "name": "NC_KEY_TOUCH8_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[8].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0802",
+   "name": "NC_KEY_TOUCH8_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[8].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0901",
+   "name": "NC_KEY_TOUCH9_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[9].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0902",
+   "name": "NC_KEY_TOUCH9_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[9].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0A01",
+   "name": "NC_KEY_TOUCH10_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[10].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0A02",
+   "name": "NC_KEY_TOUCH10_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[10].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0B01",
+   "name": "NC_KEY_TOUCH11_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[11].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0B02",
+   "name": "NC_KEY_TOUCH11_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[11].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0C01",
+   "name": "NC_KEY_TOUCH12_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[12].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0C02",
+   "name": "NC_KEY_TOUCH12_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[12].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0D01",
+   "name": "NC_KEY_TOUCH13_ENABLE",
+   "unit": "touch",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:TOUCH.list[13].enable",
+   "desc": "觸摸通道啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x000F0D02",
+   "name": "NC_KEY_TOUCH13_THRESHOLD",
+   "unit": "touch",
+   "type": "u16",
+   "min": 0,
+   "max": 65535,
+   "path": "hardware.json:TOUCH.list[13].threshold",
+   "desc": "觸發門檻",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100001",
+   "name": "NC_KEY_CAM0_ENABLE",
+   "unit": "cam",
+   "type": "bool",
+   "min": 0,
+   "max": 1,
+   "path": "hardware.json:CAM.list[0].enable",
+   "desc": "相機啟用",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100002",
+   "name": "NC_KEY_CAM0_WIDTH",
+   "unit": "cam",
+   "type": "u8",
+   "min": 0,
+   "max": 16,
+   "path": "hardware.json:CAM.list[0].data_width",
+   "desc": "8/16 bit",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100003",
+   "name": "NC_KEY_CAM0_PCLK",
+   "unit": "cam",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:CAM.list[0].pclk",
+   "desc": "PCLK",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100004",
+   "name": "NC_KEY_CAM0_VSYNC",
+   "unit": "cam",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:CAM.list[0].vsync",
+   "desc": "VSYNC",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100005",
+   "name": "NC_KEY_CAM0_HREF",
+   "unit": "cam",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:CAM.list[0].href",
+   "desc": "HREF",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100006",
+   "name": "NC_KEY_CAM0_XCLK",
+   "unit": "cam",
+   "type": "i8",
+   "min": -1,
+   "max": 54,
+   "path": "hardware.json:CAM.list[0].xclk",
+   "desc": "XCLK",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100007",
+   "name": "NC_KEY_CAM0_XCLK_FREQ",
+   "unit": "cam",
+   "type": "u32",
+   "min": 1000000,
+   "max": 40000000,
+   "path": "hardware.json:CAM.list[0].xclk_freq",
+   "desc": "XCLK Hz",
+   "class": "struct"
+  },
+  {
+   "id": "0x00100008",
+   "name": "NC_KEY_CAM0_SCCB_ADDR",
+   "unit": "cam",
+   "type": "u8",
+   "min": 0,
+   "max": 127,
+   "path": "hardware.json:CAM.list[0].sccb_addr",
+   "desc": "SCCB 位址",
+   "class": "struct"
+  }
+ ]
 }

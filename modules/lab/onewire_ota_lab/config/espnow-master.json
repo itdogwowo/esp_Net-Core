@@ -3,7 +3,7 @@
   "_comment": [
     "ESP-NOW Master：PC USB 入 → decode0＋轉寄 ESPNOW；ESP-NOW 收到 → decode0＋轉 usb0。",
     "ESP-NOW link 由 lab test_action（tests 映像）開機自動 init 並 register；",
-    "config 只放一條同名佔位 link（kind=uart,index=1,enable=1），令 router 接受 routes 的 ESPNOW 目的地。",
+    "config 只放一條同名佔位 link（kind=espnow,enable=1），令 router 接受 routes 的 ESPNOW 目的地。",
     "硬體 UART 冇啟用 → 佔位 link 唔會建 transport。"
   ],
   "cID": "0001",
@@ -22,8 +22,7 @@
       },
       {
         "name": "ESPNOW",
-        "kind": "uart",
-        "index": 1,
+        "kind": "espnow",
         "enable": 1
       }
     ],

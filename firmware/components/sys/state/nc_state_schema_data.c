@@ -5,7 +5,7 @@
 
 static const char *const s_enum_nc_key_net_wifi_mode[] = { "sta", "ap" };
 
-static const char *const s_enum_nc_key_link0_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link0_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link0_iface[] = { "any", "eth", "wifi" };
 
@@ -13,7 +13,7 @@ static const char *const s_enum_nc_key_link0_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link0_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link1_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link1_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link1_iface[] = { "any", "eth", "wifi" };
 
@@ -21,7 +21,7 @@ static const char *const s_enum_nc_key_link1_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link1_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link2_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link2_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link2_iface[] = { "any", "eth", "wifi" };
 
@@ -29,7 +29,7 @@ static const char *const s_enum_nc_key_link2_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link2_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link3_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link3_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link3_iface[] = { "any", "eth", "wifi" };
 
@@ -37,7 +37,7 @@ static const char *const s_enum_nc_key_link3_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link3_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link4_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link4_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link4_iface[] = { "any", "eth", "wifi" };
 
@@ -45,7 +45,7 @@ static const char *const s_enum_nc_key_link4_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link4_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link5_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link5_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link5_iface[] = { "any", "eth", "wifi" };
 
@@ -53,7 +53,7 @@ static const char *const s_enum_nc_key_link5_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link5_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link6_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link6_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link6_iface[] = { "any", "eth", "wifi" };
 
@@ -61,7 +61,7 @@ static const char *const s_enum_nc_key_link6_svc[] = { "auto", "nc4", "web" };
 
 static const char *const s_enum_nc_key_link6_mem[] = { "auto", "sram", "psram" };
 
-static const char *const s_enum_nc_key_link7_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag" };
+static const char *const s_enum_nc_key_link7_kind[] = { "usb", "cdc", "uart", "tcp", "udp", "ws", "http", "usb_jtag", "espnow" };
 
 static const char *const s_enum_nc_key_link7_iface[] = { "any", "eth", "wifi" };
 
@@ -253,8 +253,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020002u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link0_kind,
         .name = "NC_KEY_LINK0_KIND", .path = "system.json:nc4.links[0].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -325,8 +325,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020102u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link1_kind,
         .name = "NC_KEY_LINK1_KIND", .path = "system.json:nc4.links[1].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -397,8 +397,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020202u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link2_kind,
         .name = "NC_KEY_LINK2_KIND", .path = "system.json:nc4.links[2].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -469,8 +469,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020302u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link3_kind,
         .name = "NC_KEY_LINK3_KIND", .path = "system.json:nc4.links[3].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -541,8 +541,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020402u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link4_kind,
         .name = "NC_KEY_LINK4_KIND", .path = "system.json:nc4.links[4].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -613,8 +613,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020502u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link5_kind,
         .name = "NC_KEY_LINK5_KIND", .path = "system.json:nc4.links[5].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -685,8 +685,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020602u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link6_kind,
         .name = "NC_KEY_LINK6_KIND", .path = "system.json:nc4.links[6].kind",
         .desc = "通道類型（複合名用 iface）",
@@ -757,8 +757,8 @@ const nc_state_keydef_t nc_state_schema_keys[NC_STATE_KEY_COUNT] = {
     {
         .id = 0x00020702u, .unit = NC_UNIT_LINK,
         .cls = NC_STATE_CLS_STRUCT,
-        .type = NC_STATE_T_UINT, .min = 0, .max = 7,
-        .max_len = 0, .n_enum = 8,
+        .type = NC_STATE_T_UINT, .min = 0, .max = 8,
+        .max_len = 0, .n_enum = 9,
         .enum_names = s_enum_nc_key_link7_kind,
         .name = "NC_KEY_LINK7_KIND", .path = "system.json:nc4.links[7].kind",
         .desc = "通道類型（複合名用 iface）",

@@ -161,6 +161,7 @@ static bool kind_parse(const char *s, nc_link_kind_t *out)
         [NC_LINK_WS] = "ws",   [NC_LINK_UDP] = "udp",
         [NC_LINK_HTTP] = "http",
         [NC_LINK_USBJTAG] = "usb_jtag",
+        [NC_LINK_ESPNOW] = "espnow",
     };
     if (s == NULL || out == NULL) {
         return false;

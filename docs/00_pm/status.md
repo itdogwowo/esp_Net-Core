@@ -15291,3 +15291,46 @@ chunk 表、經橋 OTA／FILE 指令、真機結果、已知問題、驗收次�
 **現場**：master（COM15）已上修正映像並驗證；Slave B（COM17）仍未在 USB；第三塊板
 （COM22）係 PID `303A:4001`（TinyUSB CDC，用家另一邊測試 firmware），唔講 NC4。
 Slave B 一插返就可以做：scan→經橋 OTA（`--chunk 224`）→ 同步。
+
+---
+
+### 7.499 2026-11-30（WDT 真兇：佔位 link kind=uart 建出一條幽靈 UART bus；加 NC_LINK_ESPNOW 修正）
+
+**WDT 徵狀**（新版 espnow 映像，master 空閒都會 reboot，`rst=6`）：
+```
+E task_wdt: Task watchdog got triggered. - IDLE0 (CPU 0)
+E task_wdt: CPU 0: decode0     CPU 1: IDLE1
+Backtrace: usb_serial_jtag_ll_read_rxfifo ← usb_jtag_read(main.c:1176)
+           ← nc4_bus_task_entry(nc4_bus.c:704)
+```
+→ decode0 一直 busy-spin（IDLE0 5 s 內冇跑）→ WDT。
+
+**真兇**：ESP-NOW 配置為咗令 router 接受 `routes[].out = "ESPNOW"`，放咗一條
+**佔位 link `kind=uart, enabled`**。main 見到 kind=uart 就起一條 **UART bus（tests
+fallback port1 TX7/RX8）命名 "ESPNOW"**；該 bus PUSH+producer 與 lab 自己 register 的
+ESPNOW link 撞名／爭資源，令 bus 永遠 `bus_has_ready()` → decode0 喺
+`else if (bus_has_ready()) continue;` 分支無 delay 空轉 → IDLE0 餓死 → task WDT。
+
+**修法（乾淨做法）**：新增一個真正的 link kind **`NC_LINK_ESPNOW`**（只係 config 佔位，
+main 唔會建 transport／bus）：
+
+| 檔案 | 改動 |
+|---|---|
+| `nc_cfg_types.h` | enum 加 `NC_LINK_ESPNOW` |
+| `nc_cfg_load.c` | kind_parse 加 `"espnow"` |
+| `nc_cfg.c` | kind_name 加 `"espnow"` |
+| `schema/state-keys.json` | 8 個 link kind 的 values 加 `espnow`；`gen_state_keys.py` 重新生成 C＋doc（`--check` OK，crc 0x09970283） |
+| `config/espnow-master/slave-a/slave-b.json` | 佔位 link `kind` 由 `uart` 改 `espnow` |
+
+**真機驗證（master，新映像 fw `4b5899cb-dirty`／app `baaa27fd`）**：
+- `status net` bus 只剩 `usb0`（**幽靈 ESPNOW UART bus 消失**）；links = ESPNOW＋usb0。
+- `0x1105 ROUTE_GET`：`usb0→[decode0,ESPNOW]`、`ESPNOW→[decode0,usb0]` 正常。
+- `0xF02A`：`init=1 ch=1`、各 counter 正常；`0xF02B` inject 回 reply +1。
+- 正做 4 分鐘 WDT 監控（candidate fix 驗證中）。
+
+**第三塊板（COM18，MAC …33:CC）**：用家擰開板上開關之後，PID 由 `303A:4001`
+變成 `303A:1001`（USJ）；已成功 **full flash**（bootloader／分割表／otadata／
+espnow app 1,460,224 B，hash verify OK）＋清空 data 分區，但板仍然停喺 ROM
+bootloader（`Staying in bootloader`、DTR/RTS 四種組合都唔 boot app）→ 似係開關
+把 GPIO0 拉低（BOOT/download 模式）。要請用家將開關撥返去另一邊／關掉再掹插 USB，
+app 就會 boot（已燒好），之後即刻設 Slave A 做 bridge 測試。

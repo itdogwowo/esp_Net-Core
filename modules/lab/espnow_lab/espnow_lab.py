@@ -478,6 +478,37 @@ def cmd_sync(args) -> int:
     return 0 if ok else 1
 
 
+def cmd_ota(args) -> int:
+    """經 Master 橋 OTA 去 slave：tools/ota.py --addr <cid> --chunk 224。
+
+    ESP-NOW payload 上限 250 B → OTA_WRITE frame = 17+chunk ≤ 250 → chunk ≤ 233。
+    批量更新可以逐個 cID 跑（master router 會逐幀單播轉寄）。
+    """
+    img = args.image or str(PIX_IMAGE)
+    if not Path(img).is_file():
+        say(f"✗ image 唔存在：{img}")
+        return 1
+    cmd = [sys.executable, str(TOOLS / "ota.py"), "--port", args.port,
+           "--addr", hex(args.addr), "--chunk", str(args.chunk)]
+    if args.abort:
+        cmd.append("--abort")
+    else:
+        cmd.append(img)
+    say("run: " + " ".join(cmd[1:]))
+    r = subprocess.run(cmd)
+    return r.returncode
+
+
+def cmd_push(args) -> int:
+    """經 Master 橋更新 config／資產：nc4_file.py put --chunk 224。"""
+    cmd = [sys.executable, str(TOOLS / "nc4_file.py"), "--port", args.port,
+           "--addr", hex(args.addr), "put", "--chunk", str(args.chunk),
+           args.local, args.remote]
+    say("run: " + " ".join(cmd[1:]))
+    r = subprocess.run(cmd)
+    return r.returncode
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="ESP-NOW lab 測試台")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -517,6 +548,22 @@ def main() -> int:
     sy.add_argument("--interval", type=float, default=2.0)
     sy.add_argument("--tol-ms", type=int, default=50)
     sy.set_defaults(fn=cmd_sync)
+
+    ot = sub.add_parser("ota", help="經 master 橋 OTA 去 slave（細 chunk 224，放得入 ESP-NOW）")
+    ot.add_argument("--port", required=True, help="Master 嘅 USB port")
+    ot.add_argument("--addr", type=lambda v: int(v, 0), required=True, help="Slave cID（例如 0x0012）")
+    ot.add_argument("--image", default=None)
+    ot.add_argument("--chunk", type=int, default=224)
+    ot.add_argument("--abort", action="store_true")
+    ot.set_defaults(fn=cmd_ota)
+
+    pu = sub.add_parser("push", help="經 master 橋上傳 config／資產（細 chunk 224）")
+    pu.add_argument("--port", required=True)
+    pu.add_argument("--addr", type=lambda v: int(v, 0), required=True)
+    pu.add_argument("--chunk", type=int, default=224)
+    pu.add_argument("local")
+    pu.add_argument("remote")
+    pu.set_defaults(fn=cmd_push)
 
     args = ap.parse_args()
     return args.fn(args)
