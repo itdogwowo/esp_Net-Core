@@ -6,7 +6,7 @@
 
 ## Schema
 
-- schema v2、**286 key**、**16 unit**、內容 sha256 前 8 位 `3a37b070`
+- schema v2、**286 key**、**16 unit**、內容 sha256 前 8 位 `c1ee86c6`
 - 下面嘅 `hit`＝preset JSON 真有寫、而且合 schema 範圍；`missing`＝sparse 未寫（多數係未實作的 hardware unit，屬預期）。`type` 一定要 0。
 
 ## `s3-generic-nopsram`
