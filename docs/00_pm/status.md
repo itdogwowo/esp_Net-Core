@@ -15187,3 +15187,41 @@ min=19845、max=20284、overrun=1、starved=3、late=0、bad=0`（1,532 interval
   `frames +1`、`drops +0` → router 表同出口正常運作。
 - 之前「廣播 slave 收唔到」唔係 router 表問題（master 確實有轉寄）；要 slave 在線再
   對照 slave 端 rx。回覆風暴（reply path call esp_now_send 幾百次）仍待修。
+
+---
+
+### 7.496 2026-11-30（Router＋ESP-NOW＋NC4＋OTA 更新／控制：細 chunk 方案；lab README 新章）
+
+**方向**（用家指示）：用 router＋ESP-NOW＋NC4＋OTA 嚟更新／控制 slave。
+
+**A. 方案：細 chunk 令 OTA／FILE 幀放得入 ESP-NOW 250 B 上限**（唔使改 firmware  fragmentation）
+
+| 指令 | payload | frame 總長 | 最大 chunk | 建議 |
+|---|---|---:|---:|---:|
+| OTA_WRITE 0x2202 | 4＋chunk | 13＋chunk | 233 | **--chunk 224** |
+| FILE_CHUNK 0x2002 | 8＋chunk | 17＋chunk | 229 | **--chunk 224** |
+
+`tools/ota.py` 同 `tools/nc4_file.py put` 本身已有 `--chunk`，所以**零 firmware 改動**
+就可以經 bridge 推 OTA／config：
+```bash
+python tools/ota.py --port COM15 --addr 0x0012 --chunk 224 <image.bin>
+python tools/nc4_file.py --port COM15 --addr 0x0012 put --chunk 224 <file> /config/x.json
+```
+（Master router：usb0→[decode0,ESPNOW]；ACK 由 slave 經 ESPNOW reply → master → usb0。）
+
+**B. 已驗證**：router 表（0x1105）正確；轉寄出口每幀 `frames +1／drops 0`；
+單播 MODE_SET 控制 slave 成功（本地 MODE_GET 確認）；兩板同步差 3 ms。
+
+**C. 卡住（要第二塊板）**：
+- Slave B（COM17，MAC …2C:30）已唔在 USB。
+- 第三塊板（COM18，MAC …33:CC）唔 boot app：esptool 可連（4 MB flash）、
+  bootloader／分割表／app 全部 verify OK，但一直 `Staying in bootloader`；
+  而且 **COM18 間歇 PermissionError(13)**——機上有 Thonny（`C:\Program Files\Thonny`）
+  運行，好可能係佢揸住咗個 serial／按住 reset。要關 Thonny serial 監視＋掹插 USB
+  先可以 flash espnow 映像＋slave-a 配置。
+- 回覆風暴（§7.495）未修：經橋 OTA 靠 ACK（slave reply 經 ESPNOW 返），風暴會淹沒
+  ACK；修法已計劃（reply 改 unicast 去最後 sender MAC＋peer 自動登記、frame 去重、TX 限流），
+  要第二塊板在線先驗得到。
+
+**D. 已加 lab 文件**：`modules/lab/espnow_lab/README.md`（前置、router 設定、250 B
+chunk 表、經橋 OTA／FILE 指令、真機結果、已知問題、驗收次序）。
