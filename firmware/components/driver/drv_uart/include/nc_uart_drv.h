@@ -33,6 +33,10 @@ typedef struct {
     // `rx_pin == tx_pin` 就係「一支腳一線」的單線模式（IDF 會用 GPIO matrix
     // 同時 route TX 出／RX 入；本驅動會幫那支腳開 internal pull-up 做基本 idle）。
     bool open_drain;
+    // 反相（2026-11-30）：AO3400 N-MOSFET 單線驅動（G=TX、D=RX=bus、pull-up）
+    // 會把 TX 反相 → invert_tx=1；bus 上是標準 UART → invert_rx 通常 0。
+    bool invert_tx;
+    bool invert_rx;
 } nc_uart_drv_cfg_t;
 
 // 安裝（idempotent：已安裝就回 ESP_OK）。

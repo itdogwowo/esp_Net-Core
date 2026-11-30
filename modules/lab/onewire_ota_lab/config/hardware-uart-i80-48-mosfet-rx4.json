@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "_comment": [
+    "合併模式 hardware 段（lab）：AO3400 N-MOSFET 單線半雙工，但 **RX 改用 IO4**。",
+    "",
+    "用家接法（2026-11-30 講清）：",
+    "  AO3400 S(源極) = GND；D(汲極) = RX = 所有線路單線（bus）；G(閘極) = TX；",
+    "  bus 有一粒 1 kΩ 上拉去 3V3。",
+    "  → MOSFET 把 TX 反相：TX idle 要輸出 LOW，FET off，bus 由 1k 拉高（idle high）；",
+    "    送 bit 時 TX 反相驅動 FET，bus 上就係**標準 UART**（idle high、start bit low）。",
+    "",
+    "所以 firmware 要：",
+    "  · GPIO.tx = 1（IO1，FET gate）、GPIO.rx = 2（IO2，接 bus；如 IO2 有 onboard LED",
+    "    負載令 idle 上唔到 high，改用 hardware-uart-i80-48-mosfet-rx4.json 的 IO4）",
+    "  · **invert_tx = 1**（關鍵）、invert_rx = 0（bus 上係標準 UART）",
+    "  · open_drain = 0（TX 係推 MOSFET gate，唔係直接 drive bus）",
+    "",
+    "速度：1 kΩ 上拉＋AO3400 開關，短線可以 921600；唔穩就降 460800／230400。",
+    "",
+    "⚠ 上傳路徑是 store-relative：/config/hardware.json。"
+  ],
+  "UART": {
+    "enable": 1,
+    "list": [
+      {
+        "id": 0,
+        "baudrate": 921600,
+        "rxbuf": 16384,
+        "txbuf": 16384,
+        "GPIO": {
+          "tx": 1,
+          "rx": 4,
+          "en": -1
+        },
+        "en_settle_ms": 1,
+        "loopback": 0,
+        "open_drain": 0,
+        "invert_tx": 1,
+        "invert_rx": 0
+      }
+    ]
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "_comment": "板載 RGB LED（WS2812 單顆）在 GPIO48；8-bit bus、1 條有效 data",
+        "data": [
+          48
+        ],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

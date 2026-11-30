@@ -14898,3 +14898,49 @@ firmware：**open-drain TX（只拉低，idle 靠 pull-up）＋ TX=RX 同一支�
   （含 boot guard 修正）；Slave B 同樣到 `e5059d54`、cwd 0x0012、1wire 19200。
 - 而家兩塊板都係「單腳 IO1、open-drain、internal pull-up」待接線狀態；`scan` 仍然
   0x0012 冇回覆 → 只差用家把兩塊板（日後三塊）的 **IO1 並埋同一條線**。
+
+---
+
+### 7.489 2026-11-30（兩塊板都上 inversion 支援；用家 AO3400 MOSFET 單線：bus 被夾低，兩種 polarity 都收唔到 → 硬件要查）
+
+**背景**：用家講清硬件係 **AO3400 N-MOSFET 單線**：`S=GND、D=RX=bus（所有板並埋）、
+G=TX、bus 有 1kΩ 上拉去 3V3`（MOSFET 會反相 TX）。所以 firmware 加 UART 反相支援。
+
+**A. Firmware 新增（runtime 可設）**
+
+| 位置 | 改動 |
+|---|---|
+| `hardware.json` UART.list[] | 新 key `invert_tx`、`invert_rx`（bool） |
+| `nc_cfg_types.h` / `nc_cfg_load.c` | `nc_uart_cfg_t.invert_tx/invert_rx`＋parser |
+| `drv_uart` | `uart_set_line_inverse(port, TXD_INV／RXD_INV)`；log「UART 反相：TX=on RX=off」 |
+| `main.c` | plumb＋log |
+
+- 配置：`config/hardware-uart-i80-48-mosfet.json`（TX=IO1、RX=IO2、921600、**invert_tx=1**）、
+  `…-mosfet-rx4.json`（RX 改 IO4 備用）。
+- 兩塊板已 OTA 到含反相支援的映像：**fw `b6cb1c25-dirty`、app `dcbdbe17`**（release）／
+  `2be2dd13`（tests，Master 用嚟做 GPIO 診斷）；真機 log 確認
+  `UART 反相：TX=on RX=off（MOSFET 單線驅動）：ESP_OK`、`baud=921600`。
+
+**B. 真機量測：bus 節點永遠係 0**
+
+- Master（tests 映像）GPIO 診斷：
+  - IO2（=D/bus）本身 input＋pull-down / pull-up 都讀 **0**；
+  - 接管 IO1（G）做 output：拉 LOW → IO2=0、拉 HIGH → IO2=0（**冇跟隨反相**）；
+  - 即係 **bus 節點被夾低**：1k 上拉冇辦法令佢變高。
+- 試盡兩組 polarities（自己 echo，唔需要對面板）：
+  - `invert_tx=1 / invert_rx=0`：RX copied **0 B**
+  - `invert_tx=0 / invert_rx=1`：RX copied **0 B**
+  → 唔係 polarity 問題：bus 從來冇 high 電平，任何解碼都收唔到。
+
+**C. 判斷＋兩個可行方向（等用家）**
+
+1. **查 AO3400 腳位**（SOT-23：**1=G、2=S、3=D**；好多人以為 1=S/2=G）：如果 S/D 反轉，
+   體二極管（S→D）會把 bus 夾喺 ~0.7 V → 永遠 idle low、UART 一定收唔到。同時確認
+   1 kΩ 真係由 bus 節點去 3V3（唔係去其它腳）、G 真係 IO1、D 真係 IO2。
+2. **唔用 MOSFET，直接行 firmware open-drain 單線模式**（§7.488 已真機 self-echo PASS）：
+   每塊板 **IO1 直接並埋同一條線**（拆走 FET 同 IO2 接線）；冇電阻用 19200，加 1 kΩ
+   上拉去 3V3 可上 921600。呢個係最快可以即刻跑三機測試的路。
+
+**D. 現況**：Master 用 tests 映像（為 GPIO 診斷）＋ mosfet/rxinv 設定；Slave B 用 release
+反相映像＋ mosfet 設定。等用家檢查硬件／選擇方向之後，即可上回對應 config 再
+`scan → 經橋 OTA → modesync`。

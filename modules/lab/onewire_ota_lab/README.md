@@ -468,6 +468,25 @@ idle high，所以 RX 一定要換腳。
 （`config/hardware-uart-i80-48-rx4.json`；`owlab.py pixel … --hw <file>` 可直接用）。
 速度：二極管＋pull-up 的單線 TTL，921600 有機會 rise time 唔夠；先試 460800／230400。
 
+### 用家的 AO3400 MOSFET 單線（`invert_tx=1`）—— 2026-11-30 用家講清
+
+用家實際硬件（`s = gnd` 讀成 S=GND）：
+
+```
+每塊板：IO1 ── G(gate)  AO3400  D(drain) ── IO2（RX）──┐
+                S(source) ── GND                       ├── 同一條 bus（所有板並埋）
+                                                       └── 1 kΩ 上拉去 3V3
+```
+
+- N-MOSFET 會把 TX **反相**：TX idle 要 **LOW** → FET off → bus 由 1k 拉高（idle HIGH）；
+  送 bit 時反相驅動 FET → bus 上就是**標準 UART**（start bit low、bit1 high）。
+- 所以 firmware：**`invert_tx=1`、`invert_rx=0`、`open_drain=0`**（TX 推 gate，唔係直接
+  drive bus）。master 的 `links[].uart0.echo=1` 照舊有效（自己的 TX 經 bus 回到 RX）。
+- config：`config/hardware-uart-i80-48-mosfet.json`（TX=IO1、RX=IO2、921600）。
+  如果 IO2 的 onboard LED 負載令 bus idle 上唔到 high（§上面量到 IO2 有負載），
+  用 `config/hardware-uart-i80-48-mosfet-rx4.json`（RX 改 IO4）。
+- 速度：1 kΩ＋AO3400 短線可 921600；唔穩先降 460800／230400。
+
 ### 真·單線模式（open-drain，TX=RX 同一支腳）—— 已實作
 
 ```jsonc

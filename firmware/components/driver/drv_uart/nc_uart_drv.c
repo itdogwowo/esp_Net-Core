@@ -45,6 +45,21 @@ esp_err_t nc_uart_drv_install(const nc_uart_drv_cfg_t *cfg, uint32_t baud)
         const esp_err_t le = uart_set_loop_back(cfg->port, true);
         ESP_LOGW(TAG, "UART 內部 loopback：%s（測試用）", esp_err_to_name(le));
     }
+    if (cfg->invert_tx || cfg->invert_rx) {
+        // AO3400 N-MOSFET 單線驅動（G=TX、D=RX=bus、1k pull-up 3V3）：
+        // TX 經 MOSFET 反相 → invert_tx=1 之後 bus 上係標準 UART（idle high）。
+        uint32_t mask = 0;
+        if (cfg->invert_tx) {
+            mask |= UART_SIGNAL_TXD_INV;
+        }
+        if (cfg->invert_rx) {
+            mask |= UART_SIGNAL_RXD_INV;
+        }
+        const esp_err_t ie = uart_set_line_inverse(cfg->port, mask);
+        ESP_LOGW(TAG, "UART 反相：TX=%s RX=%s（MOSFET 單線驅動）：%s",
+                 cfg->invert_tx ? "on" : "off", cfg->invert_rx ? "on" : "off",
+                 esp_err_to_name(ie));
+    }
     if (cfg->open_drain) {
         // 單線半雙工（2026-11-30）：TX 只拉低，唔 push high；idle 靠匯流排外部
         // pull-up。`tx == rx` 時 IDF 已經用 GPIO matrix 同時 route 兩個方向，

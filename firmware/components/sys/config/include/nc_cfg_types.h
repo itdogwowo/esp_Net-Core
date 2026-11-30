@@ -214,6 +214,12 @@ typedef struct {
     // idle 靠匯流排外部 pull-up 拉高；`tx == rx` 就係「一支腳一線」的單線模式
     // （IDF 對 tx/rx 同一支腳有專門的 GPIO matrix 處理）。
     bool     open_drain;
+    // 反相（2026-11-30）：用家硬件係 AO3400 N-MOSFET 單線驅動（G=TX、D=RX=bus、
+    // 1k pull-up 去 3V3）——MOSFET 把 TX 反相，所以 firmware 要 `invert_tx=1`
+    // （TX idle 變低 → FET off → bus idle high；送 bit 時再反相返）。
+    // 匯流排上係標準 UART，所以 RX 通常唔使 invert（rxInvert=0）。
+    bool     invert_tx;
+    bool     invert_rx;
 } nc_uart_cfg_t;
 
 // I80（LCD_CAM 8080）：舊專案原形狀 `{enable, data[], wr, cs, freq}`。

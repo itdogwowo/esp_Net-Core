@@ -2327,10 +2327,16 @@ static esp_err_t uart_owner_init(void *arg)
         .en_pin = en, .en_settle_ms = settle,
         .loopback = (u != NULL) ? u->loopback : false,
         .open_drain = (u != NULL) ? u->open_drain : false,
+        .invert_tx = (u != NULL) ? u->invert_tx : false,
+        .invert_rx = (u != NULL) ? u->invert_rx : false,
     };
     if (ucfg.open_drain) {
         ESP_LOGW(TAG, "UART：單線半雙工（open-drain，TX=%d RX=%d%s）", tx, rx,
                  (tx == rx) ? "，同一支腳" : "");
+    }
+    if (ucfg.invert_tx || ucfg.invert_rx) {
+        ESP_LOGW(TAG, "UART：反相（invert_tx=%d invert_rx=%d；MOSFET 單線驅動）",
+                 ucfg.invert_tx ? 1 : 0, ucfg.invert_rx ? 1 : 0);
     }
     return nc_uart_drv_install(&ucfg, baud);
 }

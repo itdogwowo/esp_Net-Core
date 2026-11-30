@@ -849,6 +849,8 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         e.en_settle_ms = (uint16_t)get_int(it, "en_settle_ms", 1, 0, 1000, st);
         e.loopback = get_bool(it, "loopback", false, st);
         e.open_drain = get_bool(it, "open_drain", false, st);
+        e.invert_tx = get_bool(it, "invert_tx", false, st);
+        e.invert_rx = get_bool(it, "invert_rx", false, st);
         if (e.tx < 0 || e.rx < 0) {
             st->defaulted++;     // 未接線 → 這條不建立
             continue;
