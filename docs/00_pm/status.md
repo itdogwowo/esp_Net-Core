@@ -15401,3 +15401,28 @@ self-echo PASS）——用家最多兩塊 USB，暫時按指示用 ESP-NOW，單
 1. 橋上 FILE／OTA 可靠性（ACK 間歇遺失）→ 轉寄 ARQ 重送 ×3＋接收端 src+crc 去重。
 2. 修好後經橋更新 A（而家已經同映像，主要用嚟做 3 機同步長跑）＋量 OTA KB/s。
 3. 長跑同步（0xF081/MODE_GET）＋記錄漂移。
+
+---
+
+### 7.502 2026-11-30（**單線 IO1/IO2 經 AO3400 真機成功**！根因：第三塊板 gate floating 夾低 bus）
+
+**用家接法（三塊一樣）**：`TX=IO1`（AO3400 Gate）、`RX=IO2`（Drain=bus）、Source=GND、
+bus 1k 上拉 3V3。firmware = `hardware-uart-i80-48-mosfet-19200.json`（TX=1、RX=2、
+`invert_tx=1`、`invert_rx=0`、19200）。
+
+**之前一直量到 bus 永遠 0 嘅根因**：第三塊板（Slave A）當時跑 ESPNOW 配置、UART 停用
+→ **IO1（Gate）floating** → AO3400 導通 → 把整條 bus 夾到 GND（其他板點 drive 都冇用）。
+用 wiremap 亦掃唔到，因為 gate floating 一樣會夾低 bus → 假陰性。
+
+**真機驗證（Master UART-only ＋ Slave B mosfet）**：
+1. 先用 ESP-NOW 叫 A 把 `IO1(Gate)` 設為 output low（FET off）→ bus 即刻 idle high
+   （master pin2 讀 `1`）。
+2. `owlab echo`：master self-echo **PASS**（`RX +36 B、max_ok +5、echo_drop +2`）。
+3. master 切 **UART-only 配置（冇 ESPNOW）** → `owlab scan`：
+   **0x0012 經單線回覆**（master uart0 bus `frames=9、copied=311、max_ok=189`），
+   0x0011 冇回覆（A 未上單線 config，正常）。
+   → **Master ↔ Slave B 嘅 IO1/IO2 AO3400 單線通訊真機成功**。
+
+**待做**：幫 Slave A 上 `hardware-uart-i80-48-mosfet-19200.json` ＋ `slave-a.json`
+（A 冇 USB，要換 USB 或經橋推 config），令 A 嘅 gate idle low，三塊都上 bus →
+單線 `scan 3/3` → 單線廣播 MODE_SET 三機同步 → 單線轉寄 OTA。
