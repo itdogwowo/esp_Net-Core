@@ -15541,3 +15541,38 @@ stack；handlers 留 core0（FAT／USB／decoder lock），pixel 一直 core1。
 - **跨核轉寄 staging（`fwd.c0/c1`）本來就係 PSRAM**，只係 copy staging，唔影響
   熱路徑，維持現狀。
 - 結論：**唔需要改 PSRAM 配置**；速度瓶頸唔喺 buffer 位置。
+
+---
+
+### 7.506 2026-11-30（**經單線橋 OTA 一次過推完**：Slave B 成功上新映像；OTA 工具加自動清 session／offset 容錯／重開；Slave A 因舊映像自己 WDT 卡住 → 改走 ESP-NOW 空中 OTA）
+
+#### 1) `tools/ota.py` 強化（答「重試污染」問題）
+- **自動清潔**：開始前查 STATE；有殘留 writing session → 自動 ABORT，ABORT 無效 → 自動送
+  `0x100F REBOOT` 再等；唔再需要人手 `--abort`。失敗時亦會 ABORT，唔留污染。
+- **offset 容錯**：WRITE 收到 `err_write_offset_mismatch` 時解析 error payload 的
+  `written`（11 bools + failed u32 + written u32 + target）：
+  - `written >= offset+chunk` → 之前其實已寫入（ACK 遺失）→ 直接前進；
+  - `written == offset` → 重送同一 chunk（最多 `--ack-retries` 次）；
+  - `written < offset` → 由 written 重推。
+- **自動重開**：session 死（例如裝置 reboot）→ `--restarts` 次內清 session、重新 BEGIN 再推。
+- 新參數：`--ack-retries`（預設 6）、`--restarts`（預設 2）。
+
+#### 2) 真機結果：單線橋 OTA → Slave B **一次過成功**
+```
+WRITE ok（54.3s，26.3 KB/s）
+END ok（驗證通過）
+APPLY 已送出，板子重啟中…
+總時間 126.7s（含 BEGIN 抹 1.4 MB 約 6s）
+```
+- `scan` 之後 Slave B 已變成新映像：`fw=2c9b2df8-dirty app=1b9dbbaf`（同 master）。
+- Master 全程冇 WDT（up_s 1028 s、rst=3）。
+
+#### 3) Slave A：舊映像自己 WDT → 卡住（唔係工具污染）
+- 經單線橋推 A 去到 32% 就 `err_end_not_writing`；A 的 `up_s` 由 17→11 s
+  （`rst=6`）→ **A 自己 reboot**，session 消失。
+- 根因：A 仲係舊映像（`eebe0233`，未含 decode loop yield 修正）→ 收到連續 UART
+  串流時觸發同一個 IDLE0 餓死 bug → 自己 reboot。工具重試只係「A 一 reboot 就冇
+  session」，唔係重複請求污染資料。
+- 解決：改走 **ESP-NOW 空中 OTA**（ESP-NOW 由 lab parser 直接 dispatch，唔經
+  nc4_bus decode loop，避開舊 bug）：master 切 espnow-only 配置（關 UART），
+  `scan` 確認 3/3（A／B 都經 air 回），再用容錯版工具 `--chunk 224` 推 A。

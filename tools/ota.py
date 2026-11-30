@@ -45,6 +45,7 @@ CMD_STATE_QUERY = 0x221A
 CMD_STATE_RSP = 0x221B
 CMD_ERROR_RSP = 0x221C
 CMD_APPLY = 0x2220
+CMD_REBOOT = 0x100F
 
 # 目標節點位址（--addr）。經 1-wire 橋／多節點匯流排時，master 會按 ADDR 轉寄；
 # 預設廣播＝直接對接上的那塊板（舊行為）。CLI 一次性執行，所以用模組全域。
@@ -123,6 +124,48 @@ def abort_session(ser, rd):
     ser.write(pkt(CMD_ABORT))
     return rd.wait_for({CMD_STATE_RSP}, 3.0) is not None
 
+def parse_ota_error(p: bytes):
+    """OTA_ERROR_RSP → (which_names, failed_offset, written, target)。"""
+    flags = p[:len(ERROR_NAMES)]
+    which = [ERROR_NAMES[i] for i, v in enumerate(flags) if v]
+    base = len(ERROR_NAMES)
+    failed = struct.unpack_from("<I", p, base)[0] if len(p) >= base + 4 else 0
+    written = struct.unpack_from("<I", p, base + 4)[0] if len(p) >= base + 8 else 0
+    target = _str16(p, base + 8)
+    return which, failed, written, target
+
+
+def reset_session(ser, rd, allow_reboot: bool = True) -> bool:
+    """清走任何殘留 session（避免「上次超時」污染下一次 OTA）。
+
+    先講 ABORT；ABORT 冇回覆（例如殘留 session 卡死）就經同一條線送 REBOOT，
+    等 6 s 再查一次。回 True = 現在可以開始新的 OTA。
+    """
+    st = query_state(ser, rd)
+    if st is None or st["idle"]:
+        return True
+    print(f"state : 殘留 session（writing={int(st['writing'])} target={st['target'] or '-'}）→ 自動清理")
+    if abort_session(ser, rd):
+        st = query_state(ser, rd)
+        if st is not None and st["idle"]:
+            print("ABORT ok → idle")
+            return True
+    if not allow_reboot:
+        return False
+    print("ABORT 無效 → 送 REBOOT 清 session")
+    ser.write(pkt(CMD_REBOOT, struct.pack("<I", 0)))
+    time.sleep(6.0)
+    st = query_state(ser, rd)
+    if st is None:
+        return True          # 板重開中：BEGIN 會再確認
+    if st["idle"]:
+        print("REBOOT ok → idle")
+        return True
+    # verified（新映像已驗證）也算可開始
+    if st["verified"]:
+        return True
+    return False
+
 
 def begin(ser, rd, data: bytes, digest: bytes, chunk: int, fw_ver: str):
     """送 OTA_BEGIN，等 ACK／ERROR／超時。
@@ -174,6 +217,10 @@ def main() -> int:
     ap.add_argument("--delay-ms", type=int, default=500)
     ap.add_argument("--abort", action="store_true",
                     help="只送 OTA_ABORT 清掉殘留 session（不讀 image、不寫 flash）")
+    ap.add_argument("--ack-retries", type=int, default=6,
+                    help="WRITE 冇 ACK 時同一 offset 最多重送幾次（預設 6）")
+    ap.add_argument("--restarts", type=int, default=2,
+                    help="整個 OTA 最多重開幾次（session 遺失時；預設 2）")
     ap.add_argument("--fw-ver", default=None,
                     help="覆寫 OTA 版本字串；預設讀 image 的 app descriptor（PROJECT_VER）")
     args = ap.parse_args()
@@ -225,72 +272,127 @@ def main() -> int:
         else:
             print("caps  : 沒回覆（繼續，用預設 chunk）")
 
-        # ── 開始前先看狀態：上一次超時留下的 session 會令 BEGIN 回 conflict ──
-        st = query_state(ser, rd)
-        if st is not None and st["writing"]:
-            print(f"state : 裝置仍在 writing（{st['target']}）→ 上次 OTA 未完成。"
-                  "\n        先跑 `tools/ota.py --port <port> --abort` 再推。")
+        # ── 開始前先清殘留 session（唔靠人手 --abort，亦唔留污染）──
+        if not reset_session(ser, rd):
+            print("BEGIN 前清 session 失敗（ABORT／REBOOT 都無效）")
             return 1
-        if st is not None:
-            print(f"state : idle={int(st['idle'])} verified={int(st['verified'])} "
-                  f"target={st['target'] or '-'}")
 
-        # ── BEGIN ──
-        ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver)
-        if not ok:
+        # ── BEGIN（conflict 自動清一次再試）──
+        def do_begin() -> bool:
+            ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver)
+            if ok:
+                return True
+            if note == "error":
+                print("BEGIN 失敗 → 自動清 session 再試一次")
+                if reset_session(ser, rd):
+                    ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver)
+                    if ok:
+                        return True
             print("BEGIN 失敗:", note)
-            return 1
+            return False
 
-        # ── WRITE ──
+        ack_retries = max(1, int(args.ack_retries))
+        restarts = 0
         offset = 0
-        sent = 0
-        pending = []          # [(offset, len)]：已送出、等 ACK
-        window = max(1, int(args.window))
-        t0 = time.time()
-        # Pipelining：一次送 window 個 WRITE，再一次回收 window 個 ACK。
-        # 每個 ACK 仍然逐個核對 offset（裝置是順序處理），但唔再每 4 KB 停一次
-        # USB round-trip —— 呢個就係之前 6 KB/s 的主因。
-        while pending or sent < len(data):
-            while len(pending) < window and sent < len(data):
-                chunk = data[sent:sent + args.chunk]
-                ser.write(pkt(CMD_WRITE, struct.pack("<I", sent) + chunk))
-                pending.append((sent, len(chunk)))
-                sent += len(chunk)
-            off_sent, clen = pending.pop(0)
-            f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
-            # 2026-11-29：USB CDC 偶發掉 ACK（線路 hiccup）→ 同一個 offset 重送，
-            # 最多 3 次；裝置係 idempotent（offset 對就得）。真係死咗先至報錯。
-            retries = 0
-            while f is None and retries < 3:
-                retries += 1
-                print(f"\n  WRITE @ {off_sent} 冇 ACK → 重送（{retries}/3）", flush=True)
-                ser.write(pkt(CMD_WRITE, struct.pack("<I", off_sent) + data[off_sent:off_sent+clen]))
+        ser_ok = True
+        while True:
+            if offset == 0:
+                if not do_begin():
+                    return 1
+            # ── WRITE：逐 chunk；失 ACK 重送同一 offset；
+            #    offset 回聲 > 目前位置 = 之前其實已寫入（ACK 遺失）→ 直接前進。
+            t0 = time.time()
+            done = False
+            while offset < len(data):
+                chunk = data[offset:offset + args.chunk]
+                clen = len(chunk)
+                ser.write(pkt(CMD_WRITE, struct.pack("<I", offset) + chunk))
                 f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
-            if f is None or f[0] == CMD_ERROR_RSP:
-                print(f"\nWRITE 失敗 @ {off_sent}:", f[1].hex() if f else "no reply")
-                return 1
-            ack_off, written = struct.unpack_from("<II", f[1])
-            if ack_off != off_sent:
-                print(f"\noffset 回聲不符: {ack_off} != {off_sent}")
-                return 1
-            offset = written
-            pct = 100.0 * offset / len(data)
-            print(f"\r  {offset}/{len(data)}  {pct:5.1f}%", end="", flush=True)
-        dt = time.time() - t0
-        print(f"\nWRITE ok（{dt:.1f}s，{len(data)/dt/1024:.1f} KB/s）")
+                ntry = 0
+                while True:
+                    if f is None:
+                        ntry += 1
+                        if ntry > ack_retries:
+                            print(f"\nWRITE @ {offset} 連續 {ack_retries} 次冇 ACK")
+                            ser_ok = False
+                            break
+                        ser.write(pkt(CMD_WRITE, struct.pack("<I", offset) + chunk))
+                        f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
+                        continue
+                    if f[0] == CMD_ACK:
+                        ack_off, written = struct.unpack_from("<II", f[1])
+                        if ack_off == offset or written >= offset + clen:
+                            offset = written if written else offset + clen
+                            break
+                        # 遲來的舊 ACK：唔可以當前進，繼續等目前 offset 的回覆
+                        f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=3.0)
+                        continue
+                    which, failed, written, _target = parse_ota_error(f[1])
+                    if "err_write_offset_mismatch" in which:
+                        if written >= offset + clen:
+                            offset = written           # 已經寫過（ACK 遺失）
+                            break
+                        if written == offset:
+                            ntry += 1
+                            if ntry > ack_retries:
+                                print(f"\nWRITE @ {offset} offset_mismatch 重送 {ack_retries} 次")
+                                ser_ok = False
+                                break
+                            ser.write(pkt(CMD_WRITE, struct.pack("<I", offset) + chunk))
+                            f = rd.wait_for({CMD_ACK, CMD_ERROR_RSP}, timeout=10.0)
+                            continue
+                        # written 落後（裝置回到更早位置）：由 written 重推
+                        offset = written
+                        break
+                    print(f"\nWRITE @ {offset} 失敗：{which} failed={failed} written={written}")
+                    ser_ok = False
+                    break
+                if offset >= len(data):
+                    done = True
+                    break
+                if not ser_ok:
+                    break
+                pct = 100.0 * offset / len(data)
+                print(f"\r  {offset}/{len(data)}  {pct:5.1f}%", end="", flush=True)
 
-        # ── END ──
-        ser.write(pkt(CMD_END))
-        f = rd.wait_for({CMD_STATE_RSP, CMD_ERROR_RSP}, timeout=30.0)
-        if f is None or f[0] == CMD_ERROR_RSP:
-            if f and f[0] == CMD_ERROR_RSP:
-                flags = f[1][:11]
-                which = [ERROR_NAMES[i] for i, v in enumerate(flags) if v]
-                print("END 失敗:", which)
+            if done:
+                dt = time.time() - t0
+                print(f"\nWRITE ok（{dt:.1f}s，{len(data)/dt/1024:.1f} KB/s）")
+                break
+
+            restarts += 1
+            if restarts > max(0, int(args.restarts)):
+                print(f"\nWRITE 失敗（重開 {restarts-1} 次後）→ ABORT 清 session 再放棄")
+                abort_session(ser, rd)
+                return 1
+            print(f"\n→ 重開整個 OTA（第 {restarts} 次）：清 session、重新 BEGIN")
+            if not reset_session(ser, rd):
+                return 1
+            ser_ok = True
+            offset = 0
+
+        # ── END（有重試；session 死了就 ABORT）──
+        end_ok = False
+        for _try in range(3):
+            ser.write(pkt(CMD_END))
+            f = rd.wait_for({CMD_STATE_RSP, CMD_ERROR_RSP}, timeout=30.0)
+            if f is not None and f[0] == CMD_STATE_RSP:
+                print("END ok（驗證通過）")
+                end_ok = True
+                break
+            if f is not None:
+                which, failed, written, _target = parse_ota_error(f[1])
+                print("END 錯誤:", which, f"written={written}")
+                if "err_end_not_writing" in which:
+                    abort_session(ser, rd)
+                    return 1
             else:
-                print("END 失敗: no reply")
+                print("END 冇回覆 → 重試")
+            time.sleep(1.0)
+        if not end_ok:
+            print("END 失敗 → ABORT 清 session")
+            abort_session(ser, rd)
             return 1
-        print("END ok（驗證通過）")
 
         if args.no_apply:
             print("--no-apply：不切換開機分區")
