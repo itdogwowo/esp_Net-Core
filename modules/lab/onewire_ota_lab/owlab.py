@@ -972,6 +972,127 @@ def cmd_full(args) -> int:
     return 0 if nok == len(steps) else 1
 
 
+# ── 接線診斷（要 tests 映像：test_action 的 0xF025–0xF027，回 0xF004 JSON）──
+CMD_GPIO_CFG = 0xF025
+CMD_GPIO_SET = 0xF026
+CMD_GPIO_GET = 0xF027
+CMD_TEST_RSP = 0xF004
+
+# 只掃安全腳：避開 26–37（flash／PSRAM）、19/20（USB）、43/44（console —— 一改就冇 USB）、
+# 0/3/45/46（strapping）、48（板載 LED 由 I80 驅動）。錯腳位可以整死板或者 crash。
+WIRE_SCAN_PINS = [1, 2, 4, 5, 6, 7, 8, 15, 16, 17, 18, 21, 38, 39, 40, 41, 42, 43, 44, 47]
+# 43/44 = 板頭 label "TX"/"RX"（GPIO43/44）；呢塊板 console 走 USB-Serial-JTAG，
+# 所以 43/44 係自由腳（唔會整死 USB）；用家好可能就係插咗呢兩支。
+
+
+def _gpio_cfg(port: str, addr: int, pin: int, mode: int, pull: int, level: int = 0):
+    return _json_query(port, CMD_GPIO_CFG, CMD_TEST_RSP,
+                       bytes([pin, mode, pull, level]), addr)
+
+
+def _gpio_get(port: str, addr: int, pins: list[int]):
+    return _json_query(port, CMD_GPIO_GET, CMD_TEST_RSP,
+                       bytes([len(pins)] + list(pins)), addr)
+
+
+def cmd_wirediag(args) -> int:
+    """用 tests 映像的 GPIO 指令遠端量接線：pull-down 時邊支腳被外部拉高＝匯流排。
+
+    原理：另外兩塊板通電之後 UART TX idle = high（push-pull），會把匯流排拉高。
+    將 master 自己一支腳改做 input＋pull-down，如果讀到 1，就代表嗰支腳真係
+    接住條被外部驅動嘅線。逐支腳掃描就可以證實 TX／RX 有冇接到匯流排、甚至
+    搵出「其實插咗喺邊支腳」。
+    """
+    addr = int(args.addr, 16)
+    tx, rx = args.tx_pin, args.rx_pin
+    pins = list(WIRE_SCAN_PINS)
+    _say(f"== 接線診斷（{args.port} @ 0x{addr:04X}；IO{tx}=TX、IO{rx}=RX）==")
+    base = _gpio_get(args.port, addr, [tx, rx])
+    _say(f"  ① 現狀（UART 未拆）：{base}")
+    if base is None:
+        _say("  0xF027 冇回覆 → 呢個唔係 tests 映像？")
+        return 1
+
+    # ② 全部掃描腳改 input＋pull-down；被外部拉高的腳 = 匯流排
+    for p in pins:
+        _gpio_cfg(args.port, addr, p, 1, 2)
+    down = _gpio_get(args.port, addr, pins)
+    hits: list[int] = []
+    if isinstance(down, dict) and isinstance(down.get("levels"), list):
+        hits = [pins[i] for i, lv in enumerate(down["levels"]) if lv == 1]
+    _say(f"  ② pull-down 掃描（腳 {pins}）：")
+    _say(f"     讀到高電平 = {hits if hits else '（冇）'}"
+         + ("  ← 呢啲腳接住被外部驅動的匯流排" if hits else ""))
+
+    # ③ pull-up：仍然讀 0 → 被拉低／short GND
+    for p in pins:
+        _gpio_cfg(args.port, addr, p, 1, 1)
+    up = _gpio_get(args.port, addr, pins)
+    lows: list[int] = []
+    if isinstance(up, dict) and isinstance(up.get("levels"), list):
+        lows = [pins[i] for i, lv in enumerate(up["levels"]) if lv == 0]
+    _say(f"  ③ pull-up 掃描：讀到低電平 = {lows if lows else '（冇）'}"
+         + ("  ← 呢啲腳被拉低／short GND" if lows else ""))
+
+    # ④ 判讀
+    ok = False
+    if tx in hits and rx in hits:
+        _say("  → 結論：TX／RX **都接在同一條被外部驅動（idle-high）的線** → 接線正確。"
+             "（如果 UART 仍然收唔到，就唔係接線，係 UART TX pad 冇出／對面冇電）")
+        ok = True
+    elif tx in hits or rx in hits:
+        which = f"IO{tx}" if tx in hits else f"IO{rx}"
+        _say(f"  → 結論：只有 {which} 接在匯流排，另一支浮空 → 檢查另一支腳／線。")
+    elif hits:
+        _say(f"  → 結論：TX／RX **都唔在匯流排**；匯流排似乎接在其它腳 {hits}。"
+             f"請確認實際插喺邊幾支腳（預期 IO{tx}／IO{rx}）。")
+    else:
+        _say("  → 結論：所有掃描腳都冇被外部驅動。可能 (a) 線未接／斷，(b) 其它板未通電或"
+             "UART 未起（idle 唔 drive high），(c) 線被拉低——睇 ③。")
+    if tx in lows or rx in lows:
+        bad = [f"IO{p}" for p in (tx, rx) if p in lows]
+        _say(f"  ⚠ {'／'.join(bad)} pull-up 都讀 0 → 嗰條線可能 short 去 GND。")
+
+    # ⑤ TX→RX 直連測試：把 TX 腳做 output 拉高／拉低，讀 RX 腳。
+    #    最適合用「同一塊板 IO1↔IO2 插一條 jumper」驗 pin：高→1、低→0 就係直連。
+    if not args.no_loop:
+        _gpio_cfg(args.port, addr, tx, 0, 0, 1)
+        hi = _gpio_get(args.port, addr, [rx])
+        _gpio_cfg(args.port, addr, tx, 0, 0, 0)
+        lo = _gpio_get(args.port, addr, [rx])
+        hiv = (hi or {}).get("levels", [None])[0]
+        lov = (lo or {}).get("levels", [None])[0]
+        _say(f"  ④ TX 拉高→RX={hiv}、TX 拉低→RX={lov}")
+        if hiv == 1 and lov == 0:
+            _say(f"     → IO{tx} ↔ IO{rx} **直連**（pin／驅動正常；jumper 測試 PASS）")
+        elif hiv == 1 and lov == 1:
+            _say("     → TX 拉低時 RX 仍然 1：線上有其它板用力 drive high（並聯 contention），"
+                 "或者 jumper 冇插；建議甩開其它板再試。")
+        elif hiv == 0 and lov == 0:
+            _say("     → 兩邊都讀 0：TX 冇驅動到 RX（jumper 未插／唔係呢兩支腳／腳壞）。")
+        else:
+            _say("     → 讀數異常，睇返上面 ①。")
+
+    if not args.no_reboot:
+        _say("  還原：reboot（UART 腳會重新 route）…")
+        try:
+            reboot(args.port, ADDR_BROADCAST)
+        except Exception as e:                               # noqa: BLE001
+            _say(f"  reboot 送出失敗：{e}")
+        st, port_new = wait_board(args.port, addr, timeout=args.timeout)
+        if st is None:
+            _say("  還原後冇回覆（檢查 USB）")
+            return 1
+        if port_new != args.port:
+            _say(f"  port 變成 {port_new}")
+        net = status(port_new, "net", addr)
+        nw = (net or {}).get("net", net or {})
+        _say(f"  已還原（up={((st.get('sys') or st).get('up_s'))}s）；"
+             f"echo_drop={(nw.get('links') or {}).get('echo_drop')}")
+    _say("接線診斷：" + ("PASS（TX／RX 都在匯流排上）" if ok else "FAIL／要查線"))
+    return 0 if ok else 1
+
+
 def cmd_verify(args) -> int:
     addr = int(args.addr, 16)
     return _verify_pixel(args.port, addr)
@@ -1031,6 +1152,16 @@ def main() -> int:
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--timeout", type=float, default=40.0)
     p.set_defaults(fn=cmd_pixel)
+
+    wd = sub.add_parser("wirediag", help="遠端接線診斷（GPIO pull-down 掃描；要 tests 映像）")
+    wd.add_argument("--port", required=True)
+    wd.add_argument("--addr", default="0001")
+    wd.add_argument("--tx-pin", type=int, default=1)
+    wd.add_argument("--rx-pin", type=int, default=2)
+    wd.add_argument("--no-loop", action="store_true", help="唔做 TX→RX 直連（jumper）測試")
+    wd.add_argument("--no-reboot", action="store_true", help="唔 reboot 還原（UART 會斷，唔建議）")
+    wd.add_argument("--timeout", type=float, default=40.0)
+    wd.set_defaults(fn=cmd_wirediag)
 
     v = sub.add_parser("verify", help="驗合併模式（任務／0xF081／I80 lane／UART link）")
     v.add_argument("--port", required=True)

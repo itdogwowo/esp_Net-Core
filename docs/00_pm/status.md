@@ -14780,3 +14780,21 @@ I80 D0/D1 = GPIO1/2 同 UART0 撞腳（status §7.482）。今次用 runtime 配
 - 新增 `owlab.py full`：一條命令跑完 Master 合併模式驗收 → scan → 回音／接線 →
   經橋 OTA 去每塊 Slave → 廣播 MODE_SET＋逐板相位，最後印 n/m 步 PASS。
   master-only 試跑：`Master PASS、scan 1/3 FAIL、回音 FAIL（RX 0 字）、廣播 FAIL`。
+
+**H. round 2 遠端接線診斷（測試映像 GPIO 指令；真機量到嘅硬件事實）**
+
+- 建 `--tests` 16lane 映像（924,304 B，含 test_action 0xF025–0xF027）→ OTA 上 Master
+  （單播 0x0001，50.8 KB/s）→ `owlab.py wirediag` 用 GPIO pull-up／pull-down 掃描：
+  把腳改 input＋pull-down，讀到 1 = 接住「被外部驅動 high」的線；pull-up 仍讀 0 = 被拉低。
+- **真機結果（Master、其它兩塊 3V3 供電、單線並聯）**：
+  - `IO1`（TX、header pin 6）：pull-down=0、pull-up=**1** → **完全浮空，冇接任何嘢**。
+  - `IO2`（RX、header pin 7）：pull-down=0、pull-up=**0** → **被外部拉低**（似未通電板
+    的 ESD clamp，或者線 short 落 GND）。
+  - 其餘掃描腳（含板頭 label `TX`/`RX` = GPIO43/44、IO4–IO8、15–18、21、38–42、47）
+    全部浮空：pull-down=0／pull-up=1。
+  - TX→RX 直連測試（把 TX 拉高／拉低再讀 RX）：兩邊都 0（IO1 浮空，預期）。
+- **判讀**：單線半雙工要求每塊板 IO1＋IO2 並埋同一條線；而家 Master 只見到 IO2 有接，
+  IO1 冇接 → **線未插實／插錯位（或 IO1 支腳冇接觸）**，同時 IO2 嗰邊係低電平（另外
+  兩塊板可能其實未通電）。所以掃唔到 Slave 唔係 firmware：TX 邏輯有出（link 計數加）
+  但 pad 冇負載。
+- 工具：`owlab.py wirediag`（掃描＋pull 判讀＋TX→RX 直連測試；會自動 reboot 還原 UART）。

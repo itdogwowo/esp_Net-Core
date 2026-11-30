@@ -413,6 +413,33 @@ python3 modules/lab/onewire_ota_lab/owlab.py full --port COM15 \
 2026-11-30 master-only 試跑：`Master 合併模式 PASS、scan 1/3 FAIL、回音 FAIL（RX 0 字）、
 廣播 FAIL（冇 Slave）`——即係工具會逐項講清楚邊一步未通。
 
+### 遠端接線診斷（`wirediag`，要 tests 映像）
+
+如果 `echo` 已經顯示 **RX 完全冇字**，想確認「線究竟插喺邊支腳」，可以用 tests 映像
+的 GPIO 指令（`0xF025` CFG／`0xF027` GET）遠端量：
+
+```bash
+# 1) 建 tests 映像（多 0xF0xx 指令），上 master（單播）
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-SuperMini \
+    --project ESP32-S3-SuperMini-16lane --tests
+python3 modules/lab/onewire_ota_lab/owlab.py pixel --port COM15 --role master \
+    --addr 0x0001
+
+# 2) 診斷：逐支安全腳改 input＋pull-down，讀返電平
+python3 modules/lab/onewire_ota_lab/owlab.py wirediag --port COM15
+#   ② 讀到高電平的腳 = 接住「被其它板 idle TX 拉高」的匯流排
+#   ③ pull-up 仍讀 0 的腳 = 被拉低／short GND
+#   最後自動 reboot 還原 UART 腳位
+```
+
+- 原理：另外兩塊板通電後，UART TX idle 是 push-pull **high**，會把匯流排拉高；把
+  master 的腳改成 input＋pull-down 再讀，讀到 1 就代表真有接上那條線。逐支掃描
+  可以證實 IO1／IO2 有沒有接上，甚至找出「其實插咗喺其它腳」。
+- ⚠ 診斷會改 GPIO 的 IO MUX（UART 會暫時斷），所以 `wirediag` 最後會自動 reboot；
+  `--no-reboot` 只 suggestion 用。
+- 掃描清單刻意避開 26–37（flash／PSRAM）、19/20（USB）、43/44（console）、
+  0/3/45/46（strapping）、48（板載 LED）——錯腳位會 crash 或者整死 USB。
+
 ### 冇 Slave 時：loopback 自測（RX／parser／轉寄／回音抑制，combined）
 
 ```bash
