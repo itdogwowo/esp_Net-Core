@@ -15654,3 +15654,32 @@ download mode 寫 ota_1 後 A boot 新映像。
 多查詢測試要**同一個連線**做完（本次三機 scan／echo／MODE_GET 都係單連線）。
 
 **未做**：長時間（30–60 min）三機同步漂移／丟步統計。
+
+---
+
+### 7.510 2026-11-30（UART 設定提醒：未寫 baudrate／invert／open_drain 出黃色警告；boot log 印 effective 值；host test＋文件）
+
+**背景**：用家以前唔寫 `invert_tx`／`invert_rx`／`open_drain`，靠預設 0；但單線半雙工
+同 MOSFET 反相係「寫錯就完全唔通」。要求加提醒＋可設定。
+
+**改動**
+
+- `nc_cfg_load.c` `apply_uart`：
+  - 冇寫 `baudrate` → `ESP_LOGW`「用預設 115200；單線半雙工通常 921600（只認 baudrate）」；
+  - 冇寫 `invert_tx`／`invert_rx` → 警告「預設 0；硬體有 MOSFET 反相要 invert_tx=1」；
+  - `tx==rx` 但 `open_drain=0` → 警告「idle 要靠外部 pull-up（量 idle 應 3.3V）」。
+- `nc_uart_drv.c` boot log 加 `invert=%d/%d open_drain=%d`。
+- `cfgstruct_test`：新增 invert_tx/invert_rx/open_drain/loopback 解析＋預設 0 斷言。
+- `docs/02_guides/configuration.md` §3.5：欄位、預設、TTL vs AO3400 配對表、idle 量法、
+  範例 JSON、三個警告的意思。
+- Lab config（`hardware-uart*.json`）加 `_comment` 講明 invert 配對。
+
+**真機驗證**
+
+- 新映像（`2651b17`）boot log：`UART 已啟動：port=0 TX=1 RX=2 baud=921600
+  invert=1/0 open_drain=0（ring 16384/16384）`。
+- 用「只有 enable＋GPIO」的 minimal hardware.json：boot log 顯示
+  `baud=115200 invert=0/0 open_drain=0`；三個警告字串已編入映像（binary 檢查）。
+  （警告在 USB 列舉完成前印出，冇預先開住 monitor 會睇唔到；effective 值見上面行。）
+- Master 已 OTA 到 `2651b17`（app `99d06eab`），mosfet config 還原
+  （921600、invert_tx=1、invert_rx=0、open_drain=0、uart0 echo=1）。
