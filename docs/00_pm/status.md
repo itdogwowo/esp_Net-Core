@@ -14602,3 +14602,46 @@ python3 modules/lab/fps_sync_lab/switch_image.py --port P --to bridge --role mas
 （`fs_format` 清走的 `/pixel` 資產已由 pixel 切換自動重新上傳。）
 
 **現況**：Master `f13cc82`／`app=5a5ed8a1`／cid 0x0001、uart0 echo=1＋usb0、`rst=3`。
+
+---
+
+### 7.483 2026-11-30（第三塊板：MAC …33:cc、原本跑非 NC4 sketch → 全清重燒 → 設成 Slave A 0x0011）
+
+**發現**（用家接上的「另一塊」）：
+
+- 呢塊唔係 Master：MAC **24:ec:4a:2c:33:cc**（Master 係 …59:60）。
+- 佢跑緊一個**非 NC4** 的 one-wire 測試 firmware，每秒印
+  `STATUS BOARD='A' ring=LED1 myCmd=0 otherCmd=0 lastAddr='-' rxInvert=0 rxBytes=0`；
+  NC4 完全唔通（`status sys` 冇回覆），所以冇得 OTA。原始碼在兩個 repo、
+  Arduino／Git／Desktop／Downloads 都搵唔到（用家同意清走）。
+
+**處理**（用家確認可清）：
+
+```bash
+python3 make.py flash ESP32-S3-SuperMini --port /dev/cu.usbmodem11401 \
+    --full --erase --no-build
+# → erase-flash + write bootloader/partition/app（710,128 B @0x20000，verify OK）
+
+# 上 Slave A 配置
+nc4_file put hardware-uart.json /config/hardware.json
+nc4_file put slave-a.json        /config/system.json
+nc4_file put tasks.json          /config/tasks.json   # plain（空租戶）
+```
+
+**驗證**
+
+| 項 | 結果 |
+|---|---|
+| cID | **0x0011**（`cid=17`） |
+| fw／app | fw **`277df9c`**（HEAD）、app `2b912987` |
+| bus | `uart0`（push-slot）＋`usb0`（pull） |
+| 路由 | `usb0→[decode0]`、`uart0→[decode0]`；0 條轉寄 |
+| UART | `port=0 TX=1 RX=2 baud=921600`、ring 16384 |
+| echo | `uart0 echo=0`（slave 唔轉寄） |
+| rst | 3（正常軟重啟） |
+
+**產物**：為令 `flash3` 的 fw 比對一致，兩個 artifact 已 rebuild 到 `277df9c`：
+plain **710,128 B**（sha `d1be1ff4…`）、16lane **805,648 B**（sha `92cb0dbe…`）。
+
+**現況**：只接住 Slave A（`/dev/cu.usbmodem11401`）；Master（…59:60）同第三塊
+（Slave B）未接。接好＋IO1/IO2 一線共地之後就可以 `flash3.py --go`。
