@@ -121,14 +121,22 @@
 
 1. ~~UART 要不要 TX？~~ → **要**（已接上，1 KB 環）。**要不要擴到 4,192（+3.2 KB）** 仍未決定；
    只有「要轉寄 4 KB 進 UART」才需要。
-2. **轉寄滿了怎麼辦？** （2026-11-30 已決定：**UART 改立即丟＋計數**）
-   - **UART（已落地）**：`nc_uart_drv_write()` 先查 `uart_get_tx_buffer_free_size()`；
+2. **轉寄滿了怎麼辦？**（2026-11-30 臨時：UART 環滿即丟；**同日定案改 owner queue**）
+   - **UART（臨時已落地）**：`nc_uart_drv_write()` 先查 `uart_get_tx_buffer_free_size()`；
      環夠位就一次 copy 入 ring 即刻返回（µs，硬件背景送），**唔夠位立即回 -1**，
      由 `nc4_link` 計 drops。**冇任何時間常數／`vTaskDelay`**。
      原因：舊寫法 `uart_write_bytes()` 在環滿時會「等到整幀入環」——單線 19200 下
      4 KB ≈ 2 s，對面未接通＋主機重試會連續灌大幀，把 decode block > 5 s → task WDT
      （真機 rst=6）。呢個係 transport fallback 行為的陷阱，唔係接線問題本身。
      環大小由 hardware.json `txbuf` 決定（本 lab 16384 B ≥ 4 幀 4 KB）。
+   - ⚠ **最終方向（2026-11-30 定案，未實作）**：唔好再喺 transport 加時間常數／
+     等待。**每條線一個 owner＋有界 queue（4–8；半雙工 1–4）＋一次一幀**：
+     指令一幀一幀、FIFO、唔會 byte 交錯；queue 滿明示 drop／錯誤。
+     **Queue 係允許的實作，唔係協議錯誤**。Protocol 的「master 發 → 等回覆／
+     查 status → 才發下一個」係**上層（router／master）責任**；router 要自己
+     防環／防重複／防無限灌，唔應該由 transport 用等待去補。詳細原則、現況、
+     遷移見 [link-ownership.md](link-ownership.md)。現時「環滿即丟」只係**臨時**，
+     而且 free-size check 同 write 之間仍有 race（兩個 writer 可以同時過檢查）。
    - **CDC**：TinyUSB FIFO 4 KB，保留 100 ms 保護（主機唔讀時丟）。
    - **TCP**：`MSG_DONTWAIT` ＋ 續傳（P4，未做）。
 3. ~~8 KB 轉寄要不要納入需求？~~ → **不要**（S3 永遠不配 8 KB）。
@@ -153,3 +161,11 @@
 | `nc4.c` `parser_dispatch()` | handler 執行期間 parser 環被佔（不變量來源） |
 | [status §7.26](../00_pm/status.md) | 每核 decoder（發送的並行性前提） |
 | [status §7.28](../00_pm/status.md) | 本次落地的完整記錄與上板數據 |
+
+## 11. 2026-11-30 定案：線路擁有權
+
+TX／RX／半雙工 echo 的**方向**已定案（未實作）：一條線一個 owner、**有界 queue
+（4–8；半雙工 1–4）＋一次一幀**、queue 滿明示、唔准時間常數；echo 屬 transport，
+唔屬 parser。Queue 只保證唔交錯，protocol 的「等回覆」係 router／master 責任；
+router 要自己防環／防重複。實作同遷移見 [link-ownership.md](link-ownership.md)。
+本文件 §9.2 的「環滿即丟」只係臨時措施。

@@ -460,6 +460,11 @@ static const nc_task_loop_t s_loops[] = {
     {
         .name = "effect",
         .fn = effect_loop,
+        // 4 KB：effect loop 本身＋（有 .nce 時）ncm tick hook → WAMR。
+        // 2026-11-30 真機量：8192 stack 下 hwm=5,400（hwm = 剩餘 free）→ peak 2,792 B；
+        // 4 KB 仍有 ~1.3 KB 餘裕，唔需要長期霸 8 KB。舊 ncm loop 的 8 KB 係
+        // tick + native（print/gpio）的預算；effect 插件多數純 wasm，manifest
+        // 亦宣告 stack=4096。若將來有 native-heavy 模組，先量 hwm 再調。
         .stack = 4096,
         .prio = NC_PRIO_OTHERS_MAX - 1,
         // 核心交任務管理器：NORMAL task 由 tasks.json affinity 決定；

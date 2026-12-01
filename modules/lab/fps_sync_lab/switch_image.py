@@ -41,8 +41,10 @@ ROLE_CID = {"master": 0x0001, "slave-a": 0x0011, "slave-b": 0x0012}
 sys.path.insert(0, str(TOOLS))
 from nc4_demux import Reader, pack  # noqa: E402
 
-ASSETS = ("effects/effects.json", "map/textkit.json", "modes/rainbow.json",
-          "modes/rgb_breath.json", "modes/white_breath.json", "registry.json")
+ASSETS = ("effects/effects.json", "effects/sync_effects.json",
+          "map/textkit.json", "modes/rainbow.json", "modes/rgb_breath.json",
+          "modes/white_breath.json", "modes/sync_breath.json",
+          "modes/sync_rainbow.json", "modes/sync_dark.json", "registry.json")
 
 
 def say(msg: str) -> None:

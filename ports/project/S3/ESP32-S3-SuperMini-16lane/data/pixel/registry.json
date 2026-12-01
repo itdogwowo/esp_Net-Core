@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "auto_play": false,
+  "auto_play": true,
   "_comment": [
-    "診斷：auto_play=false → 0xF06D 選邊個就停喺邊個（唔會每 500 幀跳）。"
+    "sync test: 3-phase 1s each, auto_play loops the list. MODE_SET once at start."
   ],
   "list": [
-    "rgb_breath",
-    "rainbow",
-    "white_breath"
+    "sync_breath",
+    "sync_rainbow",
+    "sync_dark"
   ]
 }

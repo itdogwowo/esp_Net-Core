@@ -2473,6 +2473,22 @@ static void *s_uart_rx_region;
 // UART 的 line 名：B03 由 config 的 kind=uart 查出。name 可以由 kind+index 生成，
 // 所以 code 唔可以再寫死 "UART"；用戶改 name 之後，router／bus／forward 全部跟同一個名。
 static const char *s_uart_name;
+
+// UART 的所有 TX（轉寄＋本機回覆）都經同一條 link 路徑：
+//   · echo 表自然覆蓋「所有 TX」，唔使為回覆加 special case；
+//   · 半雙工線的 TX／echo 有 link 鎖，唔會兩個 core 同時寫／race。
+// driver 仍然只做 byte 層；link 的 write 係 nc_uart_link_adapter。
+static esp_err_t uart_link_send_bus(void *arg, const uint8_t *frame, size_t len)
+{
+    // 每條 UART bus 帶自己的 link 名（arg），唔用單一 global：
+    // S3 有多個 UART，reply 一定要經返「呢條 bus 自己的 ID」。
+    const char *name = (const char *)arg;
+    if (name == NULL || name[0] == '\0') {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return nc4_link_send(name, frame, len);
+}
+
 #if NC_HAS_ETH
 // TCP line 名同理：router_defaults() 唔可以再寫死 "TCP"。
 static const char *s_tcp_name;
@@ -3154,6 +3170,15 @@ static int router_defaults(nc4_route_t *out, int max)
         }
     }
     return n;
+}
+
+// RX 前置過濾：parser 只分幀；半雙工回音由 link 自己認（link 擁有 echo 表）。
+// 呢個 hook 係 parser 唯一入口，唔會四處漏；全雙工線 echo=0 直接 false。
+static bool link_rx_filter(const char *source, const uint8_t *frame,
+                           size_t len, void *arg)
+{
+    (void)arg;
+    return nc4_link_is_echo(source, frame, len);
 }
 
 // 半雙工回音抑制：config 的 links[].echo=1 只對「真的登記了出口」的線生效。
@@ -4086,6 +4111,8 @@ static esp_err_t ph_usb(void)
 static esp_err_t ph_channels(void)
 {
     const nc_boot_ctx_t *b = nc_boot_ctx();     // USB 那條叫什麼／走哪條 transport
+    // parser 的 transport 前置過濾（半雙工 echo）：一次裝好，所有 parser 共用。
+    nc4_set_rx_filter(link_rx_filter, NULL);
 #if CONFIG_NETCORE_WIFI
     if (!nc_net_lines_enabled() && nc_wifi_used()) {
         const esp_err_t nerr = nc4_line_net_start();
@@ -4230,7 +4257,8 @@ static esp_err_t ph_channels(void)
                 //   · UART 上的指令會有回覆
                 //   · routes[].out 寫 s_uart_name 的轉寄有出口
                 // 環仍然 1 KB（零 RAM 成本）→ 4 KB 轉寄會阻塞 ~44 ms，見 tx-path-design §4。
-                .send = nc_uart_drv_send,
+                .send = uart_link_send_bus,
+                .send_arg = (void *)s_uart_name,   // 呢條 bus 自己的 link 名
                 .read_chunk = rx.chunk,
                 .budget_per_pass = rx.budget,
                 .rx_ring_size = rx.slot,
@@ -4245,6 +4273,12 @@ static esp_err_t ph_channels(void)
                 nc4_bus_set_cfg_src(uart_handle, uapplied);   // STATUS 的 cfg_src
                 const esp_err_t lerr = nc4_link_register(s_uart_name,
                                                      nc_uart_link_adapter, NULL);
+                if (lerr == ESP_OK) {
+                    // echo 線由呢個 core 的 TX task 擁有（echo 表唔跨核）。
+                    const esp_err_t oerr = nc4_link_set_owner(s_uart_name, uart_core);
+                    ESP_LOGI(TAG, "link %s owner core %d：%s", s_uart_name, uart_core,
+                             esp_err_to_name(oerr));
+                }
                 // 環大小由 uart_drv 自己的日誌講（佢知道實際值）；呢度以前印
                 // UART_TEST_TX_BUF（1024）—— config 寫 16384 都照印 1024，誤導。
                 ESP_LOGI(TAG, "link %s 出口：%s", s_uart_name, esp_err_to_name(lerr));

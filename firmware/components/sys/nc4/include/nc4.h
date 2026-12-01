@@ -138,6 +138,14 @@ void nc4_parser_destroy(nc4_parser_t *parser);
 // 丟入任意長度的位元組流；處理黏包／拆包／錯位重同步
 esp_err_t nc4_parser_feed(nc4_parser_t *parser, const uint8_t *data, size_t len);
 
+// ── RX 前置過濾（transport 層用）──
+// parser 只負責分幀；半雙工回音、線路簽名之類的「這幀是不是外來的」由
+// transport 決定。回 true = 整幀丟棄（唔會轉寄、唔會 dispatch）。
+// 由 main 在開機時裝一次（例：link 的 echo 表）。
+typedef bool (*nc4_rx_filter_fn)(const char *source, const uint8_t *frame,
+                                 size_t len, void *arg);
+void nc4_set_rx_filter(nc4_rx_filter_fn fn, void *arg);
+
 // ── 零複製（frame-aligned）──
 // 看 9 B 表頭判斷整幀長度；不是合法表頭（SOF/VER/LEN）回 0。
 // transport 可以「先 peek 表頭、再 recv 剛好一整幀」，於是 parser 不必有 ring。

@@ -17,6 +17,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -51,7 +52,35 @@ static const char *TAG = "ncm";
 #define NCM_TASK_PRIO 2
 
 // 掃描結果：declare 時掃一次，載入時用同一份（B06 → B08 之間唔會變）。
-static nc_mod_scan_t s_scan;
+//
+// 11.6 KB（sizeof(nc_mod_scan_t) = NC_MOD_MAX_ENTRIES 16 × 728 B）：內容跟掃描結果變，
+// 屬「動態」——唔放 stack（ncm.boot 8 KB／效果器 4 KB 都裝唔落），亦唔長佔 internal .bss。
+// 用家定案（2026-11-30）：核心功能照跑，動態掃描緩衝向 **PSRAM** 申請。
+// 同 FILE_SCAN 同一個 pattern（`nc_file_action.c`：heap_caps_calloc → PSRAM，
+// 失敗退 internal）；政策見 buffers.md §12.1 規則 2。
+static nc_mod_scan_t *s_scan;
+
+static nc_mod_scan_t *scan_alloc(const char *who)
+{
+    const size_t bytes = sizeof(nc_mod_scan_t);
+    bool psram = true;
+    nc_mod_scan_t *sc = (nc_mod_scan_t *)heap_caps_calloc(1, bytes, MALLOC_CAP_SPIRAM);
+    if (sc == NULL) {
+        psram = false;
+        ESP_LOGW(TAG, "%s：PSRAM 配唔到 %u B → 退 internal（明示，唔靜默）",
+                 who, (unsigned)bytes);
+        sc = (nc_mod_scan_t *)heap_caps_calloc(1, bytes, MALLOC_CAP_INTERNAL);
+    }
+    if (sc == NULL) {
+        ESP_LOGE(TAG, "%s：掃描表 %u B 配唔到（PSRAM／internal 都唔夠）→ 唔掃描／唔載入",
+                 who, (unsigned)bytes);
+        return NULL;
+    }
+    // 一行證據：掃描表去咗邊個 pool（status 冇 heap 分類帳，boot log 係唯一線索）。
+    ESP_LOGI(TAG, "%s：掃描表 %u B @%p（%s）", who, (unsigned)bytes, (void *)sc,
+             psram ? "PSRAM" : "internal");
+    return sc;
+}
 static SemaphoreHandle_t s_boot_done;
 static int  s_loaded;                 // 成功載入幾個（給 loop 第一 tick 印）
 static char s_load_msg[128];          // 最後一個失敗原因（log 會掉失，所以留住）
@@ -101,23 +130,30 @@ static int ncm_declare(nc_task_res_t *out, int max)
     if (max < 1) {
         return 0;
     }
-    // 只掃一次：declare_all 每個任務只會叫一次 declare，但防禦性保留。
-    if (s_scan.count == 0) {
-        nc_mod_scan_all(&s_scan);
+    // 掃描表走 PSRAM（見上面 scan_alloc 的註解）；只掃一次，declare 重入時沿用。
+    if (s_scan == NULL) {
+        s_scan = scan_alloc("ncm_declare");
+        if (s_scan == NULL) {
+            return 0;          // 明示失敗：冇掃描表就唔宣告 arena（上面已 LOGE）
+        }
+    }
+    // 防禦性：第一次掃唔到（FS 未就緒）就再試，同舊行為一致。
+    if (s_scan->count == 0) {
+        nc_mod_scan_all(s_scan);
         nc_res_build();
-        nc_mod_declare_res(&s_scan);
+        nc_mod_declare_res(s_scan);
         nc_res_merge();
-        nc_mod_merge_cfg(&s_scan);
+        nc_mod_merge_cfg(s_scan);
     }
 
     // 掃到 N 個模組、檔案合計 B bytes → arena = clamp(B + N×1 KB, 32 KB, 512 KB)。
-    const size_t arena = nc_mod_arena_bytes(&s_scan);
+    const size_t arena = nc_mod_arena_bytes(s_scan);
     if (arena == 0) {
         ESP_LOGI(TAG, "ncm arena：0 個模組 → 唔宣告（省 32 KB PSRAM；加 .nce 後重開機才要）");
         return 0;
     }
     ESP_LOGI(TAG, "ncm arena：掃到 %d 個模組、檔案 %u B → 宣告 %u B（上限 %u B）",
-             s_scan.count, (unsigned)s_scan.bytes, (unsigned)arena,
+             s_scan->count, (unsigned)s_scan->bytes, (unsigned)arena,
              (unsigned)NC_MOD_ARENA_MAX);
     out[0] = (nc_task_res_t){
         .name = "ncm.arena", .bytes = arena,
@@ -148,8 +184,8 @@ static void ncm_boot(void)
         ncm_load_tasks();
 #else
         s_loaded = 0;
-        for (int i = 0; i < s_scan.count; i++) {
-            const nc_mod_entry_t *e = &s_scan.entries[i];
+        for (int i = 0; s_scan != NULL && i < s_scan->count; i++) {
+            const nc_mod_entry_t *e = &s_scan->entries[i];
             const esp_err_t le = nc_mod_load_ex(e->path, (e->level >= 0) ? e->level : 5);
             if (le == ESP_OK) {
                 s_loaded++;
@@ -159,12 +195,15 @@ static void ncm_boot(void)
                                nc_plugin_wamr_last_error());
             }
         }
-        ESP_LOGI(TAG, "ncm 模組載入：%d 個（%d 個被拒）", s_loaded, s_scan.bad);
+        ESP_LOGI(TAG, "ncm 模組載入：%d 個（%d 個被拒）", s_loaded,
+                 (s_scan != NULL) ? s_scan->bad : 0);
 #endif
     } else {
         ESP_LOGW(TAG, "WAMR backend 起唔到（%s）→ 模組只登記、唔跑",
                  esp_err_to_name(berr));
-        (void)nc_mod_load_all(&s_scan);
+        if (s_scan != NULL) {
+            (void)nc_mod_load_all(s_scan);
+        }
     }
 }
 
@@ -237,11 +276,13 @@ static void ncm_log_summary(void)
     logged = true;
     const int host_core = (int)xPortGetCoreID();
     ESP_LOGI(TAG, "open: %s", nc_plugin_wamr_open_info());
+    const int scan_n = (s_scan != NULL) ? s_scan->count : 0;
     ESP_LOGI(TAG, "ncm boot：scan n=%d bad=%d bytes=%u loaded=%d msg=%s",
-             s_scan.count, s_scan.bad, (unsigned)s_scan.bytes,
+             scan_n, (s_scan != NULL) ? s_scan->bad : 0,
+             (s_scan != NULL) ? (unsigned)s_scan->bytes : 0u,
              s_loaded, s_load_msg[0] ? s_load_msg : nc_plugin_wamr_last_error());
-    for (int i = 0; i < s_scan.count; i++) {
-        const nc_mod_entry_t *e = &s_scan.entries[i];
+    for (int i = 0; i < scan_n; i++) {
+        const nc_mod_entry_t *e = &s_scan->entries[i];
         if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
             e->probe.decl.core >= 0 && e->probe.decl.core != host_core) {
             ESP_LOGW(TAG, "%s 宣告 core=%d，但效果器 tick 喺 core %d"
@@ -256,33 +297,41 @@ static void ncm_log_summary(void)
 // nc_task_attach 登記佢哋嘅 loop，之後佢哋自己獨立運作（唔經 ncm）。
 static void ncm_load_tasks(void)
 {
-    nc_mod_scan_t sc;
-    nc_mod_scan_tasks(&sc);
-    if (sc.count > 0) {
-        nc_mod_merge_cfg(&sc);              // tasks.json level／affinity
+    nc_mod_scan_t *sc = scan_alloc("ncm_load_tasks");
+    if (sc == NULL) {
+        return;
     }
-    const int n = nc_mod_load_all(&sc);
+    nc_mod_scan_tasks(sc);
+    if (sc->count > 0) {
+        nc_mod_merge_cfg(sc);               // tasks.json level／affinity
+    }
+    const int n = nc_mod_load_all(sc);
     s_loaded = n;
     ESP_LOGI(TAG, "ncm 任務插件（.nct）：掃到 %d（bad=%d）、載入 %d",
-             sc.count, sc.bad, n);
+             sc->count, sc->bad, n);
+    heap_caps_free(sc);
 }
 
 // 效果器 loop 開始前叫一次：掃描＋載入效果插件（.nce），揀第一個做 live。
 // 之後效果器每圈叫 ncm_effect_tick()；ncm 唔再做常駐 host。
 static void ncm_effect_load(void)
 {
-    nc_mod_scan_t sc;
-    nc_mod_scan_effects(&sc);
-    const int n = nc_mod_load_all(&sc);
-    for (int i = 0; i < sc.count; i++) {
-        const nc_mod_entry_t *e = &sc.entries[i];
+    nc_mod_scan_t *sc = scan_alloc("ncm_effect_load");
+    if (sc == NULL) {
+        return;
+    }
+    nc_mod_scan_effects(sc);
+    const int n = nc_mod_load_all(sc);
+    for (int i = 0; i < sc->count; i++) {
+        const nc_mod_entry_t *e = &sc->entries[i];
         if (e->probe.decl.kind == NC_NCD_KIND_EFFECT &&
             nc_mod_select(e->probe.name) == ESP_OK) {
             break;
         }
     }
     ESP_LOGI(TAG, "ncm 效果插件（.nce）：掃到 %d（bad=%d）、載入 %d",
-             sc.count, sc.bad, n);
+             sc->count, sc->bad, n);
+    heap_caps_free(sc);
 }
 
 // 效果器每圈叫：按 manifest fps rate-limit 之後 tick live effect 模組。

@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": 22,
+  "name": "sync_dark",
+  "index": 22,
+  "play_loop": -1,
+  "maxF": 150,
+  "mapping": "textkit",
+  "white": 0,
+  "_comment": [
+    "sync test: sync_dark 1s wall time; paint/effect free-run ~150fps, render 50fps, so 150 effect frames ≈ 1s."
+  ],
+  "map": [
+    {
+      "group": "textkit.full",
+      "effect": "sync_dark",
+      "write": "rgb"
+    }
+  ]
+}

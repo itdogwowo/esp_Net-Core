@@ -699,26 +699,31 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 ### 10.1 四層四任務＋環
 
 ```text
-pixel_effect_task（core0，50 fps）
+pixel_effect_task（50 fps；core 由 tasks.json）
   └─ 每條 aprog evaluate program → 12-bit 值流（雙 pool＋ack，防撕裂）
         │  只傳指標（nc_pipe_effect_frame_t），唔複製值流
         ▼
-pixel_paint_task（core1）
+pixel_paint_task（core 由 tasks.json）
   └─ nc_px_layout_apply()／apply12()／apply4()／apply_dither()
         │  抖動在配對內圈（9,600 px 5.4 ms、零中間 buffer）
         ▼
 環（i80.prd；64 B 前綴（24 B 表頭＋padding）＋px×4 B）        ← 零拷貝：直接寫硬件即將讀的格
         │
-pixel_encode_task（core1，order 11）
+pixel_encode_task（core 由 tasks.json；order 11）
   └─ 取最新格 → 該硬件格式（I80 bus word／SPI bit／RMT symbol／PARLIO word）
      → 入「格索引」隊列（8 格，唔 copy）
         │
-render_task（公用輸出層；core1，order 10；環／lane／節拍的主人）
+render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／節拍的主人）
   └─ DMA 完成還格 → submit → I80／SPI／RMT／PARLIO → 燈
 ```
 
-- 四個任務全部 `level=4`；`render_task` 先 on_start（建立環／後端／節拍），
-  其餘按 order 跟。少一條就唔點燈。
+- **核心唔係 C 寫死，係 `tasks.json` 決定**（2026-11-30 用家定案；之前圖中的
+  core0／core1 只係測試階段的預設示例）。`tasks.json` 的 `affinity:[a,b]`＝
+  「准唔准跑 core0／core1」，只可以一個 1；冇 entry＝`(0,0)`＝唔跑。
+  `hw_gpio` 等 SYSTEM 任務目前仍然係 C 宣告、未入 `tasks.json`（待辦，見
+  `docs/03_notes/architecture-audit-2026-11-29.md` D4）。
+- 四個任務全部要 `tasks.json` 有 entry 且 `level=4`；`render_task` 先 on_start
+  （建立環／後端／節拍），其餘按 order 跟。少一條就唔點燈。
 - `pixel_effect_task`／`pixel_paint_task` 只在 `CONFIG_NETCORE_CONTENT=y` 存在；
   `pixel_encode_task`／`render_task` 屬 `CONFIG_NETCORE_PIXEL`，release 都有；
   `render_task` 係公用輸出層（LCD 將來共用），唔屬 pixel 系列。
@@ -1161,6 +1166,19 @@ commit message 說明。
 | 2026-11-30 | **pixel pipeline 核心全部交 tasks.json**：effect/paint/encode/render 四個 loop `.core` 改 `NC_TASK_CORE_ANY`（NORMAL task 由 tasks.json affinity 決定；冇 entry = (0,0) 唔跑；tm 自動補模板 `level:-1, affinity:[0,0], prio:3`）；移除已無用 `CONFIG_NETCORE_PIXEL_CORE`（Kconfig＋2 project override）。SYSTEM 輕量檢視：nc4=per-core decoder、net loops=0、ncm CONTENT 開 nloops=0、hw_gpio CORE_ANY。接受/不做：ncm 單 arena 不拆、ncm 冇模組宣告一輪保留、dead core component 不 gate。下一輪：status tasks block_too_big UX、真機 .nct/.nce 流程。意外：Control-Panel-F USJ 消失時誤燒 SuperMini（4MB）→ 已用 SuperMini build 完整 image 恢復；Control-Panel-F 今次未重新連上，最新 firmware runtime 未驗（只有 build+gates）。status §7.471 | lead（AI） |
 | 2026-11-30 | **tasks.json 自動模板 prio 跟原本設計**：`append_missing_to_cfg()` 用 `def->loops[0].prio`（effect/paint=5、encode/render=6）；ncm 模組 attach loop 同 cfg 補寫跟 manifest `decl.prio`（fallback 3）。順手修 `nc4_line_net.c` WS unused warnings（CONFIG_HTTPD_WS_SUPPORT guard）→ content-off/on build 0 warnings。兩塊板重新連上：11401=Control-Panel-F（16MB/8MB PSRAM/cid 0x9830，已 flash app 1eb8698e，9 tasks、hw_gpio core=-1、cfg.act match=1）；1401=SuperMini（4MB，已恢復）。host/board/sync/preset gates 全綠。下一輪：status tasks UX、真機 .nct/.nce 流程。status §7.472 | lead（AI） |
 | 2026-11-30 | **合併模式（單線半雙工 UART＋板載 RGB LED GPIO48）＋ Windows 連線陷阱**：同一支 16lane 映像，用 runtime `/data/config/{hardware,driver,system,tasks}.json` 把 I80 收窄到 1 條 data=GPIO48（8-bit bus、1 px），bridge 轉寄（UART RX 4224）同 pixel 燈效終於可以**同時**；`owlab.py` 加 `pixel／verify／loopback／modesync`、`nc4_file.py` 加 `--addr`。真機：Master 0x0001＋Slave B 0x0012 合併模式 PASS（四任務／0xF081／I80 1lane/8bit/px1）、loopback PASS、60 s missing +0。另修 **Windows 開 COM port 會 reset 板子**（pyserial 拉 DTR/RTS → USJ reset → boot guard 安全模式，實測 28 次假早崩）：`nc4_demux.open_serial()` 統一 `nc4.py／nc4_file.py／ota.py／owlab.py／fps_sync.py`；host shim `_POSIX_C_SOURCE`、pxEngine golden CRLF 正規化（WSL／Windows 閘門）。總線仍未通（Master RX 0 字、echo 0）→ 等接線。status §7.486 | lead（AI） |
+| 2026-11-30 | **第二輪身體檢查（今日 70 個 commit：緩衝／核心分離／數據流）**：2 高 5 中 4 低。★高 **D1**：`nc_mod_scan_t`（`sizeof=11,664`、ELF frame **11,712 B**）今日被放上 stack，而 `ncm.boot` **8 KB**、`pixel_effect_task` **4 KB** → 只要 FAT 有 `.nct`／`.nce` 就必然 overflow（content-on 只做過 compile check、板上冇模組檔所以未爆）。★高 **D2**：WAMR tick（＋instantiate）搬入 4 KB effect stack；舊 ncm loop 8 KB 且註明「4 KB 太貼」。中：**D3** `0x31xx MODE_*` 產品域 handler 住 paint task＋decode 跨核讀寫私有狀態／mode table reload 會 free／`static p[502]` 共用；**D4** `hw_gpio` 改 CORE_ANY＝unpinned（§7.470 判斷係修錯方向）；**D5** pixel 四 loop CORE_ANY 對 NORMAL 任務行為零改變，但 AGENTS §10.1 仍寫死 core；**D6** link 回音表無鎖；**D7** UART TX check-then-write。低：MODE_STOP 借用 fallback、`0x31xx` 未入 commands.md、5 個新 config key 未入 schema、stale 註解／schema 重排。驗證：host 30/30、schema check、content-on release 789.9 KB 0 warnings、tests 1.4 MB 0 warnings（反匯編證據）；**未上板**（1401 打唔開）、當時未改 code（同日已修，見下兩行）。status §7.511 | lead（AI） |
+| 2026-11-30 | **D1／D2 修復（身體檢查 §9）**：ncm 掃描表 11,664 B 由 stack／.bss 改成 **PSRAM 動態**（用家定案；`heap_caps_calloc(MALLOC_CAP_SPIRAM)` → internal `W` fallback；同 FILE_SCAN `s_scan` pattern）；B06 長住、`.nct`／`.nce` loader 各自配置＋free；effect stack 曾 4096→8192 做 A/B；量到 peak 2,792 B（hwm 5400＝free）→ **最終回 4096**。證據：tests ELF `ncm_effect_load` 48 B／`ncm_boot` 64 B／`effect_loop` 112 B／`ncm_effect_tick` 64 B（原本 11,712 B），`s_scan` 符號 4 B；release 789.9 KB、tests 1.4 MB、0 warnings、host 30/30。**真機驗證**（SuperMini `usbmodem1401`、idf=v6.1.1）：OTA tests 映像（最終 `app=6fa1a8fb`）＋ `/pixel/effects/plugin_v2_lab.nce` → boot log `掃描表 11660 B @0x3c167868（PSRAM）`；`status ncm` arena=32768／live=plugin_v2_lab／frames 51→72；`status rt` stack 8192 A/B `hwm=5400`（free）→ peak 2,792；最終 4 KB `hwm=1304`（free）、plugin live、冇 overflow；`status mem` ncm.arena 32768 psram；多次 reboot 冇 overflow／panic。未 push。status §7.512 | lead（AI） |
+| 2026-11-30 | **mp_Net-Core 權威對照（0x31xx／D3／D8–D11；D4／D5 修正）**：0x31xx 冇新指令；我們 6 條（0x3107/8 未做），唯一「超出 mp 參考實現」＝0x3103/0x3104（schema 有、mp code 冇 handler，mp 文件自相矛盾）；未達 mp：brightness 0–254/255=不改、MODE_STOP action 0/1＋單播 ACK、list count 255、type=0 應拒絕、DEV。mp handler 住 action 層＋gmode（mode_id/seq/start_at）→ D3；stop_mode → D8；mp UART 冇 invert/open_drain/loopback、亦冇 link echo → D10 係我們 extension。D5 修正：核心由 tasks.json（AGENTS §10.1 已改）；D4 正解＝hw_gpio 入 tasks.json（mp 每個 task 都有 default_affinity＋0x1007）。D6/D7 維持（mp 冇對應）。文件：commands.md §1.1.3、audit §9.8。未改 code、未 push。status §7.513 | lead（AI） |
+| 2026-11-30 | **線路擁有權定案（D6／D7）**：用家指正——echo 記錄係半雙工物理回音（排隊卡只解決 concurrency）；200 ms 係上層過度發送的 band-aid。定案：一條線一個 owner（task/core）、TX 有界 queue＋明示 backpressure、唔准時間常數／等待；echo 屬 transport（單線由 owner 喺 RX 入口過濾，`parser_dispatch` 唔查）。新 docs/03_notes/link-ownership.md；tx-path-design §9.2／§11；audit D6/D7 更新。未改 code、未 push。status §7.514 | lead（AI） |
+| 2026-11-30 | **半雙工協議契約（D6／D7 再修正）**：用家指正——問題係同一／不同核心同時向同一 bus 發送；mutex 只係實作工具，**協議上半雙工除 master 外唔應連續發**。定案：同一時間只一個 transaction（master 發→等 reply／查 status→下一個；slave 只回覆；bridge 等完成）；busy 第二個 send 回 `ESP_ERR_INVALID_STATE`／`err_busy`，半雙工 queue 最多 1 格（唔准 deep queue）；echo 仍屬 transport。200 ms 按用家指示撤銷（`21d681f` 加、`2c9b2df` 已移除，HEAD 冇）。文件：link-ownership §2.5、tx-path §9.2／§11、audit D7。未改 code、未 push。status §7.515 | lead（AI） |
+| 2026-11-30 | **修正 §7.515：queue 係允許的實作**：用家澄清——code 可以建排隊卡，令指令一個一個、FIFO、唔混淆地發送；其他問題係用家自己注意 router 唔好寫得亂／成環。定案：wire 一次一幀；有界 queue（4–8；半雙工 1–4）、滿了明示；queue 唔等於 protocol 許可，master 等回覆／router 防環係上層責任；transport 唔加時間常數。文件：link-ownership §2.5／§3／§5／§6、tx-path §9.2／§11、audit D7。未改 code、未 push。status §7.516 | lead（AI） |
+| 2026-11-30 | **設計原則：框架自然保護（唔好逐場景 special case）**：用家指正——唔好為 single outstanding 硬編 1 格 echo 表、唔好分開轉寄／回覆路徑；讓框架自然形成保護。定案：所有 TX 經同一條 link TX 路徑、RX 同一入口；owner＋有界 FIFO queue 自然一次一幀；echo 記錄係 TX 路徑副產品（所有 TX）；queue 深度／表大小係參數，協議（等回覆／router 防環）係上層責任；唔用 timer／poll；special case 係 smell。文件：link-ownership §0、audit D6。未改 code、未 push。status §7.517 | lead（AI） |
+| 2026-11-30 | **實作 step 1（線路擁有權）**：`nc4_link` echo 線加 per-link mutex（send write+record；is_echo consume；set_echo 建鎖）；新增通用 `nc4_set_rx_filter()`，`parser_dispatch()` 唔再識 echo，main 裝 `link_rx_filter`；UART bus `.send` 改 `uart_link_send_bus` → `nc4_link_send`（回覆＋轉寄同一 TX 路徑，echo 表自然覆蓋）；`drv_uart` free-size 查詢失敗 W＋−1。驗證：host 30/30、release 790.2 KB／tests 1.4 MB 0 warnings；真機 `app=1e2952a2` loopback 轉寄 1 幀 → `links.uart0.frames=2/33 B`、`echo_drop=1`、`bus.uart0.frames=2`，冇重複/panic；已還原 mosfet config。未做 queue/backpressure、router 防環（上層）、回覆 runtime 專項。未 push。status §7.518 | lead（AI） |
+| 2026-11-30 | **step 1b：半雙工 TX 鎖非阻塞**：`nc4_link_send()` echo 線 TX 鎖改 `xSemaphoreTake(...,0)`；busy → `drops++`、`last_err=ESP_ERR_INVALID_STATE`、回 `ESP_ERR_INVALID_STATE`（協議上第二個送唔應存在，明示拒絕唔 block decode）。host 30/30、release 790.2 KB／tests 1.4 MB 0 warnings；OTA `app=89e14018` 起返正常。未做 queue/backpressure（step 2）；未 push。status §7.519 | lead（AI） |
+| 2026-12-01 | **step 2（echo owner queue）＋per-UART link＋三機同步燈效**：`nc4_link_set_owner()`；echo 線建 2 格 PSRAM queue＋owner TX task，send 只 enqueue，write/echo_record 單核；queue 滿 `ESP_ERR_NO_MEM`；UART bus `send_arg` 用自己的 link 名。同步資產：`effects/sync_effects.json`（id20–26）、`modes/sync_{breath,rainbow,dark}.json`（maxF=50）、registry auto_play。驗證：host 30/30、release 791.2 KB／tests 1.4 MB 0 warnings；app `bd8dd641` log owner core0/TX task queue2；loopback echo_drop=1；master auto_play 3 段每 50 幀（~1 s）已由 nc4_log 證實。三機長跑未完成（slave A boot 問題、slave B 未切配置、ESP-NOW 下 FILE 大檔 err_write_fail/err_busy）；板留 ESP-NOW master/no-UART＋sync 燈效。未 push。status §7.520 | lead（AI） |
+| 2026-12-01 | **兩板同步 baseline（各自 USB）**：1 秒 3 段燈效（sync modes maxF=150）已在 11401@0012／1401@5960 驗到；`fps_sync` 每板只送一次 MODE_SET，30 s：n=1251/1252、avg 19999/20000、sd 205/53、overrun 0/0、starved 48/47、missing −1/−2、相對 −800 ppm、MODE elapsed 差 281→415 ms。三機未做（第三板未接、master ESP-NOW 配置未上）。文件 sync-test-2026-12 §7、status §7.522。未 push。 | lead（AI） |
+| 2026-12-01 | **兩板 60 秒同步**：11401@0012／1401@5960，各 USB；每板一次 MODE_SET（mode20、delay1000）；結果 n=2751/2752、frames=2675/2647、missing−1/−2、avg=20000/20000、sd=49/67、overrun 0/0、starved 76/105、bad 0/0、ppm +363.6/+727.3、相對−363.6 ppm、MODE elapsed 差 263→411 ms（55 s）。5 分鐘只有 1401 成功（11401 中途斷；n=14501 missing−1 starved524 +69 ppm）。三機未做（第三板未接）。status §7.523。未 push。 | lead（AI） |
+| 2026-12-01 | **第三塊板 OTA＋slave A**：1401（MAC 2c:59:60）OTA `bd8dd641`（27.6 s／51.5 KB/s，END 驗證通過），配置 slave-a cid0011、pixel 任務 lv4/loop1、0xF079 sync_breath、0xF081 20000 µs；11401 改 master 0001。ESP-NOW probe 0011 0/5（slave link frames=0）未通。兩板各自 USB 30 s：n=1251/1252、frames=1248/1211、missing−1/−2、avg=19999/19999、sd=195/205、overrun 0/0、starved 3/41、相對−800 ppm、MODE elapsed 差 271→414 ms。只有兩塊 USB 板，第三塊 0x0012 未枚舉。status §7.524。未 push。 | lead（AI） |
 
 
 ---

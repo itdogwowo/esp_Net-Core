@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": 21,
+  "name": "sync_rainbow",
+  "index": 21,
+  "play_loop": -1,
+  "maxF": 150,
+  "mapping": "textkit",
+  "white": 0,
+  "_comment": [
+    "sync test: sync_rainbow 1s wall time; paint/effect free-run ~150fps, render 50fps, so 150 effect frames ≈ 1s."
+  ],
+  "map": [
+    {
+      "group": "textkit.full",
+      "effect": "sync_rainbow_r",
+      "write": "r"
+    },
+    {
+      "group": "textkit.full",
+      "effect": "sync_rainbow_g",
+      "write": "g"
+    },
+    {
+      "group": "textkit.full",
+      "effect": "sync_rainbow_b",
+      "write": "b"
+    }
+  ]
+}

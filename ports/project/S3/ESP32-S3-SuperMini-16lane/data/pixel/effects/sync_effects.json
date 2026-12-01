@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "_comment": [
+    "sync test 3-phase effects (separate file; keep effects.json < multi-chunk)"
+  ],
+  "effects": [
+    {
+      "id": 20,
+      "name": "sync_breath_r",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 21,
+      "name": "sync_breath_g",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 22,
+      "name": "sync_breath_b",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 23,
+      "name": "sync_rainbow_r",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 24,
+      "name": "sync_rainbow_g",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 25,
+      "name": "sync_rainbow_b",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 384,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 26,
+      "name": "sync_dark",
+      "pixel_n": 20,
+      "program": [
+        {
+          "type": "keep",
+          "l_max": 0,
+          "end_Time": 1
+        }
+      ],
+      "step": 0,
+      "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    }
+  ]
+}

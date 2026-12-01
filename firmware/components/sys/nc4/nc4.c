@@ -477,15 +477,23 @@ static void parser_forward(nc4_parser_t *parser, const uint8_t *base, size_t tot
 // 幀已驗過 CRC：ADDR 過濾後 dispatch。
 // base = 幀起點（SOF），dlen 已驗證 ≤ NC4_MAX_PAYLOAD。
 // 只借用呼叫端的緩衝，不複製 —— handler 回傳後 frame.data 即失效。
+static nc4_rx_filter_fn s_rx_filter;
+static void *s_rx_filter_arg;
+
+void nc4_set_rx_filter(nc4_rx_filter_fn fn, void *arg)
+{
+    s_rx_filter = fn;
+    s_rx_filter_arg = arg;
+}
+
 static void parser_dispatch(nc4_parser_t *parser, const uint8_t *base, uint16_t dlen)
 {
     const size_t total = (size_t)NC4_HDR_LEN + dlen + NC4_CRC_LEN;
 
-    // 半雙工回音：一線半雙工（TX／RX 接同一條線）之下，我們剛轉寄出去的幀會
-    // 原樣由自己的 RX 收回來。它既不是給我的（單播）也不是新的輸入，一定要在
-    // 轉寄與地址過濾之前丟掉，否則：broadcast 會執行兩次、主機會看到自己的請求
-    // 被 echo 回來。只對 config 開了 links[].echo 的線生效（USB／TCP 不受影響）。
-    if (nc4_link_is_echo(parser->ctx.source, base, total)) {
+    // transport 的前置過濾（例如半雙工回音）：parser 唔識 echo，只叫一次 hook。
+    // 一定要在轉寄與地址過濾之前，否則 echo 會被當新幀再執行／再轉出去。
+    if (s_rx_filter != NULL &&
+        s_rx_filter(parser->ctx.source, base, total, s_rx_filter_arg)) {
         return;
     }
 

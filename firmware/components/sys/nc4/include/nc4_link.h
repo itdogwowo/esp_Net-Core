@@ -76,6 +76,10 @@ void nc4_link_stats_reset(void);
 // 所以由 config 的 links[].echo 明確打開（見 system.json）。
 esp_err_t nc4_link_set_echo(const char *name, bool on);
 
+// 指定 link 的 owner core（半雙工 TX task 會 pin 在這核；register 後、set_echo 前叫）。
+// 有 owner 的 echo link 會行「單核 TX task＋有界 queue」；冇 owner 就 fallback 鎖。
+esp_err_t nc4_link_set_owner(const char *name, int core);
+
 // 這個幀是不是自己剛由這條線送出去的回音？命中會消耗一格記錄並計數。
 // 呼叫端：parser_dispatch() 在任何轉寄／地址過濾之前問，命中即整幀丟棄。
 bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len);

@@ -9,6 +9,18 @@
 
 #include "nc4_link.h"
 
+#if defined(ESP_PLATFORM)
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+
+static const char *TAG = "nc4_link";
+#endif
+
 // 計數會被兩個核同時改（decode0 / decode1 都可以轉寄）；但係邊際用原子操作。
 // MSVC 沒有 __atomic_*，用 Interlocked；其他（GCC/Clang）用 builtin。
 #if defined(_MSC_VER)
@@ -27,6 +39,18 @@
 // 不用時間窗：帧本身已經係唯一身份，時間窗只會令慢速線（115200）漏掉回音。
 #define NC4_LINK_ECHO_MAX 2
 
+// 半雙工 TX queue：frame 複本住 PSRAM（正常用量 2 格；唔夠就 internal）。
+// 呢個係「唯一跨核接口」——producer 只 enqueue，echo 表由 owner task 私有。
+#define NC4_LINK_FRAME_MAX  (9 + 8192 + 4)
+#define NC4_LINK_TX_DEPTH   2
+
+#if defined(ESP_PLATFORM)
+typedef struct {
+    uint16_t len;
+    uint8_t  data[NC4_LINK_FRAME_MAX];
+} nc4_link_tx_t;
+#endif
+
 typedef struct {
     uint32_t crc;      // 幀尾 CRC32 欄（原樣，不重算）
     uint16_t len;      // 整幀長度
@@ -43,6 +67,16 @@ typedef struct {
     bool     echo_on;      // 半雙工回音抑制（opt-in）
     uint8_t  echo_n;       // 已記錄幾個（<= NC4_LINK_ECHO_MAX）
     nc4_echo_t echo_q[NC4_LINK_ECHO_MAX];
+    int      owner_core;   // echo 線的 owner（task/table 只在這核）；-1 = 未指定
+#if defined(ESP_PLATFORM)
+    // echo 線：單核 TX task＋有界 queue；echo_q 只由 owner task 寫／filter 讀。
+    QueueHandle_t tx_q;
+    QueueHandle_t free_q;
+    nc4_link_tx_t *tx_buf;
+    TaskHandle_t tx_task;
+    // fallback（冇 owner／queue 建不到）：用鎖；正常唔會行。
+    SemaphoreHandle_t tx_mtx;
+#endif
 } nc4_link_t;
 
 static nc4_link_t s_links[NC4_LINK_MAX];
@@ -101,12 +135,89 @@ static void echo_record(nc4_link_t *l, const uint8_t *frame, size_t len)
     l->echo_n++;
 }
 
+#if defined(ESP_PLATFORM)
+// 只喺 owner core 跑：write＋echo record＋stats 全部單核，echo_q 唔會跨核。
+static void link_tx_task(void *arg)
+{
+    nc4_link_t *l = (nc4_link_t *)arg;
+    for (;;) {
+        nc4_link_tx_t *b = NULL;
+        if (xQueueReceive(l->tx_q, &b, portMAX_DELAY) != pdTRUE || b == NULL) {
+            continue;
+        }
+        const int w = l->write(l->arg, b->data, b->len);
+        if (w < 0) {
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_FAIL);
+        } else if ((size_t)w != b->len) {
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_ERR_TIMEOUT);
+        } else {
+            LINK_ADD(&l->frames, 1u);
+            LINK_ADD(&l->bytes, (uint32_t)b->len);
+            echo_record(l, b->data, b->len);
+        }
+        (void)xQueueSend(l->free_q, &b, 0);
+    }
+}
+#endif
+
+esp_err_t nc4_link_set_owner(const char *name, int core)
+{
+    nc4_link_t *l = find(name);
+    if (l == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    l->owner_core = core;
+    return ESP_OK;
+}
+
 esp_err_t nc4_link_set_echo(const char *name, bool on)
 {
     nc4_link_t *l = find(name);
     if (l == NULL) {
         return ESP_ERR_NOT_FOUND;
     }
+#if defined(ESP_PLATFORM)
+    if (on && l->tx_mtx == NULL) {
+        l->tx_mtx = xSemaphoreCreateMutex();
+        if (l->tx_mtx == NULL) {
+            return ESP_ERR_NO_MEM;     // 唔開 echo 好過開咗但 race
+        }
+    }
+    // owner 已知 → 建「單核 TX task＋有界 queue」，echo 表只屬 owner。
+    if (on && l->tx_q == NULL && l->owner_core >= 0) {
+        l->tx_q = xQueueCreate(NC4_LINK_TX_DEPTH, sizeof(nc4_link_tx_t *));
+        l->free_q = xQueueCreate(NC4_LINK_TX_DEPTH, sizeof(nc4_link_tx_t *));
+        l->tx_buf = (nc4_link_tx_t *)heap_caps_malloc(
+            sizeof(nc4_link_tx_t) * NC4_LINK_TX_DEPTH, MALLOC_CAP_SPIRAM);
+        if (l->tx_buf == NULL) {
+            l->tx_buf = (nc4_link_tx_t *)heap_caps_malloc(
+                sizeof(nc4_link_tx_t) * NC4_LINK_TX_DEPTH, MALLOC_CAP_INTERNAL);
+        }
+        bool ok = (l->tx_q != NULL && l->free_q != NULL && l->tx_buf != NULL);
+        if (ok) {
+            for (int i = 0; i < NC4_LINK_TX_DEPTH; i++) {
+                nc4_link_tx_t *b = &l->tx_buf[i];
+                (void)xQueueSend(l->free_q, &b, 0);
+            }
+            if (xTaskCreatePinnedToCore(link_tx_task, l->name, 3072, l, 3,
+                                        &l->tx_task, l->owner_core) != pdPASS) {
+                ok = false;
+            }
+        }
+        if (!ok) {
+            ESP_LOGW(TAG, "%s：TX queue 建不到（PSRAM/internal）→ fallback 鎖", l->name);
+            if (l->tx_q != NULL) { vQueueDelete(l->tx_q); l->tx_q = NULL; }
+            if (l->free_q != NULL) { vQueueDelete(l->free_q); l->free_q = NULL; }
+            if (l->tx_buf != NULL) { heap_caps_free(l->tx_buf); l->tx_buf = NULL; }
+            l->tx_task = NULL;
+        } else {
+            ESP_LOGI(TAG, "%s：TX task core %d，queue %d 格", l->name,
+                     l->owner_core, NC4_LINK_TX_DEPTH);
+        }
+    }
+#endif
     l->echo_on = on;
     if (!on) {
         l->echo_n = 0;      // 關掉時清空：再開不會拿舊記錄誤殺
@@ -121,6 +232,17 @@ bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len)
         len < NC4_LINK_MIN_FRAME || len > 0xFFFFu) {
         return false;
     }
+#if defined(ESP_PLATFORM)
+    // queue 路徑：filter 只會在 owner core 跑，echo_q 係單核，唔使鎖。
+    bool locked = false;
+    if (l->tx_q == NULL && l->tx_mtx != NULL) {
+        locked = (xSemaphoreTake(l->tx_mtx, portMAX_DELAY) == pdTRUE);
+    }
+#else
+    const bool locked = false;
+    (void)locked;
+#endif
+    bool hit = false;
     const uint32_t crc = frame_tail_crc(frame, len);
     for (uint8_t i = 0; i < l->echo_n; i++) {
         if (l->echo_q[i].len != (uint16_t)len || l->echo_q[i].crc != crc) {
@@ -132,9 +254,15 @@ bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len)
         }
         l->echo_n--;
         LINK_ADD(&s_echo_drops, 1u);
-        return true;
+        hit = true;
+        break;
     }
-    return false;
+#if defined(ESP_PLATFORM)
+    if (locked) {
+        xSemaphoreGive(l->tx_mtx);
+    }
+#endif
+    return hit;
 }
 
 esp_err_t nc4_link_register(const char *name, nc4_link_write_fn write, void *arg)
@@ -150,6 +278,7 @@ esp_err_t nc4_link_register(const char *name, nc4_link_write_fn write, void *arg
     }
     nc4_link_t *l = &s_links[s_count];
     memset(l, 0, sizeof(*l));
+    l->owner_core = -1;
     memcpy(l->name, name, strlen(name) + 1);
     l->write = write;
     l->arg = arg;
@@ -184,24 +313,79 @@ esp_err_t nc4_link_send(const char *name, const uint8_t *frame, size_t len)
         return ESP_ERR_NOT_FOUND;
     }
 
+#if defined(ESP_PLATFORM)
+    // 半雙工 echo 線：只 enqueue（copy 入 PSRAM buffer），owner task 單核寫。
+    // producer 唔會 touch echo_q；queue 滿 = 明示 backpressure。
+    if (l->echo_on && l->tx_q != NULL) {
+        if (len > NC4_LINK_FRAME_MAX) {
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_ERR_INVALID_SIZE);
+            return ESP_ERR_INVALID_SIZE;
+        }
+        nc4_link_tx_t *b = NULL;
+        if (xQueueReceive(l->free_q, &b, 0) != pdTRUE || b == NULL) {
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_ERR_NO_MEM);
+            return ESP_ERR_NO_MEM;
+        }
+        b->len = (uint16_t)len;
+        memcpy(b->data, frame, len);
+        if (xQueueSend(l->tx_q, &b, 0) != pdTRUE) {
+            (void)xQueueSend(l->free_q, &b, 0);
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_ERR_NO_MEM);
+            return ESP_ERR_NO_MEM;
+        }
+        return ESP_OK;
+    }
+#endif
+
+    // 半雙工線：TX 同 echo 表要序列化（send 同 RX filter 可以唔同核）。
+    // 全雙工／USB／TCP 唔會行呢段（echo_on 預設 0）。
+#if defined(ESP_PLATFORM)
+    // 半雙工線：TX 鎖唔等 —— 第二個送 = 協議上唔應該發生（master 要等回覆），
+    // 明示拒絕（上層計 drop），唔好 block decode 去等另一個 writer。
+    bool locked = false;
+    if (l->echo_on && l->tx_mtx != NULL) {
+        if (xSemaphoreTake(l->tx_mtx, 0) != pdTRUE) {
+            LINK_ADD(&l->drops, 1u);
+            LINK_STORE(&l->last_err, (int32_t)ESP_ERR_INVALID_STATE);
+            return ESP_ERR_INVALID_STATE;
+        }
+        locked = true;
+    }
+#else
+    const bool locked = false;
+    (void)locked;
+#endif
+
+    esp_err_t rc = ESP_OK;
     const int w = l->write(l->arg, frame, len);
     if (w < 0) {
         LINK_ADD(&l->drops, 1u);
         LINK_STORE(&l->last_err, (int32_t)ESP_FAIL);
-        return ESP_FAIL;
+        rc = ESP_FAIL;
+        goto out;
     }
     if ((size_t)w != len) {
         // 短送：對方只收了一部分 → 那半幀已經在線路上，唔可以再補（會變兩幀）。
         // 只能計 drop，讓 STATUS 看得到（轉寄的來源緩衝 handler 返回後就失效）。
         LINK_ADD(&l->drops, 1u);
         LINK_STORE(&l->last_err, (int32_t)ESP_ERR_TIMEOUT);
-        return ESP_ERR_TIMEOUT;
+        rc = ESP_ERR_TIMEOUT;
+        goto out;
     }
 
     LINK_ADD(&l->frames, 1u);
     LINK_ADD(&l->bytes, (uint32_t)len);
     echo_record(l, frame, len);    // 半雙工線：記住它，回來時認得出是自己的
-    return ESP_OK;
+out:
+#if defined(ESP_PLATFORM)
+    if (locked) {
+        xSemaphoreGive(l->tx_mtx);
+    }
+#endif
+    return rc;
 }
 
 void nc4_link_stats(const char *name, uint32_t *frames, uint32_t *bytes, uint32_t *drops)

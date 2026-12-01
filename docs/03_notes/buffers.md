@@ -745,6 +745,13 @@ B06 掃描 /data/pixel/effects + /data/tasks（.nce／.nct）
 - 有模組 → 按實際大小 ＋ 每模組 1 KB 的 header／manifest／對齊 slack。
 - 超出 512 KB → 夾到上限並在掃描 log 講清楚（唔會靜默截斷：載入時要塞就明示失敗）。
 - `nc_mod_arena_bytes()` 放喺 `nc_mod.c`（唔係 main），所以 host test 直接驗得到。
+- **掃描表本身亦係動態 PSRAM**（2026-11-30，用家定案）：`nc_mod_scan_t` 係
+  `16 × 728 B ≈ 11.66 KB`（host 11,664／target 11,660；跟掃描結果變），唔可以放 stack（`ncm.boot` 8 KB、
+  效果器 4 KB 都裝唔落），亦唔應該長佔 internal `.bss`。`nc_ncm_boot.c` 用
+  `heap_caps_calloc(..., MALLOC_CAP_SPIRAM)`，失敗才退 internal（`W`）；
+  兩個載入點（`.nct`／`.nce`）各自配一塊、用完 free。同 FILE_SCAN 的
+  `s_scan`（`nc_file_action.c`）同一個 pattern。
+  點解唔用 `nc_plan`：掃描係 declare **之前**做（用嚟計 arena），plan 未 commit。
 
 實測（tests 映像、SuperMini、冇任何 `.nce`／`.nct`）：`ncm.arena` **唔存在**
 （原本 524,288 B、後來 32,768 B，最終 0）。release 映像本來就冇編 ncm。

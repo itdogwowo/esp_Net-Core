@@ -34,8 +34,10 @@ TOOLS = ROOT / "tools"
 CONFIG = ROOT / "modules" / "lab" / "onewire_ota_lab" / "config"
 PIX_PROJECT = ROOT / "ports" / "project" / "S3" / "ESP32-S3-SuperMini-16lane"
 PIX_IMAGE = ROOT / "artifacts" / "ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane-espnow.bin"
-ASSETS = ("effects/effects.json", "map/textkit.json", "modes/rainbow.json",
-          "modes/rgb_breath.json", "modes/white_breath.json", "registry.json")
+ASSETS = ("effects/effects.json", "effects/sync_effects.json",
+          "map/textkit.json", "modes/rainbow.json", "modes/rgb_breath.json",
+          "modes/white_breath.json", "modes/sync_breath.json",
+          "modes/sync_rainbow.json", "modes/sync_dark.json", "registry.json")
 ROLE_FILE = {"master": "espnow-master.json", "slave-a": "espnow-slave-a.json",
              "slave-b": "espnow-slave-b.json"}
 ROLE_CID = {"master": 0x0001, "slave-a": 0x0011, "slave-b": 0x0012}

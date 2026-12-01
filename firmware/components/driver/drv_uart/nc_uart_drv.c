@@ -180,7 +180,14 @@ int nc_uart_drv_write(const uint8_t *frame, size_t len)
     // 註：tx_ring 由 hardware.json 的 txbuf 決定；本 lab 兩個配置都係 16384 B
     //     （≥ 4 幀 4 KB），正常操作（921600／單線控制指令）唔會撞滿。
     size_t free_sz = 0;
-    if (uart_get_tx_buffer_free_size(s_cfg.port, &free_sz) == ESP_OK && free_sz < len) {
+    const esp_err_t q = uart_get_tx_buffer_free_size(s_cfg.port, &free_sz);
+    if (q != ESP_OK) {
+        // 唔可以靜默落 blocking write：driver 未裝／ring 關閉時 uart_write_bytes
+        // 會等整幀入環（低 baud 可達秒級），decode 就死喺呢度。
+        ESP_LOGW(TAG, "TX free 查詢失敗（%s）→ 整幀丟棄", esp_err_to_name(q));
+        return -1;
+    }
+    if (free_sz < len) {
         return -1;          // 環滿：立即明示失敗（link 計 drop），唔阻塞 decode
     }
     return uart_write_bytes(s_cfg.port, (const char *)frame, len);
