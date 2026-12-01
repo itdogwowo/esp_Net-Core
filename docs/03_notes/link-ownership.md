@@ -166,6 +166,18 @@ decode 一旦直接 `nc4_link_send()` 去目的通道，就要等對方 TX 緩�
 令**來源（decode）同目的地（owner TX task）兩邊唔會互相阻塞**。
 如果全部 `out` 都係 `decodeN`（純本地解碼），**完全唔申請**。
 
+**生命週期（2026-12-01 用家指正）**：呢個 staging **一定要分兩段**——
+- **安排階段（B01–B10 前半）**：只**準備** queue／buffer／owner core
+  （`nc4_link_enable_txq`／`set_echo` 只 allocate，唔建 task）。
+- **啟動階段（`nc_task_boot()` 之後）**：`nc4_link_start_txq_all()` 才建 owner
+  TX task——同 UART producer 完全一樣嘅理由：安排階段唔應該有 runtime task
+  搶 CPU；decode／planner 都未起，任務唔應該見到「未安排完」的狀態。
+- 之前就係喺安排階段建 task（prio 3），新 task 即刻 preempt，見到未賦值
+  `l->tx_q` → `xQueueReceive(NULL)` assert（真機 boot loop，見 bug 帳目 #17）。
+- 可觀察：link JSON 有 `"txq":N`（準備深度）＋`"txrun":0/1`（task 已啟動）。
+  真機：安排階段 log「TX queue 準備好…task 等 nc_task_boot 之後」，
+  開機完成後 `uart0/usb0` 都係 `txq=4、txrun=1`；純解碼配置兩者都 0。
+
 **實作**（`nc4_link.c`／`main.c`）：
 - `nc4_link_enable_txq(name, core)`：為 link 建 owner-core TX task＋有界 queue；
   buffer 先 **PSRAM**、唔夠才 internal；4 格 × `NC4_LINK_FRAME_MAX`（8,208 B）＝

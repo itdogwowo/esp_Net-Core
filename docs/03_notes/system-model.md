@@ -117,6 +117,16 @@ requested core ──(核存在?)──> home = requested
 次序的理由：落點（B03）一定要早過「線 → 核」（B05）與「建組」（B06）；
 B06 一定要早過 B08（回覆幀的數目決定資源次序），B10 最遲（要等任務與解碼器都在）。
 
+**生命週期規則（2026-12-01 用家定案）**：B01–B10 前段係「查值／安排」——
+config、宣告、緩衝、bus、link、queue 都只**準備資源**，**唔准建 runtime task**。
+所有 runtime task（任務管理器 loop、UART producer、link TX owner task…）一律喺
+`nc_task_boot()`（B10 尾）之後才建立。理由同 B08 只做 on_start 一樣：安排階段
+未有完整狀態，新 task 一搶先執行就可能見到半成品。
+真機案例：轉寄 staging 喺 B10 前段建 prio 3 task → preempt main → 見到未賦值
+`l->tx_q` → `xQueueReceive(NULL)` assert → boot loop（bug 帳目 #17）。
+兩段式實作：`nc4_link_enable_txq()` 只準備；`nc4_link_start_txq_all()` 喺
+`nc_task_boot()` 之後建 task。
+
 ---
 
 ## 6. 現況對照

@@ -350,8 +350,18 @@ main ③ 掃 config 揀 `kind==uart` 的 line 做 `s_uart_name` → 揀中「ESP
   再賦值 `l->tx_q = tq`。新 task（prio 3 > main task prio 1）建立後**即刻搶先執行**，
   第一句就係 `xQueueReceive(l->tx_q, …)`，此時 `l->tx_q` 仍然係 NULL → assert。
   （addr2line 證實：`link_tx_task nc4_link.c:149`。）
-- **修法**：**先賦值所有 task 會用到的欄位，最後才建立 task**；建立失敗要逐項還原
-  （queue／buffer／depth／task handle）。
-- **教訓**：喺 FreeRTOS 建立 task 之前，task 用到的共享狀態一定要**已經初始化完成**；
-  「建立之後再賦值」係 race，唔可以靠 priority 假設（新 task 可以即刻 preempt）。
-- **commit**：今次 `nc4_link.c` 轉寄 staging 同一個 commit。
+- **第一層修法（防禦）**：先賦值所有 task 會用到的欄位，最後才建立 task；
+  建立失敗逐項還原。
+- **更根本（2026-12-01 用家指正）**：**生命週期違規**——呢個 task 喺「安排階段」
+  （B10 link setup）就建立，先至會被 preempt。正確做法係分兩段：
+  - 安排階段只**準備**（`nc4_link_enable_txq()` allocate queue／buffer／owner core，
+    唔建 task）；
+  - **啟動階段**（`nc_task_boot()` 之後）才 `nc4_link_start_txq_all()` 建 task
+    ——同 UART producer 完全一樣嘅理由（見 main.c 同一段註解）。
+  兩層都要保留：階段規則防止「未安排完就見到 runtime task」，賦值次序係 task
+  建立時的硬性防禦。
+- **可觀察**：link JSON 加 `"txrun":0/1`；真機 boot 後 `uart0/usb0` 都係
+  `txq=4、txrun=1`，純解碼配置 `txq=0/txrun=0`。
+- **教訓**：FreeRTOS 建 task 之前，共享狀態一定要初始化完成；但**更應該問「呢個
+  task 係咪應該喺呢個階段存在」**——階段錯，就算欄位齊都係偷偷搶 CPU。
+- **commit**：`dbb09cc`（staging＋兩段式）。

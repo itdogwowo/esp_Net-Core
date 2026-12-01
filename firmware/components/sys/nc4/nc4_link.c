@@ -72,6 +72,7 @@ typedef struct {
     nc4_echo_t echo_q[NC4_LINK_ECHO_MAX];
     int      owner_core;   // echo 線的 owner（task/table 只在這核）；-1 = 未指定
     int16_t  tx_depth;     // queue 深度（0 = 冇 queue，同步寫入）；host build 都要有
+    bool     tx_started;   // owner TX task 已啟動（安排階段 false；nc_task_boot 之後 true）
 #if defined(ESP_PLATFORM)
     // echo 線：單核 TX task＋有界 queue；echo_q 只由 owner task 寫／filter 讀。
     QueueHandle_t tx_q;
@@ -164,9 +165,11 @@ static void link_tx_task(void *arg)
         (void)xQueueSend(l->free_q, &b, 0);
     }
 }
-// 建「單核 TX task ＋ 有界 queue」；frame 複本先試 PSRAM，唔夠才 internal。
+// 「安排階段」：只配置 queue／buffer／owner core，**唔建 task**。
 // depth：echo 線 2 格就夠；轉寄 staging 用 4 格（開機按路由表決定）。
-static bool link_txq_build(nc4_link_t *l, int depth)
+// task 由 link_txq_start() 在 nc_task_boot() 之後才建立（同 UART producer 一樣：
+// decode／planner 未起之前唔應該有 runtime task 搶 CPU）。
+static bool link_txq_prepare(nc4_link_t *l, int depth)
 {
     if (l->tx_q != NULL) {
         return true;
@@ -202,29 +205,63 @@ static bool link_txq_build(nc4_link_t *l, int depth)
         nc4_link_tx_t *b = &buf[i];
         (void)xQueueSend(fq, &b, 0);
     }
-    // ⚠ 一定要先賦值才建 task：新 task（prio 3）會即刻搶先執行，
-    // 入到 link_tx_task 第一件事就係 xQueueReceive(l->tx_q)；如果 tx_q 仲係
-    // NULL 就會 assert（2026-12-01 真機踩到：boot loop xQueueReceive NULL）。
     l->tx_q = tq;
     l->free_q = fq;
     l->tx_buf = buf;
     l->tx_depth = (int16_t)depth;
+    l->tx_task = NULL;              // 未啟動；link_txq_start() 才建 task
+    l->tx_started = false;
+    ESP_LOGI(TAG, "%s：TX queue 準備好 %d 格 × %u B（%s，core %d；task 等 nc_task_boot 之後）",
+             l->name, depth, (unsigned)sizeof(nc4_link_tx_t), where, l->owner_core);
+    return true;
+}
+
+// 「啟動階段」：所有欄位已安排妥當之後，才建立 owner TX task。
+// 失敗就整組拆返（唔留半套），返回 false 讓呼叫端 fallback 同步寫入。
+static bool link_txq_start(nc4_link_t *l)
+{
+    if (l->tx_q == NULL || l->tx_depth <= 0) {
+        return false;
+    }
+    if (l->tx_task != NULL) {
+        return true;                // 已啟動
+    }
     if (xTaskCreatePinnedToCore(link_tx_task, l->name, 3072, l, 3,
                                 &l->tx_task, l->owner_core) != pdPASS) {
-        ESP_LOGW(TAG, "%s：TX task 建不到 → 沿用同步寫入", l->name);
+        ESP_LOGW(TAG, "%s：TX task 建立失敗 → 拆返 queue，沿用同步寫入", l->name);
         l->tx_task = NULL;
+        vQueueDelete(l->tx_q);
+        vQueueDelete(l->free_q);
+        heap_caps_free(l->tx_buf);
         l->tx_q = NULL;
         l->free_q = NULL;
         l->tx_buf = NULL;
         l->tx_depth = 0;
-        vQueueDelete(tq);
-        vQueueDelete(fq);
-        heap_caps_free(buf);
+        l->tx_started = false;
         return false;
     }
-    ESP_LOGI(TAG, "%s：TX task core %d、queue %d 格 × %u B（%s）", l->name,
-             l->owner_core, depth, (unsigned)sizeof(nc4_link_tx_t), where);
+    l->tx_started = true;
+    ESP_LOGI(TAG, "%s：TX task 啟動（core %d、queue %d 格 × %u B）", l->name,
+             l->owner_core, (int)l->tx_depth, (unsigned)sizeof(nc4_link_tx_t));
     return true;
+}
+
+// 全部已準備的 link TX task 一次過啟動；呼叫點：main.c 喺 nc_task_boot() 之後。
+void nc4_link_start_txq_all(void)
+{
+    int started = 0;
+    for (int i = 0; i < s_count; i++) {
+        nc4_link_t *l = &s_links[i];
+        if (l->tx_task != NULL || l->tx_depth <= 0) {
+            continue;
+        }
+        if (link_txq_start(l)) {
+            started++;
+        }
+    }
+    if (started > 0) {
+        ESP_LOGI(TAG, "link TX task：%d 條已啟動（安排階段只準備 queue）", started);
+    }
 }
 #endif
 
@@ -253,7 +290,7 @@ esp_err_t nc4_link_set_echo(const char *name, bool on)
     }
     // owner 已知 → 建「單核 TX task＋有界 queue」，echo 表只屬 owner。
     if (on && l->tx_q == NULL && l->owner_core >= 0) {
-        (void)link_txq_build(l, NC4_LINK_TX_DEPTH);
+        (void)link_txq_prepare(l, NC4_LINK_TX_DEPTH);
     }
 #endif
     l->echo_on = on;
@@ -283,10 +320,10 @@ esp_err_t nc4_link_enable_txq(const char *name, int core)
     if (l->owner_core < 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (link_txq_build(l, NC4_LINK_TXQ_FWD_DEPTH)) {
+    if (link_txq_prepare(l, NC4_LINK_TXQ_FWD_DEPTH)) {
         return ESP_OK;
     }
-    if (link_txq_build(l, NC4_LINK_TX_DEPTH)) {   // 容量減半再試
+    if (link_txq_prepare(l, NC4_LINK_TX_DEPTH)) {   // 容量減半再試
         return ESP_OK;
     }
     return ESP_ERR_NO_MEM;
@@ -515,12 +552,13 @@ size_t nc4_link_json(char *buf, size_t cap)
         const nc4_link_t *l = &s_links[i];
         len = jappend(buf, cap, len,
                       "%s{\"name\":\"%s\",\"frames\":%u,\"bytes\":%u,\"drops\":%u,"
-                      "\"echo\":%d,\"txq\":%d}",
+                      "\"echo\":%d,\"txq\":%d,\"txrun\":%d}",
                       (i == 0) ? "" : ",", l->name,
                       (unsigned)LINK_LOAD(&l->frames),
                       (unsigned)LINK_LOAD(&l->bytes),
                       (unsigned)LINK_LOAD(&l->drops),
-                      l->echo_on ? 1 : 0, (int)l->tx_depth);
+                      l->echo_on ? 1 : 0, (int)l->tx_depth,
+                      l->tx_started ? 1 : 0);
     }
     len = jappend(buf, cap, len, "]}");
     return len;

@@ -80,6 +80,12 @@ esp_err_t nc4_link_set_echo(const char *name, bool on);
 // 有 owner 的 echo link 會行「單核 TX task＋有界 queue」；冇 owner 就 fallback 鎖。
 esp_err_t nc4_link_set_owner(const char *name, int core);
 
+// ⚠ 生命週期：enable_txq／set_echo 只喺**安排階段**準備 queue／buffer
+// （唔建 task）；owner TX task 一律由 nc4_link_start_txq_all() 喺
+// nc_task_boot() 之後才建立（同 UART producer 一樣：decode／planner 未起之前
+// 唔應該有 runtime task 搶 CPU）。失敗會自動拆返 queue → fallback 同步寫入。
+void nc4_link_start_txq_all(void);
+
 // 轉寄 staging（2026-12-01 用家定案）：開機按路由表為「轉寄出口」申請
 // PSRAM TX queue（4 格 × 最大幀）。有 queue 之後 nc4_link_send() 只 copy＋enqueue
 // （owner core 單核寫），decode 唔會被目的通道阻塞；queue 滿 = ESP_ERR_NO_MEM

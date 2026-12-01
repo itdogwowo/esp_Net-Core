@@ -4427,6 +4427,12 @@ static esp_err_t ph_channels(void)
         nc_task_boot();
         MAIN_HWM("post-boot");
 
+        // 安排階段（B10 前半）只準備 link TX queue／buffer；runtime task 一律等
+        // nc_task_boot() 之後才建立 —— 同下面 UART producer 同一個理由：
+        // decode／planner 未起之前唔應該有 task 搶 CPU（2026-12-01 真機踩過：
+        // 喺安排階段建 prio 3 task，佢即刻 preempt，見到未賦值的 l->tx_q → assert）。
+        nc4_link_start_txq_all();
+
         // producer 一定要喺 decode 起咗之後才建立：
         //   decode 的 entry 會跑 owner_init（裝 UART driver）才開始等；
         //   太早建立 producer，佢會喺「driver 未好」時自旋，而且優先級一旦高過

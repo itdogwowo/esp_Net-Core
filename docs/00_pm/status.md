@@ -16203,3 +16203,36 @@ assert → 板 boot loop（安全模式「連續 98 次早崩」，addr2line：`
 **已知小瑕疵（未修）**：internal loopback 下第一幀偶爾趕唔切 echo 記錄 →
 `usb0 drops=1`（外部接線有線延遲，正常唔會中）。staging 深度／大小未入 config
 （hardcode 4 格）。
+
+---
+
+### 7.527 2026-12-01（用家指正：轉寄 staging 要**兩段式生命週期**——安排階段只準備、`nc_task_boot()` 之後才建 task）
+
+**用家指正**：「我們應該有個啓動階段是用來查數值安排新東西用的，所以爲什麼會有搶佔嘅
+問題，解碼器都未啓動」。→ 完全正確：問題唔係 decoder，係我喺**安排階段**（B10 link
+setup）就建 prio 3 runtime task；新 task 即刻 preempt main，見到未賦值 `l->tx_q` →
+`xQueueReceive(NULL)` assert（boot loop）。
+
+**修正為兩段式**（同 UART producer 一模一樣的理由）：
+1. **安排階段**（B10 前半）：`nc4_link_enable_txq()`／`nc4_link_set_echo()` 只
+   **準備** queue／buffer／owner core；log
+   `TX queue 準備好 4 格 × 8208 B（PSRAM，core 0；task 等 nc_task_boot 之後）`。
+2. **啟動階段**（`nc_task_boot()` 之後）：`nc4_link_start_txq_all()` 才建 owner
+   TX task；log `TX task 啟動（core 0、queue 4 格 × 8208 B）`。
+3. 保留防禦規則：賦值全部欄位先，最後才建 task（即使將來有人喺第 2 段之前加 task）。
+
+**真機驗證（SuperMini、loopback 配置）**：
+- 開機時序 log：`boot[B07]` → `boot[B08] tm: 啟動完成 8/8` → `boot[B09] usb` →
+  `boot[B10]`：link/bus 建立 → `TX queue 準備好…` → `解碼任務啟動` →
+  `boot[B10] channels ok`。安排階段**冇** runtime TX task。
+- 開機後 `status net` links：`uart0 txq=4 txrun=1`、`usb0 txq=4 txrun=1`
+  （準備深度 4、task 已啟動）。行為驗證：轉寄 8×4,096 B → `frames +10、drops 0`；
+  40×4,096 B（1.87 s）→ `frames +38、drops +4`（queue 滿明示 backpressure）、
+  `echo_drop +31`、冇 WDT／冇 reboot。
+- 切返純解碼（slave A）：links `txq=0 txrun=0`、PSRAM 回到 1,965,296 B；
+  `cid 0x0011`、pixel 正常。
+- host `run_all` 全通過；release/tests 由同一份 code 建（0 warnings）。
+  最終板：`fw dbb09ccd-dirty / app 673be1da`。
+
+**文件**：`link-ownership.md` §6 加「生命週期（兩段式）」＋ `txrun` 可觀察；
+bug 帳目 #17 改寫成「生命週期違規 → 兩段式 + 賦值次序」兩層修法。
