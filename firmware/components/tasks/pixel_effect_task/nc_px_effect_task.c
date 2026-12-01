@@ -44,6 +44,9 @@ static uint16_t *s_pool[2];
 static uint32_t s_pool_n[2];
 static uint32_t s_slot_len;                // 每塊 pool 的 uint16 數目
 static volatile uint32_t s_slot_seq[2];    // 每個 slot 最新寫入的 seq
+static volatile uint32_t s_slot_plan[2];   // 每個 slot 屬於邊個 plan（FIFO 取格要對得上 nv）
+static volatile uint32_t s_slot_tpub[2];   // 每個 slot 完成時間（pair 算 latency）
+static volatile uint32_t s_slot_naprog[2]; // 每個 slot 當時有幾多條值流
 static volatile uint32_t s_ack;            // pair 已消化的 seq
 static TaskHandle_t s_effect_task;         // 呢條 loop（ack 時叫醒它）
 static uint8_t s_next_slot;
@@ -61,6 +64,10 @@ static uint32_t s_wave_cap;
 static uint16_t **s_frame_vals;
 static uint32_t *s_frame_nv;
 static uint32_t s_frame_cap;
+// FIFO 取格（nc_pipe_effect_copy_next）：view 由「pool 起點 + 固定 offset」重建。
+// offset 只由 plan 決定（同一 plan 兩格一樣），所以一份就夠；s_view 係回傳用的暫存。
+static uint32_t *s_off;
+static uint16_t **s_view;
 
 // aprog 集：pair 是唯一寫者、effect 是唯一讀者。
 // 雙緩衝＋一個 volatile 索引，publish 只係換索引（唔使鎖、唔會同效果 loop 爭）。
@@ -223,6 +230,9 @@ static void pools_free(void)
         }
         s_pool_n[i] = 0;
         s_slot_seq[i] = 0;
+        s_slot_plan[i] = 0;
+        s_slot_tpub[i] = 0;
+        s_slot_naprog[i] = 0;
     }
     s_slot_len = 0;
 }
@@ -283,6 +293,51 @@ bool nc_pipe_effect_copy(nc_pipe_effect_frame_t *out)
 uint32_t nc_px_effect_frames(void)
 {
     return s_seq;      // 單調遞增：effect 發佈咗幾多幀
+}
+
+// pair：按 seq 次序拿「最舊而未消化」的一幀（嚴格 FIFO）。
+// 為什麼要另一支：copy() 永遠給最新——pair 慢一輪時，較舊那格會被下一次 ack
+// 順手釋放（s_ack 單調遞增 → 兩格一齊變可寫），舊格永遠冇被畫過。
+// 2026-12-01 用家定案：一格都唔可以跳，所以 pair 一定要逐個 seq 消化。
+bool nc_pipe_effect_copy_next(nc_pipe_effect_frame_t *out, uint32_t after_seq)
+{
+    if (out == NULL || s_mtx == NULL) {
+        return false;
+    }
+    if (xSemaphoreTake(s_mtx, portMAX_DELAY) != pdTRUE) {
+        return false;
+    }
+    int      best     = -1;
+    uint32_t best_seq = 0;
+    for (int i = 0; i < 2; i++) {
+        const uint32_t sq = s_slot_seq[i];
+        if (sq == 0 || sq <= after_seq) {
+            continue;
+        }
+        if ((uint32_t)s_slot_plan[i] != s_gen) {
+            continue;                  // plan 已換：舊格唔可以交出去（nv 唔同）
+        }
+        if (best < 0 || sq < best_seq) {
+            best = i;
+            best_seq = sq;
+        }
+    }
+    bool ok = false;
+    if (best >= 0 && s_view != NULL && s_frame_nv != NULL) {
+        const uint32_t n = s_slot_naprog[best];
+        for (uint32_t i = 0; i < n && i < s_frame_cap; i++) {
+            s_view[i] = s_pool[best] + s_off[i];
+        }
+        out->seq = best_seq;
+        out->plan_gen = (uint32_t)s_slot_plan[best];
+        out->t_pub_us = (uint32_t)s_slot_tpub[best];
+        out->naprog = n;
+        out->nv = s_frame_nv;
+        out->vals = s_view;
+        ok = true;
+    }
+    xSemaphoreGive(s_mtx);
+    return ok;
 }
 
 void nc_pipe_effect_ack(uint32_t seq)
@@ -419,15 +474,27 @@ static void effect_loop(void *arg)
                 uint16_t **vv = (uint16_t **)heap_caps_malloc(
                     (size_t)s_set.naprog * sizeof(uint16_t *),
                     MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-                if (nv != NULL && vv != NULL) {
+                uint32_t *off = (uint32_t *)heap_caps_malloc(
+                    (size_t)s_set.naprog * sizeof(uint32_t),
+                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                uint16_t **view = (uint16_t **)heap_caps_malloc(
+                    (size_t)s_set.naprog * sizeof(uint16_t *),
+                    MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+                if (nv != NULL && vv != NULL && off != NULL && view != NULL) {
                     heap_caps_free(s_frame_nv);
                     heap_caps_free(s_frame_vals);
+                    heap_caps_free(s_off);
+                    heap_caps_free(s_view);
                     s_frame_nv = nv;
                     s_frame_vals = vv;
+                    s_off = off;
+                    s_view = view;
                     s_frame_cap = s_set.naprog;
                 } else {
                     heap_caps_free(nv);
                     heap_caps_free(vv);
+                    heap_caps_free(off);
+                    heap_caps_free(view);
                 }
             }
             s_pub_frame.naprog = s_set.naprog;
@@ -436,9 +503,13 @@ static void effect_loop(void *arg)
             for (uint32_t i = 0; i < s_set.naprog && i < s_frame_cap; i++) {
                 s_frame_nv[i] = s_set.nv[i];
                 s_frame_vals[i] = s_pool[slot] + o;
+                s_off[i] = o;
                 o += s_set.nv[i];
             }
             s_slot_seq[slot] = s_pub_frame.seq;
+            s_slot_plan[slot] = s_gen;
+            s_slot_tpub[slot] = (uint32_t)t1;
+            s_slot_naprog[slot] = s_set.naprog;
             s_next_slot = (uint8_t)(slot ^ 1u);
             xSemaphoreGive(s_mtx);
         }

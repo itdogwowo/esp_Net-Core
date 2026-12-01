@@ -4,11 +4,12 @@
   "name": "sync_dark",
   "index": 22,
   "play_loop": -1,
-  "maxF": 150,
+  "maxF": 50,
   "mapping": "textkit",
   "white": 0,
   "_comment": [
-    "sync test: sync_dark 1s wall time; paint/effect free-run ~150fps, render 50fps, so 150 effect frames ≈ 1s."
+    "sync_dark：1 段 = 50 幀。50 fps（FIFO 之後）⇒ 1 秒一段，5 段循環 5 秒。",
+    "舊版寫 150 幀（當時 effect 自由跑 ~150 fps）；現在 pipeline 係 50/s，150 幀會變成 3 秒。"
   ],
   "map": [
     {

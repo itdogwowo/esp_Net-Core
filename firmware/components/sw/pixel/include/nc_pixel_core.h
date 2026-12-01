@@ -149,15 +149,15 @@ const uint8_t *nc_px_ring_next(nc_pixel_q_t *q, uint32_t after_seq,
                                const nc_px_hdr_t **hdr, uint32_t *out_seq);
 
 // ── 取格政策（後端唔應該自己揀）──
-// CONFIG_NETCORE_PIXEL_SUBFRAMES > 1 → 逐格 FIFO；否則 → 最新優先。
-// host test 冇 sdkconfig，所以預設走 mailbox（同 firmware 單子幀一致）。
+// **2026-12-01 用家定案：一律嚴格 FIFO（逐格取、滿了就等）**。
+// 之前單子幀走 mailbox（最新優先、其餘即刻還格）會令中間幀被靜默跳過：
+// 實測 eff 300/s、put 150/s、真正送燈 50/s → 每 3 幀只有 1 幀出到燈，
+// 而 drops=0（唔會顯示成「丟幀」，好難察覺）。
+// 用家要求：緩衝填滿就等消費者消耗、有空位才做下一幀 —— 一格都唔可以跳。
+// 代價：環 3 格 × 20 ms ⇒ 延遲最多 +60 ms（有界，唔會累積）。
 static inline bool nc_px_ring_ordered(void)
 {
-#if defined(CONFIG_NETCORE_PIXEL_SUBFRAMES) && (CONFIG_NETCORE_PIXEL_SUBFRAMES > 1)
-    return true;
-#else
-    return false;
-#endif
+    return true;        // FIFO 唯一政策；保留函式名係為了呼叫點唔使改
 }
 
 static inline const uint8_t *nc_px_ring_take(nc_pixel_q_t *q, uint32_t after_seq,

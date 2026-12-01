@@ -16556,3 +16556,189 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
   （屬另一件事，單板 schedule 唔受影響）。
 - 建置綠（-16 B）、OTA 上 master（`fw fe0d5a3b-dirty`）；`docs/03_notes/schedule.md`
   §3 已改寫成 `nctx`（並保留「第一版造錯 sched」的紀錄）。
+
+---
+
+### 7.537 2026-12-01 21:4x（macOS 開埠 reset 真兇＝DTR/RTS **邊沿**；`open_serial()` 改 POSIX 保持拉高；USB 已通、UART 仍然冇 link）
+
+**用家回報**：重新插過 USB（`/dev/cu.usbmodem11401` 21:42 重新出現）→ 仍然
+`tools/nc4.py status` 失敗：`OSError: [Errno 6] Device not configured`（write 時）。
+
+**診斷（全部真機）**
+- 板在線：ioreg 見 Espressif `USB JTAG/serial debug unit`；`os.open()`＋`tty.setraw()`
+  可以正常寫入、`status sys` 正常回覆 → **唔係線／板／USB 硬件**。
+- pyserial 一 `open()`：`up_s` **20 → 3**、`rst=11`（`ESP_RST_USB`）→ 板重啟、CDC
+  重新枚舉，跟住 write 就 `ENXIO`。
+- 對照實驗（同一塊板、同一個埠）：
+  | 開埠方式 | 結果 |
+  |---|---|
+  | raw `os.open`＋`tty.setraw` | 正常，`up_s` 19 → 23 |
+  | pyserial `dtr=False, rts=False`（舊 `open_serial()`） | 重啟，`up_s` → 2 |
+  | pyserial `dtr=True, rts=True` | 唔重啟，`up_s` 14 → 19，write OK |
+
+**根因**：macOS 開 port 時 driver **已經拉高** DTR/RTS；pyserial `open()` 一定會寫一次
+線狀態（`_update_dtr_state()`／`_update_rts_state()`，`dtr` 冇設都照寫 False），
+所以 `dtr=False` 等於「拉高 → 拉低」＝**一個邊沿**，S3 的 USB-JTAG 把邊沿當 reset。
+Windows 側 driver 開埠係低電平，寫 False 才唔會有邊沿 → **兩個平台要相反值**。
+（§7.486 寫「macOS 本身冇事」係錯的，原因就係 macOS 上 False 才製造邊沿。）
+
+**修法**：[`tools/nc4_demux.py`](../../tools/nc4_demux.py) `open_serial()`：
+`keep_high = os.name != "nt"` → `s.dtr = s.rts = keep_high`，docstring 加對照表。
+影響 `nc4.py`／`ota.py`／`nc4_file.py`／`nc4_identify.py`／`effect_bench.py`／`fps_*` 等全部工具。
+
+**驗證（master `0x0001`、`fw fe0d5a3b-dirty`）**
+- `nc4.py --addr 0x0001 status sys`：`up_s` 57 → 60 → 61 **連續**、`rst=0`（唔再重啟）。
+- `nc4_file.py --addr 0x0001 query /data/config`：`exists 0`、`free 352256 B`。
+- `nc4_identify.py`：掃到 1 個節點（master `0x0001`、`caps=espnow`、lat 342 ms）。
+- `bash tools/hosttest/run_all.sh`：綠（唯一 1 個問題係 `ports/presets/STATUS.md` 過期，
+  既有、與本次改動無關）。
+
+**仍然存在（未改，等用家定）**
+1. **FF 廣播 0 回覆**：`STATUS_GET`／`FILE_QUERY` 送 `0xFFFF` 一律冇答（§7.530 的 FF 政策），
+   但工具預設仍是 `ADDR_BROADCAST` → 日常命令要自己加 `--addr 0x0001`，否則靜靜失敗。
+2. **`status tasks` 回 `block_too_big`**（`hint: 0x1005`）→ 要改用 `0x1005`，文件仍寫 `status tasks`。
+
+**台面（21:45）**：只有 master 一塊插 USB。`net.bus` = `usb0`＋`nctx`；
+`net.links` = `ESPNOW`＋`usb0`，**冇 `uart` link** → UART 連線未可測：
+要上 `modules/lab/onewire_ota_lab/config/hardware-uart-i80-48-mosfet-19200.json`
+並且要有對端板（AO3400 單線）。Slave A／B 今次一併掃唔到（掃描只回 master）＝未上電／未連。
+
+---
+
+### 7.538 2026-12-01 23:0x（用家定案：環一律嚴格 FIFO，唔准跳幀——已改、已上 master、已量）
+
+**背景（量出嚟嘅事實，改之前）**：`nc_px_ring_take()` 在單子幀走 **mailbox
+（最新優先、其餘即刻還格）**，所以中間幀被**靜默跳過**，而 `drops` 仍然係 0（睇唔出）。
+PIPESTATS 10 s 窗口，master（`fw fe0d5a3b`）：
+
+| 計數 | 速率 |
+|---|---|
+| `eff_frames`（效果層產幀） | 300.3 /s |
+| `puts`（入環） | 150.1 /s |
+| `render.frames`（真正送燈） | 50.1 /s |
+| `drops` | **0** |
+| `full`（環滿重試） | 847 /s |
+| `lat` | avg 6.1 ms、max 18.7 ms |
+
+→ 每 3 幀只有 1 幀出到燈，2 幀被跳。用家定案：**緩衝滿了就等消費者消耗，
+有空位才做下一幀；一格都唔可以跳。**
+
+**改動**：[`firmware/components/sw/pixel/include/nc_pixel_core.h`](../../firmware/components/sw/pixel/include/nc_pixel_core.h)
+`nc_px_ring_ordered()` 一律回 `true` → `nc_px_ring_take()` 永遠走
+`nc_px_ring_next()`（逐格 FIFO）。後端（i80／spi／direct）唔使改，佢哋只經 `take()`。
+代價：環 3 格 × 20 ms ⇒ 延遲有界地增加（實測 +13 ms）。
+
+**驗證（master OTA 新映像 `fw 3ab43fa-dirty`／`app 5ab727fb`，30 s 窗口）**
+
+| 計數 | 改前 | 改後 |
+|---|---|---|
+| `eff_frames` | 300.3 /s | **100.0 /s**（被背壓） |
+| `puts` | 150.1 /s | **50.0 /s**（＝送燈率，一一對應） |
+| `render.frames` | 50.1 /s | 50.00 /s |
+| `drops` | 0 | **0** |
+| `full`（環滿重試） | 847 /s | 949 /s（背壓） |
+| `lat` | 6.1 ms | **19.37 ms**（max 19.94） |
+| `frame_us` | 19,995 µs（50.01 fps） | 20,004 µs（49.99 fps） |
+| `late`／`starved` | 0／231 | 0／1 |
+
+→ **puts = render = 50/s**，冇任何幀被跳；生產者被環滿擋住（`full` 949/s 重試），
+延遲由 6 ms 升到 19 ms（≈1 幀、有界）。host test 全綠（唯一 `presets/STATUS.md` 過期屬既有）。
+
+**⚠️ 順手撞到嘅 P0 工具坑**：`tools/ota.py` 的 `--addr` 預設係 `ADDR_BROADCAST`，
+但 §7.530 之後 **FF 廣播一律 DROP** → `BEGIN 失敗: no reply（等咗 23 s）`。
+**現在 OTA 必須 `--addr 0x0001`（或目標節點 cid）**，否則靜靜失敗。
+同類受害者：`nc4.py status`、`nc4_file.py`、`fps_trace.py`（預設 FF → 逾時）。
+連帶：`nc4_identify.py` 只回 1 個節點時冇問題，但 `status tasks` 仲係 `block_too_big`。
+
+**未做／待辦**
+1. **Slave A／B 仍是舊映像（`a51ef0c3-dirty`／`app c5d86956`）** → 要同一個 FIFO 映像才可比；
+   佢哋冇 USB，只能經 ESP-NOW 橋 OTA，而條橋丟包 36–56%（實測 131 次 ping：A 47 miss、B 73 miss）
+   → 建議先修鏈路或逐塊插 USB。
+2. 工具 FF 預設要改（`ota.py`／`nc4.py`／`nc4_file.py`／`fps_trace.py`）。
+3. 板間幀格點相位未對齊（每塊板自己開機起算 20 ms 格線）→ 仍有最多一幀的視覺相位差。
+
+**§7.538 追加（23:2x）：effect→paint 都改成嚴格 FIFO——`eff` 由 100/s 跌到 50.31/s**
+
+改完環之後量到 `eff_frames` 仍然係 100/s（＝paint 的 2 倍）。查落係 **effect→paint
+的雙 pool handoff** 仍然「攞最新」：
+
+- `nc_pipe_effect_copy()` 回 `s_pub_frame`（永遠最新）
+- paint 之後 `nc_pipe_effect_ack(seq)`；`s_ack` 係**單調遞增** → 一個大 seq 就令
+  `wait_slot()` 對**兩格**都成立 → effect 即刻再寫兩格 → 舊那格永遠冇畫過（`drops` 仍 0）
+
+**改動**
+- [`nc_px_effect_task.c`](../../firmware/components/tasks/pixel_effect_task/nc_px_effect_task.c)：
+  每個 slot 記 `plan_gen`／`t_pub_us`／`naprog`；新增
+  `nc_pipe_effect_copy_next(out, after_seq)`（回 seq 最細且 > after_seq、且 plan 對得上的那一格）
+- [`nc_px_paint_task.c`](../../firmware/components/tasks/pixel_paint_task/nc_px_paint_task.c)：
+  `nc_pipe_effect_copy()` → `copy_next(&s_eff_frame, s_last_eff_seq)`
+- 一樣**冇時間參與**：純 ack ＋緩衝。
+
+**驗證（master OTA `app 52c60349`，20 s 窗口）**
+
+| 計數 | 上一版（只有環 FIFO） | **現在（兩段都 FIFO）** |
+|---|---|---|
+| `eff_frames` | 100.6 /s | **50.31 /s** |
+| `pair.n`（paint 消化） | 50.0 /s | 50.01 /s |
+| `puts` | 50.0 /s | 50.01 /s |
+| `render_frames`（送燈） | 50.1 /s | 50.06 /s |
+| `drops` | 0 | **0** |
+| `full`（環滿重試） | 949 /s | 998 /s |
+| `lat` | 19.37 ms | **39.16 ms**（max 42.87） |
+| `frame_us` | 20,004 µs（49.99 fps） | 20,002 µs（**50.00 fps**） |
+
+→ **produce = consume = 入環 = 送燈 = 50/s**，冇任何一格被覆寫；代價係延遲由 19 ms
+升到 39 ms（≈2 幀，有界，因為 effect pool 2 格＋環 3 格）。
+
+---
+
+### 7.539 2026-12-01 23:4x（sync 5 段效果修：彩虹唔再白燈、呼吸由 0 起 0 收、一段 1 秒）
+
+**用家指出**：彩虹效果顯示白燈；RGB 段落過渡太硬。
+
+**根因（`math_now` 的數學）**
+`value = (sin_lin(phi4 + step_phase·g) · l_max) >> 12`，而 `sin_lin()` 回 **0..4095（+2048 偏置）**：
+
+- 彩虹三個 channel 原本 **phi 全部 0** → R=G=B → **白/灰**
+- 呼吸原本 phi=0 → 段落交界（g 回 0）時值 = **2048·l_max>>12 ≈ 半光** → 換段就係**半光硬跳**
+- `maxF=150` 係舊假設「effect 自由跑 150 fps」；FIFO 之後 effect = 50/s → 一段變 **3 秒**
+
+**改法（純資產，冇改 code）**
+| 檔案 | 改動 |
+|---|---|
+| `data/pixel/effects/sync_effects.json` | 呼吸 `phi=3072`（0 起 0 收）；彩虹 R/G/B `phi=3072／341／1706`（相差 1365 = 120°）→ 真正色輪；`F=10`、`end_Time=50`（50 幀一圈） |
+| `data/pixel/modes/sync_*.json`（5 個） | `maxF: 150 → 50`（50 fps ⇒ 1 秒一段，5 段循環 5 秒） |
+
+彩虹模擬（50 幀一圈、l_max 384）：`g=0 (0,287,288)` → `g=16 (273,301,0)` → `g=25 (383,96,95)` → `g=41 (110,81,383)`，即色輪轉動，唔再三個一齊。
+呼吸：`g=0 → 0`、`g=49 → 1`（由黑起、黑收）。
+
+**上機**：6 個檔已 `nc4_file.py put` 上 master `/pixel/...`，`0xF06F RELOAD` → 回 `{"ok":1,"queued":"reload"}`。
+log 證實：`auto_play：sync_breath_b → sync_rainbow（每 50 幀）`、換場間隔 ~1 s、`plan gen：3 條值流（60 值）`（彩虹）、`prebuild present=9 failed=0`。
+
+**未做**：Slave A／B 未有同一個 FIFO 映像，亦未上這 6 個資產檔（要逐個 put 去 `/pixel/...`）。
+
+---
+
+### 7.540 2026-12-02 00:1x（踩過嘅大坑：espnow lab 映像一定要 `--tests`；三塊已統一 `0628f065`）
+
+**症狀**：三塊板刷完新映像之後，`identify` 只回一塊、`net` 只剩 `usb0`＋`nctx`、
+boot log 見 `nc4: [usb0] 轉寄 → ESPNOW 失敗：ESP_ERR_NOT_FOUND`。
+
+**根因**：**ESP-NOW link 係 lab `test_action` 開機時建立／register**（`system.json` 只放同名
+佔位 link）。我 build 時冇加 `--tests` → `NC_ENABLE_TESTS=OFF` → 冇 test_action →
+**冇 ESPNOW link**，板變「聾」，連 ESP-NOW OTA／轉寄都做唔到。
+
+**正確指令**（三個 lab 專案都一樣）：
+```bash
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-SuperMini \
+    --project ESP32-S3-SuperMini-16lane-espnow --tests
+```
+- 有 tests：映像 **1.4 MB**（0x166220）、`caps=espnow`、`identify` 正常
+- 冇 tests：映像 1.3 MB（0x146b30）、**冇 ESPNOW**（要插 USB 救返）
+
+**後果同代價**：三塊板都要插一次 USB 重刷（因為聾咗就冇得經無線救）。
+**現況**：master／A／B 三塊全部 `app 0628f065`（測試映像）＋同一個 `registry.json`
+（`auto_play=false`、開機 `sync_breath_r`），逐塊驗過 `mode=sync_breath_r`、`caps=espnow`。
+
+**教訓**：`modules/lab/*` 嘅 ESP-NOW／wirediag／0xF027 全部靠 tests；改 lab 映像之前
+先確認 `--tests`，否則「刷完就見唔到」。

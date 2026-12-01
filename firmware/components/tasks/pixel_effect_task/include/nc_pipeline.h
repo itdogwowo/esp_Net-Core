@@ -58,6 +58,9 @@ void nc_pipe_aprog_publish(const nc_px_aprog_t *aprog, uint32_t naprog, uint32_t
 bool nc_pipe_aprog_snapshot(nc_pipe_aprog_set_t *out);
 // effect → pair：copy 最新一幀（只複製指標）；未有 → false
 bool nc_pipe_effect_copy(nc_pipe_effect_frame_t *out);
+// effect → pair：按 seq 次序拿「最舊而未消化」的一幀（嚴格 FIFO；after_seq = 上次消化嘅 seq）。
+// 用家定案（2026-12-01）：pair 一定要逐格消化，唔可以只拿最新（舊格會靜默被覆寫）。
+bool nc_pipe_effect_copy_next(nc_pipe_effect_frame_t *out, uint32_t after_seq);
 // 效果層計數：effect 總共發佈咗幾多幀（單調遞增；FPS 由外面 Δ/Δt 算）
 uint32_t nc_px_effect_frames(void);
 // pair：處理完 seq 這一幀（effect 可以重用該 slot）

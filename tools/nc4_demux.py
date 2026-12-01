@@ -16,6 +16,7 @@ wire 格式：
     CRC 範圍 = VER..DATA（不含 SOF、不含 CRC）
 """
 import binascii
+import os
 import time
 import struct
 
@@ -31,18 +32,31 @@ RS = 0x1E
 def open_serial(port: str, baud: int = 115200, timeout: float = 0.2, **kw):
     """開 NC4 的序列埠，**唔會 reset 板子**。
 
-    為什麼要專門一支：Windows 的 pyserial 開 port 時預設拉高 DTR＋RTS，
-    ESP32-S3 的 USB-Serial-JTAG 會把這個組合當成 reset 序列 → 每開一次 port
-    板子就重啟一次（`rst=11`、`up_s` 歸零），量 sync／長跑時全部數字都假。
-    先設 dtr／rts 為 False 再 open，三個平台都不會 reset（macOS 本身冇事）。
+    為什麼要專門一支：pyserial 一 `open()` 就一定會寫一次 DTR／RTS 狀態
+    （`serialposix._update_dtr_state()`／`_update_rts_state()`，`dtr` 冇設都一樣），
+    而 ESP32-S3 的 USB-Serial-JTAG 會把控制線的**邊沿**當成 reset 序列 →
+    每開一次 port 板子就重啟一次（`rst=11`、`up_s` 歸零），量 sync／長跑時全部數字都假。
+
+    ★ 兩個平台要相反的狀態（2026-12-01 macOS 實測，別再改錯）：
+
+    | 平台 | 開 port 時 driver 的線狀態 | 要寫入 | 原因 |
+    |---|---|---|---|
+    | Windows | 低（未拉） | `False` | 拉高 = reset 序列 |
+    | macOS／Linux | **高（已拉）** | `True` | 寫 False 就係「拉高→拉低」邊沿 = reset |
+
+    macOS 之前誤以為「本身冇事」，實際係 `dtr=False` 落 open 之後方 reset：
+    `up_s` 由 20 變 3、`rst=11`（ESP_RST_USB），跟住 write 就
+    `OSError: [Errno 6] Device not configured`（CDC 已經重新枚舉）。
+    改成同 driver 一樣的高低就冇邊沿，實測 up_s 連續遞增、`status` 正常回覆。
     """
     import serial
     s = serial.Serial()
     s.port = port
     s.baudrate = baud
     s.timeout = timeout
-    s.dtr = False
-    s.rts = False
+    keep_high = os.name != "nt"        # POSIX：driver 開埠已拉高，維持原狀就冇邊沿
+    s.dtr = keep_high
+    s.rts = keep_high
     for k, v in kw.items():
         setattr(s, k, v)
     s.open()

@@ -2,8 +2,10 @@
   "version": 1,
   "auto_play": true,
   "_comment": [
-    "sync 5 段（2026-12-01 用家定案）：R→G→B 單色呼吸各 1 s，之後 rainbow 1 s、dark 1 s，",
-    "auto_play 循環播 = 開機效果。舊 sync_breath（三色同時呼吸，id 20）仍然可以個別 MODE_SET 選。"
+    "開機效果（2026-12-02 用家定案）：auto_play=true → 5 段循環，每段 50 幀 = 1 秒（50 fps）：",
+    "  sync_breath_r → sync_breath_g → sync_breath_b → sync_rainbow → sync_dark → 回到 r（一直切換）。",
+    "mode JSON 的 play_loop 係死欄位（firmware 只解析、冇用）；循環係 program phase modulo total。",
+    "同步測試期間唔會頻繁送 MODE_SET；MODE_SET 只係『取代當前 mode』，之後仍然會按 auto_play 繼續切。"
   ],
   "list": [
     "sync_breath_r",

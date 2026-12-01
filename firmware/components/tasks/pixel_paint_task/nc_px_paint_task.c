@@ -557,15 +557,14 @@ static bool content_frame_once(void)
                  (unsigned)nc_px_mode_last_dropped(), nc_px_mode_last_dropped_name());
     }
     if (s_content.ready && s_content.layout.njobs > 0) {
-        // pair 只讀 effect 的最新 fixed frame；effect 不會直接碰 canvas/ring。
-        if (!nc_pipe_effect_copy(&s_eff_frame)) {
-            return false;                 // effect 未出第一幀
+        // pair 逐格消化 effect 的 frame（按 seq 次序）：唔會跳格。
+        // 舊版用 nc_pipe_effect_copy()（永遠最新）→ 較舊那格會被 ack 順手釋放、
+        // 永遠冇畫過（eff 係 pair 的 2 倍）。2026-12-01 用家定案：一格都唔可以跳。
+        if (!nc_pipe_effect_copy_next(&s_eff_frame, s_last_eff_seq)) {
+            return false;                 // 未有新 frame（plan 未齊／effect 未出）
         }
         if (s_eff_frame.plan_gen != s_plan_gen) {
             return false;                 // plan 剛換，effect 未趕上
-        }
-        if (s_eff_frame.seq == s_last_eff_seq) {
-            return false;                 // 未有新 frame
         }
         const uint32_t lat_us = ((uint32_t)esp_timer_get_time() > s_eff_frame.t_pub_us)
                                 ? (uint32_t)esp_timer_get_time() - s_eff_frame.t_pub_us : 0;
