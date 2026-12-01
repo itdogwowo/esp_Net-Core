@@ -139,6 +139,29 @@ esp_err_t nc4_decoder_set_reply(nc4_decoder_t *decoder, void *buf)
     return ESP_OK;
 }
 
+// 射頻來源 MAC：由傳輸層喺 feed parser 之前設定（同一個 task 內使用）。
+static uint8_t s_rx_src_mac[6];
+static bool s_rx_src_mac_ok;
+
+void nc4_note_rx_source_mac(const uint8_t mac[6])
+{
+    if (mac == NULL) {
+        s_rx_src_mac_ok = false;
+        return;
+    }
+    memcpy(s_rx_src_mac, mac, 6);
+    s_rx_src_mac_ok = true;
+}
+
+bool nc4_rx_source_mac(uint8_t mac[6])
+{
+    if (!s_rx_src_mac_ok || mac == NULL) {
+        return false;
+    }
+    memcpy(mac, s_rx_src_mac, 6);
+    return true;
+}
+
 uint16_t nc4_reply_addr(const nc4_ctx_t *ctx)
 {
     if (ctx == NULL || ctx->decoder == NULL) {

@@ -16314,3 +16314,20 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 - 三機 ESP-NOW 盲掃 10/10、同 cid 碰撞重試對比（k=1/2/3）、轉寄兩跳盲掃。
 - FF 節流由「來源 link」升級「問者 MAC」（需要 ESP-NOW 來源 MAC 鉤子）。
 - 0x1403–0x1408 提速（Phase C）未做。
+
+**§7.530b 預設值對齊舊項目（2026-12-01 用家指示：「其餘的設定預設是根據我的舊項目」）**
+
+- **節點回覆 k = 1**（舊項目預設；之前暫定 2）→ 盲掃重複回覆 0。
+- **主控掃描 = 1 輪**（舊項目 Q2 定案：一輪收集，漏的由使用者再掃）；`--rounds` 仍可調。
+- **FF 廣播回覆節流＝問者 MAC 鍵**（保留最近 4 個、**冇時間窗**、`force=1` 清除重發）；
+  UART／USB 冇 MAC 時 fallback 來源 link 名。實作：`nc4_note_rx_source_mac()` /
+  `nc4_rx_source_mac()`，ESP-NOW `now_task` feed 前記低來源。
+- 其他照舊項目：`timeout_ms=0` → 立即回；`0x1016` 無 ACK（靠 0x1101 回查）；
+  開機公告一次、週期公告唔做；`0x1403–0x1408`（Phase C）預設 bus_type=7、bus_id=0、
+  target=921600、timeout_ms=3000、默認 baud 115200。
+
+真機驗證（單板 0x0001、新映像）：
+- A 定向盲掃：1/1、重複 **0**、latency 296 ms（500 ms 窗內隨機）。
+- B FF 第一次：1/1 回覆（224 ms）。
+- C FF 第二次（同一問者）：**0 回覆**（節流生效）。
+- D FF + force：**重新回覆**（117 ms）。

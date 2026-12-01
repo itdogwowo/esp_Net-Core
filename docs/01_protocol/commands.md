@@ -388,9 +388,9 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 預設 DROP）→ 新指令默認安全，唔使改幾百條現有表。
 
 **抖動＋重試**（照 `mp_Net-Core` 2026-10 真機定案）：
-- `timeout_ms` = 抖動視窗；節點喺窗內抽 **k=2** 個獨立隨機時刻回覆（真隨機 `esp_random`）。
+- `timeout_ms` = 抖動視窗；節點喺窗內抽 **k=1** 個隨機時刻回覆（真隨機 `esp_random`；舊項目預設單次，漏的靠主控再掃）。
 - `timeout_ms = 0` → 立即回（舊客戶端兼容）。
-- `reply_cid = 0xFFFF` → FF 回覆模式：同一來源 link **每 2 s 只回一次**（`force=1` 重發）；
+- `reply_cid = 0xFFFF` → FF 回覆模式：**同一個問者 MAC 只回第一次**（保留最近 4 個、冇時間窗、`force=1` 重發；冇 MAC 的傳輸 fallback link 名）；
   `reply_cid = 具體 cid` → 定向點名，每次都回。
 - **非阻塞**：handler 只排程（`nc4_defer` 小 ring，depth 8），由解碼迴圈到期送；
   pending 記錄「排程當下的 send 出口」，避免到期時回錯對象。

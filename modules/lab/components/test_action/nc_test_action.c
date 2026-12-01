@@ -3259,6 +3259,8 @@ static void now_task(void *arg)
         now_peer_ensure(m.src, (uint16_t)s_now_peer_cid);
         if (s_now_parser != NULL) {
             __atomic_add_fetch(&s_now_parse, 1, __ATOMIC_RELAXED);
+            // 讓 core 喺 handler 內查「呢一幀的射頻來源 MAC」（FF 節流鍵用）。
+            nc4_note_rx_source_mac(m.src);
             const esp_err_t e = nc4_parser_frame(s_now_parser, m.data, m.len);
             if (e != ESP_OK) {
                 s_now_bad++;

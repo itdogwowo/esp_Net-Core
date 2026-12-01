@@ -111,6 +111,14 @@ uint16_t nc4_decoder_master_cid(const nc4_decoder_t *decoder);
 // 回覆位址：有 master_cid 用 master_cid，否則廣播
 uint16_t nc4_reply_addr(const nc4_ctx_t *ctx);
 
+// ── 收到幀的射頻來源 MAC（ESP-NOW 用）──────────────────────────
+// 舊項目（mp_Net-Core）用「問者 MAC」做 FF 廣播回覆的節流鍵（_FF_REPLIED）。
+// 我們的 core 只見到 link 名；所以傳輸層喺 feed 之前記低來源 MAC，
+// handler 喺同一個 task 內查（ESP-NOW now_task → parser_frame → handler）。
+// UART／USB 冇 MAC → 回 false，呼叫端 fallback 用 link 名。
+void nc4_note_rx_source_mac(const uint8_t mac[6]);
+bool nc4_rx_source_mac(uint8_t mac[6]);
+
 // 診斷：廣播（FF）被政策 DROP 的累計次數。
 uint32_t nc4_bcast_dropped(void);
 

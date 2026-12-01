@@ -268,8 +268,7 @@ static volatile uint32_t s_rx_frames;        // 成功收到的幀數
 #define NC4_CMD_IDENTIFY_REQ   0x100D
 #define NC4_CMD_IDENTIFY_RSP   0x100E
 
-#define NC4_DISC_RETRY_K      2       // 節點回覆重試次數（同一個抖動窗內）
-#define NC4_DISC_FF_WINDOW_MS 2000    // FF 廣播回覆節流（同一來源 link）
+#define NC4_DISC_RETRY_K      1       // 節點回覆重試次數（舊項目預設 1：漏的靠主控再掃）
 #define NC4_DISC_FF_KEEP      4
 #define NC4_CMD_SYS_TASK_RSP   0x1006
 
@@ -2996,52 +2995,55 @@ static void disc_fill_node(nc4_disc_node_t *n)
     }
 }
 
-// FF 廣播回覆節流：同一來源 link 每 NC4_DISC_FF_WINDOW_MS 只主動自我介紹一次。
-// （舊項目以「問者 MAC」做鍵；core 目前只見來源 link 名，先以此代替，
-//   定向點名 reply_cid != FF 不受影響。真機多 master 再補 MAC 鍵。）
+// FF 廣播回覆節流 —— 照舊項目（mp_Net-Core）：
+//   · 鍵 = **問者 MAC**（唔係 bool；否則第二台遲開機嘅主控永遠收唔到）
+//   · 只記最近 4 個問者；**冇時間窗**（本次開機內有效）
+//   · `force=1` → 清除該問者記錄，重新自我介紹
+// core 見唔到 MAC 時（UART／USB）fallback 用來源 link 名。
 typedef struct {
-    char    link[12];
-    uint32_t last_ms;
+    char key[20];
 } disc_ff_t;
 static disc_ff_t s_disc_ff[NC4_DISC_FF_KEEP];
+static uint8_t s_disc_ff_next;
 
-static bool disc_ff_recent(const char *link)
+static void disc_ff_key(const nc4_ctx_t *ctx, char *out, size_t cap)
 {
-    if (link == NULL) {
-        return false;
+    uint8_t mac[6];
+    if (nc4_rx_source_mac(mac)) {
+        snprintf(out, cap, "%02X%02X%02X%02X%02X%02X",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        return;
     }
-    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    snprintf(out, cap, "link:%s", (ctx != NULL && ctx->source != NULL) ? ctx->source : "?");
+}
+
+static bool disc_ff_recent(const char *key)
+{
     for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
-        if (s_disc_ff[i].link[0] != '\0' && strcmp(s_disc_ff[i].link, link) == 0) {
-            return (uint32_t)(now - s_disc_ff[i].last_ms) < NC4_DISC_FF_WINDOW_MS;
+        if (s_disc_ff[i].key[0] != '\0' && strcmp(s_disc_ff[i].key, key) == 0) {
+            return true;
         }
     }
     return false;
 }
 
-static void disc_ff_mark(const char *link)
+static void disc_ff_del(const char *key)
 {
-    if (link == NULL) {
+    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
+        if (s_disc_ff[i].key[0] != '\0' && strcmp(s_disc_ff[i].key, key) == 0) {
+            s_disc_ff[i].key[0] = '\0';
+        }
+    }
+}
+
+static void disc_ff_mark(const char *key)
+{
+    if (disc_ff_recent(key)) {
         return;
     }
-    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
-    int slot = -1;
-    uint32_t oldest = UINT32_MAX;
-    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
-        if (s_disc_ff[i].link[0] != '\0' && strcmp(s_disc_ff[i].link, link) == 0) {
-            slot = (int)i;
-            break;
-        }
-        if (s_disc_ff[i].last_ms <= oldest) {
-            oldest = s_disc_ff[i].last_ms;
-            slot = (int)i;
-        }
-    }
-    if (slot < 0) {
-        slot = 0;
-    }
-    snprintf(s_disc_ff[slot].link, sizeof(s_disc_ff[slot].link), "%s", link);
-    s_disc_ff[slot].last_ms = now;
+    snprintf(s_disc_ff[s_disc_ff_next % NC4_DISC_FF_KEEP].key,
+             sizeof(s_disc_ff[0].key), "%s", key);
+    s_disc_ff_next++;
 }
 
 // 0x1002：節點開機公告（單向、不回）
@@ -3065,11 +3067,15 @@ static void on_identify_req(nc4_ctx_t *ctx, const nc4_frame_t *f)
         return;                    // 版本唔對 → 唔回（唔好亂應）
     }
     const bool ff = (req.reply_cid == NC4_ADDR_BROADCAST) || (req.reply_cid == 0);
-    if (ff && !req.force && disc_ff_recent(ctx->source)) {
-        return;                    // FF 模式：同一個問者已經回過
-    }
+    char ff_key[20] = "";
     if (ff) {
-        disc_ff_mark(ctx->source);
+        disc_ff_key(ctx, ff_key, sizeof(ff_key));
+        if (req.force) {
+            disc_ff_del(ff_key);       // 強制：清記錄再回
+        } else if (disc_ff_recent(ff_key)) {
+            return;                    // 同一個問者已經回過（舊項目預設：唔重複）
+        }
+        disc_ff_mark(ff_key);
     }
 
     nc4_disc_node_t n;

@@ -84,7 +84,8 @@ def main() -> int:
     ap.add_argument("--reply-cid", type=lambda v: int(v, 0), default=0x0001,
                     help="回覆位址＝主控自己的 cid（預設 0x0001）")
     ap.add_argument("--timeout-ms", type=int, default=500, help="抖動視窗（預設 500）")
-    ap.add_argument("--rounds", type=int, default=3, help="最多掃幾輪（預設 3）")
+    ap.add_argument("--rounds", type=int, default=1,
+                    help="最多掃幾輪（預設 1，照舊項目；漏的節點再跑一次）")
     ap.add_argument("--margin-ms", type=int, default=120, help="每輪收尾寬限（預設 120）")
     ap.add_argument("--backoff-ms", default="50,150",
                     help="輪與輪之間的隨機退避範圍 a,b（預設 50,150）")
