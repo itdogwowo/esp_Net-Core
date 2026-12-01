@@ -193,7 +193,7 @@ P4 預設 **DHCP**（舊版寫死的 `10.10.1.50/16` 已移除）；量測前先
 用 `cc` 直接把同一個 `.c` 編進來跑，驗證純邏輯，不用燒板子：
 
 ```bash
-bash tools/hosttest/run_all.sh     # 一次跑全部（29 支；每支印 OK / FAIL）
+bash tools/hosttest/run_all.sh     # 一次跑全部（31 支；每支印 OK / FAIL）
 tools/hosttest/hub_test/run.sh     # nc_hub.c：格子交換 / 自動歸還
 tools/hosttest/plan_test/run.sh    # nc_plan.c：宣告 / commit / 重名
 tools/hosttest/mod_test/run.sh      # nc_mod.c：載入 / 選 / 兩幀釋放 / trap / 超支 / 掃描→合併→載入
