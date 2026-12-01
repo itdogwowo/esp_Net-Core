@@ -50,6 +50,10 @@ void nc4_link_reset(void);
 bool   nc4_link_has(const char *name);
 size_t nc4_link_count(void);
 
+// 列出所有已登記的 link 名（開機公告／診斷用）。回傳可用名數（可能 > max）。
+// 名係表內固定的指標，唔會失效。
+size_t nc4_link_names(const char **out, size_t max);
+
 // 轉寄／大回覆共用：把**已打包好的整幀**交給目的通道。
 //   ESP_OK               → 整幀已交出（frames／bytes 增加）
 //   ESP_ERR_NOT_FOUND    → 冇登記這條 link（config 有寫但通道冇建立）

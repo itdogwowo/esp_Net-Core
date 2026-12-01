@@ -174,6 +174,43 @@ bool nc_action_at(size_t i, uint16_t *cmd, const char **owner, nc4_handler_t *fn
     return true;
 }
 
+// ── 廣播例外表（預設 DROP；模組只登記例外）──────────────────────
+typedef struct {
+    const nc_bcast_rule_t *list;
+    size_t                 count;
+} nc_bcast_table_t;
+
+static nc_bcast_table_t s_bcast_tables[8];
+static size_t s_bcast_ntables;
+
+void nc_action_bcast_add(const nc_bcast_rule_t *list, size_t count)
+{
+    if (list == NULL || count == 0) {
+        return;
+    }
+    if (s_bcast_ntables >= sizeof(s_bcast_tables) / sizeof(s_bcast_tables[0])) {
+        ESP_LOGE(TAG, "廣播例外表太多（>8）");
+        return;
+    }
+    s_bcast_tables[s_bcast_ntables].list = list;
+    s_bcast_tables[s_bcast_ntables].count = count;
+    s_bcast_ntables++;
+}
+
+uint8_t nc_action_bcast(uint16_t cmd)
+{
+    // 例外表很小（通常 2–4 條），線性掃描已足夠；唔使排序／二分。
+    for (size_t t = 0; t < s_bcast_ntables; t++) {
+        const nc_bcast_table_t *tb = &s_bcast_tables[t];
+        for (size_t i = 0; i < tb->count; i++) {
+            if (tb->list[i].cmd == cmd) {
+                return tb->list[i].bcast;
+            }
+        }
+    }
+    return (uint8_t)NC_ACT_BCAST_DROP;
+}
+
 nc4_handler_t nc_action_find(uint16_t cmd)
 {
     if (s_actions == NULL) {

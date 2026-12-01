@@ -111,6 +111,9 @@ uint16_t nc4_decoder_master_cid(const nc4_decoder_t *decoder);
 // 回覆位址：有 master_cid 用 master_cid，否則廣播
 uint16_t nc4_reply_addr(const nc4_ctx_t *ctx);
 
+// 診斷：廣播（FF）被政策 DROP 的累計次數。
+uint32_t nc4_bcast_dropped(void);
+
 // 這個 decoder 的回覆幀緩衝（NC4_REPLY_FRAME_MAX B，建立時配置好）。
 // 由 decoder 獨佔：同一個 decoder 一次只跑一個 handler（有鎖），所以安全。
 uint8_t *nc4_decoder_reply_buf(nc4_decoder_t *decoder);

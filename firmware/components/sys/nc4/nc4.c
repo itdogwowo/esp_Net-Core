@@ -480,6 +480,18 @@ static void parser_forward(nc4_parser_t *parser, const uint8_t *base, size_t tot
 static nc4_rx_filter_fn s_rx_filter;
 static void *s_rx_filter_arg;
 
+// 廣播（FF）被政策丟棄的次數（診斷）
+static uint32_t s_bcast_dropped;
+
+// EXEC_SILENT：廣播幀照執行，但 handler 回覆一律丟棄（唔佔用 link 頻寬）。
+static esp_err_t discard_send(void *arg, const uint8_t *frame, size_t len)
+{
+    (void)arg;
+    (void)frame;
+    (void)len;
+    return ESP_OK;
+}
+
 void nc4_set_rx_filter(nc4_rx_filter_fn fn, void *arg)
 {
     s_rx_filter = fn;
@@ -518,13 +530,40 @@ static void parser_dispatch(nc4_parser_t *parser, const uint8_t *base, uint16_t 
     }
 
     nc4_handler_t h = decoder_lookup(parser->ctx.decoder, f.cmd);
-    if (h != NULL) {
-        decoder_lock(parser->ctx.decoder);
-        h(&parser->ctx, &f);
-        decoder_unlock(parser->ctx.decoder);
-    } else {
+    if (h == NULL) {
         ESP_LOGD(TAG, "[%s] 未註冊的 cmd 0x%04X (len=%u)", parser->ctx.source, f.cmd, f.len);
+        return;
     }
+
+    // 廣播政策（2026-12-01）：FF 絕大多數情況唔回應。
+    //   DROP          → 唔執行、唔回（查詢類預設）
+    //   EXEC_SILENT   → 執行、回覆丟棄（MODE_SET／MODE_STOP 等單向命令）
+    //   REPLY         → 執行；handler 自己用 payload 位址回（只有 0x100D）
+    // 回覆位址一律由 handler 決定（唔准為回覆而改 master_cid）。
+    const bool bcast = (f.addr == NC4_ADDR_BROADCAST);
+    const uint8_t pol = nc_action_bcast(f.cmd);
+    if (bcast && pol == (uint8_t)NC_ACT_BCAST_DROP) {
+        s_bcast_dropped++;
+        return;
+    }
+
+    decoder_lock(parser->ctx.decoder);
+    nc4_send_fn saved_send = parser->ctx.send;
+    void *saved_arg = parser->ctx.send_arg;
+    if (bcast && pol == (uint8_t)NC_ACT_BCAST_EXEC_SILENT) {
+        parser->ctx.send = discard_send;
+        parser->ctx.send_arg = NULL;
+    }
+    h(&parser->ctx, &f);
+    parser->ctx.send = saved_send;
+    parser->ctx.send_arg = saved_arg;
+    decoder_unlock(parser->ctx.decoder);
+}
+
+// 診斷：廣播被 DROP 了幾多次（STATUS／測試用）
+uint32_t nc4_bcast_dropped(void)
+{
+    return s_bcast_dropped;
 }
 
 void nc4_parser_reset(nc4_parser_t *parser)

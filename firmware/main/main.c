@@ -74,6 +74,7 @@
 #include "esp_chip_info.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_memory_utils.h"   // esp_ptr_external_ram()：STATUS 要講回覆幀係唔係在 PSRAM
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -92,6 +93,8 @@
 #include "nc_action.h"
 #include "nc4_bus.h"
 #include "nc4_link.h"
+#include "nc4_defer.h"
+#include "nc4_discovery.h"
 #include "nc4_line_net.h"
 #include "nc_net_lines.h"
 #include "nc_net_raw.h"
@@ -260,6 +263,14 @@ static volatile uint32_t s_rx_frames;        // 成功收到的幀數
 // sys 域（sys.json）
 #define NC4_CMD_SET_MASTER 0x1016
 #define NC4_CMD_SYS_TASK_QUERY 0x1005
+// 節點發現（盲掃）——吸收 mp_Net-Core 2026-10 真機定案
+#define NC4_CMD_SLAVE_ANNOUNCE 0x1002
+#define NC4_CMD_IDENTIFY_REQ   0x100D
+#define NC4_CMD_IDENTIFY_RSP   0x100E
+
+#define NC4_DISC_RETRY_K      2       // 節點回覆重試次數（同一個抖動窗內）
+#define NC4_DISC_FF_WINDOW_MS 2000    // FF 廣播回覆節流（同一來源 link）
+#define NC4_DISC_FF_KEEP      4
 #define NC4_CMD_SYS_TASK_RSP   0x1006
 
 // status 域：0x1101–0x1104 已用（GET / RSP / SET / ACK），路由器由 0x1105 開始
@@ -2928,6 +2939,200 @@ NC_TASK_AUTO_REG(net, &s_task_net);
 // 任務不擁有指令 —— 任務只是把「已經存在的執行能力」恆常化、排程化。
 static void on_route_get(nc4_ctx_t *ctx, const nc4_frame_t *f);   // 定義喺下面
 
+// ── 節點發現（盲掃）：0x1002／0x100D／0x100E ──────────────────────
+//
+// 用家定案（2026-12-01）：FF（廣播）絕大多數情況**唔回應**，暫時只有 0x100D
+// 會令節點回覆；而且回覆係「抖動後單播去 reply_cid」，唔會用 FF 回，
+// 否則 N 台同一瞬間回 → 撞線／撞 air。
+//
+// 舊項目（mp_Net-Core）踩過嘅坑，呢度直接繼承：
+//   · 身分（你是誰）≠ 方向（我聽誰）：回覆位址只作用於「這一封」，
+//     **唔准為咗回 0x100E 而改 master_cid**（否則掃描 = 認主）。
+//   · 非阻塞：handler 只排程（nc4_defer），由解碼迴圈到期送出。
+//   · 抖動要用真隨機（esp_random）；用開機時鐘做隨機源會令同時上電的板聚集。
+
+static uint32_t disc_fnv1a32(const void *data, size_t len)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void disc_fill_node(nc4_disc_node_t *n)
+{
+    memset(n, 0, sizeof(*n));
+    n->cid = s_cid;
+    // 角色：沿用本專案慣例（master.json = cid 0x0001）；其餘當 slave。
+    n->role = (s_cid == 0x0001) ? NC4_DISC_ROLE_MASTER : NC4_DISC_ROLE_SLAVE;
+    if (esp_read_mac(n->mac, ESP_MAC_WIFI_STA) != ESP_OK) {
+        memset(n->mac, 0, sizeof(n->mac));
+    }
+    const esp_app_desc_t *app = esp_app_get_description();
+    if (app != NULL) {
+        n->fw_hash = disc_fnv1a32(app->version, strnlen(app->version, sizeof(app->version)));
+        // app hash = ELF sha256 頭 4 bytes（big-endian）→ 同 status 的 app 欄位
+        // 顯示順序一致（例：status app=5e1d93c4 ⇔ 呢度 0x5e1d93c4）。
+        n->app_hash = ((uint32_t)app->app_elf_sha256[0] << 24) |
+                      ((uint32_t)app->app_elf_sha256[1] << 16) |
+                      ((uint32_t)app->app_elf_sha256[2] << 8) |
+                      ((uint32_t)app->app_elf_sha256[3]);
+    }
+    n->up_s = (uint32_t)(esp_timer_get_time() / 1000000);
+    const char *names[NC4_LINK_MAX];
+    const size_t nn = nc4_link_names(names, NC4_LINK_MAX);
+    for (size_t i = 0; i < nn; i++) {
+        if (names[i] == NULL) {
+            continue;
+        }
+        if (strncmp(names[i], "uart", 4) == 0) {
+            n->caps |= 1u << 0;
+        } else if (strcmp(names[i], "ESPNOW") == 0) {
+            n->caps |= 1u << 1;
+        }
+    }
+}
+
+// FF 廣播回覆節流：同一來源 link 每 NC4_DISC_FF_WINDOW_MS 只主動自我介紹一次。
+// （舊項目以「問者 MAC」做鍵；core 目前只見來源 link 名，先以此代替，
+//   定向點名 reply_cid != FF 不受影響。真機多 master 再補 MAC 鍵。）
+typedef struct {
+    char    link[12];
+    uint32_t last_ms;
+} disc_ff_t;
+static disc_ff_t s_disc_ff[NC4_DISC_FF_KEEP];
+
+static bool disc_ff_recent(const char *link)
+{
+    if (link == NULL) {
+        return false;
+    }
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
+        if (s_disc_ff[i].link[0] != '\0' && strcmp(s_disc_ff[i].link, link) == 0) {
+            return (uint32_t)(now - s_disc_ff[i].last_ms) < NC4_DISC_FF_WINDOW_MS;
+        }
+    }
+    return false;
+}
+
+static void disc_ff_mark(const char *link)
+{
+    if (link == NULL) {
+        return;
+    }
+    const uint32_t now = (uint32_t)(esp_timer_get_time() / 1000);
+    int slot = -1;
+    uint32_t oldest = UINT32_MAX;
+    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
+        if (s_disc_ff[i].link[0] != '\0' && strcmp(s_disc_ff[i].link, link) == 0) {
+            slot = (int)i;
+            break;
+        }
+        if (s_disc_ff[i].last_ms <= oldest) {
+            oldest = s_disc_ff[i].last_ms;
+            slot = (int)i;
+        }
+    }
+    if (slot < 0) {
+        slot = 0;
+    }
+    snprintf(s_disc_ff[slot].link, sizeof(s_disc_ff[slot].link), "%s", link);
+    s_disc_ff[slot].last_ms = now;
+}
+
+// 0x1002：節點開機公告（單向、不回）
+static void on_slave_announce(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    nc4_disc_node_t n;
+    if (!nc4_disc_parse_announce(f->data, f->len, &n)) {
+        return;
+    }
+    ESP_LOGI(TAG, "📣 announce @%s：cid=0x%04X role=%u fw=%08" PRIx32 " app=%08" PRIx32
+             "（單向公告，唔回覆）",
+             (ctx != NULL && ctx->source != NULL) ? ctx->source : "?", (unsigned)n.cid,
+             (unsigned)n.role, n.fw_hash, n.app_hash);
+}
+
+// 0x100D：廣播點名。節點只在抖動窗內用 reply_cid 單播回 0x100E。
+static void on_identify_req(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    nc4_disc_req_t req;
+    if (!nc4_disc_parse_req(f->data, f->len, &req)) {
+        return;                    // 版本唔對 → 唔回（唔好亂應）
+    }
+    const bool ff = (req.reply_cid == NC4_ADDR_BROADCAST) || (req.reply_cid == 0);
+    if (ff && !req.force && disc_ff_recent(ctx->source)) {
+        return;                    // FF 模式：同一個問者已經回過
+    }
+    if (ff) {
+        disc_ff_mark(ctx->source);
+    }
+
+    nc4_disc_node_t n;
+    disc_fill_node(&n);
+    uint8_t payload[NC4_DISC_RSP_LEN];
+    const size_t plen = nc4_disc_encode_rsp(payload, sizeof(payload), &n);
+    if (plen == 0) {
+        return;
+    }
+    uint8_t frame[NC4_HDR_LEN + NC4_DISC_RSP_LEN + NC4_CRC_LEN];
+    const int total = nc4_pack_into(frame, sizeof(frame), NC4_CMD_IDENTIFY_RSP,
+                                    ff ? NC4_ADDR_BROADCAST : req.reply_cid, payload, plen);
+    if (total <= 0) {
+        return;
+    }
+    if (ctx->send == NULL) {
+        return;
+    }
+    if (req.timeout_ms == 0) {
+        // 舊客戶端：唔抖動、立即回
+        (void)ctx->send(ctx->send_arg, frame, (size_t)total);
+        return;
+    }
+    // 抖動＋重試：k 個獨立隨機時刻，全部喺同一個 timeout_ms 窗內完成。
+    uint16_t delays[8];
+    const size_t k = nc4_disc_random_delays(req.timeout_ms, NC4_DISC_RETRY_K,
+                                            nc4_defer_rand, delays);
+    for (size_t i = 0; i < k; i++) {
+        (void)nc4_defer_enqueue(ctx->send, ctx->send_arg, frame, (size_t)total, delays[i]);
+    }
+}
+
+// 開機公告：links 都起好之後，向所有非 USB 出口廣播一次 0x1002。
+// （USB 出口係 PC 工具，唔需要收到公告；只會製造雜訊。）
+static void nc4_discovery_announce(void)
+{
+    nc4_disc_node_t n;
+    disc_fill_node(&n);
+    uint8_t payload[NC4_DISC_ANN_LEN];
+    const size_t plen = nc4_disc_encode_announce(payload, sizeof(payload), &n);
+    if (plen == 0) {
+        return;
+    }
+    uint8_t frame[NC4_HDR_LEN + NC4_DISC_ANN_LEN + NC4_CRC_LEN];
+    const int total = nc4_pack_into(frame, sizeof(frame), NC4_CMD_SLAVE_ANNOUNCE,
+                                    NC4_ADDR_BROADCAST, payload, plen);
+    if (total <= 0) {
+        return;
+    }
+    const char *names[NC4_LINK_MAX];
+    const size_t nn = nc4_link_names(names, NC4_LINK_MAX);
+    int sent = 0;
+    for (size_t i = 0; i < nn; i++) {
+        if (names[i] == NULL || strncmp(names[i], "usb", 3) == 0) {
+            continue;
+        }
+        if (nc4_link_send(names[i], frame, (size_t)total) == ESP_OK) {
+            sent++;
+        }
+    }
+    ESP_LOGI(TAG, "📣 開機公告：cid=0x%04X → %d 條 link（唔等回覆）", (unsigned)s_cid, sent);
+}
+
 typedef struct {
     uint16_t cmd;
     nc4_handler_t fn;
@@ -2939,7 +3144,17 @@ static const nc_action_t s_core_actions[] = {
     { NC4_CMD_ROUTE_GET,         on_route_get,         "core" },
     { NC4_CMD_SET_MASTER,        on_set_master,        "core" },
     { NC4_CMD_SYS_TASK_QUERY,    on_sys_task_query,    "core" },
+    { NC4_CMD_SLAVE_ANNOUNCE,    on_slave_announce,    "core" },
+    { NC4_CMD_IDENTIFY_REQ,      on_identify_req,      "core" },
 };
+
+// 廣播政策例外（預設 DROP）：只有呢兩條可以喺 FF 下做嘢；
+// 其中 0x100D 係唯一會產生回覆嘅（handler 用 reply_cid 單播回）。
+static const nc_bcast_rule_t s_core_bcast_rules[] = {
+    { NC4_CMD_SLAVE_ANNOUNCE, NC_ACT_BCAST_EXEC_SILENT },
+    { NC4_CMD_IDENTIFY_REQ,   NC_ACT_BCAST_REPLY },
+};
+NC_ACTION_BCAST_DEF(s_core_bcast_rules);
 
 NC_ACTION_TABLE_DEF(s_core_action_table, "core", s_core_actions);
 
@@ -4432,6 +4647,10 @@ static esp_err_t ph_channels(void)
         // decode／planner 未起之前唔應該有 task 搶 CPU（2026-12-01 真機踩過：
         // 喺安排階段建 prio 3 task，佢即刻 preempt，見到未賦值的 l->tx_q → assert）。
         nc4_link_start_txq_all();
+
+        // 節點公告（0x1002）：links／TX task 都起好之後廣播一次。
+        // 唔係 runtime task、唔阻塞：只係將一幀交去每條出口。
+        nc4_discovery_announce();
 
         // producer 一定要喺 decode 起咗之後才建立：
         //   decode 的 entry 會跑 owner_init（裝 UART driver）才開始等；

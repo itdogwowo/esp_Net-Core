@@ -1,6 +1,7 @@
 #include "nc4_bus.h"
 #include "nc_buf.h"
 #include "nc_task.h"
+#include "nc4_defer.h"
 #include "nc_prio.h"
 
 #include <stdio.h>
@@ -640,6 +641,8 @@ void nc4_bus_task_entry(void *arg)
         if (s_tick_hook != NULL) {
             s_tick_hook();  // 分批工作（例：FILE_SCAN 每輪一個檔）
         }
+        // 延後發射（0x100E 抖動回覆）：只送同一個核排程的項目。
+        (void)nc4_defer_poll(my_core);
         s_loop_count[my_core]++;
         // 跨核轉寄：目的核每輪先清 queue（唔靠 producer kick）
         bool busy = (nc4_fwd_poll(my_core) > 0);
@@ -785,6 +788,11 @@ void nc4_bus_task_entry(void *arg)
             if (has_pull && last_data_us != 0 &&
                 esp_timer_get_time() - last_data_us < 20000) {
                 poll_ms = 1;          // 資料流未完：1 ms 再讀，唔好等 10 ms
+            }
+            // 有延後回覆等住 → 唔可以睡過頭（抖動精度 = FreeRTOS tick，10 ms）。
+            const uint32_t due_ms = nc4_defer_next_ms(my_core);
+            if (due_ms != 0 && (int)due_ms < poll_ms) {
+                poll_ms = (int)due_ms;
             }
             ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(poll_ms));
         }

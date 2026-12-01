@@ -401,6 +401,18 @@ void nc4_link_reset(void)
     LINK_STORE(&s_echo_drops, 0u);
 }
 
+size_t nc4_link_names(const char **out, size_t max)
+{
+    size_t n = 0;
+    for (int i = 0; i < s_count; i++) {
+        if (out != NULL && n < max) {
+            out[n] = s_links[i].name;
+        }
+        n++;
+    }
+    return (out != NULL && n > max) ? max : n;
+}
+
 bool nc4_link_has(const char *name)
 {
     return find(name) != NULL;

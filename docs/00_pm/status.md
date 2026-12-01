@@ -16257,3 +16257,60 @@ bug 帳目 #17 改寫成「生命週期違規 → 兩段式 + 賦值次序」兩
 3. 現時台面：**只有 COM15 一塊**（Slave A，cid 0x0011、app 673be1da、up 624 s、
    PSRAM 1,965,460）。**等用家插 master＋Slave B 兩塊 USB** 就可以即場跑
    `accept3.py sync`／`ota`。
+
+---
+
+### 7.529 2026-12-01 三機驗收（ESP-NOW）：3/3 在線＋同步 PASS；橋上 OTA 進行中
+
+**台面**（三塊都插 USB，逐塊直配，唔再靠單線）：
+| 角色 | USB | MAC | cid | 映像 |
+|---|---|---|---|---|
+| MASTER | COM15 | 24:EC:4A:2C:59:60 | 0x0001 | fw dbb09ccd-dirty / app 948bfe6e |
+| SLAVE A | COM17 | 24:EC:4A:2C:2C:30 | 0x0011 | 同上 |
+| SLAVE B | COM18 | 24:EC:4A:2C:33:CC | 0x0012 | 同上 |
+
+**單線評估（今次台面）**：19200 open-drain 三塊並線時**唔穩定**（slave 送 5 幀 master 只收到 1 幀）；
+921600 mosfet 因冇外部 1k 上拉，echo 完全收唔到。→ 驗收改用 **ESP-NOW**（master 一條 USB 驅動）。
+
+**3/3 在線**：`owlab scan --port COM15` → 0x0001／0x0011／0x0012 全部回覆，app 一致 `948bfe6e`。
+master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
+
+**三機同步 PASS**（broadcast MODE_SET mode=20 delay=1500ms）：
+- 8 round × 5 s：三塊 `mode_id=20、running=1`；skew（board−master）**全程穩定 −3 ms（A）／+8 ms（B）**，零漂移。
+- FPS（0xF081）：avg **19,999／19,999／19,996 µs**（≈50 fps）、overrun 2／2／2、starved 14／12／10、frames 6983／6905／5310。
+- LED 肉眼：三塊 1 秒 3 段（sync_breath/rainbow/dark）同步循環。
+
+**橋上 OTA**：經 master ESP-NOW 推 `app 948bfe6e` 去 SLAVE A（chunk 224，背景執行）—— 結果待補。
+
+---
+
+### 7.530 2026-12-01 節點發現（盲掃）Phase A 落地：0x1002／0x100D／0x100E＋FF 廣播政策
+
+**用家定案**：「FF 絕大多數情況唔回應，暫時只有 0x100D 會回應；回覆要有隨機抖動＋重試＋超時。」
+
+**實作**
+- **命令**（吸收 `mp_Net-Core` 2026-10 真機定案）：
+  - `0x1002 SLAVE_ANNOUNCE`（廣播、單向唔回；`ver,cid,role,mac,fw,app`）
+  - `0x100D IDENTIFY_REQ`（廣播；`ver,reply_cid,timeout_ms,force`）→ 節點喺窗內抽 **k=2**
+    個獨立隨機時刻回 `0x100E`（26 B：cid/role/mac/fw/app/up/caps），**單播 reply_cid**，唔用 FF 回。
+  - `0x1016 SET_MASTER` 保留（無 ACK，靠 0x1101 回查）。
+- **FF 廣播政策**（預設 `NC_ACT_BCAST_DROP`，例外表）：
+  - 查詢類（STATUS_GET／MODE_GET／ROUTE_GET…）→ 廣播**唔執行、唔回**；
+  - `MODE_SET`／`MODE_STOP`／`0x1002` → 執行、**唔回**；
+  - **只有 `0x100D`** → 產生回覆（單播 reply_cid）。
+- **非阻塞 deferred reply**：`nc4_defer` 小 ring（depth 8、per-core），由解碼迴圈到期送；
+  handler 只排程、唔 sleep。抖動用 `esp_random`（唔用開機時鐘）。
+- **工具**：`tools/nc4_identify.py`（盲掃、延遲／重複統計、`--json`）。
+- **host 測試**：`tools/hosttest/identify_test` 59 項（編解碼、抖動、defer ring、depth、core 過濾）。
+
+**真機驗證（單板 master 0x0001、19200 單線）**
+- 開機公告：`📣 開機公告：cid=0x0001 → 2 條 link（唔等回覆）`（uart0＋ESPNOW）。
+- 盲掃：`nc4_identify.py` → 1/1 節點；`latency≈245 ms`（500 ms 窗內隨機）；重複回覆 3＝k−1 重試，已去重。
+- app hash 一致：status `0becffb2` ⇔ identify `0becffb2`。
+- FF 政策：broadcast `STATUS_GET` → **0 回覆**；unicast 照舊正常。
+- host `run_all` 全通過；release 0 warnings；tests 映像 1.4 MB（分區剩 7%）。
+
+**未完成（Phase B 待三機同日上電）**
+- 三機 ESP-NOW 盲掃 10/10、同 cid 碰撞重試對比（k=1/2/3）、轉寄兩跳盲掃。
+- FF 節流由「來源 link」升級「問者 MAC」（需要 ESP-NOW 來源 MAC 鉤子）。
+- 0x1403–0x1408 提速（Phase C）未做。

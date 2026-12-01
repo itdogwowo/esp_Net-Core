@@ -357,7 +357,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | CMD | 上游名字 | 我們 | 備註 |
 |---|---|---|---|
 | `0x1001` | DISCOVER | ❌ | 從機不需要主動發現 |
-| `0x1002` | SLAVE_ANNOUNCE | ❌ | 同上 |
+| `0x1002` | SLAVE_ANNOUNCE | ✅ | 開機廣播公告（單向、**唔回**）；payload：`ver u8, cid u16, role u8, mac[6], fw u32, app u32`（18 B） |
 | `0x1004` | SYS_CTRL | ❌ | `wifi_enable` / `core_control`，等 WiFi 落地 |
 | `0x1005` | SYS_TASK_QUERY | ✅ | 空 payload → `0x1006` |
 | `0x1006` | SYS_TASK_RSP | ✅ | `tasks_json`（`str_u16len`） |
@@ -365,7 +365,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x1008` | WIFI_CTRL | ❌ | 等 WiFi |
 | `0x1009` | WEB_CTRL | ❌ | |
 | `0x100A`–`0x100C` | TIME_SYNC / TIME_SYNC_RSP / TIME_OFFSET_APPLY | ❌ | 多節點同步時間 |
-| `0x100D` / `0x100E` | IDENTIFY_REQ / IDENTIFY_RSP | ❌ | 多節點配對 |
+| `0x100D` / `0x100E` | IDENTIFY_REQ / IDENTIFY_RSP | ✅ | **盲掃**：REQ 廣播（`ver u8, reply_cid u16, timeout_ms u16, force u8`）；RSP 抖動後單播回 reply_cid（26 B）。詳見 §廣播政策 |
 | `0x100F` | REBOOT | ✅ | `delay_ms(u32)`，已照上游 |
 | `0x1010` / `0x1011` | WREPL_CTRL / WREPL_RSP | ❌ | 無線替換（舊專案的 hot-swap） |
 | `0x1012` / `0x1013` | NET_START / NET_START_RSP | ❌ | |
@@ -373,6 +373,31 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x1016` | SET_MASTER | ✅ | `master_cid(u16)` |
 | `0x1017` / `0x1018` | WEBUI_CTRL / WEBUI_RSP | ❌ | |
 | `0x1019` | （上游沒有） | ⚠️ | 曾用作 `RESET_TO_DOWNLOAD`，**已刪**；這個號留給 `ASSET_RELOAD`（見 §3） |
+
+### 廣播（`addr = 0xFFFF`）政策 —— 2026-12-01 用家定案
+
+**FF 絕大多數情況唔回應；暫時只有 `0x100D` 會喺廣播下產生回覆。**
+
+| 政策 | 指令 | 行為 |
+|---|---|---|
+| `NC_ACT_BCAST_DROP`（**預設**） | 所有未登記例外的指令（`0x1101 STATUS_GET`、`0x3103 MODE_GET`、`0x1105 ROUTE_GET`…） | 收到 FF：**唔執行、唔回**（計數 `nc4_bcast_dropped()`） |
+| `NC_ACT_BCAST_EXEC_SILENT` | `0x3105 MODE_SET`、`0x3106 MODE_STOP`、`0x1002 SLAVE_ANNOUNCE` | 收到 FF：**執行、回覆丟棄**（節點一齊轉 mode，但冇人回） |
+| `NC_ACT_BCAST_REPLY` | **只有 `0x100D IDENTIFY_REQ`** | 執行；handler 自己用 payload 嘅 `reply_cid` 單播回 `0x100E`，**唔會用 FF 回** |
+
+實作：`nc_action_t` 維持 3 欄；廣播例外表另外登記（`NC_ACTION_BCAST_DEF(rules)`，
+預設 DROP）→ 新指令默認安全，唔使改幾百條現有表。
+
+**抖動＋重試**（照 `mp_Net-Core` 2026-10 真機定案）：
+- `timeout_ms` = 抖動視窗；節點喺窗內抽 **k=2** 個獨立隨機時刻回覆（真隨機 `esp_random`）。
+- `timeout_ms = 0` → 立即回（舊客戶端兼容）。
+- `reply_cid = 0xFFFF` → FF 回覆模式：同一來源 link **每 2 s 只回一次**（`force=1` 重發）；
+  `reply_cid = 具體 cid` → 定向點名，每次都回。
+- **非阻塞**：handler 只排程（`nc4_defer` 小 ring，depth 8），由解碼迴圈到期送；
+  pending 記錄「排程當下的 send 出口」，避免到期時回錯對象。
+- 主控掃描重試：`tools/nc4_identify.py` 一輪冇新增就停（最多 `--rounds` 輪＋隨機退避）。
+
+> ⚠️ 查詢類廣播改為 DROP 之後，**唔可以再用「broadcast STATUS_GET」探測節點**；
+> 查詢要走 unicast，或者用 `tools/nc4_identify.py` 盲掃（唔使事先知 cid）。
 
 > **`0x1005` / `0x1006` / `0x1007` 是一組**：查、回、設。我們只做了前兩個。
 > `0x1007` 之所以未做，是因為**本地根本沒有換核 API** —— `nc_task_set_core()` 已刪，

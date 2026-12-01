@@ -72,6 +72,42 @@ size_t nc_action_bytes(void);          // 實際配置了幾多 bytes（給 STAT
 const nc_action_t *nc_action_all(void); // 排序後的陣列（給遍歷用）
 
 bool nc_action_at(size_t i, uint16_t *cmd, const char **owner, nc4_handler_t *fn);
+
+// ── 廣播（addr = 0xFFFF）政策：例外表 ─────────────────────────────
+//
+// 原則（2026-12-01 用家定案）：**FF 絕大多數情況唔回應**；暫時只有 0x100D
+// 一個指令會喺廣播下產生回覆，而且回覆係單播去 payload 嘅 reply_cid，
+// 唔會用 FF 回（否則 N 台同時回 → 撞線／撞 air）。
+//
+// 設計：**預設 DROP**，模組只登記「例外」。咁樣：
+//   · 唔使改幾百條現有指令表（nc_action_t 保持 3 欄）；
+//   · 新指令默認安全（廣播唔會意外執行）。
+typedef enum {
+    NC_ACT_BCAST_DROP = 0,        // 廣播：唔執行、唔回（**預設**）
+    NC_ACT_BCAST_EXEC_SILENT = 1, // 廣播：執行、唔回（MODE_SET／MODE_STOP／0x1002）
+    NC_ACT_BCAST_REPLY = 2,       // 廣播：執行；handler 自己用 payload 位址回（0x100D）
+} nc_act_bcast_t;
+
+typedef struct {
+    uint16_t cmd;
+    uint8_t  bcast;      // nc_act_bcast_t
+} nc_bcast_rule_t;
+
+// 登記一張例外表（靜態 const、放 flash；每個模組最多一張，最多 8 張）。
+void nc_action_bcast_add(const nc_bcast_rule_t *list, size_t count);
+
+// 巨集：在模組內宣告 `static const nc_bcast_rule_t rules[] = {...};` 之後：
+//   NC_ACTION_BCAST_DEF(my_rules)
+// constructor 在 main 之前跑，main 唔需要知道有幾多張表。
+#define NC_ACTION_BCAST_DEF(_list) \
+    static void __attribute__((constructor, used)) \
+    _nc_bcast_reg_##_list(void) \
+    { \
+        nc_action_bcast_add((_list), NC_ACTION_COUNT(_list)); \
+    }
+
+// 廣播政策查詢（cmd 未登記 → NC_ACT_BCAST_DROP）
+uint8_t nc_action_bcast(uint16_t cmd);
 nc4_handler_t nc_action_find(uint16_t cmd);   // 二分搜尋
 
 #ifdef __cplusplus

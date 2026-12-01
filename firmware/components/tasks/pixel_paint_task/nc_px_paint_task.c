@@ -2295,4 +2295,12 @@ static const nc_action_t s_actions[] = {
 
 NC_ACTION_TABLE_DEF(nc_pair_task_table, "pair", s_actions);
 
+// 廣播政策例外：MODE_SET／MODE_STOP 係單向命令（舊項目的 0x3105/0x3106 一樣），
+// 廣播時所有節點執行、但**唔回覆**。其他 pixel 查詢類未登記 → 預設 DROP。
+static const nc_bcast_rule_t s_px_bcast_rules[] = {
+    { NC4_CMD_MODE_SET,  NC_ACT_BCAST_EXEC_SILENT },
+    { NC4_CMD_MODE_STOP, NC_ACT_BCAST_EXEC_SILENT },
+};
+NC_ACTION_BCAST_DEF(s_px_bcast_rules);
+
 #endif  // CONFIG_NETCORE_CONTENT
