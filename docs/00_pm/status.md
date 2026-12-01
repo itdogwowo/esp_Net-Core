@@ -16123,3 +16123,39 @@ MODE_SET（delay 1000 ms），之後只讀。
   sd=195/205、overrun 0/0、starved 3/41、相對 −800 ppm、
   MODE elapsed 差 271→414 ms。
 - 只有兩塊 USB 板（11401、1401）；第三塊（0x0012）未枚舉，三機仍欠一塊。
+
+---
+
+### 7.525 2026-12-01 11:2x（返工第一件事：睇最新狀態——repo 與用家昨晚成果已 sync；台面只剩 Slave A 一塊）
+
+**Repo**：`main == origin/main`（最新 `80c2b5b`），working tree clean。昨晚新增：
+`2651b17`（UART config 漏 key 出黃色警告＋boot log effective 值）、
+`697e5fe`（docs §7.510）、`f41016a`（§7.509 單線三機 3/3／echo／MODE_SET 5 ms／橋 OTA 去 A 32 KB/s）、
+`80c2b5b`（**nc4 link owner TX queue＋per-UART link 名＋parser RX filter**；
+專案同步燈效資產；`link-ownership.md`／`architecture-audit`／`sync-test-2026-12.md`；
+AGENTS §10.1 改「核心由 tasks.json 決定」）。host `run_all` 跑過（除
+`ports/presets/STATUS.md` 過期 → 已重新生成）。
+
+**台面實測（11:20）**：
+- 只有 **COM15** 一塊板（MAC `24:EC:4A:2C:59:60`，昨晚叫 1401）——
+  已係 **Slave A `cid 0x0011`**、`fw=697e5fe-dirty`、`app=bd8dd641`（tests，有 0xF079/0xF081）。
+- config：`system.json` links＝`usb0(usb)`＋`ESPNOW(espnow)`、routes 只有 `→decode0`；
+  `hardware.json` UART `enable=0`（ESP-NOW 模式）；tasks 四 pixel 任務正常
+  （`render`/`encode`/`paint`＝[0,1]、`effect`＝[1,0]、`plugin_v2_lab`＝[0,0]）。
+- `status net`：buses 只有 `usb0`；ESPNOW link frames＝0（**master 未在線**）。
+- `0xF079`：px=1、jobs=3、**mode=`sync_rainbow`、next=`sync_dark`**（auto_play 3 段
+  1 秒循環正常）、render `started=1、frames=2603、starved=8、frame_us=19984`、
+  lane `i80/1lane/8bit/px1`。
+- `0xF081` 10 s：`n=501、avg=20000 µs、sd=27、overrun=3、starved=10、bad=0`
+  → 50 fps 穩、render 節拍正常。
+- `0x0001`／`0x0012` **冇回覆**（master／Slave B 未接）→ **三機同步仍欠兩塊**，
+  同 `sync-test-2026-12.md` §8 一致。
+
+**未解決（照舊）**：
+1. Master 切 ESP-NOW 後 `system.json` 寫入／fetch 不一致（§7.521／§8）。
+2. 三機 ≥30 min 同步長跑未做（要 master＋A＋B 同時在線）。
+3. `artifacts/` 本機只有 11-30 舊 build；12-01 `bd8dd641` 映像唔在呢部機
+   （要 rebuild 或由用家機 copy）。
+4. 新 bug（昨晚定位）：失敗 `FILE_END` 留低 `.tmp`／`.bak`，再上傳同路徑會
+   `err_write_fail`（大細無關）＋session `err_busy`；已記入 bug 帳目 #16，
+   建議 firmware 喺 FILE_BEGIN／開機清同名 `.tmp`／`.bak`。

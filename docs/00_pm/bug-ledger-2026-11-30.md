@@ -315,3 +315,25 @@ main ③ 掃 config 揀 `kind==uart` 的 line 做 `s_uart_name` → 揀中「ESP
 「單一出口＋去重」的整理，唔係風暴的必要條件。如果嫌兩個 task 多，
 可以回到「handler 直接 send（用 esp_err_t wrapper）＋保留去重」，我再同你確認。
 
+---
+
+## 附錄 2：2026-12-01 新增 bug（昨晚 sync 測試期間定位）
+
+### B16. 失敗的 FILE_END 留低 `.tmp`／`.bak` → 之後同路徑上傳必敗（err_write_fail／err_busy）
+
+- **症狀**：`nc4_file.py put` 中途失敗（例如斷線／超時）之後，同一路徑再 put
+  會在 rename 階段回 `err_write_fail`（即使檔案只有 8 B），session 卡 `err_busy`。
+- **根因**：`on_file_end()` 的 commit 流程係 `remove(.bak) → rename(full→.bak) →
+  rename(temp→full)`；失敗時會留低 `<full>.tmp`／`<full>.bak`。下一次寫入同一個
+  路徑時，`on_file_begin` 開 `.tmp` 檔仍然成功，但 `FILE_END` 的 rename 因為
+  舊 `.bak` 存在／狀態唔一致而失敗；錯誤 session 亦唔會自動清。
+- **Workaround（已寫入 sync-test doc）**：
+  `nc4_file.py delete <path>.tmp`、`delete <path>.bak`，再 put；session 卡住就
+  reboot 板（新版 `tools/ota.py` 會自動 ABORT／REBOOT，但 FILE 工具未有）。
+- **建議 firmware 修法（未做）**：
+  1. `on_file_begin()` 對目標路徑先 `remove(temp)`、`remove(bak)`（清上次殘留）；
+  2. 或開機初始化 FAT 完成後掃 `/data` 一次清 `*.tmp`／`*.bak`；
+  3. `tools/nc4_file.py put` 遇到 `err_write_fail` 時自動 delete `.tmp/.bak` 再重試一次。
+- **出處**：`docs/03_notes/sync-test-2026-12.md` §4（2026-12-01）。
+- **狀態**：⏳ 未修（有 workaround）。
+
