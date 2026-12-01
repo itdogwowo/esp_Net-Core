@@ -37,6 +37,8 @@ PIX_IMAGE = ROOT / "artifacts" / "ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane-
 ASSETS = ("effects/effects.json", "effects/sync_effects.json",
           "map/textkit.json", "modes/rainbow.json", "modes/rgb_breath.json",
           "modes/white_breath.json", "modes/sync_breath.json",
+          "modes/sync_breath_r.json", "modes/sync_breath_g.json",
+          "modes/sync_breath_b.json",
           "modes/sync_rainbow.json", "modes/sync_dark.json", "registry.json")
 ROLE_FILE = {"master": "espnow-master.json", "slave-a": "espnow-slave-a.json",
              "slave-b": "espnow-slave-b.json"}

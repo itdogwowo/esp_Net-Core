@@ -2,10 +2,13 @@
   "version": 1,
   "auto_play": true,
   "_comment": [
-    "sync test: 3-phase 1s each, auto_play loops the list. MODE_SET once at start."
+    "sync 5 段（2026-12-01 用家定案）：R→G→B 單色呼吸各 1 s，之後 rainbow 1 s、dark 1 s，",
+    "auto_play 循環播 = 開機效果。舊 sync_breath（三色同時呼吸，id 20）仍然可以個別 MODE_SET 選。"
   ],
   "list": [
-    "sync_breath",
+    "sync_breath_r",
+    "sync_breath_g",
+    "sync_breath_b",
     "sync_rainbow",
     "sync_dark"
   ]

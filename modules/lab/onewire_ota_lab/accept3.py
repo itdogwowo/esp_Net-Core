@@ -62,12 +62,19 @@ def say(msg: str = "") -> None:
 
 
 def parse_addrs(text: str) -> list[int]:
+    """`0001,0011,0012`／`0x0001,...` → cID 清單。
+
+    ⚠ `int(tok, 0)` 唔可以處理 `0001`（前導 0 在 base 0 之下係「八進位」語法錯誤），
+    而 runbook 寫嘅正正係四位十六進位 → 一律當 **十六進位** 解析（cID 就係 hex）。
+    """
     out = []
     for tok in text.split(","):
         tok = tok.strip()
         if not tok:
             continue
-        out.append(int(tok, 0))
+        if tok.lower().startswith("0x"):
+            tok = tok[2:]
+        out.append(int(tok, 16))
     return out
 
 

@@ -16378,3 +16378,65 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 - **ESP-NOW 橋上 OTA 判定**：stop-and-wait（224 B/chunk、每 chunk 等 ACK）實測幾分鐘只推
   約 1 KB → 1.4 MB 需幾十至過百小時 → **現設計不可行**；要有意義需改 windowed OTA。
   驗收改走 **單線橋＋Phase C 提速**（舊項目 0x1403–0x1408，115200→921600，28–32 KB/s 已驗）。
+
+---
+
+### 7.533 2026-12-01 17:0x（同步實驗前置：主從延遲量測工具、5 段燈效資產；schedule 快取格式落地）
+
+**用家方向（原話意思）**：先建立好環境再談核心計劃。核心計劃＝
+① 開機效果（現況可接受）；② master 要有 schedule 系統（參考 `mp_Net-Core`）；
+③ 留意 `.json` 的**壓縮快存**（開機掃描、冇改就用快取、放 PSRAM）；
+④ 另一個燈效模式，開頭 RGB 分三次呼吸，其餘同現時一樣；
+⑤ 開機約 5 秒後由 schedule 觸發一次 `MODE_SET`，觀察三機。
+前置：**(a) 主從指令延遲點偵測**、**(b) 現有模式真係穩定（要量）＋核心負載平衡**。
+
+**台面（今日 16:5x–17:1x 一直變）**：16:53 `identify` 三塊（app `c5d86956`、fw `19b4e278`）→
+16:56 Slave B `0x0012` 消失、master 重啟（`up` 2318→19 s、`rst=11`、mode 冇跑）→
+17:12 只剩 master `0x0001`（A `0x0011` 亦離線）。所以**三機長跑仍然欠板**。
+
+**① `accept3.py` 修一個真 bug**：runbook 自己寫的 `--addrs 0001,0011,0012` 一跑就
+`ValueError`（`int('0001', 0)` 前導零在 base 0 之下係八進位語法錯誤）。改成一律
+十六進位解析（可 `0x` 前綴）。修好之後 dry-run 正常讀到 `0x0001`／`0x0011`。
+
+**② 新工具 `modules/lab/sync_lab/skew.py`（主從延遲偵測）**
+- 問題：`accept3 sync` 直接比各板 `elapsed_ms`，但那是**順序讀取**——第 3 塊讀的時候
+  已經比第 1 塊遲幾 ms，相位差夾住讀取次序。
+- 做法：`start = host_mid − elapsed`（host_mid = 送出／收到回覆的中點），把板報的
+  `elapsed` 換算成主機時間軸 → 讀取次序唔再影響結果；同一塊板 `start` 隨時間的斜率
+  ＝ 相對晶振漂移。
+- 40 s smoke（2 板、mode 20、delay 1500）：A 比 master 遲 **+1.2…+6 ms**，量測噪聲
+  ±2 ms。20 ppm 相對漂移 ≈ 36 ms／30 min → 信噪比足夠做長跑。
+- 只用 `MODE_GET`（11 B 單幀）；`0xF081` 回覆 >250 B，經 ESP-NOW 讀唔到，唔可以用。
+
+**③ 5 段同步燈效資產（用家定案：R→G→B 各 1 s、之後 rainbow 1 s、dark 1 s）**
+- 新 mode `sync_breath_r/g/b`（id 23/24/25，`maxF=150`、單色寫入 r/g/b）；
+  effect 用現有 `sync_effects.json` 的 `sync_breath_r/g/b`。
+- `registry.json`（16lane 專案，lab 上載來源）`auto_play=true`、
+  list = `[sync_breath_r, sync_breath_g, sync_breath_b, sync_rainbow, sync_dark]`
+  → 開機效果＝5 段循環；舊 `sync_breath`（id 20，三色同時）仍然可以個別 `MODE_SET`。
+- `espnow_lab.py ASSETS` 已加三個新 mode。本機驗證：9 個 mode、id 唯一、registry
+  全部解析得到、每個 map 的 effect 都存在。
+
+**④ schedule 快取格式（`NCSCHED`）落地**
+- 新 component `firmware/components/tasks/schedule/`：`nc_sched_fmt.c/.h`（**純 C**，
+  冇 ESP 依賴）。格式：32 B header（magic／ver／n／repeat／src_size／src_mtime／
+  frames_len／crc）＋ 8 B×n item 表（ms／off／len）＋**完整 NC4 幀**嘅 frames blob。
+- 設計理由：runtime 只 push bytes（CRC／endianness／hex 全在建 cache 時做完），
+  cache 亦最細；開機只 `stat` 檔案對 `size/mtime` → 命中就用快取（PSRAM），
+  唔中才 parse JSON 重建（同 `state.ncst`／`<key>.ncc` 同一套規矩）。
+- host test `tools/hosttest/sched_test`（run.sh／run.bat）：**50 項全過（MSVC）**，
+  覆蓋 CRC 標準向量、空排程、3 筆 roundtrip、同 ms、上限 64 筆、cap 差 1 byte、
+  截斷、magic／ver／CRC／off 唔順序／幀太短／frames_len 唔夾。
+- 設計稿 `docs/03_notes/schedule.md`：檔案格式、注入路徑（**虛擬線 `sched`**：PUSH bus、
+  `{in:"sched", out:["decode0","ESPNOW"]}`，同 `nctx`／`outbound` 一樣係 pseudo-source）、
+  可觀察（`status sched`＋`/data/schedule_trace.log`）、邊界。
+
+**未做（下一輪）**
+1. 裝置側 schedule：讀檔／cache 重建（原子寫＋`.bak`）／task loop（1 ms 週期）／
+   `sched` PUSH bus＋`router_from_cfg()` 放行 `sched`＋main.c B10 建立。
+2. 主機工具（`status sched` 查詢、排程檔上載）。
+3. 上板驗證全部未做：本機 **WSL 被 sandbox 擋（`Wsl/E_ACCESSDENIED`）**，
+   `bash` 係 `C:\Windows\system32\bash.exe`；只有 `gcc`（`C:\ASR_Tools`，缺 `cc1`）。
+   所以 `run_all.sh` 同 `make.py build` 今次跑唔到 → host test 用 MSVC 逐支跑、
+   韌體建置要留給可用環境（或用家自己跑）。
+4. 三機長跑（欠 Slave B／A 在線）。

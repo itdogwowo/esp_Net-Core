@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "id": 25,
+  "name": "sync_breath_b",
+  "index": 25,
+  "play_loop": -1,
+  "maxF": 150,
+  "mapping": "textkit",
+  "white": 0,
+  "_comment": [
+    "sync 5 段：B 呼吸 1 s（同 sync_breath_r 一樣的 program，只換寫入通道）。"
+  ],
+  "map": [
+    {
+      "group": "textkit.full",
+      "effect": "sync_breath_b",
+      "write": "b"
+    }
+  ]
+}

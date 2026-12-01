@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "id": 23,
+  "name": "sync_breath_r",
+  "index": 23,
+  "play_loop": -1,
+  "maxF": 150,
+  "mapping": "textkit",
+  "white": 0,
+  "_comment": [
+    "sync 5 段（2026-12-01 用家定案）：R 呼吸 1 s。maxF=150 → effect/paint 自由跑 ~150 fps，",
+    "150 幀 ≈ 1 s；auto_play 每 150 幀換下一段。三個單色 mode 加埋 rainbow／dark = 5 段循環。"
+  ],
+  "map": [
+    {
+      "group": "textkit.full",
+      "effect": "sync_breath_r",
+      "write": "r"
+    }
+  ]
+}
