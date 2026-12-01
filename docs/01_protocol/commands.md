@@ -119,7 +119,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x3101` | ✅ | ✅ `on_mode_list_query` | ✅ `on_mode_list` | 我們只出 LED（type 0／1）；mp 容許 type 0=全部、2=SERVO、3=AUDIO。 |
 | `0x3102` | ✅ | ✅ | ✅ | count 上限 **250**（mp 255）；entries 每筆 2 B u16（同 mp）。 |
 | `0x3103` | ✅ | ⚠️ 文件話 2026-10 已補，但 code **冇** `on_mode_get`（04 §0 亦寫「尚未實作」） | ✅（我們補） | schema 有、mp 參考實現冇 → 屬「按 schema 補做」；要跟 04 §2.3：DEV 回 type0/id1、`total_ms=0`＝不設限。 |
-| `0x3104` | ✅ | ⚠️ 同上 | ✅ | 我們 `total_ms` 固定 0（模式無總長）＋DEV 未實作。 |
+| `0x3104` | ✅ | ⚠️ 同上 | ✅ | 我們 `total_ms` 固定 0（模式無總長）＋DEV 未實作。**⚠ 2026-12-01 實測**：`mode_id` **只有 `MODE_SET` 會更新**；registry `auto_play` 換場**唔會**改 `s_cur_mode_id` → 唔可以用 `mode_id` 判斷「而家播到邊一段」（睇 LED／log）。`elapsed_ms` 由 `MODE_SET` 起算，係量板間時鐘差的純錨點。 |
 | `0x3105` | ✅ | ✅ `on_mode_set` | ✅ | **brightness 未支援**（mp：0–254、255=不改；我們只出 W）；type=0 我們接受（mp 講 Master 不可用 type 0）。MODE_SET 不回 ACK（同 mp）。 |
 | `0x3106` | ✅ | ✅ `on_mode_stop` | ✅ | mp 文件：action 0=暫停（保留模式狀態）、1=全關閉；**單播回 `0x3104` 作 ACK、廣播不回**。我們忽略 action、冇 ACK、用 error fallback。mp code 亦冇送 ACK（文件／實作不一致）。 |
 | `0x3107` | ✅ | ✅ `on_mode_detail_query` | ❌ | 未實作。 |

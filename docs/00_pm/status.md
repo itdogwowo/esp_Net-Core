@@ -16440,3 +16440,37 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
    所以 `run_all.sh` 同 `make.py build` 今次跑唔到 → host test 用 MSVC 逐支跑、
    韌體建置要留給可用環境（或用家自己跑）。
 4. 三機長跑（欠 Slave B／A 在線）。
+
+---
+
+### 7.534 2026-12-01 17:2x（三機環境重建：5 段開機效果上齊三塊；同步量測得相對漂移 +34 ppm）
+
+**台面**：17:12 三塊全部返嚟（master `0x0001` USB＋`0x0011`／`0x0012` 經 ESP-NOW）。
+
+**① 5 段資產上三塊**
+- master（USB）：4 個檔（3 個單色呼吸 mode＋registry）`nc4_file.py put --chunk 4096`，全部 OK。
+- Slave A／B（ESP-NOW 橋）：`nc4_file.py put --chunk 224` **第一個檔就死在 CHUNK @448**
+  （轉寄失 ACK，同已知 ~50% 遺失一致）→ 改用 `modules/lab/onewire_ota_lab/bridge_push.py`
+  （逐 chunk 重傳＋offset 核對＋BEGIN 重開）。7 次傳輸全部成功，最差一次要
+  `attempt 4`（BEGIN busy／END 冇回覆）。先 `delete <path>.tmp` 清掉失敗殘留（bug #16）。
+- **reboot 三塊**（`0x100F`）。Slave B 第一次收唔到 reboot（`up_s` 仍 4368 s；要重發
+  3 次才成功）。reboot 後 boot log 證實新 5 段：
+  `sync_dark → sync_breath_r → sync_breath_g → sync_breath_b → sync_rainbow`
+  （每 150 幀 ≈1 s，即開機效果）。舊 `sync_breath`（id 20，三色同時）保留可個別選。
+
+**② `identify`（0x100D）經橋唔可靠**：boot 後 600／900 ms 窗全部只見 master；
+1500 ms 見到 A；2500 ms 又冇。**單播 `status sys` 反而穩定**（A／B 都即時答）。
+→ 之後量測用單播（`skew.py` 就係咁做），唔用廣播搜尋掃描點名。
+
+**③ 同步量測（`modules/lab/sync_lab/skew.py`，2 分鐘、13 樣本 × 10 s）**
+- 全部 `id=23`；`start` 板間差 **+2.9…+9.1 ms**（A 比 master 遲 3–8 ms、B 遲 4–9 ms）。
+- 線性擬合（相對 master）：**A +34.3 ppm、B +35.2 ppm**（≈ +2.1 ms/min），
+  殘差 sd 1.4–2.4 ms。兩塊 slave 幾乎同速率 → 似係 master 的時鐘偏慢約 34 ppm。
+- 換算（`fps-stability.md` §2.6）：±20 ms（一幀）≈ **10 min** 要 resync；±1 ms ≈ **30 s**。
+- 量測方法重點：`start = host_mid − elapsed`；**慢 RTT（>120 ms，轉寄重傳）樣本要剔除**
+  （一個 1 s RTT 會令中點偏幾百 ms）。skew.py 已加 `--rtt-max`（預設 0.12 s）。
+
+**④ 順手發現（要寫入 commands.md）**：`0x3104 MODE_GET` 的 `mode_id` **只有 `MODE_SET`
+會更新**；registry `auto_play` 換場**唔會**改 `s_cur_mode_id`。所以 MODE_SET 之後
+讀到的 id 固定、而 `elapsed` 係由 MODE_SET 起算的純錨點 —— 對量時鐘差反而更好
+（唔受內容換場影響），但**唔可以用 mode_id 判斷「而家播到邊一段」**；要睇 LED 或者 log。

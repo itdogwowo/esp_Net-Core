@@ -59,9 +59,12 @@ def parse_addrs(text: str) -> list[int]:
 
 
 def mode_get(ser, rd, addr: int, timeout: float = 0.6):
-    """→ (elapsed_ms, host_mid_ms, mode_id, running)；冇回覆回 None。
+    """→ (elapsed_ms, host_mid_s, mode_id, running, rtt_s)；冇回覆回 None。
 
-    host_mid = (送出時刻 + 收到回覆時刻) / 2，用 time.perf_counter 的秒。
+    host_mid 取「送出」同「收到回覆」的中點：一來一回對稱時，中點 ≈ 板處理
+    呢個查詢的那一刻。**rtt 一定要回報**：經 ESP-NOW 轉寄偶爾會重傳，一次
+    1 秒的 RTT 會令中點偏幾百 ms —— 那些樣本只可以用來看 elapsed 趨勢，
+    唔可以入 start（起播時間）統計。
     """
     t0 = time.perf_counter()
     ser.write(pack(CMD_MODE_GET, b"", addr))
@@ -70,7 +73,7 @@ def mode_get(ser, rd, addr: int, timeout: float = 0.6):
     if f is None or len(f[1]) < 11:
         return None
     p = f[1]
-    return (struct.unpack_from("<I", p, 2)[0], (t0 + t1) / 2.0, p[1], p[10] != 0)
+    return (struct.unpack_from("<I", p, 2)[0], (t0 + t1) / 2.0, p[1], p[10] != 0, t1 - t0)
 
 
 def mode_set_broadcast(ser, mode: int, delay_ms: int, brightness: int = 255) -> None:
@@ -89,6 +92,8 @@ def main() -> int:
     ap.add_argument("--samples", type=int, default=12)
     ap.add_argument("--interval", type=float, default=5.0, help="取樣間隔（s）")
     ap.add_argument("--timeout", type=float, default=0.6, help="單次 MODE_GET 超時（s）")
+    ap.add_argument("--rtt-max", type=float, default=0.12,
+                    help="RTT 超過這個秒數就當慢樣本（轉寄重傳），唔入 start 統計")
     ap.add_argument("--dry-run", action="store_true", help="唔送 MODE_SET（只讀）")
     ap.add_argument("--csv", default="", help="寫 CSV（可空）")
     args = ap.parse_args()
@@ -133,14 +138,19 @@ def main() -> int:
             if g is None:
                 cells.append(f"{'冇回覆':>26}")
                 continue
-            elapsed, host_mid, mid, running = g
+            elapsed, host_mid, mid, running, rtt = g
             start_ms = host_mid * 1000.0 - elapsed
-            starts[a] = start_ms
-            cells.append(f"id={mid:>3} el={elapsed / 1000:9.3f}s st={start_ms:10.1f}")
+            # 慢樣本（轉寄重傳）的中點偏幾百 ms → 只顯示，唔入統計
+            if rtt <= args.rtt_max:
+                starts[a] = start_ms
+                cells.append(f"id={mid:>3} el={elapsed / 1000:9.3f}s st={start_ms:10.1f}")
+            else:
+                cells.append(f"id={mid:>3} el={elapsed / 1000:9.3f}s 慢rtt={rtt * 1000:.0f}ms")
         skews = ""
         if len(starts) >= 2:
-            base = starts[addrs[0]]
-            skews = " ".join(f"{starts[a] - base:+.1f}" for a in addrs[1:] if a in starts)
+            base = starts.get(addrs[0])
+            if base is not None:
+                skews = " ".join(f"{starts[a] - base:+.1f}" for a in addrs[1:] if a in starts)
         print(f"{now_s:>8.1f} " + " ".join(cells) + f"   {skews}", flush=True)
         rows.append({"t_s": round(now_s, 2),
                      **{f"start_{a:04X}": round(starts[a], 2) for a in starts}})
