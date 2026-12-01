@@ -123,7 +123,7 @@
 | [ncm-loader.md](03_notes/ncm-loader.md) | **NCM 容器格式與載入流程**：`.nct` / `.nce` 48 B 檔頭、**§3.1 manifest（模組自我宣告：kind / core / layer / fps / px / 預算 / 指令）**、載入六步 C 骨架、原子指標交換、八種失敗模式對照表、資料驅動替代方案、M1–M5 里程碑、**§10 服務化（三層：wasm / ncm / module）與「彈性」的邊界** |
 | [ncm-engine.md](03_notes/ncm-engine.md) | **NCM 引擎是什麼**：**延後綁定**機制（把本來要重燒才能改的功能變成換檔案就換）；什麼時候用／不要用（UI → 驅動 → 效果）；六件專責；三個規則（單一 active / tick / 預算 strike）；arena 是宣告值、只給被載入的模組；與 task manager / plan / backend 的接口；名詞表 |
 | [effect-language.md](03_notes/effect-language.md) | **分離式固件與燈效語言**：什麼進固件、什麼是檔案（+ 什麼時候才要再燒一次）、六條路線比較（params / IR / 自訂 DSL / WASM AOT / 原生 ELF / mpy）、為什麼選 WAMR + TinyGo、**效果模組 ABI v0**、記憶體放哪裡、P0 spike 清單 |
-| [schedule.md](03_notes/schedule.md) | **定時排程（`/schedule.json` − 虛擬線 `sched`）**：抄 `mp_Net-Core/ScheduleTask` 的三個決定（檔案即註冊表／只注入自己解碼鏈／trace 檔）；檔案格式（`repeat`／`ms`／`addr`／`cmds`）；`sched` = PUSH bus 冇 transport，路由列 `{in:"sched", out:["decode0","ESPNOW"]}`；**`NCSCHED` 二進位快取**（`/data/cache/schedule.ncc`，header 32 B ＋ 8 B/item ＋ 完整 NC4 幀，開機 stat 對 size/mtime 命中即用）；可觀察與邊界 |
+| [schedule.md](03_notes/schedule.md) | **定時排程（`/schedule.json` − 本機來源 `nctx`）**：抄 `mp_Net-Core/ScheduleTask` 的三個決定（檔案即註冊表／只注入自己解碼鏈／trace 檔）；檔案格式（`repeat`／`ms`／`addr`／`cmds`）；`nctx` = PUSH bus 冇 transport（routing.md §2.1；舊專案 vbus 已移除），路由列 `\{in:"nctx", out:["decode0","ESPNOW"]\}`；**`NCSCHED` 二進位快取**（`/data/cache/schedule.ncc`，header 32 B ＋ 8 B/item ＋ 完整 NC4 幀，開機 stat 對 size/mtime 命中即用）；可觀察與邊界 |
 
 ---
 

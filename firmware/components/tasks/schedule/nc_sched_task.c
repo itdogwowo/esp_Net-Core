@@ -1,4 +1,4 @@
-// 定時排程（schedule）：/data/schedule.json → 虛擬線 `sched` → 解碼鏈。
+// 定時排程（schedule）：/data/schedule.json → 本機來源 `nctx` → 解碼鏈。
 //
 // 三個決定（抄 mp_Net-Core 的 ScheduleTask，見 docs/03_notes/schedule.md）：
 //   ① 檔案就是註冊表：冇 config 開關；`/data/schedule.json` 有內容就 arm。
@@ -593,7 +593,7 @@ size_t nc_schedule_json(char *out, size_t cap)
 esp_err_t nc_schedule_bind_bus(nc4_bus_handle_t bus)
 {
     s.bus = bus;
-    ESP_LOGI(TAG, "sched 虛擬線：%s", (bus != NULL) ? "已綁定" : "未綁定（排程唔會送出）");
+    ESP_LOGI(TAG, "本機來源 nctx：%s", (bus != NULL) ? "已綁定" : "未綁定（排程唔會送出）");
     return ESP_OK;
 }
 

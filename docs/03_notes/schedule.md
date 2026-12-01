@@ -1,7 +1,7 @@
-# 定時排程（schedule）：`/schedule.json` − 虛擬線 `sched`
+# 定時排程（schedule）：`/schedule.json` − 本機來源 `nctx`
 
 > **狀態（2026-12-01 晚）**：**已落地並真機驗證**——`nc_sched_fmt.c`（格式層，host test
-> 50 項）、`nc_sched_task.c`（讀檔／快取／1 ms task）、`sched` 虛擬線（main B10 建立）、
+> 50 項）、`nc_sched_task.c`（讀檔／快取／1 ms task）、`nctx` bus（main B10 建立，routing.md §2.1）、
 > `nc_schedule_bind_bus()`。master 開機 `+5000 ms` 自動廣播 `MODE_SET` 成功，
 > 與 Slave B 的起播差 1.3–2.7 ms。未做：主機端查詢指令、firmware 內建重發、
 > `/data/schedule_trace.log`。
@@ -44,22 +44,26 @@
 **為什麼只支援相對 ms、唔支援 cron**：排程的用途是「開機後某刻做一次」的
 開機序列；重複的週期任務應該寫成 loop 或者由主機做，唔應該喺檔案裡做日曆。
 
-## 3. 注入路徑：虛擬線 `sched`
+## 3. 注入路徑：本機來源 `nctx`
 
-mp 版有一條 `vBus`（`CircuitBus(None)`，註冊入 `bus_sources`），排程寫入它的
-`rx_hub`，由 `BusDecodeTask` 當普通來源消費，再交 Router 決定出口。我們冇 vBus，
-對應做法係同一形狀：
+排程唔自己開一條總線 —— **本機產生的幀一律走 `nctx`**（[routing.md](routing.md) §2.1）。
+舊專案的 `self` 改名做 `nctx`，而 `vbus`（本機虛擬總線）**已明確移除**：它就是
+「一條總線」，跟 `self` 的語意重疊，最後變成表裡有、永遠查不到。
+（2026-12-01 第一版曾經開一條 `sched` 虛擬線，正是重複造 `vbus`；用家指正後改回
+`nctx`。）
 
 ```
-schedule task ──push 整幀──► nc4_bus("sched") ──► decodeN（本地執行）
-                                        └──► routes[].out 的 link（轉寄）
+schedule task ──push 整幀──► nc4_bus("nctx") ──► decodeN（本地執行）
+                                       └──► routes[].out 的 link（轉寄）
 ```
 
-- `sched` 係 **PUSH bus、冇 transport**（producer = schedule task，consumer =
-  服務它的 decode 任務）。佢同 USB／UART／ESPNOW 一樣係 `nc4_bus_add()` 登記。
-- 路由表加一列：`{ "in": "sched", "out": ["decode0", "ESPNOW"] }`。
-  `router_from_cfg()` 要放行 `sched`（同 `nctx`／`outbound` 一樣屬 pseudo-source），
-  否則開機時會被當成「不存在或未啟用」跳過。
+- `nctx` 係 **PUSH bus、冇 transport**（producer = 排程；將來 UI／其他本機來源
+  都可以 push 同一條）。decodeN 當普通來源消費。
+- 路由表用**既有**一列：`{ "in": "nctx", "out": ["decode0", "ESPNOW"] }`。
+  `nctx`／`outbound` 本來就係 pseudo-source，`router_from_cfg()` 已放行；
+  冇寫 `nctx` 時 `nc_cfg_defaults.c` 會自動補 `nctx → ["decode0"]`。
+- `nctx` = 「本機 → 自己」；要**只外送、唔本地執行**就寫 `outbound`
+  （`{"in":"outbound","out":["TCP"]}`），兩者都係真幀，位址／CRC／轉發規則照走。
 - 好處：廣播政策、ADDR 過濾、echo 抑制、轉寄統計**全部沿用**現有路徑，
   排程唔會變成第二套規則。
 
@@ -90,7 +94,7 @@ endianness、hex 解析全部喺建 cache 時做完；cache 亦係最小體積�
 
 - 開機 log：`schedule：cache hit/miss（n 筆、repeat、第一筆 ms）`；
   miss 時印重建原因（檔案改過／冇 cache／CRC 錯／ver 唔夾）。
-- `status sched`（`NC_PROVIDE_JSON`）：armed 筆數、repeat、已送幾筆、跳過幾筆、
+- task provide `sched.status`（`NC_PROVIDE_JSON`；CLI 查詢未接）：armed 筆數、repeat、已送幾筆、跳過幾筆、
   cache 狀態、bus push 失敗次數。
 - `/data/schedule_trace.log`：每次發送一行（`+5000ms → 0xFFFF cmd=0x3105 5B`）。
 

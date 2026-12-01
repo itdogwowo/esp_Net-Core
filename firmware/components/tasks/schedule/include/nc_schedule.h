@@ -21,7 +21,7 @@
 extern "C" {
 #endif
 
-// 綁定 "sched" 虛擬線（main 建好 bus 之後叫一次）。NULL = 解除。
+// 綁定本機來源 `nctx` 的 bus（main B10 建好之後叫一次）。NULL = 解除。
 esp_err_t nc_schedule_bind_bus(nc4_bus_handle_t bus);
 
 // 排程狀態（`status sched.status`／診斷用）；回寫入 byte 數（0 = 失敗）。

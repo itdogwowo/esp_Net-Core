@@ -16522,3 +16522,37 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
    下一版加一個 status 區塊或者在 `0x1101` 的 provides 顯示。
 4. 5 段資產只上咗 16lane 專案；三塊板的 fw 版本唔同（master 新、slaves 舊）→
    之後要統一。
+
+---
+
+### 7.536 2026-12-01（用家指正：唔應該另開 `sched` 虛擬線 —— 本機來源就係 `nctx`；單板已驗）
+
+**用家指正**：「sched 虛擬線我記得我有設計類似的東西的你再找一找；schedule 未必需要
+現在用 USB 控制，一個也可行。」
+
+**搵返既有設計**：[routing.md](docs/03_notes/routing.md) §1／§2.1 早已定案 ——
+- 舊專案 `self`（in）→ 新名 **`nctx`**；`vbus`（本機虛擬總線）**明確移除**，
+  理由正是「`vbus` 係一條總線，跟 `self` 的語意重疊，最後變成表裡有、永遠查不到」。
+- 本機三條路：`exec`（直接 dispatch）／`nctx`（本機 → 自己）／`outbound`（本機 → 外）。
+- `nctx`／`outbound` 永遠存在；冇寫就自動補 `nctx → ["decode0"]`、`outbound → []`。
+
+我開一條 `sched` 等於**重複造 vbus**，係錯的。已改：
+
+| 之前 | 之後 |
+|---|---|
+| `sched_bus_setup()`、bus 名 `sched` | `nctx_bus_setup()`、bus 名 `nctx`（main B10，routing.md §2.1） |
+| `router_from_cfg()` 額外放行 `sched` | 撤回（`nctx`／`outbound` 本來已放行） |
+| master system.json 加 `{"in":"sched",…}` | 用既有 `{"in":"nctx","out":["decode0","ESPNOW"]}` |
+| `modules/lab/.../espnow-master.json` 冇 nctx 列 | 已加（`espnow_lab setup --role master` 會帶埋） |
+
+**真機驗證（單板 master 0x0001、新 build；用家講一個板都可行）**
+- 開機 log：`轉寄：nctx → ESPNOW ok` → `bus +nctx（push…）` →
+  `本機來源 nctx：decode0、4 槽 × 256 B` → `schedule: 本機來源 nctx：已綁定` →
+  `loop [schedule] L4 → core 0`。
+- 排程 3 筆（+5000／+5060／+5120 ms）：`MODE_SET：id=23 delay=0 ms` ×3
+  （`start=5413／5473／5533 ms`）→ `排程完成（1 cycle、共 3 筆、sent=3 drops=0）`。
+  **單板完全唔經 USB 控制**：開機自己按時間軸執行。
+- 三機（master＋A＋B）之前已驗過 master 與 B 差 1.3–2.7 ms；A 的接收問題照舊未解
+  （屬另一件事，單板 schedule 唔受影響）。
+- 建置綠（-16 B）、OTA 上 master（`fw fe0d5a3b-dirty`）；`docs/03_notes/schedule.md`
+  §3 已改寫成 `nctx`（並保留「第一版造錯 sched」的紀錄）。

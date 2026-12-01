@@ -3264,10 +3264,10 @@ static int router_from_cfg(nc4_route_t *out, int max)
     for (uint8_t i = 0; i < sys->n_routes && n < max && n < NC4_ROUTE_MAX; i++) {
         const nc_route_cfg_t *row = &sys->routes[i];
         // 呢條 link 冇啟用 → 佢唔會存在，路由都唔應該令嗰個核「有嘢做」
-        // `sched` 同 `nctx`／`outbound` 一樣屬 pseudo-source：佢係排程的虛擬線
-        // （main B10 建立，見 sched_bus_setup），config 的 links[] 唔會有它。
+        // `nctx`／`outbound` 係 pseudo-source（routing.md §2.1）：本機產生的幀
+        // （排程／將來 UI）注入 `nctx`；config 的 links[] 唔會有它們。
         if (strcmp(row->in, "nctx") != 0 && strcmp(row->in, "outbound") != 0 &&
-            strcmp(row->in, "sched") != 0 && !link_enabled(row->in)) {
+            !link_enabled(row->in)) {
             ESP_LOGW(TAG, "router：%s 不存在或未啟用 → 跳過呢行", row->in);
             continue;
         }
@@ -3428,37 +3428,39 @@ static void link_apply_echo(void)
     }
 }
 
-// ── 排程虛擬線 `sched`（2026-12-01）──────────────────────────────────
-// 定時排程（components/tasks/schedule）把預先 pack 好的整幀 push 入來；decodeN 當
-// 普通來源消費，出口由 routes[] 的 `{in:"sched", out:[...]}` 決定 —— 同 mp_Net-Core
-// 的 vBus 同形：排程唔直接寫 transport，路由政策／ADDR 過濾／echo 抑制全部沿用。
-// 冇 `sched` 路由列 = 排程唔存在（連 bus 都唔建，0 B）。
-static nc4_bus_handle_t s_sched_bus;
+// ── 本機來源 `nctx` 的 bus（2026-12-01）──────────────────────────────
+// routing.md §2.1：本機產生的幀走 `nctx`（舊專案叫 `self`；`vbus` 已明確移除，
+// 因為「一條總線」同 `self` 的語意重疊）。定時排程（components/tasks/schedule）
+// 係第一個 producer：把預先 pack 好的整幀 push 入來，decodeN 當普通來源消費，
+// 出口由 `{ "in": "nctx", "out": [...] }` 決定 —— 路由政策／ADDR 過濾／echo 抑制
+// 全部沿用，唔會變成第二套規則。
+// 冇 nctx 路由列 = 冇人路由本機幀（連 bus 都唔建，0 B）。
+static nc4_bus_handle_t s_nctx_bus;
 
-static nc4_bus_handle_t sched_bus_setup(void)
+static nc4_bus_handle_t nctx_bus_setup(void)
 {
-    const int line_core = nc4_router_core("sched");
+    const int line_core = nc4_router_core("nctx");
     if (line_core == NC4_ROUTE_NONE) {
-        ESP_LOGI(TAG, "排程虛擬線：routes[] 冇 sched 列 → 唔建立");
+        ESP_LOGI(TAG, "本機來源 nctx：routes[] 冇 nctx 列 → 唔建立");
         return NULL;
     }
     const int core = decoder_core(nc_core_clamp(line_core));
     const nc4_bus_cfg_t cfg = {
-        .name = "sched",
-        .mode = NC4_BUS_PUSH,     // producer = schedule task（同 ESP-NOW 的 rx task 一樣角色）
+        .name = "nctx",
+        .mode = NC4_BUS_PUSH,     // producer = 排程（將來：UI／其他本機來源）
         .core = core,             // 由 routes[].out 的 decodeN 決定
-        .send = NULL,             // 排程幀的回覆由 handler 經原本來源送
-        .rx_ring_size = 256,      // 排程單幀細（MODE_SET 18 B）；256 已經好鬆
+        .send = NULL,             // 本機幀的回覆由 handler 經原本來源送
+        .rx_ring_size = 256,      // 本機幀細（MODE_SET 18 B）；256 已經好鬆
         .rx_slots = 4,
         .max_frame = 256,
     };
     nc4_bus_handle_t h = (nc4_bus_handle_t)0;
     const esp_err_t e = nc4_bus_add(decoder_for_core(core), &cfg, &h);
     if (e != ESP_OK) {
-        ESP_LOGE(TAG, "排程虛擬線建立失敗：%s", esp_err_to_name(e));
+        ESP_LOGE(TAG, "本機來源 nctx 建立失敗：%s", esp_err_to_name(e));
         return NULL;
     }
-    ESP_LOGI(TAG, "排程虛擬線 sched：decode%d、4 槽 × 256 B", core);
+    ESP_LOGI(TAG, "本機來源 nctx：decode%d、4 槽 × 256 B", core);
     return h;
 }
 
@@ -4680,12 +4682,11 @@ static esp_err_t ph_channels(void)
         link_apply_fwd_staging();
         link_apply_echo();  // 半雙工回音抑制（config links[].echo）：所有出口都登記完才套
 
-        // 排程的虛擬線（`sched`）：schedule task 用 nc4_bus_push() 把整幀注入，
-        // decodeN 當普通來源消費，出口由 routes[] 的 `{in:"sched", out:[...]}` 決定
-        // （同 mp_Net-Core 的 vBus 同形）。只在路由表有這一列時才建立。
-        s_sched_bus = sched_bus_setup();
-        if (s_sched_bus != NULL) {
-            (void)nc_schedule_bind_bus(s_sched_bus);
+        // 本機來源 `nctx`（routing.md §2.1）：定時排程是第一個 producer。
+        // 出口由 config 的 `{ "in": "nctx", "out": [...] }` 決定。
+        s_nctx_bus = nctx_bus_setup();
+        if (s_nctx_bus != NULL) {
+            (void)nc_schedule_bind_bus(s_nctx_bus);
         }
 
         // 任務已經由各模組在 start 時登記（decode0/1、ncm、log）；
