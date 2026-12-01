@@ -16331,3 +16331,27 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 - B FF 第一次：1/1 回覆（224 ms）。
 - C FF 第二次（同一問者）：**0 回覆**（節流生效）。
 - D FF + force：**重新回覆**（117 ms）。
+
+---
+
+### 7.531 2026-12-01 Phase B 三機驗收（ESP-NOW）：盲掃 3/3、FF 節流、同步回歸
+
+**三塊板（全部新映像 `fw a51ef0c3-dirty / app c5d86956`）：**
+| 角色 | MAC | cid | 備註 |
+|---|---|---|---|
+| MASTER | 24:EC:4A:2C:59:60 | 0x0001 | espnow-master、COM15 USB |
+| SLAVE A | 24:EC:4A:2C:2C:30 | 0x0011 | espnow-slave-a |
+| SLAVE B | 24:EC:4A:2C:33:CC | 0x0012 | espnow-slave-b |
+
+**盲掃（0x100D）**
+- 一輪（舊項目預設 k=1、rounds=1）：**8/10** 次 3/3（2 次漏一個 → 符合舊項目「漏的再掃」設計）。
+- `--rounds 2`：**10/10**，平均 **1.91 s**；`--rounds 3`：10/10、1.97 s（其中一次用到第 3 輪）。
+- 工具已切換：`accept3.py identify`、`owlab.py scan --blind` 都改用 0x100D；經 master USB 一次見到 3 個節點（slave 經 ESP-NOW 回覆、master 轉寄到 USB）。
+
+**FF 廣播節流（reply_cid=0xFFFF）**
+- 第一次：3/3 回覆；第二次（同一問者）：**0 回覆**；`--force`：3/3 重發 ✅
+
+**三機同步回歸（broadcast MODE_SET mode=20 delay=1500）**
+- 三塊 `mode=20、running=1`；skew 穩定 **+1~2 ms（A）／+5~8 ms（B）**（20 s、5 輪，零漂移）✅
+
+**已知限制**：rounds=1 有約 20% 漏節點（舊項目刻意的預設）；要一次過全中就用 `--rounds 2`。

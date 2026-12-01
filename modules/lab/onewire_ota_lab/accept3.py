@@ -44,6 +44,9 @@ from nc4_demux import ADDR_BROADCAST, Reader, open_serial, pack  # noqa: E402
 
 STATUS_GET = 0x1101
 STATUS_RSP = 0x1102
+CMD_IDENTIFY_REQ = 0x100D
+CMD_IDENTIFY_RSP = 0x100E
+DISC_VER = 1
 CMD_MODE_SET = 0x3105
 CMD_MODE_GET = 0x3103
 RSP_MODE_GET = 0x3104
@@ -106,6 +109,42 @@ def open_com(port: str):
     return ser, Reader(ser)
 
 
+def blind_identify(ser, rd, reply_cid: int = 0x0001,
+                   timeout_ms: int = 300, force: int = 1) -> list[dict]:
+    """0x100D 盲掃：廣播點名 → 收 0x100E（唔使事先知 cid）。
+
+    FF 政策（2026-12-01）：廣播 STATUS_GET 已經 DROP；只有 0x100D 會令節點回覆，
+    而且回覆係抖動後單播 reply_cid。force=1 強制繞過 FF 節流。
+    """
+    payload = struct.pack("<BHHB", DISC_VER, reply_cid & 0xFFFF,
+                          timeout_ms & 0xFFFF, 1 if force else 0)
+    ser.reset_input_buffer()
+    ser.write(pack(CMD_IDENTIFY_REQ, payload, ADDR_BROADCAST))
+    ser.flush()
+    end = time.time() + timeout_ms / 1000.0 + 0.12
+    nodes: list[dict] = []
+    while time.time() < end:
+        fr = rd.poll(min(0.02, end - time.time()))
+        if not fr:
+            continue
+        cmd, data = fr
+        if cmd != CMD_IDENTIFY_RSP or len(data) < 26 or data[0] != DISC_VER:
+            continue
+        nid = struct.unpack_from("<H", data, 1)[0]
+        if any(n["cid"] == nid for n in nodes):
+            continue
+        nodes.append({
+            "cid": nid,
+            "role": data[3],
+            "mac": ":".join(f"{b:02X}" for b in data[4:10]),
+            "fw": struct.unpack_from("<I", data, 10)[0],
+            "app": struct.unpack_from("<I", data, 14)[0],
+            "up_s": struct.unpack_from("<I", data, 18)[0],
+            "caps": struct.unpack_from("<I", data, 22)[0],
+        })
+    return nodes
+
+
 def cmd_identify(args) -> int:
     import serial.tools.list_ports as lp
     ports = [p for p in lp.comports() if "303A" in (p.hwid or "")]
@@ -121,13 +160,21 @@ def cmd_identify(args) -> int:
             say(f"  {p.device}: 開唔到（{type(e).__name__}）")
             continue
         try:
-            st = status_sys(ser, rd, ADDR_BROADCAST, 1.5)
-            if st is None:
-                say(f"  {p.device}: 冇 status 回覆（bootloader／未起？）")
+            nodes = blind_identify(ser, rd, timeout_ms=args.timeout_ms)
+            if not nodes:
+                # 舊 firmware 未支援 0x100D：fallback 舊廣播 status
+                st = status_sys(ser, rd, ADDR_BROADCAST, 1.5)
+                if st is None:
+                    say(f"  {p.device}: 冇回覆（bootloader／未起？舊 firmware 亦冇 status）")
+                    continue
+                say(f"  {p.device}: cid=0x{st.get('cid', 0):04X} fw={st.get('fw')} "
+                    f"app={st.get('app')} up={st.get('up_s')}s rst={st.get('rst')} "
+                    f"heap={st.get('heap')} h_ps={st.get('h_ps')}（舊 firmware）")
+                ok += 1
                 continue
-            say(f"  {p.device}: cid=0x{st.get('cid', 0):04X} fw={st.get('fw')} "
-                f"app={st.get('app')} up={st.get('up_s')}s rst={st.get('rst')} "
-                f"heap={st.get('heap')} h_ps={st.get('h_ps')}")
+            for n in nodes:
+                say(f"  {p.device}: cid=0x{n['cid']:04X} role={n['role']} mac={n['mac']} "
+                    f"fw={n['fw']:08x} app={n['app']:08x} up={n['up_s']}s caps=0x{n['caps']:x}")
             ok += 1
         finally:
             try:
@@ -264,7 +311,8 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="三機驗收（同步＋轉寄 OTA）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p_id = sub.add_parser("identify", help="列出 USB 板（cID／fw／app）")
+    p_id = sub.add_parser("identify", help="列出 USB 板（0x100D 盲掃／cID／MAC／fw／app）")
+    p_id.add_argument("--timeout-ms", type=int, default=300, help="抖動視窗（預設 300 ms）")
     p_id.set_defaults(fn=cmd_identify)
 
     p_s = sub.add_parser("sync", help="廣播 MODE_SET＋逐板 MODE_GET 量相位")

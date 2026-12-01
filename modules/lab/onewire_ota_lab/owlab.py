@@ -319,12 +319,61 @@ def cmd_role(args) -> int:
     return 0
 
 
+def _blind_identify(port: str, timeout: float = 1.0, rounds: int = 2) -> list:
+    """0x100D 盲掃（回 nodes 列表）；舊 firmware 冇回覆 → 回空。"""
+    nodes = {}
+    for _ in range(max(1, rounds)):
+        ser = open_serial(port, 115200, timeout=0.05)
+        rd = Reader(ser)
+        try:
+            payload = struct.pack("<BHHB", 1, 0x0001, 300, 0)
+            ser.reset_input_buffer()
+            ser.write(pack(0x100D, payload, 0xFFFF))
+            ser.flush()
+            end = time.time() + 0.42
+            while time.time() < end:
+                fr = rd.poll(min(0.02, end - time.time()))
+                if not fr:
+                    continue
+                cmd, data = fr
+                if cmd != 0x100E or len(data) < 26 or data[0] != 1:
+                    continue
+                cid = struct.unpack_from("<H", data, 1)[0]
+                if cid in nodes:
+                    continue
+                nodes[cid] = {
+                    "cid": cid,
+                    "role": data[3],
+                    "mac": ":".join(f"{b:02X}" for b in data[4:10]),
+                    "app": struct.unpack_from("<I", data, 14)[0],
+                    "up_s": struct.unpack_from("<I", data, 18)[0],
+                    "caps": struct.unpack_from("<I", data, 22)[0],
+                }
+        except Exception:
+            pass
+        finally:
+            try:
+                ser.close()
+            except Exception:
+                pass
+    return [nodes[k] for k in sorted(nodes)]
+
+
 def cmd_scan(args) -> int:
     addrs = []
     for a in args.addrs.split(","):
         a = a.strip()
         if a:
             addrs.append(int(a, 16))
+    if getattr(args, "blind", False):
+        # 0x100D 盲掃：唔使事先知 cid（FF STATUS_GET 已經 DROP）
+        nodes = _blind_identify(args.port, args.timeout)
+        _say(f"經 {args.port} 盲掃（0x100D）…")
+        for n in nodes:
+            _say(f"  0x{n['cid']:04X}  … role={n['role']} mac={n['mac']} "
+                 f"app={n['app']:08x} up={n['up_s']}s caps=0x{n['caps']:x}")
+        _say(f"{len(nodes)} 個節點")
+        return 0 if nodes else 1
     _say(f"經 {args.port} 掃 {len(addrs)} 個位址…")
     ok = 0
     for a in addrs:
@@ -1126,10 +1175,12 @@ def main() -> int:
     r.add_argument("--dry-run", action="store_true")
     r.set_defaults(fn=cmd_role)
 
-    s = sub.add_parser("scan", help="按 ADDR 掃匯流排")
+    s = sub.add_parser("scan", help="按 ADDR 掃匯流排（或 --blind 用 0x100D 盲掃）")
     s.add_argument("--port", required=True)
     s.add_argument("--addrs", default=DEFAULT_ADDRS)
     s.add_argument("--timeout", type=float, default=2.0)
+    s.add_argument("--blind", action="store_true",
+                   help="唔使事先知 cid：用 0x100D 廣播點名（FF 政策下唯一會回覆的指令）")
     s.set_defaults(fn=cmd_scan)
 
     e = sub.add_parser("echo", help="量 master 的半雙工回音")
