@@ -337,3 +337,21 @@ main ③ 掃 config 揀 `kind==uart` 的 line 做 `s_uart_name` → 揀中「ESP
 - **出處**：`docs/03_notes/sync-test-2026-12.md` §4（2026-12-01）。
 - **狀態**：⏳ 未修（有 workaround）。
 
+---
+
+## 附錄 3：2026-12-01 新增 bug（轉寄 staging 實作期間）
+
+### B17. 新 TX task 搶先執行 → `xQueueReceive(NULL)` assert（boot loop）
+
+- **症狀**：刷入轉寄 staging 版本後，板每次開機 ~700 ms 即 panic reboot；
+  安全模式「連續 98 次早崩」；serial 見到
+  `assert failed: xQueueReceive queue.c:1531 (( pxQueue ))`。
+- **根因**：`link_txq_build()` 先 `xTaskCreatePinnedToCore(link_tx_task, …, prio 3)`
+  再賦值 `l->tx_q = tq`。新 task（prio 3 > main task prio 1）建立後**即刻搶先執行**，
+  第一句就係 `xQueueReceive(l->tx_q, …)`，此時 `l->tx_q` 仍然係 NULL → assert。
+  （addr2line 證實：`link_tx_task nc4_link.c:149`。）
+- **修法**：**先賦值所有 task 會用到的欄位，最後才建立 task**；建立失敗要逐項還原
+  （queue／buffer／depth／task handle）。
+- **教訓**：喺 FreeRTOS 建立 task 之前，task 用到的共享狀態一定要**已經初始化完成**；
+  「建立之後再賦值」係 race，唔可以靠 priority 假設（新 task 可以即刻 preempt）。
+- **commit**：今次 `nc4_link.c` 轉寄 staging 同一個 commit。

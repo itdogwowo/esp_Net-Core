@@ -5,7 +5,9 @@
 > `parser_dispatch()` 跨核共享。兩次都係「頭痛醫頭」。呢份把**原則**寫死，
 > 避免下次再喺 transport 加時間常數、或者喺 protocol 層補 transport 的洞。
 >
-> **狀態**：設計定案；**未實作**（現況見 §4）。實作時按 §5 遷移，唔好再改方向。
+> **狀態**：設計定案；**已實作 owner-core TX task＋queue**（2026-11-30 §7.520）；
+> **轉寄 staging 已實作**（2026-12-01，見 §6：開機按路由表決定，PSRAM 4 格）。
+> 實作按 §5 遷移，唔好再改方向。
 
 ## 0. 原則：框架自然保護，唔好逐個場景補
 
@@ -151,3 +153,44 @@ Transport 唔准用「等／時間常數」補上層過度發送；overload 要�
 - ⏳ 未做：多 UART **bus 建立迴圈**（現時 ph_channels 仍只建第一條 enabled UART；
   per-ID link 名已通，但未逐條 UART 建 bus）；router 對 queue 滿的 drop／減速；
   queue 深度／echo 表大小參數化。
+
+## 6. 轉寄 staging：開機按路由表申請 PSRAM（2026-12-01 用家定案，已實作）
+
+**問題**：之前刻意用**最小內部 SRAM** 換最快傳送，所以單條線的 buffer 放唔落
+完整指令（最大幀 8,205 B）。有轉寄時（`routes[].out` 有非 `decodeN` 的 link），
+decode 一旦直接 `nc4_link_send()` 去目的通道，就要等對方 TX 緩衝／被 drop；
+來源 parser 環又唔可以即刻放返。
+
+**定案**：**開機時檢查路由表**——只要有轉寄出口，就為每個「轉寄目的 link」在
+**PSRAM** 申請一條「放得落完整指令」的 TX queue；接受慢一點、容量充足，
+令**來源（decode）同目的地（owner TX task）兩邊唔會互相阻塞**。
+如果全部 `out` 都係 `decodeN`（純本地解碼），**完全唔申請**。
+
+**實作**（`nc4_link.c`／`main.c`）：
+- `nc4_link_enable_txq(name, core)`：為 link 建 owner-core TX task＋有界 queue；
+  buffer 先 **PSRAM**、唔夠才 internal；4 格 × `NC4_LINK_FRAME_MAX`（8,208 B）＝
+  每條 link 約 **32.8 KB PSRAM**；建不到（記憶體不足）就退回同步寫入（仍然正確）。
+- `main.c link_apply_fwd_staging()`：B10 之後掃 `nc4_router_count()/line()/links()`，
+  收集所有非 `decodeN` 的 out link（去重），逐條 `nc4_link_enable_txq()`。
+  **要在 `link_apply_echo()` 之前**：staging 先建 4 格，echo 只沿用（唔會縮返 2 格）。
+- `nc4_link_send()`：只要有 TX queue 就**只 copy＋enqueue**；queue 滿回
+  `ESP_ERR_NO_MEM`＋`drops++`（明示 backpressure，decode 唔等）。
+- `nc4_link_json()` 加 `"txq":N`（0 = 冇 staging），開機 log 印每條 link 的
+  `TX task core X、queue N 格 × B（PSRAM）` 同總結
+  「轉寄 staging：N 條 link 有 PSRAM TX queue」。
+
+**真機驗證（2026-12-01，SuperMini、loopback 配置 usb0→[decode0,uart0]、
+uart0→[decode0,usb0]）**：
+- 開機 log：`uart0`／`usb0` 各 `TX task core 0、queue 4 格 × 8208 B（PSRAM）`；
+  「轉寄 staging：2 條 link 有 PSRAM TX queue、0 條冇」。
+- 轉寄 8 × 4,109 B：`frames +10、drops 0、echo_drop +6`，冇 reboot。
+- 轉寄 40 × 4,109 B（1.9 s）：`frames +39、bytes +152,069、**drops +3**`（queue 滿
+  明示 backpressure）、`echo_drop +34`；decode 全程可答指令、冇 WDT。
+- 切返純解碼配置：開機 log「路由表冇轉寄出口 → **唔申請 PSRAM**（全部本地解碼）」；
+  PSRAM 用量差 ≈ **102 KB**（2 條 link staging＋overhead）。
+- 已知小瑕疵：internal loopback 之下第一幀偶爾趕唔切 echo 記錄（`usb0 drops=1`）；
+  外部接線有線延遲，正常唔會中。
+
+**未做**：staging 深度／大小的 config 欄（目前 hardcode 4 格；跟 `NC4_LINK_FRAME_MAX`）；
+跨核轉寄（`fwd.c0/c1`）同 link staging 兩層的合併（今日並存，功能正確）。
+

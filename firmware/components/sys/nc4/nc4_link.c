@@ -43,6 +43,9 @@ static const char *TAG = "nc4_link";
 // 呢個係「唯一跨核接口」——producer 只 enqueue，echo 表由 owner task 私有。
 #define NC4_LINK_FRAME_MAX  (9 + 8192 + 4)
 #define NC4_LINK_TX_DEPTH   2
+// 轉寄 staging：路由表有轉寄出口時開機申請（4 格；每格放得落完整最大幀）。
+// 用 PSRAM：慢一點但容量足，source／destination 兩邊都唔會互相阻塞。
+#define NC4_LINK_TXQ_FWD_DEPTH 4
 
 #if defined(ESP_PLATFORM)
 typedef struct {
@@ -68,6 +71,7 @@ typedef struct {
     uint8_t  echo_n;       // 已記錄幾個（<= NC4_LINK_ECHO_MAX）
     nc4_echo_t echo_q[NC4_LINK_ECHO_MAX];
     int      owner_core;   // echo 線的 owner（task/table 只在這核）；-1 = 未指定
+    int16_t  tx_depth;     // queue 深度（0 = 冇 queue，同步寫入）；host build 都要有
 #if defined(ESP_PLATFORM)
     // echo 線：單核 TX task＋有界 queue；echo_q 只由 owner task 寫／filter 讀。
     QueueHandle_t tx_q;
@@ -160,6 +164,68 @@ static void link_tx_task(void *arg)
         (void)xQueueSend(l->free_q, &b, 0);
     }
 }
+// 建「單核 TX task ＋ 有界 queue」；frame 複本先試 PSRAM，唔夠才 internal。
+// depth：echo 線 2 格就夠；轉寄 staging 用 4 格（開機按路由表決定）。
+static bool link_txq_build(nc4_link_t *l, int depth)
+{
+    if (l->tx_q != NULL) {
+        return true;
+    }
+    if (l->owner_core < 0) {
+        return false;
+    }
+    if (depth <= 0) {
+        depth = NC4_LINK_TX_DEPTH;
+    }
+    if (depth > 8) {
+        depth = 8;
+    }
+
+    QueueHandle_t tq = xQueueCreate((UBaseType_t)depth, sizeof(nc4_link_tx_t *));
+    QueueHandle_t fq = xQueueCreate((UBaseType_t)depth, sizeof(nc4_link_tx_t *));
+    nc4_link_tx_t *buf = (nc4_link_tx_t *)heap_caps_malloc(
+        sizeof(nc4_link_tx_t) * (size_t)depth, MALLOC_CAP_SPIRAM);
+    const char *where = "PSRAM";
+    if (buf == NULL) {
+        buf = (nc4_link_tx_t *)heap_caps_malloc(
+            sizeof(nc4_link_tx_t) * (size_t)depth, MALLOC_CAP_INTERNAL);
+        where = "internal";
+    }
+    if (tq == NULL || fq == NULL || buf == NULL) {
+        ESP_LOGW(TAG, "%s：TX queue 建不到（%d 格）→ 沿用同步寫入", l->name, depth);
+        if (tq != NULL) { vQueueDelete(tq); }
+        if (fq != NULL) { vQueueDelete(fq); }
+        if (buf != NULL) { heap_caps_free(buf); }
+        return false;
+    }
+    for (int i = 0; i < depth; i++) {
+        nc4_link_tx_t *b = &buf[i];
+        (void)xQueueSend(fq, &b, 0);
+    }
+    // ⚠ 一定要先賦值才建 task：新 task（prio 3）會即刻搶先執行，
+    // 入到 link_tx_task 第一件事就係 xQueueReceive(l->tx_q)；如果 tx_q 仲係
+    // NULL 就會 assert（2026-12-01 真機踩到：boot loop xQueueReceive NULL）。
+    l->tx_q = tq;
+    l->free_q = fq;
+    l->tx_buf = buf;
+    l->tx_depth = (int16_t)depth;
+    if (xTaskCreatePinnedToCore(link_tx_task, l->name, 3072, l, 3,
+                                &l->tx_task, l->owner_core) != pdPASS) {
+        ESP_LOGW(TAG, "%s：TX task 建不到 → 沿用同步寫入", l->name);
+        l->tx_task = NULL;
+        l->tx_q = NULL;
+        l->free_q = NULL;
+        l->tx_buf = NULL;
+        l->tx_depth = 0;
+        vQueueDelete(tq);
+        vQueueDelete(fq);
+        heap_caps_free(buf);
+        return false;
+    }
+    ESP_LOGI(TAG, "%s：TX task core %d、queue %d 格 × %u B（%s）", l->name,
+             l->owner_core, depth, (unsigned)sizeof(nc4_link_tx_t), where);
+    return true;
+}
 #endif
 
 esp_err_t nc4_link_set_owner(const char *name, int core)
@@ -187,35 +253,7 @@ esp_err_t nc4_link_set_echo(const char *name, bool on)
     }
     // owner 已知 → 建「單核 TX task＋有界 queue」，echo 表只屬 owner。
     if (on && l->tx_q == NULL && l->owner_core >= 0) {
-        l->tx_q = xQueueCreate(NC4_LINK_TX_DEPTH, sizeof(nc4_link_tx_t *));
-        l->free_q = xQueueCreate(NC4_LINK_TX_DEPTH, sizeof(nc4_link_tx_t *));
-        l->tx_buf = (nc4_link_tx_t *)heap_caps_malloc(
-            sizeof(nc4_link_tx_t) * NC4_LINK_TX_DEPTH, MALLOC_CAP_SPIRAM);
-        if (l->tx_buf == NULL) {
-            l->tx_buf = (nc4_link_tx_t *)heap_caps_malloc(
-                sizeof(nc4_link_tx_t) * NC4_LINK_TX_DEPTH, MALLOC_CAP_INTERNAL);
-        }
-        bool ok = (l->tx_q != NULL && l->free_q != NULL && l->tx_buf != NULL);
-        if (ok) {
-            for (int i = 0; i < NC4_LINK_TX_DEPTH; i++) {
-                nc4_link_tx_t *b = &l->tx_buf[i];
-                (void)xQueueSend(l->free_q, &b, 0);
-            }
-            if (xTaskCreatePinnedToCore(link_tx_task, l->name, 3072, l, 3,
-                                        &l->tx_task, l->owner_core) != pdPASS) {
-                ok = false;
-            }
-        }
-        if (!ok) {
-            ESP_LOGW(TAG, "%s：TX queue 建不到（PSRAM/internal）→ fallback 鎖", l->name);
-            if (l->tx_q != NULL) { vQueueDelete(l->tx_q); l->tx_q = NULL; }
-            if (l->free_q != NULL) { vQueueDelete(l->free_q); l->free_q = NULL; }
-            if (l->tx_buf != NULL) { heap_caps_free(l->tx_buf); l->tx_buf = NULL; }
-            l->tx_task = NULL;
-        } else {
-            ESP_LOGI(TAG, "%s：TX task core %d，queue %d 格", l->name,
-                     l->owner_core, NC4_LINK_TX_DEPTH);
-        }
+        (void)link_txq_build(l, NC4_LINK_TX_DEPTH);
     }
 #endif
     l->echo_on = on;
@@ -223,6 +261,39 @@ esp_err_t nc4_link_set_echo(const char *name, bool on)
         l->echo_n = 0;      // 關掉時清空：再開不會拿舊記錄誤殺
     }
     return ESP_OK;
+}
+
+// 轉寄 staging（2026-12-01 用家定案）：開機時如果路由表有「轉寄去其他總線」的
+// 出口，就在 PSRAM 申請一條「放得落完整指令」的 TX queue（owner task 單核送出）。
+// 以前用最小內部 SRAM 追求速度，轉寄時放唔落完整幀；有了 staging，decode 可以
+// 即刻放返來源緩衝，目的地慢啲都唔會阻塞對方。
+esp_err_t nc4_link_enable_txq(const char *name, int core)
+{
+    nc4_link_t *l = find(name);
+    if (l == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+#if defined(ESP_PLATFORM)
+    if (core >= 0) {
+        l->owner_core = core;
+    }
+    if (l->tx_q != NULL) {
+        return ESP_OK;          // 已經有（echo 或另一條 route 建過）
+    }
+    if (l->owner_core < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (link_txq_build(l, NC4_LINK_TXQ_FWD_DEPTH)) {
+        return ESP_OK;
+    }
+    if (link_txq_build(l, NC4_LINK_TX_DEPTH)) {   // 容量減半再試
+        return ESP_OK;
+    }
+    return ESP_ERR_NO_MEM;
+#else
+    (void)core;
+    return ESP_ERR_NOT_SUPPORTED;
+#endif
 }
 
 bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len)
@@ -316,7 +387,7 @@ esp_err_t nc4_link_send(const char *name, const uint8_t *frame, size_t len)
 #if defined(ESP_PLATFORM)
     // 半雙工 echo 線：只 enqueue（copy 入 PSRAM buffer），owner task 單核寫。
     // producer 唔會 touch echo_q；queue 滿 = 明示 backpressure。
-    if (l->echo_on && l->tx_q != NULL) {
+    if (l->tx_q != NULL) {
         if (len > NC4_LINK_FRAME_MAX) {
             LINK_ADD(&l->drops, 1u);
             LINK_STORE(&l->last_err, (int32_t)ESP_ERR_INVALID_SIZE);
@@ -444,12 +515,12 @@ size_t nc4_link_json(char *buf, size_t cap)
         const nc4_link_t *l = &s_links[i];
         len = jappend(buf, cap, len,
                       "%s{\"name\":\"%s\",\"frames\":%u,\"bytes\":%u,\"drops\":%u,"
-                      "\"echo\":%d}",
+                      "\"echo\":%d,\"txq\":%d}",
                       (i == 0) ? "" : ",", l->name,
                       (unsigned)LINK_LOAD(&l->frames),
                       (unsigned)LINK_LOAD(&l->bytes),
                       (unsigned)LINK_LOAD(&l->drops),
-                      l->echo_on ? 1 : 0);
+                      l->echo_on ? 1 : 0, (int)l->tx_depth);
     }
     len = jappend(buf, cap, len, "]}");
     return len;

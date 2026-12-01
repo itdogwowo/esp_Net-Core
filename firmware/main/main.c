@@ -3229,6 +3229,60 @@ static void link_audit(void)
              n_ok, n_bad, (unsigned)nc4_link_count());
 }
 
+// 轉寄 staging（2026-12-01 用家定案）：開機時按路由表決定要唔要「放得落完整指令」
+// 的 PSRAM TX queue。以前用最小內部 SRAM 追求速度 → 轉寄時放唔落完整幀；
+// 有轉寄出口就申請 PSRAM staging（慢一點但容量足），source／destination
+// 兩邊唔會互相阻塞。全部 out 都係 decodeN（冇轉寄）就完全唔申請。
+static void link_apply_fwd_staging(void)
+{
+    const char *seen[NC4_LINK_MAX];
+    int n_seen = 0;
+    int n_ok = 0;
+    int n_fail = 0;
+    for (int i = 0; i < nc4_router_count(); i++) {
+        const char *line = nc4_router_line(i);
+        const int src_core = nc4_router_core(line);
+        if (src_core == NC4_ROUTE_NONE) {
+            continue;
+        }
+        const char *outs[NC4_ROUTE_OUT_MAX];
+        const int n = nc4_router_links(line, outs, NC4_ROUTE_OUT_MAX);
+        for (int k = 0; k < n; k++) {
+            if (strncmp(outs[k], "decode", 6) == 0) {
+                continue;                       // 本地解碼，唔使 staging
+            }
+            if (!nc4_link_has(outs[k])) {
+                n_fail++;                       // link_audit() 已經講咗
+                continue;
+            }
+            bool dup = false;
+            for (int d = 0; d < n_seen; d++) {
+                if (strcmp(seen[d], outs[k]) == 0) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (dup) {
+                continue;
+            }
+            if (n_seen < NC4_LINK_MAX) {
+                seen[n_seen++] = outs[k];
+            }
+            if (nc4_link_enable_txq(outs[k], src_core) == ESP_OK) {
+                n_ok++;
+            } else {
+                n_fail++;
+            }
+        }
+    }
+    if (n_ok == 0 && n_fail == 0) {
+        ESP_LOGI(TAG, "轉寄 staging：路由表冇轉寄出口 → 唔申請 PSRAM（全部本地解碼）");
+    } else {
+        ESP_LOGI(TAG, "轉寄 staging：%d 條 link 有 PSRAM TX queue、%d 條冇（開機按路由表決定）",
+                 n_ok, n_fail);
+    }
+}
+
 
 #if NC_HAS_ETH
 // ── P4：RMII 乙太網（IP101）──
@@ -4363,6 +4417,9 @@ static esp_err_t ph_channels(void)
 #endif
         ESP_LOGI(TAG, "NC4 通道: %s", esp_err_to_name(berr));
         link_audit();     // routes[].out 的 link 名逐個對出口（未建立 → 開機就講）
+        // 轉寄 staging 要在 echo 之前：staging 用 4 格（放得落完整幀），echo 只會
+        // 沿用已存在的 queue（唔會縮返做 2 格）。反過來就會令轉寄出口只有 2 格。
+        link_apply_fwd_staging();
         link_apply_echo();  // 半雙工回音抑制（config links[].echo）：所有出口都登記完才套
 
         // 任務已經由各模組在 start 時登記（decode0/1、ncm、log）；

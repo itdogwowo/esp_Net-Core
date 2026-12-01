@@ -16159,3 +16159,47 @@ AGENTS §10.1 改「核心由 tasks.json 決定」）。host `run_all` 跑過（
 4. 新 bug（昨晚定位）：失敗 `FILE_END` 留低 `.tmp`／`.bak`，再上傳同路徑會
    `err_write_fail`（大細無關）＋session `err_busy`；已記入 bug 帳目 #16，
    建議 firmware 喺 FILE_BEGIN／開機清同名 `.tmp`／`.bak`。
+
+---
+
+### 7.526 2026-12-01（用家定案＋實作：**轉寄 staging＝開機按路由表申請 PSRAM TX queue**；修一個新 task 搶先執行的 boot-loop assert）
+
+**用家定案（原話意思）**：之前刻意用最小內部 SRAM 換最快傳送，所以放唔落完整指令；
+但**有轉寄**（router 去其他總線）時，開機一睇路由表就應該在 **PSRAM 申請足夠大的
+buffer**，慢一點但容量足，令指令內轉寄時**來源／目的地兩邊都唔受影響**。
+
+**實作**（`nc4_link.c`／`nc4_link.h`／`main.c`）：
+- 新 API `nc4_link_enable_txq(name, core)`：為 link 建「owner-core TX task＋有界 queue」，
+  buffer 先 **PSRAM**、不足才 internal；轉寄用 **4 格 × 8,208 B（≈32.8 KB/link）**；
+  建不到就退回同步寫入（行為仍然正確，只係唔解耦）。
+- `main.c link_apply_fwd_staging()`：B10 之後掃 router 表，凡 `routes[].out` 有
+  **非 `decodeN`** 的 link（去重）就逐條申請；**全部本地解碼就完全唔申請**。
+  次序要在 `link_apply_echo()` **之前**（staging 先建 4 格，echo 沿用，唔會縮返 2 格）。
+- `nc4_link_send()`：只要有 TX queue 就只 copy＋enqueue；queue 滿回
+  `ESP_ERR_NO_MEM`＋`drops++` → decode 唔會被目的通道阻塞。
+- 可觀察性：`nc4_link_json()` 加 `"txq":N`；開機 log 逐條印
+  `TX task core X、queue N 格 × B（PSRAM）`＋總結「轉寄 staging：N 條 link …」。
+
+**中途踩到新 bug（已修，已上機）**：新 TX task（prio 3）建立後**即刻搶先執行**，
+但 `l->tx_q` 係喺 `xTaskCreatePinnedToCore()` **之後**才賦值 → `xQueueReceive(NULL)`
+assert → 板 boot loop（安全模式「連續 98 次早崩」，addr2line：`link_tx_task`
+`nc4_link.c:149`）。修法：**先賦值所有 task 會用的欄位，最後才建 task**。
+（用家收到板時佢正 boot-loop；用 esptool USJ 重燒後正常。）
+
+**真機驗證（SuperMini、loopback 配置：usb0→[decode0,uart0]、uart0→[decode0,usb0]）**
+- 開機 log：
+  `nc4_link: uart0：TX task core 0、queue 4 格 × 8208 B（PSRAM）`、
+  `nc4_link: usb0：TX task core 0、queue 4 格 × 8208 B（PSRAM）`、
+  `轉寄 staging：2 條 link 有 PSRAM TX queue、0 條冇`。
+- 轉寄 8 × 4,109 B：`link frames +10、bytes +32,908、drops 0、echo_drop +6`；冇 reboot。
+- 轉寄 40 × 4,109 B（1.9 s）：`frames +39、bytes +152,069、**drops +3**`（queue 滿、
+  明示 backpressure）、`echo_drop +34`；decode 全程答得到指令、**冇 WDT**。
+- 切返純解碼配置（slave A）：開機 log
+  「轉寄 staging：路由表冇轉寄出口 → 唔申請 PSRAM（全部本地解碼）」；
+  `links` JSON 兩條 txq=0；PSRAM 用量差 ≈ **102 KB**（2 條 staging＋overhead）。
+- host `run_all` **全通過**（link_test 亦過）；release 1.3 MB／tests 1.4 MB **0 warnings**。
+- 最終板載：`fw 82db930e-dirty、app 96c7b912`（tests），slave A 0x0011、pixel 正常。
+
+**已知小瑕疵（未修）**：internal loopback 下第一幀偶爾趕唔切 echo 記錄 →
+`usb0 drops=1`（外部接線有線延遲，正常唔會中）。staging 深度／大小未入 config
+（hardcode 4 格）。

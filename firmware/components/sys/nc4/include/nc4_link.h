@@ -80,6 +80,12 @@ esp_err_t nc4_link_set_echo(const char *name, bool on);
 // 有 owner 的 echo link 會行「單核 TX task＋有界 queue」；冇 owner 就 fallback 鎖。
 esp_err_t nc4_link_set_owner(const char *name, int core);
 
+// 轉寄 staging（2026-12-01 用家定案）：開機按路由表為「轉寄出口」申請
+// PSRAM TX queue（4 格 × 最大幀）。有 queue 之後 nc4_link_send() 只 copy＋enqueue
+// （owner core 單核寫），decode 唔會被目的通道阻塞；queue 滿 = ESP_ERR_NO_MEM
+// （drops 計數）。冇轉寄出口就唔申請（維持最省內部 SRAM 的路徑）。
+esp_err_t nc4_link_enable_txq(const char *name, int core);
+
 // 這個幀是不是自己剛由這條線送出去的回音？命中會消耗一格記錄並計數。
 // 呼叫端：parser_dispatch() 在任何轉寄／地址過濾之前問，命中即整幀丟棄。
 bool nc4_link_is_echo(const char *name, const uint8_t *frame, size_t len);

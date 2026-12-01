@@ -164,8 +164,18 @@
 
 ## 11. 2026-11-30 定案：線路擁有權
 
-TX／RX／半雙工 echo 的**方向**已定案（未實作）：一條線一個 owner、**有界 queue
+TX／RX／半雙工 echo 的**方向**：一條線一個 owner、**有界 queue
 （4–8；半雙工 1–4）＋一次一幀**、queue 滿明示、唔准時間常數；echo 屬 transport，
 唔屬 parser。Queue 只保證唔交錯，protocol 的「等回覆」係 router／master 責任；
 router 要自己防環／防重複。實作同遷移見 [link-ownership.md](link-ownership.md)。
-本文件 §9.2 的「環滿即丟」只係臨時措施。
+
+**2026-11-30 已落地**：echo 線 owner-core TX task＋2 格 PSRAM queue
+（queue 滿明示 backpressure；echo_q 單核私有）。本文件 §9.2 的「環滿即丟」降為
+fallback 措施。
+
+**2026-12-01 已落地（轉寄 staging）**：開機檢查 `routes[].out`，只要有**非
+`decodeN`** 的轉寄出口，就為目的 link 在 **PSRAM** 建 owner-core TX queue
+（4 格 × 8,208 B ≈ 32.8 KB/link；不足才 internal）。`nc4_link_send()` 只
+copy＋enqueue，decode 唔等；queue 滿回 `ESP_ERR_NO_MEM`＋drops。**全部本地解碼
+就完全唔申請**（維持最小內部 SRAM 路徑）。詳見
+[link-ownership.md](link-ownership.md) §6；真機驗證見 status §7.526。
