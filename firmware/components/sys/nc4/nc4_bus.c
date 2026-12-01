@@ -165,6 +165,29 @@ esp_err_t nc4_bus_push_abort(nc4_bus_handle_t bus)
     return nc_buf_put_abort(b->slots);
 }
 
+// 一次過 push 一整幀（begin → memcpy → commit）。
+// 為什麼要它：nc4_bus.h 由第一版就 declare 咗，但**一直冇實作** —— 之前只有
+// ESP-NOW／UART／CDC 這些「先拿空指標再 recv 入去」的 producer，所以冇人發現。
+// 定時排程（2026-12-01）係第一個「手上有現成 bytes」的 producer，link 時才爆
+// `undefined reference to nc4_bus_push`。
+// 唔可以大過一格：插槽大小由 config 決定，超過就明確拒絕（唔好靜靜截斷）。
+esp_err_t nc4_bus_push(nc4_bus_handle_t bus, const uint8_t *data, size_t len)
+{
+    if (data == NULL || len == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const size_t cap = nc4_bus_slot_size(bus);
+    if (cap != 0 && len > cap) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    uint8_t *dst = nc4_bus_push_begin(bus, len);
+    if (dst == NULL) {
+        return ESP_ERR_NO_MEM;          // 插槽滿：呼叫端決定重試或丟
+    }
+    memcpy(dst, data, len);
+    return nc4_bus_push_commit(bus, len);
+}
+
 // 取下一格（整格、零複製）：回插槽指標，*len = 實際 bytes。解析完必須 frame_end。
 uint8_t *nc4_bus_frame_begin(nc4_bus_handle_t bus, size_t *len)
 {

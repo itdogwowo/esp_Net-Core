@@ -1,8 +1,10 @@
 # 定時排程（schedule）：`/schedule.json` − 虛擬線 `sched`
 
-> **狀態（2026-12-01）**：格式層 `nc_sched_fmt.c` 已落地（host test `sched_test` 50 項）；
-> 裝置側（讀檔／快取重建／task／`sched` 虛擬線）同主機工具仲未接。
-> 這份寫的是**要照著做的設計**，數字與行為都以現時 code 為準。
+> **狀態（2026-12-01 晚）**：**已落地並真機驗證**——`nc_sched_fmt.c`（格式層，host test
+> 50 項）、`nc_sched_task.c`（讀檔／快取／1 ms task）、`sched` 虛擬線（main B10 建立）、
+> `nc_schedule_bind_bus()`。master 開機 `+5000 ms` 自動廣播 `MODE_SET` 成功，
+> 與 Slave B 的起播差 1.3–2.7 ms。未做：主機端查詢指令、firmware 內建重發、
+> `/data/schedule_trace.log`。
 
 ## 1. 為什麼要有它
 
@@ -95,6 +97,12 @@ endianness、hex 解析全部喺建 cache 時做完；cache 亦係最小體積�
 ## 6. 邊界與未決
 
 - v1 **一筆只送一幀**；同一個 `ms` 寫兩筆就可以背靠背送兩幀。
-- 排程觸發精度：loop 用 1 ms 週期，實際抖動 ≈ 1–2 ms（要量）。
-- 未做：主機工具讀寫排程（`tools/nc4.py sched`）、`ms` 支援絕對（開機後 N ms）。
+- **廣播冇 ACK**：ESP-NOW 的 FF 幀冇重傳，實測會漏（master 執行、Slave A 冇收到）。
+  Workaround：同一個 `MODE_SET` 喺 `+5000／+5060／+5120 ms` 連發三次（實測 master 與
+  Slave B 起播差 1.3–2.7 ms）。係唔係由 firmware 內建 retry 仍未定。
+- 排程觸發精度：loop 1 ms tick，實測 `+5000 ms` 的項目喺 task 起動後 **5417 ms** 才
+  `MODE_SET`（`mode_request` 的 `start` 時間戳）—— 包含 cache 載入同 task 排班，
+  **ms 係由 task start 起算，唔係由開機起算**。
+- 未做：主機工具讀寫排程（`tools/nc4.py sched`）、`status sched.status` 的 CLI 查詢、
+  `/data/schedule_trace.log`、`ms` 支援絕對（開機後 N ms）。
 - 唔做：cron／日曆、跨裝置同步排程（要用共同時鐘，屬 Phase 3）。

@@ -1,6 +1,8 @@
-# 定時排程（schedule）：/schedule.json → 虛擬線 sched
+# 定時排程（schedule）：/data/schedule.json → 虛擬線 sched
 #
-# 現時只有格式層（nc_sched_fmt.c，純 C、host test 可直接編）。
-# 裝置側（讀檔／快取／task）會喺同一個 component 加檔，唔使改 main 的 CMake。
-idf_component_register(SRCS "nc_sched_fmt.c"
-                       INCLUDE_DIRS "include")
+# nc_sched_fmt.c —— NCSCHED 快取格式（純 C、host test sched_test 直接編）
+# nc_sched_task.c —— 讀檔／cache 重建／1 ms task／push 落 sched bus
+idf_component_register(SRCS "nc_sched_fmt.c" "nc_sched_task.c"
+                       INCLUDE_DIRS "include"
+                       REQUIRES nc4 task esp_timer log espressif__cjson
+                       WHOLE_ARCHIVE)

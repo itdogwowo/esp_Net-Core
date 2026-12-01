@@ -16474,3 +16474,51 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 會更新**；registry `auto_play` 換場**唔會**改 `s_cur_mode_id`。所以 MODE_SET 之後
 讀到的 id 固定、而 `elapsed` 係由 MODE_SET 起算的純錨點 —— 對量時鐘差反而更好
 （唔受內容換場影響），但**唔可以用 mode_id 判斷「而家播到邊一段」**；要睇 LED 或者 log。
+
+---
+
+### 7.535 2026-12-01 17:5x（schedule 落地：`/schedule.json` → `sched` 虛擬線；真機開機 5 秒廣播 MODE_SET 成功）
+
+**實作**（`firmware/components/tasks/schedule/`）
+- `nc_sched_fmt.c`：NCSCHED 快取格式（§7.533 已有；host test 50 項）。
+- `nc_sched_task.c`：任務 `schedule`（NORMAL、level 4、order 60、1 ms tick、core 由 tasks.json）。
+  - 開機 `stat(/data/schedule.json)`：冇檔 → 產生空範本；有檔 → 先試 `/data/cache/schedule.ncc`
+    （對 `size`＋`mtime`），命中就用 PSRAM 快取；唔中才 cJSON parse → pack 成完整 NC4 幀
+    → `nc_sched_encode()` → 原子寫 cache（`.tmp` → 改名，舊檔留 `.bak`）。
+  - 每 tick：到期就把整幀 `nc4_bus_push()` 入 `sched` bus 並 `nc4_bus_kick()`；
+    支援 `repeat`（0 一次／-1 無限／N 次）；檔案被刪 → 即時失效。
+  - 狀態可查：task provide `sched.status`（armed／n／repeat／idx／sent／drops／cache／bus）；
+    另外**已加** command-line 查詢要等下一版（現時 `status` 只認 `nc_status_register` 的區塊）。
+- `nc_schedule.h`：`nc_schedule_bind_bus()`／`nc_schedule_json()`。
+- `main.c`：`router_from_cfg()` 放行 pseudo-source `sched`；B10 新增 `sched_bus_setup()`
+  （PUSH bus、4 槽 × 256 B、core 由 `routes[].out` 的 decodeN 決定），建好即 `bind`。
+- `firmware/CMakeLists.txt`：`components/tasks/schedule` 加入 `_nc_extra_dirs`；
+  `main/CMakeLists.txt` PRIV_REQUIRES 加 `schedule`。
+
+**順手修一個真 bug**：`nc4_bus_push()` 由第一版就 declare 喺 `nc4_bus.h`，但**從來冇實作**
+（之前只有「先拿空指標再 recv」的 producer，所以冇人 link 到它）。schedule 係第一個
+「手上有現成 bytes」的 producer → link 時爆 `undefined reference`。已在 `nc4_bus.c`
+補實作（begin → memcpy → commit；超出一格回 `ESP_ERR_INVALID_SIZE`，滿回 `ERR_NO_MEM`）。
+
+**真機驗證（master 0x0001，fw `13116a7e-dirty` / app `ce9cd04d`）**
+- 開機 log（一次過看到四件事）：
+  `buf sched.slots 4 × 256 B` → `bus +sched（push…）` → `排程虛擬線 sched：decode0、4 槽 × 256 B`
+  → `sched 虛擬線：已綁定` → `loop [schedule] L4 → core 0`。
+- 單筆排程（`+5000 ms` 廣播 `MODE_SET id=23 delay=0`）：
+  `px_paint: MODE_SET：id=23 delay=0 ms（start=5417 ms）` ＋
+  `schedule: 排程完成（1 cycle、共 1 筆、sent=1 drops=0）` → **開機 5 秒自動觸發成功**。
+- 5 段開機效果照跑（auto_play `sync_breath_r → g → b → rainbow → dark`，每 150 幀）。
+- 三連發（+5000／+5060／+5120 ms，同一個 MODE_SET ×3）：master 與 Slave B 的
+  `start` 差 **+1.3／+2.7 ms**（即同一次起播，B 只遲 1–3 ms）；**Slave A 冇收到**
+  （elapsed 仍係上一次手動測試的錨點，A 的 MODE_GET 亦間歇冇回覆）。
+
+**未完成／下一步**
+1. **Slave A 收唔到排程廣播**：要查 A 的 ESP-NOW 接收（是否只收到部分、或 A 的
+   reply／rx 有問題）。呢個就係用家講「主機即刻執行、從機有少少延遲」要量化的部分；
+   已有 `skew.py` 可以逐次量，但要先令 A 穩定在線。
+2. 排程送達可靠性：ESP-NOW 廣播冇 ACK，單次可能漏 → 已經可以用「同一個 ms 附近連發
+   幾筆」workaround，但應否由 firmware 內建 retry 要再定。
+3. `status sched.status` 喺 CLI 讀唔到（`status` 只認 `nc_status_register` 區塊）→
+   下一版加一個 status 區塊或者在 `0x1101` 的 provides 顯示。
+4. 5 段資產只上咗 16lane 專案；三塊板的 fw 版本唔同（master 新、slaves 舊）→
+   之後要統一。

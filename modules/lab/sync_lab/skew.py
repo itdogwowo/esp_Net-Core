@@ -166,21 +166,33 @@ def main() -> int:
         print("樣本不足（有板冇回覆）", flush=True)
         return 1
     t_first, t_last = rows[0]["t_s"], rows[-1]["t_s"]
-    span_min = (t_last - t_first) / 60.0
     base = addrs[0]
+    base_map = dict(series.get(base, []))
     for a in addrs:
         pts = series.get(a)
         if not pts:
             continue
-        first = pts[0][1] - series[base][0][1]
-        last = pts[-1][1] - series[base][-1][1]
-        drift = last - first
-        ppm = (drift / 1000.0) / (t_last - t_first) * 1e6 if t_last > t_first else 0.0
-        print(f"0x{a:04X}: 相對 0x{base:04X} 起播差 {first:+.1f} ms → {last:+.1f} ms"
-              f"（{drift:+.1f} ms / {span_min:.1f} min ⇒ {ppm:+.1f} ppm）", flush=True)
+        # 用**線性擬合**而唔係首尾兩點：單次樣本有 ±2–3 ms 轉寄抖動，
+        # 首尾差值會把噪聲當成漂移（2 分鐘時曾誤報 +34 ppm）。
+        diff = [(t, v - base_map[t]) for t, v in pts if t in base_map]
+        if len(diff) < 3:
+            continue
+        mt = sum(t for t, _ in diff) / len(diff)
+        mv = sum(v for _, v in diff) / len(diff)
+        den = sum((t - mt) ** 2 for t, _ in diff)
+        num = sum((t - mt) * (v - mv) for t, v in diff)
+        slope = (num / den) if den else 0.0            # ms/s
+        resid = [v - (mv + slope * (t - mt)) for t, v in diff]
+        sd = (sum(r * r for r in resid) / len(resid)) ** 0.5
+        first, last = diff[0][1], diff[-1][1]
+        print(f"0x{a:04X}: 相對 0x{base:04X} 起播差 {first:+.1f} → {last:+.1f} ms"
+              f"（擬合 {slope * 60:+.2f} ms/min ⇒ {slope * 1000:+.1f} ppm、"
+              f"殘差 sd {sd:.2f} ms、n={len(diff)}）", flush=True)
     if args.csv:
+        # 欄位固定：每一輪可能有一塊板冇回覆（該 key 缺），唔可以拿第一行做 fieldnames。
+        fields = ["t_s"] + [f"start_{a:04X}" for a in addrs]
         with open(args.csv, "w", newline="", encoding="utf-8") as fh:
-            w = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
+            w = csv.DictWriter(fh, fieldnames=fields, restval="")
             w.writeheader()
             w.writerows(rows)
         print(f"\nCSV → {args.csv}", flush=True)
