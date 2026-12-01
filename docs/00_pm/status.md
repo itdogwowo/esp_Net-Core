@@ -16236,3 +16236,24 @@ setup）就建 prio 3 runtime task；新 task 即刻 preempt main，見到未賦
 
 **文件**：`link-ownership.md` §6 加「生命週期（兩段式）」＋ `txrun` 可觀察；
 bug 帳目 #17 改寫成「生命週期違規 → 兩段式 + 賦值次序」兩層修法。
+
+---
+
+### 7.528 2026-12-01（三機驗收準備：`accept3.py`＋runbook；台面暫只有 Slave A 一塊）
+
+用家揀「③ 三機上線後跑同步＋轉寄 OTA 驗收」。已準備：
+
+1. **`modules/lab/onewire_ota_lab/accept3.py`**（新）
+   - `identify`：逐個 USB 板讀 cid／fw／app／up（真機試過，認到 COM15 = cid 0x0011、
+     app 673be1da）。
+   - `sync`：master 廣播一次 `MODE_SET(mode, delay)` → 逐 round 逐 cID 讀 `MODE_GET`
+     （master USB、A/B 經 master 轉寄），自動計相位差（board elapsed − master）。
+   - `ota`：包 `tools/ota.py`，推完等幾秒再用 `status sys` 對照目標 `app` 有冇變。
+   - USB 板最多兩塊嘅限制已納入：master＋B 插 USB，A 只靠 ESP-NOW。
+2. **`docs/00_pm/acceptance-3board-2026-12-01.md`**（runbook）
+   - 上映像／角色（`espnow_lab.py setup --role master/slave-b`）、同步 PASS 準則
+     （mode_id 全 20、skew ±10 ms）、轉寄 OTA 兩條路（ESP-NOW 橋 chunk 224；
+     單線橋 chunk 4096）、驗收記錄表、疑難排解。
+3. 現時台面：**只有 COM15 一塊**（Slave A，cid 0x0011、app 673be1da、up 624 s、
+   PSRAM 1,965,460）。**等用家插 master＋Slave B 兩塊 USB** 就可以即場跑
+   `accept3.py sync`／`ota`。
