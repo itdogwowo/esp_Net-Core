@@ -1,4 +1,4 @@
-// 節點發現（盲掃）payload 編解碼 —— 純邏輯、冇 platform 依賴，host 可測。
+// 節點發現（搜尋掃描）payload 編解碼 —— 純邏輯、冇 platform 依賴，host 可測。
 //
 // 參考 mp_Net-Core（2026-10 真機定案）：
 //   0x1002 SLAVE_ANNOUNCE  節點 → 廣播（單向、不回）

@@ -1,4 +1,4 @@
-# 計劃（修訂版）：吸收「節點發現／廣播回覆避撞」一批指令（盲掃＋抖動＋重試）— 2026-12-01
+# 計劃（修訂版）：吸收「節點發現／廣播回覆避撞」一批指令（搜尋掃描＋抖動＋重試）— 2026-12-01
 
 > 狀態：**草案 v2，等用家審批**（未開始改 code）
 > v2 修正：用家指出「應該有重試邏輯：回覆 retry、裏面有隨機、有超時時間」→ 已按舊項目
@@ -143,9 +143,9 @@ file/ota `0x1103/0x20xx/0x22xx`；pixel `0x3101–0x3106`；lab `0xF001–0xF036
    0x100E 解析、FF 節流鍵（問者 MAC）＋force。
 
 **tools**
-6. 新 `tools/nc4_identify.py`：盲掃（廣播＋抖動＋重試），表格輸出（cid／mac／role／fw／app／up）；
+6. 新 `tools/nc4_identify.py`：搜尋掃描（廣播＋抖動＋重試），表格輸出（cid／mac／role／fw／app／up）；
    `--rounds R --timeout-ms T --retry-backoff` 可調；JSON 輸出。
-7. `owlab.py scan`、`accept3.py identify` 改用 0x100D 盲掃（保留 `--addr` unicast 舊模式對照）。
+7. `owlab.py scan`、`accept3.py identify` 改用 0x100D 搜尋掃描（保留 `--addr` unicast 舊模式對照）。
 
 **docs**
 8. `docs/01_protocol/commands.md`：補 0x1002／0x100D／0x100E＋廣播政策表。
@@ -165,11 +165,11 @@ file/ota `0x1103/0x20xx/0x22xx`；pixel `0x3101–0x3106`；lab `0xF001–0xF036
 - `nc4_reply_addr` 不變；`nc4_reply_to` 只影響單封。
 
 **真機（三機 ESP-NOW＋兩機單線）**
-1. 盲掃 3 台（事先唔講 cid）→ 10/10 次收齊；平均耗時。
+1. 搜尋掃描 3 台（事先唔講 cid）→ 10/10 次收齊；平均耗時。
 2. 三台同時掃：記錄碰撞／重試次數；k=1 vs k=2 vs k=3 對比。
 3. 廣播政策：broadcast `MODE_SET` 三台轉 mode、零回覆；broadcast `STATUS_GET` 零回覆。
 4. 掃描後 master_cid 不變；SET_MASTER 只改指定節點。
-5. 轉寄兩跳（master→bridge→slave）盲掃 3/3。
+5. 轉寄兩跳（master→bridge→slave）搜尋掃描 3/3。
 6. 回歸：現有 unicast 指令、ota、file、owlab 全部照舊。
 
 ---

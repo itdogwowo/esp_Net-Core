@@ -319,8 +319,8 @@ def cmd_role(args) -> int:
     return 0
 
 
-def _blind_identify(port: str, timeout: float = 1.0, rounds: int = 2) -> list:
-    """0x100D 盲掃（回 nodes 列表）；舊 firmware 冇回覆 → 回空。"""
+def _search_scan(port: str, timeout: float = 1.0, rounds: int = 2) -> list:
+    """0x100D 搜尋掃描（回 nodes 列表）；舊 firmware 冇回覆 → 回空。"""
     nodes = {}
     for _ in range(max(1, rounds)):
         ser = open_serial(port, 115200, timeout=0.05)
@@ -365,10 +365,10 @@ def cmd_scan(args) -> int:
         a = a.strip()
         if a:
             addrs.append(int(a, 16))
-    if getattr(args, "blind", False):
-        # 0x100D 盲掃：唔使事先知 cid（FF STATUS_GET 已經 DROP）
-        nodes = _blind_identify(args.port, args.timeout)
-        _say(f"經 {args.port} 盲掃（0x100D）…")
+    if getattr(args, "search", False):
+        # 0x100D 搜尋掃描：唔使事先知 cid（FF STATUS_GET 已經 DROP）
+        nodes = _search_scan(args.port, args.timeout)
+        _say(f"經 {args.port} 搜尋掃描（0x100D）…")
         for n in nodes:
             _say(f"  0x{n['cid']:04X}  … role={n['role']} mac={n['mac']} "
                  f"app={n['app']:08x} up={n['up_s']}s caps=0x{n['caps']:x}")
@@ -1175,12 +1175,12 @@ def main() -> int:
     r.add_argument("--dry-run", action="store_true")
     r.set_defaults(fn=cmd_role)
 
-    s = sub.add_parser("scan", help="按 ADDR 掃匯流排（或 --blind 用 0x100D 盲掃）")
+    s = sub.add_parser("scan", help="按 ADDR 掃匯流排（或 --search 用 0x100D 搜尋掃描）")
     s.add_argument("--port", required=True)
     s.add_argument("--addrs", default=DEFAULT_ADDRS)
     s.add_argument("--timeout", type=float, default=2.0)
-    s.add_argument("--blind", action="store_true",
-                   help="唔使事先知 cid：用 0x100D 廣播點名（FF 政策下唯一會回覆的指令）")
+    s.add_argument("--search", dest="search", action="store_true",
+                   help="搜尋掃描：用 0x100D 廣播點名（FF 廣播本身零回覆；0x100E 係單播 reply_cid）")
     s.set_defaults(fn=cmd_scan)
 
     e = sub.add_parser("echo", help="量 master 的半雙工回音")

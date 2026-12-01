@@ -16284,7 +16284,7 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 
 ---
 
-### 7.530 2026-12-01 節點發現（盲掃）Phase A 落地：0x1002／0x100D／0x100E＋FF 廣播政策
+### 7.530 2026-12-01 節點發現（搜尋掃描）Phase A 落地：0x1002／0x100D／0x100E＋FF 廣播政策
 
 **用家定案**：「FF 絕大多數情況唔回應，暫時只有 0x100D 會回應；回覆要有隨機抖動＋重試＋超時。」
 
@@ -16300,24 +16300,24 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
   - **只有 `0x100D`** → 產生回覆（單播 reply_cid）。
 - **非阻塞 deferred reply**：`nc4_defer` 小 ring（depth 8、per-core），由解碼迴圈到期送；
   handler 只排程、唔 sleep。抖動用 `esp_random`（唔用開機時鐘）。
-- **工具**：`tools/nc4_identify.py`（盲掃、延遲／重複統計、`--json`）。
+- **工具**：`tools/nc4_identify.py`（搜尋掃描、延遲／重複統計、`--json`）。
 - **host 測試**：`tools/hosttest/identify_test` 59 項（編解碼、抖動、defer ring、depth、core 過濾）。
 
 **真機驗證（單板 master 0x0001、19200 單線）**
 - 開機公告：`📣 開機公告：cid=0x0001 → 2 條 link（唔等回覆）`（uart0＋ESPNOW）。
-- 盲掃：`nc4_identify.py` → 1/1 節點；`latency≈245 ms`（500 ms 窗內隨機）；重複回覆 3＝k−1 重試，已去重。
+- 搜尋掃描：`nc4_identify.py` → 1/1 節點；`latency≈245 ms`（500 ms 窗內隨機）；重複回覆 3＝k−1 重試，已去重。
 - app hash 一致：status `0becffb2` ⇔ identify `0becffb2`。
 - FF 政策：broadcast `STATUS_GET` → **0 回覆**；unicast 照舊正常。
 - host `run_all` 全通過；release 0 warnings；tests 映像 1.4 MB（分區剩 7%）。
 
 **未完成（Phase B 待三機同日上電）**
-- 三機 ESP-NOW 盲掃 10/10、同 cid 碰撞重試對比（k=1/2/3）、轉寄兩跳盲掃。
+- 三機 ESP-NOW 搜尋掃描 10/10、同 cid 碰撞重試對比（k=1/2/3）、轉寄兩跳搜尋掃描。
 - FF 節流由「來源 link」升級「問者 MAC」（需要 ESP-NOW 來源 MAC 鉤子）。
 - 0x1403–0x1408 提速（Phase C）未做。
 
 **§7.530b 預設值對齊舊項目（2026-12-01 用家指示：「其餘的設定預設是根據我的舊項目」）**
 
-- **節點回覆 k = 1**（舊項目預設；之前暫定 2）→ 盲掃重複回覆 0。
+- **節點回覆 k = 1**（舊項目預設；之前暫定 2）→ 搜尋掃描重複回覆 0。
 - **主控掃描 = 1 輪**（舊項目 Q2 定案：一輪收集，漏的由使用者再掃）；`--rounds` 仍可調。
 - **FF 廣播回覆節流＝問者 MAC 鍵**（保留最近 4 個、**冇時間窗**、`force=1` 清除重發）；
   UART／USB 冇 MAC 時 fallback 來源 link 名。實作：`nc4_note_rx_source_mac()` /
@@ -16327,14 +16327,14 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
   target=921600、timeout_ms=3000、默認 baud 115200。
 
 真機驗證（單板 0x0001、新映像）：
-- A 定向盲掃：1/1、重複 **0**、latency 296 ms（500 ms 窗內隨機）。
+- A 定向搜尋掃描：1/1、重複 **0**、latency 296 ms（500 ms 窗內隨機）。
 - B FF 第一次：1/1 回覆（224 ms）。
 - C FF 第二次（同一問者）：**0 回覆**（節流生效）。
 - D FF + force：**重新回覆**（117 ms）。
 
 ---
 
-### 7.531 2026-12-01 Phase B 三機驗收（ESP-NOW）：盲掃 3/3、FF 節流、同步回歸
+### 7.531 2026-12-01 Phase B 三機驗收（ESP-NOW）：搜尋掃描 3/3、FF 節流、同步回歸
 
 **三塊板（全部新映像 `fw a51ef0c3-dirty / app c5d86956`）：**
 | 角色 | MAC | cid | 備註 |
@@ -16343,10 +16343,10 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 | SLAVE A | 24:EC:4A:2C:2C:30 | 0x0011 | espnow-slave-a |
 | SLAVE B | 24:EC:4A:2C:33:CC | 0x0012 | espnow-slave-b |
 
-**盲掃（0x100D）**
+**搜尋掃描（0x100D）**
 - 一輪（舊項目預設 k=1、rounds=1）：**8/10** 次 3/3（2 次漏一個 → 符合舊項目「漏的再掃」設計）。
 - `--rounds 2`：**10/10**，平均 **1.91 s**；`--rounds 3`：10/10、1.97 s（其中一次用到第 3 輪）。
-- 工具已切換：`accept3.py identify`、`owlab.py scan --blind` 都改用 0x100D；經 master USB 一次見到 3 個節點（slave 經 ESP-NOW 回覆、master 轉寄到 USB）。
+- 工具已切換：`accept3.py identify`、`owlab.py scan --search` 都改用 0x100D；經 master USB 一次見到 3 個節點（slave 經 ESP-NOW 回覆、master 轉寄到 USB）。
 
 **FF 廣播節流（reply_cid=0xFFFF）**
 - 第一次：3/3 回覆；第二次（同一問者）：**0 回覆**；`--force`：3/3 重發 ✅
@@ -16355,3 +16355,26 @@ master links：`ESPNOW txq=4 txrun=1`（轉寄 staging 生效）。
 - 三塊 `mode=20、running=1`；skew 穩定 **+1~2 ms（A）／+5~8 ms（B）**（20 s、5 輪，零漂移）✅
 
 **已知限制**：rounds=1 有約 20% 漏節點（舊項目刻意的預設）；要一次過全中就用 `--rounds 2`。
+
+---
+
+### 7.532 2026-12-01 用家指正：改稱「搜尋掃描」；FF 廣播本身零回覆（再確認）
+
+- **用語**：全 repo 由「盲掃」改為「**搜尋掃描**」（search scan）；工具
+  `owlab.py scan --search`、`accept3.py identify` 同步。舊 `--blind` 別名已移除。
+- **FF 保證（再次寫清楚）**：
+  - **FF（0xFFFF）廣播本身：零回覆**。節點收到 `0x100D` 之後，`0x100E` 係
+    **單播去 payload 嘅 `reply_cid`**（工具預設 `0x0001` 具體 cid），唔係回 FF。
+  - `reply_cid=0xFFFF` 只係舊項目兼容嘅「FF 回覆模式」（節流：同一問者 MAC 只回一次），
+    預設工具唔會用。
+- **隨機分佈驗證（12 次定向搜尋掃描，`timeout_ms=500`、k=1）**：
+
+  | 節點 | 取樣 | 範圍 | 平均 | 不重複 | 全部 [0,500] |
+  |---|---|---|---|---|---|
+  | 0x0001 MASTER | 12 | 18–408 ms | 227 | **12/12** | ✅ |
+  | 0x0011 SLAVE A | 11 | 22–382 ms | 186 | **11/11** | ✅ |
+  | 0x0012 SLAVE B | 10 | 46–488 ms | 247 | **10/10** | ✅ |
+
+- **ESP-NOW 橋上 OTA 判定**：stop-and-wait（224 B/chunk、每 chunk 等 ACK）實測幾分鐘只推
+  約 1 KB → 1.4 MB 需幾十至過百小時 → **現設計不可行**；要有意義需改 windowed OTA。
+  驗收改走 **單線橋＋Phase C 提速**（舊項目 0x1403–0x1408，115200→921600，28–32 KB/s 已驗）。

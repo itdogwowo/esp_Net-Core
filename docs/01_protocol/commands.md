@@ -365,7 +365,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x1008` | WIFI_CTRL | ❌ | 等 WiFi |
 | `0x1009` | WEB_CTRL | ❌ | |
 | `0x100A`–`0x100C` | TIME_SYNC / TIME_SYNC_RSP / TIME_OFFSET_APPLY | ❌ | 多節點同步時間 |
-| `0x100D` / `0x100E` | IDENTIFY_REQ / IDENTIFY_RSP | ✅ | **盲掃**：REQ 廣播（`ver u8, reply_cid u16, timeout_ms u16, force u8`）；RSP 抖動後單播回 reply_cid（26 B）。詳見 §廣播政策 |
+| `0x100D` / `0x100E` | IDENTIFY_REQ / IDENTIFY_RSP | ✅ | **搜尋掃描**：REQ 廣播（`ver u8, reply_cid u16, timeout_ms u16, force u8`）；RSP 抖動後單播回 reply_cid（26 B）。詳見 §廣播政策 |
 | `0x100F` | REBOOT | ✅ | `delay_ms(u32)`，已照上游 |
 | `0x1010` / `0x1011` | WREPL_CTRL / WREPL_RSP | ❌ | 無線替換（舊專案的 hot-swap） |
 | `0x1012` / `0x1013` | NET_START / NET_START_RSP | ❌ | |
@@ -377,6 +377,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 ### 廣播（`addr = 0xFFFF`）政策 —— 2026-12-01 用家定案
 
 **FF 絕大多數情況唔回應；暫時只有 `0x100D` 會喺廣播下產生回覆。**
+> ★ 講清楚：**FF 廣播本身零回覆**——節點收到 `0x100D` 之後，`0x100E` 係**單播去 payload 嘅 `reply_cid`**，唔係回 FF。工具預設 `reply_cid=0x0001`（具體 cid）。
 
 | 政策 | 指令 | 行為 |
 |---|---|---|
@@ -397,7 +398,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 - 主控掃描重試：`tools/nc4_identify.py` 一輪冇新增就停（最多 `--rounds` 輪＋隨機退避）。
 
 > ⚠️ 查詢類廣播改為 DROP 之後，**唔可以再用「broadcast STATUS_GET」探測節點**；
-> 查詢要走 unicast，或者用 `tools/nc4_identify.py` 盲掃（唔使事先知 cid）。
+> 查詢要走 unicast，或者用 `tools/nc4_identify.py` 搜尋掃描（唔使事先知 cid）。
 
 > **`0x1005` / `0x1006` / `0x1007` 是一組**：查、回、設。我們只做了前兩個。
 > `0x1007` 之所以未做，是因為**本地根本沒有換核 API** —— `nc_task_set_core()` 已刪，

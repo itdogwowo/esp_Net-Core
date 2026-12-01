@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""nc4_identify.py — 盲掃節點（0x100D/0x100E）。
+"""nc4_identify.py — 搜尋掃描節點（0x100D/0x100E）。
 
 用法：
     python tools/nc4_identify.py --port COM15
@@ -79,7 +79,7 @@ def caps_text(caps: int) -> str:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="NC4 盲掃節點（0x100D/0x100E）")
+    ap = argparse.ArgumentParser(description="NC4 搜尋掃描節點（0x100D/0x100E）")
     ap.add_argument("--port", required=True, help="主控的 USB port")
     ap.add_argument("--reply-cid", type=lambda v: int(v, 0), default=0x0001,
                     help="回覆位址＝主控自己的 cid（預設 0x0001）")

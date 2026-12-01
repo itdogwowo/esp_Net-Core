@@ -109,9 +109,9 @@ def open_com(port: str):
     return ser, Reader(ser)
 
 
-def blind_identify(ser, rd, reply_cid: int = 0x0001,
+def search_identify(ser, rd, reply_cid: int = 0x0001,
                    timeout_ms: int = 300, force: int = 1) -> list[dict]:
-    """0x100D 盲掃：廣播點名 → 收 0x100E（唔使事先知 cid）。
+    """0x100D 搜尋掃描：廣播點名 → 收 0x100E（唔使事先知 cid）。
 
     FF 政策（2026-12-01）：廣播 STATUS_GET 已經 DROP；只有 0x100D 會令節點回覆，
     而且回覆係抖動後單播 reply_cid。force=1 強制繞過 FF 節流。
@@ -160,7 +160,7 @@ def cmd_identify(args) -> int:
             say(f"  {p.device}: 開唔到（{type(e).__name__}）")
             continue
         try:
-            nodes = blind_identify(ser, rd, timeout_ms=args.timeout_ms)
+            nodes = search_identify(ser, rd, timeout_ms=args.timeout_ms)
             if not nodes:
                 # 舊 firmware 未支援 0x100D：fallback 舊廣播 status
                 st = status_sys(ser, rd, ADDR_BROADCAST, 1.5)
@@ -311,7 +311,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="三機驗收（同步＋轉寄 OTA）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p_id = sub.add_parser("identify", help="列出 USB 板（0x100D 盲掃／cID／MAC／fw／app）")
+    p_id = sub.add_parser("identify", help="列出 USB 板（0x100D 搜尋掃描／cID／MAC／fw／app）")
     p_id.add_argument("--timeout-ms", type=int, default=300, help="抖動視窗（預設 300 ms）")
     p_id.set_defaults(fn=cmd_identify)
 

@@ -1,4 +1,4 @@
-# 節點發現（盲掃）：0x1002／0x100D／0x100E
+# 節點發現（搜尋掃描）：0x1002／0x100D／0x100E
 
 > **用途**：唔知邊塊板喺線／空中、唔知 cid，一次過搵晒出嚟。
 > **狀態**：✅ 2026-12-01 實作（Phase A）；設計吸收 `mp_Net-Core` 2026-10 真機定案。
@@ -81,7 +81,7 @@
 | `firmware/.../nc4/nc4.c` | `parser_dispatch`：FF 政策（DROP／EXEC_SILENT／REPLY）；`nc4_bcast_dropped()` |
 | `firmware/.../nc4/nc4_bus.c` | 解碼迴圈每輪 `nc4_defer_poll(core)`；有 pending 時縮短等待 |
 | `firmware/main/main.c` | `on_identify_req`／`on_slave_announce`／開機公告；廣播例外表 |
-| `tools/nc4_identify.py` | 盲掃工具（表格／JSON、延遲、重複統計） |
+| `tools/nc4_identify.py` | 搜尋掃描工具（表格／JSON、延遲、重複統計） |
 | `tools/hosttest/identify_test/` | host 測試 59 項（編解碼、抖動、defer ring） |
 
 **生命週期**：唔開新 task／timer；deferred 只係 memory ring，由 decode 迴圈送。
@@ -94,7 +94,7 @@
 | 項目 | 結果 |
 |---|---|
 | host | `identify_test` 59/59 PASS；`run_all.sh` 全通過 |
-| 單板自掃（master 0x0001） | 定向盲掃 1/1、重複 0（k=1）；FF 模式第一次回、第二次節流、`--force` 再回 ✅ |
+| 單板自掃（master 0x0001） | 定向搜尋掃描 1/1、重複 0（k=1）；FF 模式第一次回、第二次節流、`--force` 再回 ✅ |
 | FF 政策 | broadcast `STATUS_GET` → **零回覆**；unicast 照舊 ✅ |
 | 三機（ESP-NOW） | 待 Phase B 真機（需要三塊板同時上電） |
 

@@ -263,7 +263,7 @@ static volatile uint32_t s_rx_frames;        // 成功收到的幀數
 // sys 域（sys.json）
 #define NC4_CMD_SET_MASTER 0x1016
 #define NC4_CMD_SYS_TASK_QUERY 0x1005
-// 節點發現（盲掃）——吸收 mp_Net-Core 2026-10 真機定案
+// 節點發現（搜尋掃描）——吸收 mp_Net-Core 2026-10 真機定案
 #define NC4_CMD_SLAVE_ANNOUNCE 0x1002
 #define NC4_CMD_IDENTIFY_REQ   0x100D
 #define NC4_CMD_IDENTIFY_RSP   0x100E
@@ -2938,7 +2938,7 @@ NC_TASK_AUTO_REG(net, &s_task_net);
 // 任務不擁有指令 —— 任務只是把「已經存在的執行能力」恆常化、排程化。
 static void on_route_get(nc4_ctx_t *ctx, const nc4_frame_t *f);   // 定義喺下面
 
-// ── 節點發現（盲掃）：0x1002／0x100D／0x100E ──────────────────────
+// ── 節點發現（搜尋掃描）：0x1002／0x100D／0x100E ──────────────────────
 //
 // 用家定案（2026-12-01）：FF（廣播）絕大多數情況**唔回應**，暫時只有 0x100D
 // 會令節點回覆；而且回覆係「抖動後單播去 reply_cid」，唔會用 FF 回，
