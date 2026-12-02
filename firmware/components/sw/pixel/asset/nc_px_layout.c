@@ -314,6 +314,48 @@ static const nc_px_group_t *hash_find(const nc_px_map_t *map, const int32_t *ht,
 }
 
 // ═══════════════════════ build ═══════════════════════
+// 計「每個 px 有幾個 writer」→ l->excl（每個 px 啱啱好一個）。
+// ★ build 同 cache load **兩條路都要叫**：cache 讀返嚟的 layout 唔會經 build，
+//   漏咗呢步就會變返「每幀清格 + 單 byte 寫」的慢路徑（§7.548 踩過）。
+static void layout_compute_excl(nc_px_layout_t *l)
+{
+    if (l == NULL) {
+        return;
+    }
+    l->excl = false;
+    if (l->nruns == 0 || l->px == 0 || l->run == NULL) {
+        return;
+    }
+    const uint32_t nwords = (l->px + 31u) / 32u;
+    uint32_t *own = (uint32_t *)lalloc((size_t)nwords * sizeof(uint32_t));
+    if (own == NULL) {
+        return;
+    }
+    memset(own, 0, (size_t)nwords * sizeof(uint32_t));
+    bool dup = false;
+    uint32_t covered = 0;
+    for (uint32_t r = 0; r < l->nruns && !dup; r++) {
+        const nc_px_lrun_t *run = &l->run[r];
+        for (uint32_t x = 0; x < run->count; x++) {
+            const uint32_t d = run->dst + x;
+            if (d >= l->px) {
+                dup = true;
+                break;
+            }
+            const uint32_t w = d >> 5;
+            const uint32_t m = 1u << (d & 31u);
+            if (own[w] & m) {
+                dup = true;
+                break;
+            }
+            own[w] |= m;
+            covered++;
+        }
+    }
+    l->excl = (!dup && covered == l->px);
+    lfree(own);
+}
+
 esp_err_t nc_px_layout_build(const nc_px_mode_t *mode, const nc_px_map_t *map,
                              const nc_px_asset_tbl_t *assets,
                              const nc_px_hw_inv_t *inv, uint32_t ninv,
@@ -627,6 +669,9 @@ esp_err_t nc_px_layout_build(const nc_px_mode_t *mode, const nc_px_map_t *map,
     }
     out->nruns = nruns;
 
+    // ── 6b. 每個 px 有幾個 writer？（build 同 cache load 都要算） ──
+    layout_compute_excl(out);
+
     lfree(pool);
     lfree(tmp);
     lfree(counts);
@@ -813,6 +858,11 @@ static uint32_t apply_flat_rgb(const nc_px_layout_t *l, uint16_t *const *vals, u
 //   所以：單通道 write 一律要清格（下面的 case 亦一律唔清零）。
 bool nc_px_layout_needs_clear(const nc_px_layout_t *l)
 {
+    // excl（每個 px 一個 writer）之下，單通道 write 會連其餘 3 個通道一齊寫 0，
+    // 所以環格重用永遠唔會有殘留 → 唔使清。
+    if (l != NULL && l->excl) {
+        return false;
+    }
     if (l == NULL || l->flat == NULL || l->nflat < l->px) {
         return true;          // 冇 flat 表／覆蓋唔晒 → 仍然要由零開始
     }
@@ -836,6 +886,9 @@ uint32_t nc_px_layout_apply_range(const nc_px_layout_t *l, uint16_t *const *vals
         return 0;
     }
     const uint32_t end = (count > l->nflat - from) ? l->nflat : (from + count);
+    // excl：每個 px 一個 writer → 單通道順手把其餘 3 個通道寫 0。
+    // 唔咁做的話每條 32 B cache line 只寫 1 B → 要由 PSRAM fill + writeback（實測 9.4 ms）。
+    const bool w4 = l->excl;
     if (l->flat_uniform == NC_PX_WRITE_RGB) {
         return apply_flat_rgb(l, vals, dst, from, end);
     }
@@ -869,15 +922,19 @@ uint32_t nc_px_layout_apply_range(const nc_px_layout_t *l, uint16_t *const *vals
             break;
         }
         case NC_PX_WRITE_R:
+            if (w4) { *(uint32_t *)o = (uint32_t)(v[c] >> 4); break; }
             o[0] = (uint8_t)(v[c] >> 4);
             break;
         case NC_PX_WRITE_G:
+            if (w4) { *(uint32_t *)o = (uint32_t)(v[c] >> 4) << 8; break; }
             o[1] = (uint8_t)(v[c] >> 4);
             break;
         case NC_PX_WRITE_B:
+            if (w4) { *(uint32_t *)o = (uint32_t)(v[c] >> 4) << 16; break; }
             o[2] = (uint8_t)(v[c] >> 4);
             break;
         case NC_PX_WRITE_W:
+            if (w4) { *(uint32_t *)o = (uint32_t)(v[c] >> 4) << 24; break; }
             o[3] = (uint8_t)(v[c] >> 4);
             break;
         case NC_PX_WRITE_WW: {
@@ -921,6 +978,7 @@ static uint32_t apply_flat(const nc_px_layout_t *l, uint16_t *const *vals, uint8
 // run 迴圈本體（冇 flat 表、或者 run 數少時用）。
 static uint32_t apply_runs(const nc_px_layout_t *l, uint16_t *const *vals, uint8_t *dst)
 {
+    const bool w4 = l->excl;      // 每個 px 一個 writer → 單通道都寫齊 4 byte（見上）
     for (uint32_t r = 0; r < l->nruns; r++) {
         const nc_px_lrun_t *run = &l->run[r];
         const nc_px_ljob_t *job = &l->job[run->job];
@@ -945,25 +1003,29 @@ static uint32_t apply_runs(const nc_px_layout_t *l, uint16_t *const *vals, uint8
             uint8_t *o = dst + ((size_t)(run->dst + x) << 2);
             switch (job->write) {
             case NC_PX_WRITE_R:
-                o[0] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0;
+                if (w4) { *(uint32_t *)o = (nv > 0) ? (uint32_t)(v[kk] >> 4) : 0u; }
+                else { o[0] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0; }
                 if (++kk == nv) {
                     kk = 0;
                 }
                 break;
             case NC_PX_WRITE_G:
-                o[1] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0;
+                if (w4) { *(uint32_t *)o = ((nv > 0) ? (uint32_t)(v[kk] >> 4) : 0u) << 8; }
+                else { o[1] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0; }
                 if (++kk == nv) {
                     kk = 0;
                 }
                 break;
             case NC_PX_WRITE_B:
-                o[2] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0;
+                if (w4) { *(uint32_t *)o = ((nv > 0) ? (uint32_t)(v[kk] >> 4) : 0u) << 16; }
+                else { o[2] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0; }
                 if (++kk == nv) {
                     kk = 0;
                 }
                 break;
             case NC_PX_WRITE_W:
-                o[3] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0;
+                if (w4) { *(uint32_t *)o = ((nv > 0) ? (uint32_t)(v[kk] >> 4) : 0u) << 24; }
+                else { o[3] = (nv > 0) ? (uint8_t)(v[kk] >> 4) : 0; }
                 if (++kk == nv) {
                     kk = 0;
                 }
@@ -1639,5 +1701,6 @@ esp_err_t nc_px_layout_load(nc_px_layout_t *out, const char *path, uint32_t key,
     lfree(buf);
     // 表唔入快取檔（衍生資料）：讀完一樣展開，行為同 build 一模一樣
     out->flat_err = (int16_t)nc_px_layout_flatify(out);
+    layout_compute_excl(out);
     return ESP_OK;
 }

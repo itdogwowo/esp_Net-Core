@@ -8,8 +8,7 @@
   "mapping": "textkit",
   "white": 0,
   "_comment": [
-    "sync_rainbow：1 段 = 50 幀。50 fps（FIFO 之後）⇒ 1 秒一段，5 段循環 5 秒。",
-    "舊版寫 150 幀（當時 effect 自由跑 ~150 fps）；現在 pipeline 係 50/s，150 幀會變成 3 秒。"
+    "sync_rainbow：一段 50 幀 = 1 秒 @50 fps（原本節奏）。"
   ],
   "map": [
     {

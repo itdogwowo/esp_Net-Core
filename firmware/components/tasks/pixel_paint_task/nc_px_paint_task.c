@@ -160,6 +160,9 @@ static void mode_request(uint16_t id, uint32_t delay_ms)
 // pair 擁有的 layout；effect 只經 nc_pipe_aprog_publish()／snapshot 拿 aprog 副本。
 static SemaphoreHandle_t s_plan_mtx;
 static volatile uint32_t s_plan_gen;
+// 每格環「上次清係邊個 plan_gen」。清格唔再每幀做（見 §7.548）：
+// excl layout 完全唔使清（每次都寫齊 4 通道）；有重疊（rainbow）就換 layout 清一次。
+static uint32_t s_cleared_gen[NC_PX_MAX_SLOTS];
 static uint32_t s_last_eff_seq;
 // 多子幀：同一個視覺幀可能交到一半就環滿。記住交到邊個子幀，下一輪由嗰度續，
 // 否則重試會由 sf=0 再交一次（同一個子幀重覆入環，抖動相位就亂）。
@@ -658,19 +661,24 @@ static bool content_frame_once(void)
         nc_pipe_stats_pair(clear_us, apply_us, white_us, commit_us, lat_us);
 #else
         nc_px_hdr_t *hdr = NULL;
-        const int64_t a0 = esp_timer_get_time();
         uint8_t *p = nc_px_ring_begin_ex(s_content.q, &hdr);
         if (p == NULL) {
             nc_pipe_stats_full();
             return false;                 // 環滿：下 tick 再試
         }
-        // write=r/g/b/w 或 flat 表未覆蓋全部 px 時，canvas 要由零開始；
-        // 全部 RGB/RGBW 且 full coverage 就唔使清。
+        // 清格：**唔再每幀**。excl layout（每個 px 一個 writer）根本唔使清；
+        // 有重疊（rainbow r/g/b 疊同一 px）只寫自己嗰個 byte，所以每格要清一次——
+        // 但係「換 layout 之後清一次」就夠（layout 是靜態的，唔會被寫的通道永遠係 0）。
         const int64_t clr0 = esp_timer_get_time();
         if (nc_px_layout_needs_clear(&s_content.layout)) {
-            memset(p, 0, (size_t)s_content.px * 4u);
+            const int slot = nc_px_ring_slot_of(s_content.q, p);
+            if (slot >= 0 && slot < NC_PX_MAX_SLOTS && s_cleared_gen[slot] != s_plan_gen) {
+                memset(p, 0, (size_t)s_content.px * 4u);
+                s_cleared_gen[slot] = s_plan_gen;
+            }
         }
         const int64_t clr1 = esp_timer_get_time();
+        const int64_t a0 = clr1;          // apply 唔再包住 memset（量法陷阱 §7.548）
 #if CONFIG_NETCORE_PIXEL_APPLY_PIPE
         s_pipe.l = &s_content.layout;
         s_pipe.nflat = s_content.layout.nflat;

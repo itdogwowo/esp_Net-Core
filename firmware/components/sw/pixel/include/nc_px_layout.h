@@ -88,6 +88,10 @@ typedef struct {
     bool           flat_psram;      // flat 表放喺 PSRAM（量測／政策用）
     int16_t        flat_err;        // 最近一次 flatify 的結果（0=OK；非 0 = 行 runs）
     uint8_t        flat_uniform;    // flat 表全部同一 write 時的值（0 = 混合）
+    // 「每個 px 啱啱好一個 writer」＝true（breath／純色）。呢個係安全前提：
+    // 只有 exclusive 的 layout 可以每個 px 寫齊 4 個通道（其餘寫 0）而唔打架；
+    // 有重疊（rainbow 的 r/g/b 疊同一 px）就只可以寫自己嗰個 byte，靠清格保證。
+    bool           excl;
 } nc_px_layout_t;
 
 // mode ＋ map ＋ assets ＋ inventory → layout（內部 malloc；用完 call free）。

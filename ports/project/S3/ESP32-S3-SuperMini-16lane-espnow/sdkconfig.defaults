@@ -46,3 +46,6 @@ CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 # ESP-NOW／Wi-Fi：lab 測試 project 專用（release project 冇開）。
 CONFIG_NETCORE_WIFI=y
 
+
+# 環格數：實測 5 格反而慢（apply 6.6→12.3 ms，PSRAM 爭用），所以留 3 格。
+CONFIG_NETCORE_PIXEL_RING_SLOTS=3

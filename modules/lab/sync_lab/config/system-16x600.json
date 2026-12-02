@@ -12,7 +12,7 @@
     "cID 一定要寫：fs_format 之後工廠預設是 MAC 尾 4 位（本板 0x5960），寫 0001 才回得去。"
   ],
   "cID": "0001",
-  "frame_interval_ms": 16,
+  "frame_interval_ms": 20,
   "num_pixels": 0,
   "log_debug_mode": 0,
   "usb": {

@@ -17195,3 +17195,36 @@ rainbow 12.3 → 7.7 ms。完整拆帳、改動位置同回家重試步驟：
 
 **順手要查**：`0xF07F` 的 `path_diff` 回 0xFFFFFFFF（自檢前置條件失敗），而佢本來就係用嚟防
 「兩條 apply 路徑寫出唔同結果」的同類 bug。
+
+---
+
+### 7.549 2026-12-02 20:1x paint 回歸修好：18,540 → **6,692 µs**（`clear` 4,531 → 71）
+
+**兩個真 bug（唔止「撤回優化」咁簡單）**
+
+1. **cache 載入路徑冇計 `excl`**：`nc_px_layout_build()` 加咗 owner count，但開機多數由
+   `/cache/*.ncc` 直接 load（`nc_px_layout_load()`），**唔會經 build** → `excl` 永遠 false →
+   `needs_clear()` 照樣 true、單通道照樣只寫 1 byte。呢個係我第一次改完仍然見 clear 938 µs 的原因。
+   修法：抽出 `layout_compute_excl()`，build 同 load 兩條路都叫。
+2. **4 個 byte store vs 1 個 32-bit store**：excl 之下單通道寫齊 4 個通道，用 4 次 byte store
+   仍然要 4 次 store-buffer 操作；改一次 `*(uint32_t *)o = val << (8*ch)` 之後
+   apply 7,019 → **6,586 µs**、pair 7,265 → **6,692**。
+
+**另外修好兩個量法陷阱**（§7.548 提過）：`a0` 移到 memset 之後（`apply` 唔再包住清格）；
+清格改成 **per-slot × plan_gen 一次**（`s_cleared_gen[]` + 新 API `nc_px_ring_slot_of()`）。
+
+**實測（16×600、`sync_breath_b`／`sync_rainbow`、tick 16 ms）**
+
+| 項目 | 修前（`bce658e5`） | 修後 |
+|---|---|---|
+| `pair.avg_us` | **18,540**（clear 4,531 ＋ apply 13,985） | **6,692**（clear **71** ＋ apply 6,586） |
+| rainbow `pair` | 12,300 | **6,785** |
+| `render` 幀率 | 43.9 /s | **48.9–50.8 /s** |
+| `frame_us` | 15,995 | 16,019（tick 16 ms） |
+
+**仍未到 5.3 ms 的原因**：`0xF07F` 的單獨 bench（cache 熱）係 4,028 µs，live apply 6,586——
+差額係 paint 同 encode 搶同一條 PSRAM（§7.547 C 的結論未變）。下一步仍然係
+「encode 少摸 cache line」或「DMA 槽搬 internal」。
+
+**順手記低（會再踩）**：16×600 全速之下 `ota.py` 的 BEGIN 會撞 TASK_WDT（`rst=6`）→
+`BEGIN 失敗: no reply`。**先降載去 1×1（`/tmp/stress_backup_*`）→ reboot → 再 OTA**，之後才上 16×600。

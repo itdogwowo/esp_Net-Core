@@ -105,6 +105,21 @@ uint8_t      *nc_px_ring_region(const nc_pixel_q_t *q);    // 第 0 格的起點
 uint32_t      nc_px_ring_px(const nc_pixel_q_t *q);
 uint32_t      nc_px_ring_slots(const nc_pixel_q_t *q);
 uint32_t      nc_px_ring_slot_bytes(const nc_pixel_q_t *q);
+
+// 由 payload 指標反查係第幾格（0..slots-1）；唔屬於呢條環就回 -1。
+// 用途：paint 要記「邊一格已經清過」（清格由每幀一次改成換 layout 一次）。
+static inline int nc_px_ring_slot_of(const nc_pixel_q_t *q, const uint8_t *payload)
+{
+    if (q == NULL || payload == NULL || q->region == NULL || q->slot_bytes == 0 ||
+        q->slots == 0) {
+        return -1;
+    }
+    const uint8_t *base = q->region;
+    if (payload < base || payload >= base + (size_t)q->slot_bytes * q->slots) {
+        return -1;
+    }
+    return (int)((size_t)(payload - base) / q->slot_bytes);
+}
 uint32_t      nc_px_ring_fill(const nc_pixel_q_t *q);      // 已填、未取的格數
 const char   *nc_px_ring_name(const nc_pixel_q_t *q);
 
