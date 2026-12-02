@@ -159,26 +159,27 @@ menu "esp_Net-Core"
             唔夠位自動 fallback PSRAM，唔會失敗。設 0 = 唔用 internal（全 PSRAM）。
 
     config NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB
-        int "單張 NCLAYOUT cache 上限（KB，0=不限）"
+        int "單張 NCLAYOUT cache 上限（KB，0=預設 32 KB）"
         depends on NETCORE_CONTENT
         default 0
         range 0 65535
         help
-            預設 0 = 不限：cache 係 FAT/flash 檔案，flash 以 MB 計；用家定案唔需要
-            32 KB 的單張上限。設 >0 可保留舊政策（例如超大表讀取慢過重建時）。
-            真正硬上限只有 FAT free（讀取時用實際檔案大小驗證，冇 1 MB 魔法數字）。
+            2026-12-02 更正：以前 0 = 不限，結果逐像素的 layout（sync_rainbow：
+            9,600 px × 3 entry ＝ 28,800 runs）一張 cache 就 460 KB，9 個 mode
+            一共 715 KB，把 896 KB 的 data 分區食到 free=0 → 連寫 config 都
+            err_write_fail、prebuild 長期「失敗 3」。現在 0 = 32 KB：
+            細表照樣有 cache，大表每次重建（build 40 ms 級，比寫檔 363 ms 便宜）。
 
     config NETCORE_PIXEL_LAYOUT_CACHE_KB
-        int "NCLAYOUT 快取總預算（KB，0=不限）"
+        int "NCLAYOUT 快取總預算（KB，0=動態＝FAT 剩餘−96 KB）"
         depends on NETCORE_CONTENT
         default 0
         range 0 4096
         help
-            預設 0 = **不限**：cache 係 FAT／flash 上的檔案，唔係 RAM；用家定案
-            flash 容量以 MB 計，唔需要 128 KB 的 disk cache 上限。
-            舊 key 由 cache_cleanup_stale() 清，唔會無限累積；真正上限係 FAT free。
-            >0 時保留舊的 LRU 預算（按 mtime 刪最舊，純快取）。
-            單張 >32 KB 仍然唔存（係「讀表 vs 重建」效能取捨，唔係容量上限）。
+            2026-12-02 更正：以前 0 = 不限（「真正上限係 FAT free」），實測會食光
+            整個 data 分區，令 config、state、pixel assets 都寫唔入。
+            現在 0 = 動態預算：FAT 剩餘 ＋ 現有 cache − 96 KB 保留量，
+            唔夠就按 mtime 刪最舊（純快取）。設 >0 就照那個固定預算。
 
     config NETCORE_PIXEL_LAYOUT_PREBUILD_MAX
         int "開機預建 NCLAYOUT 的 mode 數上限（0=全部）"

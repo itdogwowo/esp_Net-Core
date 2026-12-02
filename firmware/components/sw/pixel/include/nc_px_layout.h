@@ -138,9 +138,15 @@ uint32_t nc_px_layout_apply(const nc_px_layout_t *l, uint16_t *const *vals, uint
 uint32_t nc_px_layout_apply_range(const nc_px_layout_t *l, uint16_t *const *vals,
                                   uint8_t *dst, uint32_t from, uint32_t count);
 
-// 這一幀開始前使唔使清 canvas？write=r/g/b/w（只寫一個通道）或 flat 表未覆蓋全部 px
-// 時要；全部 RGB／RGBW／WW／WWWW 且 full coverage 就唔使（可省 16 KB memset）。
+// 這一幀開始前使唔使清 canvas？
+// 2026-12-02：所有 write 種類（含 r/g/b/w 單通道）而家都會明確寫齊 4 個 channel，
+// 所以只有「flat 表覆蓋唔晒全部 px」才要清。9,600 px 的一格 memset 在 PSRAM 要 5.1 ms。
 bool nc_px_layout_needs_clear(const nc_px_layout_t *l);
+
+// 自檢（0xF07F）：flat 表路徑同 run 路徑寫同一份 layout，回傳 byte 差異數（0 = 一樣）。
+// 由非零底（0xAA）開始，所以少寫一個 byte 都會現形。
+uint32_t nc_px_layout_apply_path_diff(const nc_px_layout_t *l, uint16_t *const *vals,
+                                      uint8_t *flat_dst, uint8_t *run_dst);
 
 // 時間抖動：一次掃描 runs，同時寫 subframes 份 8-bit 輸出。
 // 每份 = base 或 base+1，令 subframes 份平均 = 12-bit>>4（±1）。

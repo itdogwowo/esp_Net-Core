@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "_comment": [
+    "16×600 基線的 driver 段：**16 個 list item，每個 px=600、bus.index 0..15**。",
+    "",
+    "schema 事實（見 firmware/components/sys/config/nc_cfg_load.c:1607 apply_led_ws2812）：",
+    "  一個 list item = 一條實體 data line（bus.index 必須等於它在陣列的位置）；",
+    "  l->lanes = item 數、l->line_px[i] = 該 item 的 px、l->px = max(line_px)。",
+    "  而 render 的 stage_px() 在 i80 + n_line>0 時用 Σ line_px 當『環』的 px（=9600）、",
+    "  setup_backends() 用 max(line_px) 當 codec/DMA 一格的 px（=600）。",
+    "",
+    "反例（2026-12-02 實測，別再寫）：整排寫成**一個** item、px=9600 →",
+    "  lanes=1、n_line=1、line_px[0]=9600 → DMA 槽 = 9600×24 bit×3 cell×2 B = 1,382,800 B，",
+    "  3 槽 = 4.1 MB > 2 MB PSRAM → drv_i80 第二槽就 NO_MEM：",
+    "    E drv_i80: DMA 槽 1（1382800 B）配置失敗",
+    "    E i80_out: I80 driver 安裝失敗  → lane 停用 → render on_start ESP_FAIL",
+    "  症狀：px 查得到 9600、環 115,392 B 也配得到，但 jobs=0、render_frames=0、lanes=[]。",
+    "  換回 16 × 600 之後 DMA 槽 = 600×24×3×2 = 86,400 B × 3 = 259,200 B PSRAM，正常。",
+    "",
+    "放上裝置 /config/driver.json（store-relative），配 hardware 的 16 根 data 腳；",
+    "**一定要真 reboot 才生效**（NC4 開埠唔一定重設；boot 連 prebuild 要 30–45 秒）。",
+    "生效後 0xF079 應該見到 px=9600、ring_b=115392、canvas_b=38400、lanes=(i80,16,16,9600)。"
+  ],
+  "LED_WS2812": {
+    "enable": 1,
+    "list": [
+      { "bus": { "type": "i80", "index": 0 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 1 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 2 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 3 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 4 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 5 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 6 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 7 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 8 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 9 },  "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 10 }, "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 11 }, "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 12 }, "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 13 }, "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 14 }, "px": 600, "order": "RGB", "d_stay": 0 },
+      { "bus": { "type": "i80", "index": 15 }, "px": 600, "order": "RGB", "d_stay": 0 }
+    ]
+  }
+}

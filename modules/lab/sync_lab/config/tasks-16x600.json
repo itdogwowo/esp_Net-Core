@@ -1,0 +1,27 @@
+{
+  "_comment": [
+    "16×600 的任務分配。2026-12-02 實測：把 paint 搬去 core0 **冇幫助**（43.8 fps vs 44.3），",
+    "因為掉幀唔係 CPU 排隊，而係（1）開機／換場的 cache 寫入 363 ms、（2）逐像素 run 的",
+    "大 layout（sync_rainbow 28,800 runs）。所以維持原本分工，唔好無故改。",
+    "",
+    "2026-12-02 14:5x 再量（frame_interval_ms 16、sync_rainbow、25 s 增量）：",
+    "  repo 這組（paint core1）50.9 fps；舊的 paint-core0 組 50.3–50.6 fps → 差 1%，雜訊內。",
+    "  即係之前 44 fps 的主因是 **20 ms tick**，唔係 affinity；keep 這組。",
+    "",
+    "量到的每幀成本（9,600 px、環 3 × 38,464 B 在 PSRAM、呼吸類 mode）：",
+    "  paint（pair）＝ clear 7 µs ＋ apply 5,319 µs（run 迴圈；唔再冷讀 57,600 B flat 表）",
+    "  encode        ＝ 11,066 µs（讀環 38.4 KB、寫 DMA 槽 86.8 KB，全部 PSRAM）",
+    "  push          ＝    864 µs",
+    "  DMA 線路時間  ＝ 17,360 µs（600 px × 24 bit × 1.2 µs；pclk 2.5 MHz、bit_cells 3）",
+    "",
+    "affinity [a,b] = [准唔准跑 core0, 准唔准跑 core1]；[0,0] = 唔跑。level=-1 = 唔開。",
+    "render 係公用輸出層，order 10 先 on_start（建立環／lane／節拍）。"
+  ],
+  "version": 1,
+  "tasks": [
+    { "name": "render", "level": 4, "affinity": [0, 1] },
+    { "name": "pixel_encode_task", "level": 4, "affinity": [0, 1] },
+    { "name": "pixel_paint_task", "level": 4, "affinity": [0, 1] },
+    { "name": "pixel_effect_task", "level": 4, "affinity": [1, 0] }
+  ]
+}

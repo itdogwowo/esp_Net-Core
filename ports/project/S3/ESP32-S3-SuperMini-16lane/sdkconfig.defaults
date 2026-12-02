@@ -31,6 +31,14 @@ CONFIG_NETCORE_PIXEL_SPI=n
 # packed 波形 16 lane × 600 px 較大 → 固定 PSRAM
 CONFIG_NETCORE_PIXEL_PACK_PSRAM=y
 
+# 環（i80.prd）＝ slots(3) × align64(64 + px×4) ＝ 12 B/px ＋ 192 B。
+# 唔計未 unpack 前的平面，單是 16×600 = 115,392 B，而 B06 的 internal
+# 只剩 ~78 KB（靜態 .bss/.data 已食 189.8 KB），仲要養 7 條任務 stack 27.5 KB
+# → ring 留在 internal 就係「paint/effect/encode/push 起唔到、0 幀」的根因。
+# 實測：px=1 ring 384 B → 7/7；16×150 ring 28,992 B → 7/7；16×250 ring 48,064 B
+# → 6/7 且 0 幀；16×600 ring 115,392 B > 77,824 B → plan 直接 fail。見 status §7.544。
+CONFIG_NETCORE_PIXEL_RING_PSRAM=y
+
 # 內容管線（同 textkit 的 /data/pixel 資產相容）
 CONFIG_NETCORE_CONTENT=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

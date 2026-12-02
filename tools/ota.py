@@ -167,12 +167,28 @@ def reset_session(ser, rd, allow_reboot: bool = True) -> bool:
     return False
 
 
-def begin(ser, rd, data: bytes, digest: bytes, chunk: int, fw_ver: str):
+def wait_alive(ser, rd, budget: float = 15.0) -> bool:
+    """等裝置回應 STATE（開 port 會經 DTR／RTS 令板重開）。
+
+    2026-12-02 實測：reset_session() 在板仲未開完機時 query_state() 收唔到嘢
+    就當「冇殘留 session」，BEGIN 即刻送出 → 板未 mount NC4，成個 BEGIN
+    掉進海裏，然後白等 25 s 抹分區 timeout。所以 BEGIN 之前一定要先確認在線。
+    """
+    t0 = time.time()
+    while time.time() - t0 < budget:
+        if query_state(ser, rd) is not None:
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def begin(ser, rd, data: bytes, digest: bytes, chunk: int, fw_ver: str,
+          override_timeout: float = None):
     """送 OTA_BEGIN，等 ACK／ERROR／超時。
 
     回傳 (ok, note)：ok=False 時 note 是給人看的失敗原因。
     """
-    timeout = begin_timeout_for(len(data))
+    timeout = override_timeout if override_timeout else begin_timeout_for(len(data))
     payload = struct.pack("<IH", len(data), chunk) + digest + str_u16(fw_ver)
     print(f"BEGIN : 目標分區要先抹 {len(data) / 1024:.0f} KB"
           f"（估 ≤ {timeout:.0f} s），等 ACK…")
@@ -223,6 +239,12 @@ def main() -> int:
                     help="整個 OTA 最多重開幾次（session 遺失時；預設 2）")
     ap.add_argument("--fw-ver", default=None,
                     help="覆寫 OTA 版本字串；預設讀 image 的 app descriptor（PROJECT_VER）")
+    ap.add_argument("--begin-timeout", type=float, default=None,
+                    help="覆寫 BEGIN（抹分區）等 ACK 的秒數；預設按 image 大小估。"
+                         "抹 flash 期間 CPU 停在 IRAM，慢的板可能要 60–180 s")
+    ap.add_argument("--reboot", action="store_true",
+                    help="BEGIN 之前先送 REBOOT 等板重開（2026-12-02 實測：某些情況下"
+                         "OTA 指令會『完全冇反應但 STATE 照答』，重開就即刻正常）")
     args = ap.parse_args()
 
     global _ADDR
@@ -248,6 +270,16 @@ def main() -> int:
     with open_serial(args.port, 115200, timeout=0.01) as ser:
         time.sleep(0.5)
         rd = Reader(ser)
+
+        if args.reboot:
+            # 先重開一次：某些情況下 OTA 指令會完全冇反應（STATE 照答 idle），
+            # 但同一顆映像重開之後 BEGIN 5.6 s 就過（2026-12-02 實測兩次）。
+            print("REBOOT: 先請板重開（等 14 s）…")
+            ser.write(pkt(CMD_REBOOT, struct.pack("<I", 0)))
+            ser.flush()
+            time.sleep(14.0)
+            if not wait_alive(ser, rd, 20.0):
+                print("REBOOT 後 20 s 都收唔到 STATE → 繼續試")
 
         if args.abort:
             st = query_state(ser, rd)
@@ -279,13 +311,19 @@ def main() -> int:
 
         # ── BEGIN（conflict 自動清一次再試）──
         def do_begin() -> bool:
-            ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver)
+            # 板開完機先送 BEGIN（見 wait_alive 的註解）
+            if not wait_alive(ser, rd, 20.0):
+                print("BEGIN 前等裝置回應：20 s 都收唔到 STATE")
+                return False
+            ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver,
+                             args.begin_timeout)
             if ok:
                 return True
             if note == "error":
                 print("BEGIN 失敗 → 自動清 session 再試一次")
-                if reset_session(ser, rd):
-                    ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver)
+                if reset_session(ser, rd) and wait_alive(ser, rd, 20.0):
+                    ok, note = begin(ser, rd, data, digest, args.chunk, fw_ver,
+                                     args.begin_timeout)
                     if ok:
                         return True
             print("BEGIN 失敗:", note)

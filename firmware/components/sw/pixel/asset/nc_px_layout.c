@@ -802,10 +802,19 @@ static uint32_t apply_flat_rgb(const nc_px_layout_t *l, uint16_t *const *vals, u
 }
 
 // 6 B 表版本的 8-bit 寫入（內圈：一次乘法都冇）；可以只做一段。
+// 「環格重用之前使唔使先清成格」。
+// ★ 2026-12-02 **撤回**一個錯誤的優化（記錄下來，唔好再試）：
+//   曾經想「單通道 write 都順手把其餘 3 個通道寫 0」＋「needs_clear 永不清」，
+//   慳返一格 5,113 µs 的 memset。但 r/g/b **可以疊在同一個 px 上**（例如
+//   sync_rainbow 的三個 entry 全部打 textkit.full，runs = 3 × 9,600 = 28,800），
+//   而 flat 表係逐 entry 寫入 → 後寫的 entry 會把先寫的通道清成 0 →
+//   彩色輪塌成單色（只剩最後那個通道）。**清零只對「一個 px 只有一個 writer」
+//   的 layout 安全**，而呢件事 build 時先知（Σ run->count == px）。
+//   所以：單通道 write 一律要清格（下面的 case 亦一律唔清零）。
 bool nc_px_layout_needs_clear(const nc_px_layout_t *l)
 {
     if (l == NULL || l->flat == NULL || l->nflat < l->px) {
-        return true;
+        return true;          // 冇 flat 表／覆蓋唔晒 → 仍然要由零開始
     }
     for (uint32_t i = 0; i < l->nflat; i++) {
         const uint8_t w = l->flat[i].write;
@@ -901,14 +910,17 @@ static uint32_t apply_flat(const nc_px_layout_t *l, uint16_t *const *vals, uint8
 }
 
 // ═══════════════════════ apply ═══════════════════════
-uint32_t nc_px_layout_apply(const nc_px_layout_t *l, uint16_t *const *vals, uint8_t *dst)
+// run 數少過呢個數就**唔讀 flat 表**，直接照 run 寫。
+// 理由（2026-12-02 16×600 實測）：flat 表 6 B/px，9,600 px ＝ 57,600 B 在 PSRAM，
+// 每幀冷讀一次 ≈ 7 ms，比「寫 38,400 B 環格」本身還貴；而單一 entry 的 layout
+// （呼吸／純色）只有 1 個 run，讀幾個 job／aprog 標頭就夠。
+// 注意：彩虹類（r/g/b 三個 entry 疊在同一組 px）runs = 3 × px = 28,800，
+// 一定走 flat 表；呢個亦係佢 255 ms 預建＋單色 bug 的來源（見 needs_clear 上面註解）。
+#define NC_PX_APPLY_RUNS_MAX 64u
+
+// run 迴圈本體（冇 flat 表、或者 run 數少時用）。
+static uint32_t apply_runs(const nc_px_layout_t *l, uint16_t *const *vals, uint8_t *dst)
 {
-    if (l == NULL || vals == NULL || dst == NULL) {
-        return 0;
-    }
-    if (l->nflat > 0 && l->flat != NULL) {
-        return apply_flat(l, vals, dst);
-    }
     for (uint32_t r = 0; r < l->nruns; r++) {
         const nc_px_lrun_t *run = &l->run[r];
         const nc_px_ljob_t *job = &l->job[run->job];
@@ -1045,6 +1057,43 @@ uint32_t nc_px_layout_apply(const nc_px_layout_t *l, uint16_t *const *vals, uint
         (void)c3;
     }
     return l->nruns;
+}
+
+// 對外入口：run 少（1–64）就唔讀 flat 表，直接照 run 寫；否則用 flat 表。
+uint32_t nc_px_layout_apply(const nc_px_layout_t *l, uint16_t *const *vals, uint8_t *dst)
+{
+    if (l == NULL || vals == NULL || dst == NULL) {
+        return 0;
+    }
+    if (l->nruns > NC_PX_APPLY_RUNS_MAX && l->nflat > 0 && l->flat != NULL) {
+        return apply_flat(l, vals, dst);
+    }
+    return apply_runs(l, vals, dst);
+}
+
+// 自檢（0xF07F 用）：同一份 layout／值流分別用 flat 表同 run 迴圈寫一格，
+// 回傳兩個 buffer 有幾多個 byte 唔同。0 = 兩條路徑輸出完全一樣。
+uint32_t nc_px_layout_apply_path_diff(const nc_px_layout_t *l, uint16_t *const *vals,
+                                      uint8_t *flat_dst, uint8_t *run_dst)
+{
+    if (l == NULL || vals == NULL || flat_dst == NULL || run_dst == NULL) {
+        return 0xFFFFFFFFu;
+    }
+    if (l->nflat == 0 || l->flat == NULL) {
+        return 0xFFFFFFFFu;           // 冇 flat 表 → 冇得比
+    }
+    const size_t bytes = (size_t)l->px * 4u;
+    memset(flat_dst, 0xAA, bytes);    // 兩邊都由同一個非零底開始：
+    memset(run_dst, 0xAA, bytes);     // 邊條路徑少寫一個 byte 都會現形
+    (void)apply_flat(l, vals, flat_dst);
+    (void)apply_runs(l, vals, run_dst);
+    uint32_t diff = 0;
+    for (size_t i = 0; i < bytes; i++) {
+        if (flat_dst[i] != run_dst[i]) {
+            diff++;
+        }
+    }
+    return diff;
 }
 
 // 6 B 表版本的抖動子幀寫入（rgb／rgbw 才做；其他 write 同 run 路徑一樣跳過）

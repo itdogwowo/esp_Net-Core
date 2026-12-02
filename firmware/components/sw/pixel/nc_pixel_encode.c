@@ -809,7 +809,8 @@ __attribute__((optimize("O3")))
 static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t *rgbw,
                                   const uint16_t *px_line, const uint32_t *off,
                                   uint32_t lanes, uint32_t max_px,
-                                  uint8_t *out, uint32_t bus_width, bool mask_only)
+                                  uint8_t *out, uint32_t bus_width, bool mask_only,
+                                  uint32_t px0, uint32_t px_cnt)
 {
     if (codec == NULL || rgbw == NULL || px_line == NULL || off == NULL || out == NULL ||
         lanes == 0 || lanes > 16 || (bus_width != 8 && bus_width != 16) ||
@@ -817,7 +818,12 @@ static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t
         return 0;
     }
     nc_pixel_codec_t *c0 = codec[0];
-    if (c0 == NULL || c0->spec->clk || c0->px < max_px) {
+    if (px0 >= max_px) {
+        return 0;
+    }
+    // 分段（chunk）：只編 [px0, px0+npx) 這一段，npx = 0 表示整幀。
+    const uint32_t npx = (px_cnt == 0 || px_cnt > max_px - px0) ? (max_px - px0) : px_cnt;
+    if (c0 == NULL || c0->spec->clk || c0->px < px0 + npx) {
         return 0;
     }
     const uint32_t lb = c0->spec->lane_bytes;
@@ -854,16 +860,20 @@ static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t
     }
     const uint8_t *fmap = c0->fast_map;
     for (uint32_t k = 0; k < lanes; k++) {
-        src[k] = rgbw + (size_t)off[k] * NC_PX_BPP;
-        left[k] = px_line[k];
+        src[k] = rgbw + (size_t)(off[k] + px0) * NC_PX_BPP;
+        left[k] = (px_line[k] > px0) ? (px_line[k] - px0) : 0u;
+        if (left[k] > npx) {
+            left[k] = npx;
+        }
         need_zero[k] = 0;
         memset(lv[k], 0, sizeof(lv[k]));
     }
     // 最常見：16 條線 px 全部等於 max，而且 8-bit／無抖動（bench／預設 production）：
     // 冇 lane 結束／padding，active mask 固定 all；省掉 left／need_zero 分支。
+    // 分段時看的是「這一段每條線都有 npx 顆」（left == npx），不是整幀等長。
     bool equal_px = true;
     for (uint32_t k = 0; k < lanes; k++) {
-        if (px_line[k] != max_px) {
+        if (left[k] != npx) {
             equal_px = false;
             break;
         }
@@ -876,7 +886,7 @@ static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t
             // 直接砌 3 組 64-bit lane word → 3 次 transpose → 每 bit 寫 3 words。
             const uint8_t m0 = fmap[0], m1 = fmap[1], m2 = fmap[2];
             uint16_t *o16 = (uint16_t *)out;
-            for (uint32_t i = 0; i < max_px; i++) {
+            for (uint32_t i = 0; i < npx; i++) {
                 uint64_t l0 = 0, l1 = 0, l2 = 0, h0 = 0, h1 = 0, h2 = 0;
                 for (uint32_t k = 0; k < 8; k++) {
                     const uint8_t *sp = src[k];
@@ -899,32 +909,34 @@ static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t
                 l0 = pack_bus_t8(l0); h0 = pack_bus_t8(h0);
                 l1 = pack_bus_t8(l1); h1 = pack_bus_t8(h1);
                 l2 = pack_bus_t8(l2); h2 = pack_bus_t8(h2);
-                for (int b = 7; b >= 0; b--) {
-                    const uint32_t sh = (uint32_t)b * 8u;
-                    const uint16_t mcol0 = (uint16_t)(((l0 >> sh) & 0xFFu) |
-                                                      (((h0 >> sh) & 0xFFu) << 8));
-                    const uint16_t mcol1 = (uint16_t)(((l1 >> sh) & 0xFFu) |
-                                                      (((h1 >> sh) & 0xFFu) << 8));
-                    const uint16_t mcol2 = (uint16_t)(((l2 >> sh) & 0xFFu) |
-                                                      (((h2 >> sh) & 0xFFu) << 8));
-                    o16[tick2 + 1u] = mcol0;
-                    o16[tick2 + 4u] = mcol1;
-                    o16[tick2 + 7u] = mcol2;
-                    if (!mask_only) {
-                        o16[tick2] = all;
-                        o16[tick2 + 2u] = 0;
-                        o16[tick2 + 3u] = all;
-                        o16[tick2 + 5u] = 0;
-                        o16[tick2 + 6u] = all;
-                        o16[tick2 + 8u] = 0;
+                // ★ 2026-12-02 修：線材係 **byte 序列**，唔係 bit 交錯。
+                //   舊版（b4006e2 起的 16 lane 快路徑）在同一個 bit index 一次過寫齊
+                //   3 個線材 byte（每組 9 個 word：byte0/byte1/byte2 各一個 cell），
+                //   實際送出去就變成 G7 R7 B7 G6 R6 B6 … 交錯。WS2812 收到之後
+                //   每個 byte 都係「三個通道的 bit 混在一起」→ 顏色全錯（單色 mode
+                //   會變成另一隻暗暗的色），而且 3 個 byte 邊界一移位就更亂。
+                //   正確次序：byte0 的 bit7..bit0 → byte1 的 bit7..bit0 → byte2 的…
+                //   一共 3 × 8 個 cell ＝ 72 個 word／px（同 units 對得上）。
+                const uint64_t lw[3] = { l0, l1, l2 };
+                const uint64_t hw[3] = { h0, h1, h2 };
+                for (uint32_t wb = 0; wb < 3u; wb++) {
+                    for (int b = 7; b >= 0; b--) {
+                        const uint32_t sh = (uint32_t)b * 8u;
+                        const uint16_t m = (uint16_t)(((lw[wb] >> sh) & 0xFFu) |
+                                                      (((hw[wb] >> sh) & 0xFFu) << 8));
+                        o16[tick2 + 1u] = m;
+                        if (!mask_only) {
+                            o16[tick2] = all;
+                            o16[tick2 + 2u] = 0;
+                        }
+                        tick2 += 3u;
                     }
-                    tick2 += 9u;
                 }
             }
             return tick2;
         }
         uint8_t lv2[16][4];
-        for (uint32_t i = 0; i < max_px; i++) {
+        for (uint32_t i = 0; i < npx; i++) {
             for (uint32_t k = 0; k < lanes; k++) {
                 const uint8_t *sp = src[k];
                 lv2[k][0] = sp[fmap[0]];
@@ -975,7 +987,7 @@ static uint32_t pack_bus_seg_impl(nc_pixel_codec_t *const codec[], const uint8_t
     }
 
     uint32_t tick = 0;
-    for (uint32_t i = 0; i < max_px; i++) {
+    for (uint32_t i = 0; i < npx; i++) {
         const uint32_t zone = (c0->cfg.zone_px == 0) ? 0u : (i / c0->cfg.zone_px);
         uint16_t active = 0;
         for (uint32_t k = 0; k < lanes; k++) {
@@ -1042,7 +1054,7 @@ uint32_t nc_px_codec_pack_bus_seg(nc_pixel_codec_t *const codec[], const uint8_t
                                   uint8_t *out, uint32_t bus_width)
 {
     return pack_bus_seg_impl(codec, rgbw, px_line, off, lanes, max_px, out,
-                             bus_width, false);
+                             bus_width, false, 0, 0);
 }
 
 uint32_t nc_px_codec_pack_bus_seg_mask(nc_pixel_codec_t *const codec[], const uint8_t *rgbw,
@@ -1051,7 +1063,22 @@ uint32_t nc_px_codec_pack_bus_seg_mask(nc_pixel_codec_t *const codec[], const ui
                                        uint8_t *out, uint32_t bus_width)
 {
     return pack_bus_seg_impl(codec, rgbw, px_line, off, lanes, max_px, out,
-                             bus_width, true);
+                             bus_width, true, 0, 0);
+}
+
+// 分段（chunk）版：只編 [px0, px0+px_cnt) 這一段，輸出由 out[0] 開始。
+// 用途：DMA 槽細到放得落 internal RAM（16×600 的 86,800 B 大槽寫入只有
+// 14.5 MB/s，實測 6 ms／幀，見 docs/00_pm/status.md §7.546），
+// 拆成 N 段之後每段槽都寫 internal，寫入成本變幾十 µs。
+uint32_t nc_px_codec_pack_bus_seg_mask_range(nc_pixel_codec_t *const codec[],
+                                             const uint8_t *rgbw,
+                                             const uint16_t *px_line, const uint32_t *off,
+                                             uint32_t lanes, uint32_t max_px,
+                                             uint8_t *out, uint32_t bus_width,
+                                             uint32_t px0, uint32_t px_cnt)
+{
+    return pack_bus_seg_impl(codec, rgbw, px_line, off, lanes, max_px, out,
+                             bus_width, true, px0, px_cnt);
 }
 
 uint32_t nc_px_codec_spi_frame(nc_pixel_codec_t *c, const uint8_t *rgbw, uint32_t px,

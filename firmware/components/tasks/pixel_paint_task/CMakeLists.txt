@@ -11,6 +11,6 @@
 idf_component_register(
     SRCS "nc_px_paint_task.c"
     REQUIRES nc4 pixel task store pixel_effect_task render_task
-    PRIV_REQUIRES freertos esp_timer heap log
+    PRIV_REQUIRES freertos esp_timer heap log fatfs drv_i80
     WHOLE_ARCHIVE
 )

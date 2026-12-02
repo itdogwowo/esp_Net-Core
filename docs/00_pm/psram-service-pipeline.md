@@ -29,6 +29,10 @@
 - allocation 失敗就 log／task 失敗，不會偷偷換位置。
 - `NETCORE_PIXEL_LEDS` range 已擴到 **16384**。
 
+> **2026-12-02 註**：上表是 9,600 px **估算**的政策；16×600 落地後逐項對過一次，
+> HOT 那一行（run／offset table 在 internal）**已不成立**（真機是 PSRAM，因為 run 表
+> 460,800 B），DMA 那一行亦已變成 PSRAM（internal 只有 52 KB）。實況見 **§12**。
+
 ---
 
 ## 2. 實測環境
@@ -341,3 +345,39 @@ python3 tools/pipe_bench.py --via http://127.0.0.1:8011 --px 9600 --frames 2 --m
 > 估 pair ≈1.9 ms、full ≈3.9 ms（見 [pixel-layout-pairing.md](pixel-layout-pairing.md)）。  
 > 12-bit canvas 版本約 10.4–10.7 ms，對 8-bit WS2812 沒有好處；完全 random 的 19.97 ms 只是 worst-case。  
 > 9,600 真正的瓶頸是單 lane 288 ms/幀（3.47 fps），要 16 lane（每 lane 600 px、≈55 fps）才談得上 50 fps。
+
+---
+
+## 12. 16×600 落地審核（2026-12-02）：§1 的圖 vs 真機
+
+§1 的政策表是按 **9,600 px 的估算**畫的（配對的成本模型、500 個 group、9,600 run 上限）。
+16 lane 直驅落地之後逐項對過一次。**政策方向（BULK 全 PSRAM）成立，而且超額完成**；
+偏離的是 HOT 那一行（實際全部落 PSRAM）與「編譯暫存用完即放」（實際常駐）。
+
+真機證據：`0xF079`＋開機 log＋`0xF083`（PSRAM 槽位址 `0x3c182200`）。
+
+| §1／圖上的項目 | 圖的假設 | 16×600 實況 | 差異原因 |
+|---|---|---|---|
+| HOT：wave table（internal，512 B） | 每條值流 256 值 | ✓ internal。值流長度跟 asset：`sync_breath_*` 20 值、`sync_rainbow` 3×20 = 60 值 → 40–120 B | 圖的「最多 4,096 值」從未出現；值流細到 48 KB 分支永遠唔觸發 |
+| HOT：run／offset table（internal，6–18 KB） | 500 個 group × 1–3 段 | **PSRAM**：`lalloc()` 一律 `MALLOC_CAP_SPIRAM`。`sync_breath_*` 1 run = 16 B；**`sync_rainbow` 28,800 run = 460,800 B** | content 用 per-channel `sel`（≈3 run/px），唔係 500 組；圖的「最壞 9,600 run」本身低估 3× |
+| BULK：canvas（PSRAM 38.4 KB） | pair 寫 canvas → 交環 | **canvas 已經冇配置**：pair 直接 `nc_px_ring_begin_ex()` 寫環格（零拷貝）。`0xF079` 的 `canvas_b` 只是 `px × 4` 算出來的數，唔係 allocation | 舊「canvas＋memset」路徑退役（`nc_px_paint_task.c` 檔頭）；`clear` 由 2.0 ms → 9–16 µs、`commit` 由 4.5 ms → 33–40 µs |
+| BULK：值流 pool ×2（PSRAM 115 KB） | pixel_n = 9,600 rgb | ✓ 政策成立但**唔需要**：實際 2×60 值 = 240 B，internal | 值流是「波形表」不是「每顆一個值」（見上一行） |
+| BULK：asset 表（PSRAM 8.4 KB） | — | ✓ PSRAM（`MALLOC_CAP_SPIRAM`） | 一致 |
+| BULK：packed 波形（`PACK_PSRAM`） | 軟件合成 I80 波形 | **冇呢一層**：16-bit 並排直驅（LCD_CAM＋GDMA）由硬件 shift out；`CONFIG_NETCORE_PIXEL_PACK_PSRAM` 只剩歷史意義 | 直驅重寫（`lcdcam-direct-driver-plan.md`） |
+| DMA：I80 緩衝「一定 internal」 | 64 px 的 3 KB 槽 | **3 × 86,800 B 全部 PSRAM**，每次 submit 前 `esp_cache_msync(86,800 B)` | 86,800×3 = 260,400 B；開機 internal 只剩 **52 KB（最大連續 31.7 KB）** → internal 根本冇可能，唔係政策選擇 |
+| 編譯暫存「換場一次，之後 free」 | 355 KB 用完即放 | **常駐**：`flat` 表跟住 layout（breath 57,600 B、rainbow 172,800 B），而且 current＋next 兩份同時存在 | `flatify()` 只睇 `nruns > 0` 就展開，冇睇 `apply` 幾時會讀（`nruns ≤ 64` 走 run 路徑） |
+| prd 環（4 B/px × 3 格） | — | ✓ 3 × 38,400 = 115,200 B PSRAM（`RING_PSRAM=y`） | 一致 |
+| 幀率模型（pair 1.9 ms、full 3.9 ms） | 500 組、8-bit PSRAM canvas | 真機 `pair` **7.8–8.1 ms**（`apply` 佔 99%）、`enc_us` 12.3–15.5 ms；幀率 46.7–50.9 | 28,800 run × 16 B 的 run 表 + 每 run 查 job／nv；圖的 500 組模型唔適用 |
+
+**字面上被違反的三處 size-based／fallback**（都在「細就 internal」的分支上，16×600 唔觸發）：
+
+1. `nc_px_effect_task.c pools_alloc()`：值流 pool ≤ 48 KB → internal，否則 PSRAM。
+2. `nc_i80_drv_direct.c`：DMA 槽整組 ≤ 48 KB → internal，否則 PSRAM（16×600 走後者）。
+3. `nc_px_layout.c palloc()`／`lalloc()`：PSRAM 失敗會退 `malloc()`（唔會報錯）。
+
+若要「完全照圖」，這三處要改成硬性 `MALLOC_CAP_SPIRAM`——但 16×600 的結論不會變，
+因為三者在真機上都已經走了 PSRAM 分支。
+
+**一句話**：§1 的圖在「BULK 全 PSRAM」上是對的（連 DMA 槽都落 PSRAM 了）；
+唔對的是 **HOT 那行**（圖說 internal，實際係 PSRAM，因為 run 表 460 KB）同
+**「編譯暫存用完即放」**（實際 flat 表常駐，而且換場時建一張用唔到的表要 33–267 ms）。

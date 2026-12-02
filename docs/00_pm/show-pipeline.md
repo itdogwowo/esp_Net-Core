@@ -48,8 +48,8 @@ nc_px_layout_t（aprog[] 值流 ＋ job[] ＋ dst 升序 runs[]）
   │    nc_pipe_effect_frame_t {seq, plan_gen, naprog, nv[], vals*[]}（只發指標）
   │    pixel_paint_task 處理完一幀才 ack(seq)，effect 之後才重用該 slot
   │
-  ├─ pixel_paint_task（core1）：copy latest frame → nc_px_layout_apply() 順序掃 runs
-  │    寫 canvas → white_mix → prd 環；layout 由 pair 擁有
+  ├─ pixel_paint_task（core1）：copy latest frame → `nc_px_layout_apply()` 順序掃 runs
+  │    **直接寫入環格**（零拷貝，canvas 已退役）→ white_mix → commit；layout 由 pair 擁有
   │
   ▼
 prd 環（4 B/px = R,G,B,W；render_task 建立／登記）
@@ -98,8 +98,12 @@ render_task：DMA 完成還格 → submit → I80 → 64 顆燈（50 fps）
 4. 選 map：`mode.mapping` → 第一條 entry 的 `group` 前綴（`matrix.full`→`matrix`）→ map 表第一個。
 5. 建 inventory（8×8 Matrix = 一條 WS2812、base 0、px = 環 px）＋
    只把 mode 引用到的 asset 抄入本地表 → `nc_px_show_plan()`。
-6. `heap_caps_malloc(px*4, MALLOC_CAP_INTERNAL)` 做 canvas（8×8 = 256 B）；log 選中
-   mode／map／white／plan jobs／skipped。
+6. ~~`heap_caps_malloc(px*4, MALLOC_CAP_INTERNAL)` 做 canvas~~ → **2026-12-02：canvas 已退役**。
+   pair 每幀直接 `nc_px_ring_begin_ex()` 拿環格寫入（零拷貝），唔再經 canvas 再 copy 一次；
+   `clear` 只在「write 唔覆蓋全部通道」時才做（`nc_px_layout_needs_clear()`）。
+   `0xF079` 仍然會報 `canvas_b`，但那只是 `px × 4` 的算術值，不是 allocation。
+   16×600 實測：`clear` 9–16 µs、`commit` 33–40 µs（舊路徑是 2.0 ms／4.5 ms）。
+   逐項對照見 [psram-service-pipeline.md §12](psram-service-pipeline.md)。
 
 **每幀**：如上面資料流；`step` 每成功 commit 一格就 +1。環滿（renderer 未還格）→
 **唔加 step**、`vTaskDelay(1)` 再試。表頭寫 `src=NC_PX_SRC_BUILTIN`、`ts_us=esp_timer_get_time()`、

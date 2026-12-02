@@ -310,6 +310,15 @@ uint32_t nc_px_codec_pack_bus_seg_mask(nc_pixel_codec_t *const codec[], const ui
                                        uint32_t lanes, uint32_t max_px,
                                        uint8_t *out, uint32_t bus_width);
 
+// 分段（chunk）版：只編第 px0 顆起、共 px_cnt 顆的一段，輸出由 out[0] 開始。
+// px_cnt = 0 表示「由 px0 到最長那條線尾」。DMA 槽可以細到落 internal RAM。
+uint32_t nc_px_codec_pack_bus_seg_mask_range(nc_pixel_codec_t *const codec[],
+                                             const uint8_t *rgbw,
+                                             const uint16_t *px_line, const uint32_t *off,
+                                             uint32_t lanes, uint32_t max_px,
+                                             uint8_t *out, uint32_t bus_width,
+                                             uint32_t px0, uint32_t px_cnt);
+
 uint32_t nc_px_codec_pack_bus(nc_pixel_codec_t *const codec[], const uint8_t *rgbw,
                               uint32_t px, uint8_t *out, uint32_t lanes, uint32_t bus_width);
 

@@ -1,0 +1,48 @@
+{
+  "version": 1,
+  "_comment": [
+    "16×600 基線的身份與節拍（store-relative：上傳成 /config/system.json）。",
+    "frame_interval_ms 係量測旋鈕：render 的 esp_timer 週期 = 這個值，上限 fps = 1000/值。",
+    "2026-12-02 14:5x 定案：**16 ms**。實測 sync_rainbow 50.9 fps（20 ms 只有 43–44，",
+    "  因為 20 ms tick 本身就係 50 格／秒的上限，工作一超時就掉一格）。",
+    "  16 ms 下 paint 7.7 ms ＋ encode 12–15 ms，兩個 core 並行、DMA 線路 17.36 ms（上限 57.6 fps），",
+    "  剩 12% 差額係 encode 同 DMA 爭 PSRAM（見 status.md §7.547）。要再快就要減 cache line 流量。",
+    "⚠ 只改這個檔唔會生效：state blob（.bin）在 src_hash 對得上時係權威，",
+    "  要連 tasks.json 一齊上傳（hash 變）才會用 JSON 的值。",
+    "cID 一定要寫：fs_format 之後工廠預設是 MAC 尾 4 位（本板 0x5960），寫 0001 才回得去。"
+  ],
+  "cID": "0001",
+  "frame_interval_ms": 16,
+  "num_pixels": 0,
+  "log_debug_mode": 0,
+  "usb": {
+    "cdc_log": 1
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0",
+        "kind": "usb",
+        "index": 0
+      }
+    ],
+    "routes": [
+      {
+        "in": "nctx",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "outbound",
+        "out": []
+      },
+      {
+        "in": "usb0",
+        "out": [
+          "decode0"
+        ]
+      }
+    ]
+  }
+}

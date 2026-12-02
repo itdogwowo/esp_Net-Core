@@ -7066,6 +7066,11 @@ free_ps=1,519,256、lanes=[mock]` —— **i80 唔喺 lanes 入面**，即係「
    pack（8.2 ms，逐 lane 位元組轉置）與 merge（11.3 ms，8 lane 合併）都要重做
    （例如 LUT/byte-shuffle、per-lane group 分開打包、減少合併次數）。
 
+> **2026-12-02 已作廢**：這一節的「波形合成 19.4 ms」是**軟件** pack＋merge 路線的成本。
+> 之後改成 16-bit 並排直驅（LCD_CAM＋AHB GDMA，見 [lcdcam-direct-driver-plan.md](lcdcam-direct-driver-plan.md)），
+> 波形不再由 CPU 合成 → 這一堵牆不存在。真機現在：`enc_us` 12.3–15.5 ms（寫 PSRAM DMA 槽）、
+> DMA 線路 17.36 ms、幀率 46.7–50.9。圖 `parts-16x600.png` 只剩歷史價值。
+
 ### 7.194 2026-11-23（正弦收斂：引擎只剩一個 `nc_px_engine_sin_lin()`）
 
 用家指示：**唔要再留幾個「伏人」的方法，次次都要重新解釋** —— 直接只留一個（混合正弦）。
@@ -16849,3 +16854,313 @@ reboot 後 master `px=1`、`lanes=1`、`frame_us=20008`、`mode=sync_breath_g` �
 
 **已還原**：三塊板 `hardware.json` 533 B／`driver.json` 847 B（備份 `/tmp/stress_backup_*`），
 reboot 後 master `px=1`、`free_int 52 KB`、`mode=sync_breath_r` 正常循環。
+
+---
+
+### 7.544 2026-12-02 10:5x **16×600 真正通了**：根因係 `i80.prd` 環留在 internal——`RING_PSRAM=y` 之後 9,600 px 得
+
+**根因（§7.543 的「起唔到／0 幀」唔係速度問題，係記憶體政策問題）**
+
+`i80.prd` 環 = `slots(3) × align64(64 + px×4)` = **12 B/px + 192 B**。呢個 build 冇開
+`CONFIG_NETCORE_PIXEL_RING_PSRAM`，所以 `px_declare()`（`nc_render_task.c:988`）一律報
+`NC_PLAN_INTERNAL`。而 S3 的 internal 預算（`status mem` → `plan.avail.int`）只有 **77,824 B**：
+靜態 `.bss` 141,472 + `.data` 48,359 = 189,831 B 已先食咗，之後 7 條任務 stack 仲要 **27.5 KB**
+（decode0 5,120、schedule/hw_gpio/push 3,072、encode/paint/effect 4,096）。
+
+| 配置 | 總 px | 環 | 環佔 internal 預算 | 結果（實測） |
+|---|---|---|---|---|
+| 1×1 | 1 | 384 B | 0.5% | ✅ 7/7 loop、50 fps、`free_int` 39,871 |
+| 16×150 | 2,400 | 28,992 B | 37% | ✅ 7/7 loop、50 fps、`free_int` 7,431 |
+| 16×250 | 4,000 | 48,064 B | 62% | ⚠️ 6/7 loop（paint 起唔到）、**0 幀**、`free_int` 2,779 |
+| 16×300 | 4,800 | 57,792 B | 74% | ❌ 3–5/7 loop、0 幀 |
+| 16×600 | 9,600 | 115,392 B | **148%** | ❌ plan `ok:false`，render 從未啟動 |
+
+**關鍵**：`xTaskCreate` 對 paint／effect／encode／push 逐條 NO_MEM → 環有得寫、但**冇人畫、冇人編碼**
+→ `0xF079` 的 `render.started:1` 係騙人（push 迴圈死了），畫面全黑，同步量測收到 `id=0 el=0`。
+呢個 bug 之前一直被誤判成「lane 波形／每 lane 形狀」問題（§7.543 判讀 4）——真正係環太大。
+
+**之前「測試成功」的錯覺**：那些成功的同步數據全部係 **px=1**（§7.541／7.542 的 A +9→+7.3 ms、
+B +4.5→+7.3 ms），同 16×150；9,600 px 只在 Show9600／Show2400 兩個 project 跑過，
+而它們**本來就有** `CONFIG_NETCORE_PIXEL_RING_PSRAM=y`——所以「之前得、而家唔得」係 project 差異。
+
+**修正（已固定，唔會再重新推一次）**
+
+1. `ports/project/S3/ESP32-S3-SuperMini-16lane-espnow/sdkconfig.defaults`
+   與 `ports/project/S3/ESP32-S3-SuperMini-16lane/sdkconfig.defaults` 都加
+   `CONFIG_NETCORE_PIXEL_RING_PSRAM=y`（附推導註解）。
+2. `tools/ncbuild/doctor.py` 新增 `pixel 環` 檢查（第 9b 項）：由 sdkconfig 算
+   `slots × align64(64 + LEDS×LANES×4)`，S3 build 超過 32 KB 又冇開 RING_PSRAM → **FAIL**、
+   24–32 KB → WARN。之後任何人撞到同一個坑，`make.py build`／`doctor` 會即刻講，
+   唔需要再由 px 階梯重推。
+3. 映像：`ede5006c-dirty`＋`--tests`，1,467,056 B（+528 B）。
+
+**16×600 實測（master，COM15，`0xF079`／`status rt`／`status mem`）**
+
+| 項目 | 值 |
+|---|---|
+| 環 | `i80.prd` `cls=psram` 115,392 B（`plan.ok:true`、`fail:0`） |
+| 留在 internal 的 | 只有 `nc4.usb.rx` 4,128 B（`plan.bytes.int` 4,128） |
+| 開機 | `tm: loop 啟動：7 個`、`boot[B11]` 後「內部 36,091 B｜PSRAM 1,243,592 B」 |
+| lanes | `(be:i80, lanes:16, width:16, px:9600, ring:i80.prd)` |
+| 幀 | `render_frames` 1,200→1,700（10.4 s/177 幀 = **17.1 fps**）、`fresh`＝frames、**`skipped 0`／`fail 0`／`drop 0`** |
+| 時間 | `frame_us` 20,026、`enc_us` 12,015、`tx_us` 877 |
+| 記憶體 | `free_int` 36,235、`free_ps` 814,196 |
+| 幀率限制 | paint 每幀 32–46 ms（flat 57,600 B）＋ encode 12 ms → **17 fps 上限**，`starved` 係環未有新格（正常輪詢），唔係錯誤 |
+
+即係：**pipeline 完全成立（畫→環→編碼→推→16 lane DMA），只係 9,600 px 之下 paint 追唔上 50 fps**。
+`ncm` 的 `plugin_v2_lab 超支 20–36 ms（strike 1–3/3）` 係另一件事（WASM 插件在 9,600 px 的預算），要另開。
+
+**同時修正一個長期誤解（重要，會再踩）**
+
+裝置檔案路徑係 **store-relative**：`/config/hardware.json`、`/config/driver.json`、
+`/cache/state.ncst`。寫成 `/data/config/...` 會 `err_write_fail`（而 `get` 回 0 B），
+而 `delete` **無論有冇刪到都回 `OK`**——之前以為「已刪 state.ncst」其實係刪空氣。
+本輪：`/cache/state.ncst`（135 B）先真係存在，刪掉＋上傳兩個 config 之後 16×600 才生效。
+`claim`（`STATUS_SET file_mode=1`）在 `mode=app` 下會 `switch failed`，但**寫入唔需要 claim**，照 `put` 即可。
+
+**重現指令（照抄就係已驗證的 16×600 基線；配置檔已入 repo：`modules/lab/sync_lab/config/`）**
+
+```bash
+# 建置（Windows 側一定要用 WSL：cmake 的 compiler probe 需要 named pipe，Windows sandbox 會卡死）
+wsl.exe -e bash -lc 'cd /mnt/c/<repo> && IDF_PATH=/home/user/esp/esp-idf \
+  python3 make.py build ESP32-S3-SuperMini --project ESP32-S3-SuperMini-16lane-espnow --tests --no-doctor'
+# 燒錄＋上配置（Windows 側）
+python tools/ota.py --port COM15 --addr 0x0001 artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-16lane-espnow.bin
+python tools/nc4_file.py --port COM15 --addr 0x0001 put modules/lab/sync_lab/config/hardware-i80-16x600.json /config/hardware.json
+python tools/nc4_file.py --port COM15 --addr 0x0001 put modules/lab/sync_lab/config/driver-16x600.json      /config/driver.json
+python tools/nc4_file.py --port COM15 --addr 0x0001 delete /cache/state.ncst
+python artifacts/_invest/reboot_capture.py --port COM15 --addr 0x0001 --seconds 32
+```
+
+驗收門檻（唔好靠「有燈」）：`tm: loop 啟動：7 個`、`plan.bytes.int` 只剩幾 KB、
+`0xF079` 的 `lanes=(16,16,9600)`、`render_frames` 持續升、`fail/drop/skipped` 全 0。
+細節同「`starved` 一直升係正常」寫在 `modules/lab/sync_lab/README.md`。
+
+**下一步**：同步量測（`modules/lab/sync_lab/skew.py`）要在**兩塊以上**都跑這顆映像＋16×600 才有意義；
+A（`0x0011`）目前只答小幀（大幀冇回覆），要先用 1 sample/15 s 的節奏確認它是否同版本，
+或者改用有線的 B 板。
+
+### 7.545　`fs_format` 之後 16×600 起唔到：encode／render 任務唔啟動（環寫滿 3 格就停）
+
+**症狀**（`ede5006c-dirty`、`0x0001`、抹碟後）：
+`0xF079` 報 `px=9600`、`ring_b=115200`、`canvas_b=38400`，`status mem` 的
+`plan.ok=true / fail=0`、`i80.prd` 115,392 B 落 PSRAM；但
+`0xF071` 係 `fill=3, puts=3, drops=0`、`render_frames=0`、`enc_us=0`、`lanes=[]`。
+即係：**paint 有做嘢（寫滿 3 格環），但 encode／render 從來冇啟動**，所以一條都出唔到。
+
+開機日誌（只得 751 ms 之後那截，之前嘅被 USB 重新列舉食掉）明確講：
+
+```
+0 W (750) tm: [render] 未啟動（start_err=0, level=4 aff=0,1）
+0 W (750) tm: [pixel_encode_task] 未啟動（start_err=0, level=4 aff=0,1）
+0 W (751) tm: [pixel_paint_task] 未啟動（start_err=0, level=4 aff=0,1）
+0 W (751) tm: [pixel_effect_task] 未啟動（start_err=0, level=4 aff=1,0）
+0 I (751) tm: loop 啟動：2 個
+```
+
+`start_err=0` = 冇報錯，即係 `nc_task_start_all()` 根本冇叫過 `start_slot()`
+（`slot_will_run()` 睇 `cfg_level>=0` 同 `cfg_aff != (0,0)`，兩個都過），
+或者叫過但 `started` 冇置。**呢個要喺 code 度查，唔係調 config 調得到。**
+
+**同時釐清咗三件一直搞錯嘅事**（都係實測）：
+
+1. ~~**16×600 嘅 driver.json 係「一條線 9,600 px」，唔係 16 條線。**~~
+   **⚠️ 這條係錯的，2026-12-02 已推翻，見 §7.546 A。** 正確係 **16 個 list item**
+   （`bus.index` 0..15、`px=600`）；寫成一個 item `px=9600` 會令 DMA 槽變
+   1,382,800 B × 3 槽 > 2 MB PSRAM → i80 裝唔起 → render `on_start` 回 ESP_FAIL。
+   當時見到「`px=600`」是因為**改完冇真 reboot**（下一條就是這個陷阱）。
+2. **`/config/driver.json` 一定要真 reboot 才生效，而且開機到有畫面要 30–45 秒。**
+   用「開埠→等 3 秒→問」會問到上一個 config 的答案（我先前就是這樣誤判 px=0／px=600）。
+   `tm` 那行「未啟動」其實是開機中途，`nc_task_start_all()` 之後才會真的起。
+3. **「冇回覆」不等於板壞。** Windows 開 COM 埠會把 DTR/RTS 一齊拉高，這塊板 RTS→EN，
+   開埠一刻會重設；`tools/nc4_file.py` 原本等 0.6 s 就送指令，正好掉進重設窗口。
+   已改成 `SETTLE_S = 2.5`（`tools/nc4_file.py`）。另外抹碟後 cID 會變回 MAC 尾四位
+   （`0x5960`），要用新地址問，否則一樣「冇回覆」。
+
+**下一步**：`render`／`pixel_encode_task` 唔啟動要由 code 查（`nc_task.c` 的
+`nc_task_start_all` / `start_slot` 對 `stage_px` 依賴 config 的次序），
+或者干脆用 `CONFIG_NETCORE_PIXEL_LEDS=9600` 重建一次做對照 —— 若對照組行得通，
+就證明係「driver 安裝時用 build-time px、ring 用 runtime px」這個次序問題。
+
+### 7.546　16×600 的真正根因（§7.545 第 1 點係錯的）＋ paint 24.8 ms → 5.3 ms ＋ cache 食光 FAT
+
+#### A. 根因：`driver.json` 要 **16 個 list item**，唔係「一條 9,600 px」
+
+`apply_led_ws2812()`（`nc_cfg_load.c:1607`）的 schema 係「**一個 list item = 一條實體 data line**」：
+`l->lanes = item 數`、`l->line_px[i] = 該 item 的 px`、`l->px = max(line_px)`。
+render 側：`stage_px()` 在 i80 ＋ `n_line>0` 時用 **Σ line_px** 當環的 px（9,600），
+`setup_backends()` 用 **max(line_px)** 當 codec／DMA 一格的 px（600）。
+
+寫成一個 item、`px=9600` 時：`lanes=1`、`line_px[0]=9600` →
+DMA 槽 = 9600 × 24 bit × 3 cell × 2 B = **1,382,800 B**，3 槽 4.1 MB > 2 MB PSRAM：
+
+```
+I (704) i80_out: 預算：px=9600 lanes=1 bus=16-bit → DMA 槽 1382800 B × 0（internal）
+E (800) drv_i80: DMA 槽 1（1382800 B）配置失敗
+E (800) i80_out: I80 driver 安裝失敗
+E (801) px_out: i80 後端建立失敗（腳位被佔用或沒開）→ 這道 lane 停用
+E (801) tm: [render] on_start 失敗 ESP_FAIL
+```
+
+症狀因此係「`px=9600` 查得到、環 115,392 B 也配得到，但 `render_frames=0`、`lanes=[]`、
+`tm: [render] 未啟動（start_err=-1）`」——`-1` 就是這條路徑，唔係 `start_all` 冇行。
+
+改回 16 × 600（`modules/lab/sync_lab/config/driver-16x600.json`）之後：
+
+```
+I (2069) drv_i80: I80 直驅就緒：16 lane、16-bit、pclk 2500000 Hz、一筆 86800 B（17360 µs）、3 槽
+I (2088) px_out: 輸出層就緒：1 道 lane（frame_interval_ms=20）；lane0 = i80（環 i80.prd）
+```
+
+（同時修了這條 log 的公式：以前除少 `bus_width/8`，16-bit bus 會報兩倍 34,720 µs。）
+
+#### B. paint：`pair` 24,849 → 5,348 µs（`clear` 5,113 → 7 µs）
+
+1. **環格重用唔使再 memset。** 以前 `needs_clear()` 見 write=r/g/b/w 就清，
+   但單通道 write 其實只寫一個 byte（其餘 3 個靠 memset 蓋）。現在 R/G/B/W 四個 case
+   都明確把其餘通道寫 0（`nc_px_layout.c` 兩條路徑），`needs_clear()` 只保留
+   「flat 表覆蓋唔晒」一種情況。9,600 px 一格的 memset 實測 **5,113 µs**（PSRAM 7.5 MB/s）。
+2. **apply 唔再冷讀 57,600 B 的 flat 表。** flat 表 6 B/px，9,600 px ＝ 57,600 B 在 PSRAM，
+   每幀冷讀比「寫 38,400 B 環格」本身還貴。現在 `nruns ≤ 64` 直接走 run 迴圈
+   （呼吸／純色／彩虹的 layout 都只 1–3 個 run）。實測 apply 19,703 → 5,319 µs。
+3. **自檢**：`0xF07F` 多了 `path_diff`（flat 路徑 vs run 路徑逐 byte 比較，由 0xAA 底開始）。
+
+#### C. cache 把 data 分區食光 → 所有寫入都 `err_write_fail`
+
+```
+I (6804) px_paint: 開機預建組合表：候選 9／上限 9、已有 5、新建 1、太大 0、失敗 3
+        （5927 ms、cache 預算 0 KB、現在 9 檔／715484 B、累計刪 0）
+```
+
+`f_getfree` 報 `free = 0`（896 KB 分區）→ `nc4_file put` 一律 `err_write_fail`，
+連 `/config/tasks.json` 都寫唔入。原因兩個：
+
+- `CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB=0`（不限）＋ `..._CACHE_KB=0`（不限）。
+  「真正上限係 FAT free」在**逐像素 layout** 面前係災難：`sync_rainbow` 3 個 entry
+  寫 9,600 px 變成 **28,800 runs**（16 B/run）＝ 一張 cache 就 460 KB。
+- 一次 cache 寫入實測 **363,024 µs**（363 ms，80 B 的檔都一樣：FAT＋WL 要抹 4 KB sector，
+  抹寫期間 cache 停用），而它卡在 paint loop → **每次換場掉 ~18 幀**。
+
+修法（`nc_px_paint_task.c`）：
+
+- 單張上限：Kconfig 0 → **預設 32 KB**（大表唔存，重建 40 ms 級，比寫檔 363 ms 便宜）。
+- 總預算：Kconfig 0 → **動態** ＝ `FAT 剩餘 ＋ 現有 cache − 96 KB 保留量`，
+  唔夠就按 mtime 刪最舊。
+- **runtime 預建唔寫 cache**（只有開機的 `cache_prebuild_missing()` 寫）。
+- `prebuild` 的 `failed` 拆成 `f_map / f_build / f_save` 並逐個 mode 記 log。
+
+#### D. 現在量到（16×600、真內容 `/pixel`、`frame_interval_ms=20`）
+
+| 項目 | 值 |
+|---|---|
+| `pair`（paint） | 5,348 µs（clear 7 ＋ apply 5,319） |
+| `encode` | 11,066 µs（讀環 38.4 KB、寫 DMA 槽 86.8 KB） |
+| `tx` | 864 µs |
+| DMA 線路時間 | 17,360 µs（600 px × 24 bit × 1.2 µs） |
+| tick | 20,000 µs（50 Hz） |
+| 實際 | **43.5–44.3 fps**（呼吸類）、**~37 fps**（`sync_rainbow`，28,800 runs） |
+| 記憶體 | ring 115,392｜canvas 38,400｜flat 57,600（rainbow 172,800）｜free_ps 1.57 MB |
+
+**量測協定**：`starved` 由開機起累積，而開機預建有 5.9 s 冇幀 → 直接讀會誤判。
+用 `artifacts/_invest/multi_probe.py --reset-wait 25`（先 `0xF081:01`＋`0xF075` reset，再量 25 s）。
+
+#### E. 未做（下一步）
+
+1. **逐像素 run 壓縮**：rainbow 28,800 runs ↔ 1 個 stride run。要動 layout builder／
+   apply／cache 格式三處，係下一個結構性工作。
+2. **50 fps 要 encode ≤ 10 ms**：DMA 17.36 ms ＋ tick 20 ms 只剩 2.6 ms 餘裕，
+   呼吸類已經 44 fps；要穩定 50 就必須減 encode 的 PSRAM 流量（環改 3 B/px 或
+   直接 encode 入環）。
+3. 開機預建 5.9 s（`built 1 / failed 3` 的逐個原因已加 log，下次開機可以對）。
+
+### 7.547　2026-12-02 14:4x（16×600 第二輪）成本 = **cache line 數**，唔係 byte 數；starve 拆三個原因 → 生產者才是瓶頸
+
+#### A. `0xF083` WRITEBENCH：同一個槽，寫 1/3 同寫全部一樣貴
+
+Image `918e5134…`（20 ms tick、`sync_rainbow`）。`bench_once` 5 次取最小：
+
+| 目標 | 大小 | 測項 | 時間 | 換算 |
+|---|---|---|---|---|
+| DMA 槽（PSRAM） | 86,800 B | `memset`（全寫） | 6,957 µs | 12.5 MB/s |
+| 同上 | 86,800 B | `b8` / `u16` / `u32` | 5,994 µs | 14.5 MB/s |
+| 同上 | 86,800 B | `mask`（每 3 個 word 寫 1 個 ＝ 28,800 B） | **5,994 µs** | 同上面一樣 |
+| canvas（PSRAM） | 38,400 B | `memset` | 1,963 µs | 19.6 MB/s |
+| canvas（PSRAM） | 38,400 B | `read16` | 1,004 µs | 38 MB/s |
+
+**寫 28,800 B 同寫 86,800 B 一樣時間** → 成本唔係 byte 數，係「摸到幾多條 32 B cache line」：
+槽 86,800 B ＝ 2,712 條線 → **2.2 µs／線**（fill ＋ writeback 各一次 PSRAM 交易）；
+canvas 讀 1,200 條線 → 0.85 µs／線。所以「只寫 mask word」這個優化（`seg_mask`）
+**省唔到時間**，只省 data cache 壓力；真要快，就係要少摸線（＝槽搬去 internal RAM）。
+
+#### B. starve 拆成三個原因（`0xF071` 的 `s_nonew`／`s_noslot`／`s_qfull`）
+
+`0xF075` 之後量 25 s（image `2cceeb53`、`frame_interval_ms=16`、`sync_rainbow`）：
+
+```
+render: frames 3726  fresh 3727  starved 909  late 0
+        s_nonew 909   s_noslot 0   s_qfull 0        ← 全部係「環裏冇新格」
+pair:   n 1260  avg 7717 µs  max 22285        ← 25 s ÷ 1260 ＝ 50.4 幀／s
+```
+
+`s_noslot = 0` 代表**三個 DMA 槽從來冇同時在飛**——render 永遠在等 paint 出幀。
+所以「DMA 追唔上」係錯覺；真正限制 fps 的是**生產者（paint）＋ encode 兩邊搶同一條 PSRAM**。
+
+#### C. 成本對帳：一幀 ≈ 7,500 條 cache line ≈ 16.5 ms
+
+| 每幀流量 | 線數 | 2.2 µs／線 |
+|---|---|---|
+| DMA 槽寫（encode） | 2,712 | 6.0 ms |
+| 環寫（paint） | 1,200（fill＋writeback） | 2.6 ms |
+| 環讀（encode） | 1,200 | 1.0–2.6 ms |
+| flat 表讀（rainbow，172,800 B） | 5,400 | **4.5 ms** |
+| **合計** | **≈ 10,500** | **≈ 20 ms** |
+
+實測：`pair` 7,717 µs（`apply` 7,673 ＋ `clear` 9 ＋ `white` 0 ＋ `commit` 33）、
+`enc_us` 12,237、`tx` 931、`frame_us` 14,143。兩條核並行做，但**搶同一條 PSRAM bus**，
+所以加起來就是 20 ms 的 frame → 50 fps。WS2812 線路時間 17.36 ms 反而**唔係**瓶頸
+（理論上限 57.6 fps）。
+
+16 ms tick 的穩定度：`n` 1,564／25 s（62.6 Hz）、`avg` 16,011、`sd` 7,675、
+`bad` 536（34% 的 tick 偏離目標 >20%）、`catchup` 85、`overrun` 3。
+即係「tick 開得比 pipeline 快」，53% 的 tick 冇新幀可交（＝`s_nonew` 的來源）。
+
+#### D. 分段 DMA 槽（`chunk_px`）scaffold：寫好了，但預設關閉
+
+`nc_px_codec_pack_bus_seg_mask_range()`（只編 `[px0, px0+px_cnt)`）＋
+backend 的 `chunk_px / nchunk / busy[] / nbytes[]`（`nc_i80_drv_submit_cmd(slot,-1,nbytes)`）
+已經入庫；`hardware` 側 `chunk_px = 0` ＝ 整幀一筆（與舊行為等價，已用同一顆映像驗過幀數）。
+
+**但唔可以就咁開**：`nc_render_encode_tick()` 每個 tick 只對每條 lane 做一次
+`lane_encode()`，而 3 個槽 × 60 px 一塊只夠覆蓋一幀的 3/10（16×600 要 10 塊）→
+DMA 會在半幀中間斷流（WS2812 latch 會令燈條閃）。要開就得先將 render loop 由
+「tick 驅動」改成「DMA 完成驅動的 chunk pump」（每個 slot_done 即刻編下一塊），
+呢個係下一個結構性工作，風險（半幀斷流＝看得見的閃）比現在 50 fps 的收益大。
+
+#### E. 下一步（按實測成本排序）
+
+1. **`sync_rainbow` 的 28,800 runs → 1 個 stride run**（最划算，≈ 5 ms）：
+   一個 `write=RGB, count=9600, src=phase` 的 run 就等於「逐像素 RGB 位移」，
+   `apply_runs()` 已經有 c0/c1/c2 計數器做得到。改好之後 flat 表唔再需要
+   （172,800 B 冷讀消失），`apply` 7,673 → 2.6–3 ms。
+2. **DMA 槽搬 internal**（≈ 6 ms）：需要 D 的 pump。
+3. 環 3 B/px（≈ 0.7 ms）＋ 環讀寫同核（cache 重用）。
+
+#### F. 2026-12-02 14:4x–14:5x 追加：tick 才是 44 fps 的原因，唔係 affinitiy
+
+同一顆映像 `d9ae9a7d`（有 starve 三分＋chunk scaffold，`chunk_px=0` 停用），
+`sync_rainbow`、`probe_delta.py` 量 25 s 增量：
+
+| 配置 | tick | 幀率 | paint | encode | starve |
+|---|---|---|---|---|---|
+| `tasks` 舊版（paint 限 core0） | 16 ms | **50.3–50.6 fps** | 7.6 ms | 12.5–13.6 ms | `nonew` 298–305／25 s、`noslot 0` |
+| repo 基線（paint `[0,1]`＝core1） | 16 ms | **50.9 fps** | 7.7 ms | 15.5 ms | `nonew` 592／25 s、`noslot 0` |
+| 舊記錄（20 ms tick） | 20 ms | 43.5–44.3 fps | 5.3 ms | 11.1–12.0 ms | — |
+
+結論：**之前 44 fps 主要是 20 ms tick 的量化**（50 tick/s 上限，工作超時就掉一格），
+唔係 affinity。16 ms tick 下兩種 affinity 一樣（差 1%，在雜訊內）；`noslot` 全程 0，
+所以「DMA 槽／三緩衝」從來不是瓶頸。50.9 vs 57.6（wire 上限）的 12% 差，
+就是 encode 12–15 ms 與 DMA 爭 PSRAM 的部分 → 仍然回到 §7.547 A 的 cache line 成本。
+
+**副作用（要記住）**：只改 `/config/system.json` 的 `frame_interval_ms` **唔會生效**——
+state blob（`.bin`）在 `src_hash` 對得上時係權威，要連其他 config 一齊上傳（hash 變）才會用 JSON。
+實測：上傳 13 ms 之後仍然 50.3 fps（舊 tick 照跑），要再上傳 `tasks.json` ＋ `system.json` 才換到。

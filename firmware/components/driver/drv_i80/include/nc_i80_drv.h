@@ -77,6 +77,9 @@ uint32_t  nc_i80_drv_done_count(void);
 uint32_t  nc_i80_drv_fail(void);
 uint32_t  nc_i80_drv_inflight(void);
 uint32_t  nc_i80_drv_pclk(void);
+// LCD FIFO 乾塘（underrun）次數：DMA 追唔上 pclk 時時序會斷，燈就會收到半幀／錯位。
+// 0 = 時序健康；每幀都加 1 = PSRAM 讀取被 CPU 搶死（見 0xF079 的 render.lanes[].under）。
+uint32_t  nc_i80_drv_underrun(void);
 
 #ifdef __cplusplus
 }

@@ -447,11 +447,15 @@ esp_err_t nc_i80_drv_install(const nc_i80_drv_cfg_t *cfg)
     }
 
     d->ready = true;
+    // 線路時間 = 槽 bytes ÷（pclk × 每 clock 幾個 byte）。bus_width/8 之前漏了，
+    // 16-bit bus 會報成兩倍（86,800 B → 報 34,720 µs，真實 17,360 µs）。
     ESP_LOGI(TAG, "I80 直驅就緒：%u lane、%u-bit、pclk %u Hz（prescale %u）、"
                   "一筆 %u B（%.0f µs）、%u 槽；只 route lane 腳（無 WR／DC／dummy）",
              (unsigned)d->lanes, (unsigned)d->bus_width, (unsigned)d->pclk_hz,
              (unsigned)prescale, (unsigned)d->slot_bytes,
-             (double)d->slot_bytes * 1000000.0 / (double)d->pclk_hz, (unsigned)d->slots);
+             (double)d->slot_bytes * 1000000.0 /
+                 ((double)d->pclk_hz * (double)(d->bus_width / 8u)),
+             (unsigned)d->slots);
     return ESP_OK;
 }
 
@@ -545,6 +549,7 @@ uint32_t nc_i80_drv_done_count(void) { return s_i80.done_count; }
 uint32_t nc_i80_drv_fail(void)       { return s_i80.fail; }
 uint32_t nc_i80_drv_inflight(void)   { return s_i80.inflight; }
 uint32_t nc_i80_drv_pclk(void)       { return s_i80.pclk_hz; }
+uint32_t nc_i80_drv_underrun(void)   { return s_i80.underrun; }
 
 #else   // !SOC_LCD_I80_SUPPORTED
 
@@ -561,6 +566,7 @@ uint32_t  nc_i80_drv_done_count(void) { return 0; }
 uint32_t  nc_i80_drv_fail(void) { return 0; }
 uint32_t  nc_i80_drv_inflight(void) { return 0; }
 uint32_t  nc_i80_drv_pclk(void) { return 0; }
+uint32_t  nc_i80_drv_underrun(void) { return 0; }
 
 #endif  // SOC_LCD_I80_SUPPORTED
 #endif  // CONFIG_NETCORE_PIXEL_I80_DIRECT

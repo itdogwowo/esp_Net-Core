@@ -43,6 +43,11 @@ STATUS_ACK = 0x1104
 # 否則廣播幀會先被 Master 轉寄、再由匯流排上所有板一齊執行。
 _ADDR = ADDR_BROADCAST
 
+# 開埠會把 DTR/RTS 一齊拉高；USB-Serial-JTAG 板（RTS→EN）跟住就會重設，
+# 要等 app 開完機（~0.8 s 起機 ＋ USB 重新列舉）才收得到指令。
+# 舊值 0.6 s 太短：指令正好掉進重設窗口，症狀係「冇回覆」但板其實冇壞。
+SETTLE_S = 2.5
+
 
 def _pack(cmd, payload=b""):
     return pack(cmd, payload, _ADDR)
@@ -98,7 +103,7 @@ def cmd_get(port: str, baud: int, remote: str, local: str, chunk: int = 4096) ->
     import serial
     data = bytearray()
     with open_serial(port, baud) as ser:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         ser.reset_input_buffer()
         r = Reader(ser)
         off = 0
@@ -139,7 +144,7 @@ def cmd_put(port: str, baud: int, local: str, remote: str, chunk: int = 2048) ->
     fid = random.randint(1, 0xFFFF)
     begin = struct.pack("<HIH", fid, len(data), chunk) + sha + _enc_str(remote)
     with open_serial(port, baud) as ser:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         ser.reset_input_buffer()
         r = Reader(ser)
         ser.write(_pack(FILE_BEGIN, begin))
@@ -186,7 +191,7 @@ def cmd_simple(port: str, baud: int, cmd: str, path: str) -> int:
     import serial
     op = FILE_CONFIRM if cmd == "confirm" else FILE_UNDO
     with open_serial(port, baud) as ser:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         ser.reset_input_buffer()
         r = Reader(ser)
         ser.write(_pack(op, _enc_str(path)))
@@ -205,7 +210,7 @@ def cmd_mkdir(port: str, baud: int, path: str) -> int:
     """0x200C FILE_MKDIR：建目錄（連父目錄）。"""
     import serial
     with open_serial(port, baud) as ser:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         ser.reset_input_buffer()
         r = Reader(ser)
         ser.write(_pack(FILE_MKDIR, _enc_str(path)))
@@ -223,7 +228,7 @@ def cmd_mkdir(port: str, baud: int, path: str) -> int:
 def cmd_delete(port: str, baud: int, remote: str) -> int:
     import serial
     with open_serial(port, baud) as ser:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         ser.reset_input_buffer()
         r = Reader(ser)
         ser.write(_pack(FILE_DELETE, _enc_str(remote)))
@@ -328,7 +333,7 @@ def main() -> int:
         wait = 2.0
 
     with open_serial(args.port, args.baud) as s:
-        time.sleep(0.6)
+        time.sleep(SETTLE_S)
         s.reset_input_buffer()
         s.write(_pack(cmd, payload))
         got = []

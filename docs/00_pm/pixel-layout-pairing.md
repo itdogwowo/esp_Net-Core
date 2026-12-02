@@ -304,6 +304,11 @@ commit、render」。如果連換場的那 10–20 ms 都想省，就做 PC 預�
 - 冇 runtime「睇 free heap 揀位」；allocation 失敗就 log／task 失敗。
   冇 PSRAM 的板（Matrix）只有值流 pool 退 internal——那是板子能力，不是按 buffer 大細的智能選擇。
 
+> **2026-12-02 註（16×600 落地後）**：圖上「HOT 全 internal」與「I80 DMA 緩衝一定 internal」
+> 兩格在真機已**不成立**——run 表變成 460,800 B（`sync_rainbow` 28,800 run）、DMA 槽
+> 3 × 86,800 B 亦只可能放 PSRAM（開機 internal 剩 52 KB）。canvas 一行亦已退役（零拷貝
+> 直接寫環）。逐項對照見 [psram-service-pipeline.md §12](psram-service-pipeline.md)。
+
 ### 9.2 之前的測試是怎樣做的
 
 ![EffectPerf 0xF069 probe](../assets/pixel-pairing/test-rig.png)

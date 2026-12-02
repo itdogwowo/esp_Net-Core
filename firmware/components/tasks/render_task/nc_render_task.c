@@ -641,6 +641,17 @@ void nc_render_get_stats(nc_px_stat_t *out)
     }
 }
 
+// 後端／畫波回報空節拍的原因（見 nc_render.h）。純計數，唔影響行為。
+void nc_render_stat_starve(int why)
+{
+    switch (why) {
+    case 1: s_px.st.starve_nonew++; break;
+    case 2: s_px.st.starve_noslot++; break;
+    case 3: s_px.st.starve_qfull++; break;
+    default: break;
+    }
+}
+
 static esp_err_t bind_lanes(void)
 {
     s_px.nlane = 0;
@@ -692,6 +703,7 @@ static void lane_encode(int idx)
     // wave 是唯一生產者、push 只會清空 queue，所以 check 之後一定有位。
     if (uxQueueSpacesAvailable(s_px.ready) == 0) {
         s_px.st.starved++;
+        nc_render_stat_starve(3);
         return;
     }
 
@@ -938,11 +950,15 @@ size_t nc_render_json(char *out, size_t cap)
     int n = snprintf(out, cap,
                      "{\"started\":%d,\"render_frames\":%lu"
                      ",\"fresh\":%lu,\"starved\":%lu,\"late\":%lu"
+                     ",\"s_nonew\":%lu,\"s_noslot\":%lu,\"s_qfull\":%lu"
                      ",\"fail\":%lu,\"skipped\":%lu,\"drop\":%lu,\"frame_us\":%lu"
                      ",\"frame_max_us\":%lu,\"enc_us\":%lu,\"tx_us\":%lu"
                      ",\"lanes\":[",
                      s_px.started ? 1 : 0, (unsigned long)s_px.st.frames, (unsigned long)s_px.st.fresh,
                      (unsigned long)s_px.st.starved, (unsigned long)s_px.st.late,
+                     (unsigned long)s_px.st.starve_nonew,
+                     (unsigned long)s_px.st.starve_noslot,
+                     (unsigned long)s_px.st.starve_qfull,
                      (unsigned long)s_px.st.fail, (unsigned long)s_px.st.skipped,
                      (unsigned long)s_px.st.drop, (unsigned long)s_px.st.frame_us,
                      (unsigned long)s_px.st.frame_max_us, (unsigned long)s_px.st.enc_us,

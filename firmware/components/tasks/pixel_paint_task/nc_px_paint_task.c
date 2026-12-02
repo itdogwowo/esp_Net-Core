@@ -51,12 +51,14 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "ff.h"                 // f_getfree：cache 預算要知 FAT 真正剩幾多（IDF 冇 statvfs）
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "freertos/semphr.h"
 
 #include "nc4.h"
 #include "nc_action.h"
+#include "nc_i80_drv.h"          // 0xF083：量真 DMA 槽（slot_buf／slot_bytes）
 #include "nc_pixel_core.h"
 #include "nc_prio.h"
 #include "nc_px_asset.h"
@@ -248,6 +250,9 @@ static uint32_t assets_hash(const nc_px_asset_tbl_t *t)
 // rgbw = NULL 代表「黑幀」（fallback 時用），會把快照內的有效像素清 0。
 static struct {
     uint32_t present, built, too_big, failed, ms;
+    // failed 的三個來源分開記：冇 map／build 失敗／寫 cache 失敗。
+    // 之前只有一個 failed，查唔到係邊個 mode、卡在哪一步（0xF079 只見到「失敗 3」）。
+    uint32_t f_map, f_build, f_save;
 } s_prebuild;
 static uint32_t s_last_swap_us;
 static void cache_prebuild_missing(void);
@@ -258,23 +263,48 @@ static void cache_prebuild_missing(void);
 #define LAYOUT_CACHE_NAMES  NC_PX_CACHE_NAMES
 #define LAYOUT_CACHE_OLD    NC_PX_CACHE_OLD_LAYOUT
 #define LAYOUT_CACHE_FILE_OVERHEAD 128u
+// FAT 一定要留返咁多：config（4 個 json 約 7 KB）＋ state＋ pixel assets（14 KB）＋
+// OTA 過程中可能出現的臨時檔。食光就會連 put 都寫唔入（實測 err_write_fail）。
+#define PIXEL_CACHE_RESERVE (96u * 1024u)
 
 static size_t layout_cache_file_max(void)
 {
 #if defined(CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB) && CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB > 0
     return (size_t)CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB * 1024u;
 #else
-    return SIZE_MAX;                 // 0 = 不限；真正上限係 FAT free
+    // 2026-12-02：Kconfig 預設 0（「不限」）在這個 repo 實際上是災難。
+    // 逐像素的 layout（sync_rainbow：9,600 px × 3 entry）會變成 28,800 runs，
+    // 一張 cache 就 28,800 × 16 B ＝ 460 KB；9 個 mode 一共 715,484 B，
+    // 把 896 KB 的 data 分區食到 free=0 → 之後所有 put 都 err_write_fail
+    // （連 /config/tasks.json 都寫唔入），prebuild 亦長期「失敗 3」。
+    // 0 = 用預設上限 32 KB：細表照樣有 cache，大表每次重建（build 40 ms 級）。
+    return 32u * 1024u;
 #endif
 }
 
+// 快取可以食幾多 FAT：0 = 動態（FAT 剩餘 − 保留量）。
 static uint32_t layout_cache_budget(void)
 {
 #if defined(CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_KB) && CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_KB > 0
     return (uint32_t)CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_KB * 1024u;
 #else
-    return 0u;                                  // 0 = 不限
+    return 0u;                                  // 0 = 動態（見 layout_cache_trim）
 #endif
+}
+
+// FAT 剩餘 bytes（唔用 Kconfig 的「不限」：磁碟唔係 RAM，食光就寫唔到 config）。
+static uint32_t layout_cache_fat_free(void)
+{
+    const char *drv = nc_store_fs_drive();
+    if (drv == NULL) {
+        return 0;
+    }
+    FATFS *fs = NULL;
+    DWORD nclst = 0;
+    if (f_getfree(drv, &nclst, &fs) != FR_OK || fs == NULL) {
+        return 0;
+    }
+    return (uint32_t)nclst * (uint32_t)fs->csize * (uint32_t)fs->ssize;
 }
 
 static bool cache_join(char *out, size_t cap, const char *dir, const char *name)
@@ -346,12 +376,23 @@ static uint32_t s_cache_trimmed;
 // 確保再加 need bytes 之後唔超預算；超就刪最舊（skip=剛要寫的那個檔）。
 static bool layout_cache_trim(size_t need, const char *skip)
 {
-    const uint32_t budget = layout_cache_budget();
+    uint32_t budget = layout_cache_budget();
+    uint32_t files = 0, bytes = 0;
+    layout_cache_scan(&files, &bytes, NULL, 0, NULL);
     if (budget == 0u) {
-        return true;
+        // 動態預算 = FAT 剩餘 ＋ 現有 cache − 保留量。
+        // 「現有 cache 可以留」所以只需要限制新增；每刪一個檔 FAT 剩餘就升，
+        // 預算跟住升，最後一定會停。
+        const uint32_t fat_free = layout_cache_fat_free();
+        const uint32_t avail = fat_free + bytes;
+        budget = (avail > PIXEL_CACHE_RESERVE) ? (avail - PIXEL_CACHE_RESERVE) : 0u;
+        if (budget == 0u) {
+            ESP_LOGW(TAG, "cache 唔存：FAT 只剩 %u B（要留 %u B 給 config／state／assets）",
+                     (unsigned)fat_free, (unsigned)PIXEL_CACHE_RESERVE);
+            return false;
+        }
     }
     for (;;) {
-        uint32_t files = 0, bytes = 0;
         layout_cache_scan(&files, &bytes, NULL, 0, NULL);
         if ((size_t)bytes + need <= (size_t)budget) {
             return true;
@@ -1081,11 +1122,15 @@ static void content_prepare_next(void)
         return;
     }
     (void)nc_px_layout_flatify(&s_content.next_layout);   // 默認 PSRAM
-    if (next_from_build) {
-        const size_t cache_bytes = nc_px_layout_cache_bytes(&s_content.next_layout);
-        if (cache_bytes <= layout_cache_file_max()) {
-            (void)layout_cache_save(&s_content.next_layout, cpath, ckey, cache_bytes);
-        }
+    // 2026-12-02：**runtime 預建唔寫 cache**。
+    // 寫 cache 係「下次開機快」的優化，但一次寫入實測 363,024 µs（363 ms，
+    // 80 B 的檔也一樣：FAT＋WL 要抹一個 4 KB sector，抹寫期間 cache 停用），
+    // 而它卡在 paint loop 裡面 → 每次換場掉 ~18 幀。
+    // 開機的 cache_prebuild_missing() 照樣寫（那時未有幀要出）。
+    const size_t cache_bytes = nc_px_layout_cache_bytes(&s_content.next_layout);
+    if (next_from_build && cache_bytes <= layout_cache_file_max()) {
+        ESP_LOGD(TAG, "預建下一張：%u B 唔寫 cache（runtime 寫入 363 ms 會掉幀）",
+                 (unsigned)cache_bytes);
     }
     s_content.next_mode_name_id = m->name_id;
     s_content.next_map_name_id = map->name_id;
@@ -1573,16 +1618,24 @@ static void cache_prebuild_missing(void)
         }
     }
     uint32_t present = 0, built = 0, too_big = 0, failed = 0;
+    s_prebuild.f_map = s_prebuild.f_build = s_prebuild.f_save = 0;
     const int64_t t0 = esp_timer_get_time();
     const nc_px_hw_inv_t inv = { .hw = NC_PX_HW_WS2812, .base = 0, .px = s_content.px };
     for (uint32_t ci = 0; ci < n; ci++) {
         const nc_px_mode_t *m = cand[ci];
         const nc_px_map_t *map = select_map(m);
         if (map == NULL) {
+            ESP_LOGW(TAG, "預建失敗 %s：冇 map（mode 冇 mapping 又冇預設 map）",
+                     (m->name != NULL) ? m->name : "?");
+            s_prebuild.f_map++;
             failed++;
             continue;
         }
         if (build_asset_tbl_into(tmp, m) != ESP_OK) {
+            ESP_LOGW(TAG, "預建失敗 %s：asset 表建唔起（map %s、%u 個 effect 引不到）",
+                     (m->name != NULL) ? m->name : "?",
+                     (map->name != NULL) ? map->name : "?", (unsigned)m->nentry);
+            s_prebuild.f_build++;
             failed++;
             continue;
         }
@@ -1600,17 +1653,31 @@ static void cache_prebuild_missing(void)
         }
         nc_px_layout_t lay;
         if (nc_px_layout_build(m, map, tmp, &inv, 1, &lay) != ESP_OK || lay.njobs == 0) {
+            ESP_LOGW(TAG, "預建失敗 %s：layout build 失敗（njobs=%u skipped=%u）",
+                     (m->name != NULL) ? m->name : "?", (unsigned)lay.njobs,
+                     (unsigned)lay.skipped);
             nc_px_layout_free(&lay);
+            s_prebuild.f_build++;
             failed++;
             continue;
         }
         const size_t cache_bytes = nc_px_layout_cache_bytes(&lay);
         if (cache_bytes > layout_cache_file_max()) {
+            ESP_LOGW(TAG, "預建太大 %s：cache %u B > 單檔上限 %u B",
+                     (m->name != NULL) ? m->name : "?", (unsigned)cache_bytes,
+                     (unsigned)layout_cache_file_max());
             too_big++;
-        } else if (layout_cache_save(&lay, path, key, cache_bytes) == ESP_OK) {
-            built++;
         } else {
-            failed++;                        // 預算不足／寫入失敗
+            const esp_err_t serr = layout_cache_save(&lay, path, key, cache_bytes);
+            if (serr == ESP_OK) {
+                built++;
+            } else {
+                ESP_LOGW(TAG, "預建失敗 %s：寫 cache %s（%u B）→ %s",
+                         (m->name != NULL) ? m->name : "?", path, (unsigned)cache_bytes,
+                         esp_err_to_name(serr));
+                s_prebuild.f_save++;
+                failed++;                    // 預算不足／寫入失敗
+            }
         }
         nc_px_layout_free(&lay);
     }
@@ -2017,6 +2084,7 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
         "\"commit\":{\"avg_us\":%u,\"max_us\":%u},"
         "\"lat\":{\"avg_us\":%u,\"max_us\":%u},"
         "\"render\":{\"frames\":%u,\"fresh\":%u,\"starved\":%u,\"late\":%u,"
+        "\"s_nonew\":%u,\"s_noslot\":%u,\"s_qfull\":%u,"
         "\"frame_us\":%u,\"frame_max_us\":%u,\"enc_us\":%u,\"tx_us\":%u,\"render_frames\":%u},"
         "\"eff_frames\":%lu,"
         "\"ring\":\"%s\",\"fill\":%u,\"puts\":%u,\"drops\":%u,"
@@ -2032,6 +2100,8 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
         (unsigned)st.lat_avg_us, (unsigned)st.lat_max_us,
         (unsigned)st_render.frames, (unsigned)st_render.fresh,
         (unsigned)st_render.starved, (unsigned)st_render.late,
+        (unsigned)st_render.starve_nonew, (unsigned)st_render.starve_noslot,
+        (unsigned)st_render.starve_qfull,
         (unsigned)st_render.frame_us, (unsigned)st_render.frame_max_us,
         (unsigned)st_render.enc_us, (unsigned)st_render.tx_us,
         (unsigned)st_render.frames, (unsigned long)nc_px_effect_frames(),
@@ -2045,8 +2115,14 @@ static void on_pipestats(nc4_ctx_t *ctx, const nc4_frame_t *f)
 static void on_pixdiag(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)f;
-    char rj[384] = {0};
-    (void)nc_render_json(rj, sizeof(rj));
+    // 16 lane 的 render JSON 約 1.8 KB，384 B 會截斷成壞 JSON（之前 0xF079 的
+    // "render" 就一直被切掉）。pair 任務 stack 只有 4096 B，唔可以放 2 KB 上 stack，
+    // 所以用 static（同一個 pair 任務序列執行 handler，冇並發）。
+    static char rj[2048];
+    memset(rj, 0, sizeof(rj));
+    if (nc_render_json(rj, sizeof(rj)) == 0) {
+        (void)snprintf(rj, sizeof(rj), "{\"err\":\"render_json\"}");
+    }
     const uint32_t px = s_content.px;
     const uint32_t slots = 3;                       // render 的 prc 環固定 3 格
     const uint32_t ring_b = px * NC_PX_BPP * slots; // px×4×slots
@@ -2057,7 +2133,8 @@ static void on_pixdiag(nc4_ctx_t *ctx, const nc4_frame_t *f)
     const uint32_t flat_n = (s_content.ready) ? s_content.layout.nflat : 0u;
     const uint32_t flat_b = (s_content.ready)
                                 ? (uint32_t)nc_px_layout_flat_bytes(&s_content.layout) : 0u;
-    char j[1000];
+    // 同上：要容得下 2048 B 的 render JSON，又要放得進 NC4_REPLY_JSON_MAX(2600)。
+    static char j[2700];
     (void)snprintf(j, sizeof(j),
         "{\"px\":%u,\"slots\":%u,\"ring_b\":%u,\"canvas_b\":%u,"
         "\"vals_b\":%u,\"runs_b\":%u,\"flat_n\":%u,\"flat_b\":%u,\"flat_err\":%d,"
@@ -2193,12 +2270,15 @@ static void on_applytime(nc4_ctx_t *ctx, const nc4_frame_t *f)
     uint32_t int_us = 0, ps_us = 0;
     uint8_t *dst = (uint8_t *)heap_caps_malloc((size_t)s_content.px * NC_PX_BPP,
                                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *dst2 = (uint8_t *)heap_caps_malloc((size_t)s_content.px * NC_PX_BPP,
+                                                MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint16_t *vbuf = (uint16_t *)heap_caps_malloc((size_t)total * sizeof(uint16_t),
                                                   MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     uint16_t **vp = (uint16_t **)heap_caps_malloc((size_t)naprog * sizeof(uint16_t *),
                                                   MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-    if (dst == NULL || vbuf == NULL || vp == NULL) {
+    if (dst == NULL || dst2 == NULL || vbuf == NULL || vp == NULL) {
         heap_caps_free(dst);
+        heap_caps_free(dst2);
         heap_caps_free(vbuf);
         heap_caps_free(vp);
         reply_json(ctx, NC4_CMD_APPLYTIME_RSP, "{\"err\":\"oom\"}");
@@ -2220,6 +2300,9 @@ static void on_applytime(nc4_ctx_t *ctx, const nc4_frame_t *f)
             if (r == 0 || us < int_us) int_us = us;
         }
     }
+    // 兩條 apply 路徑對唔對得上（flat 表 vs run 迴圈）：0 = 完全一樣。
+    // 由非零底開始，所以「少寫一個 byte」（例如單通道冇順手清其餘 3 個）會即刻現形。
+    uint32_t path_diff = nc_px_layout_apply_path_diff(&s_content.layout, vp, dst, dst2);
     if (nc_px_layout_flatify_place(&s_content.layout, true) == ESP_OK) {
         for (int r = 0; r < 5; r++) {
             const int64_t t = esp_timer_get_time();
@@ -2229,16 +2312,149 @@ static void on_applytime(nc4_ctx_t *ctx, const nc4_frame_t *f)
         }
     }
     heap_caps_free(dst);
+    heap_caps_free(dst2);
     heap_caps_free(vbuf);
     heap_caps_free(vp);
     (void)hot_flat_place(&s_content.layout);
-    char j[192];
+    char j[224];
     (void)snprintf(j, sizeof(j),
                    "{\"runs\":%u,\"nflat\":%u,\"apply_int_us\":%u,\"apply_ps_us\":%u,"
-                   "\"last_swap_us\":%u,\"px\":%u}", (unsigned)runs, (unsigned)nflat,
-                   (unsigned)int_us, (unsigned)ps_us, (unsigned)s_last_swap_us,
-                   (unsigned)s_content.px);
+                   "\"path_diff\":%u,\"last_swap_us\":%u,\"px\":%u}",
+                   (unsigned)runs, (unsigned)nflat,
+                   (unsigned)int_us, (unsigned)ps_us, (unsigned)path_diff,
+                   (unsigned)s_last_swap_us, (unsigned)s_content.px);
     reply_json(ctx, NC4_CMD_APPLYTIME_RSP, j);
+}
+
+// ── 0xF083 WRITEBENCH：量 PSRAM 四種寫入寬度＋encode 的散寫／多流讀 ──
+// 為什麼要量：16×600 每幀的 CPU→PSRAM 動作只有三種 ——
+//   ① apply 寫環格 38,400 B（4 B/px）
+//   ② encode 讀環格 38,400 B（16 條 pointer 交錯行進）
+//   ③ encode 寫 DMA 槽的 mask 28,800 B（每 3 個 word 寫 1 個 = stride 6 B 散寫）
+// 已知「4 個 byte store 比 1 個 32-bit store 快 1.5×」（見 nc_px_layout.c apply_range 註解），
+// 但未在同一塊 buffer／同一個 cache 狀態下量過四種寬度，而 encode 的散寫更加完全未量。
+// 所以 12,360 µs 的 enc_us 一直拆唔開：唔知係散寫慢、多流讀慢、抑或 CPU 慢。
+// 呢條指令用**真 DMA 槽**（slot 0）同**真 px×4 buffer** 量，數字可以直接同 enc_us 對比。
+// 副作用：會寫爛一兩幀（slot 可能正在飛）→ 燈會閃一下，量完自動回復。
+#define NC4_CMD_WRITEBENCH     0xF083
+#define NC4_CMD_WRITEBENCH_RSP 0xF084
+
+static volatile uint32_t s_bench_sink;
+
+static uint32_t bench_once(uint8_t *p, uint32_t n, int kind)
+{
+    const int64_t t0 = esp_timer_get_time();
+    const uint32_t seed = 0x1234567u + (uint32_t)kind;
+    switch (kind) {
+    case 0:                                    // libc memset（基準）
+        memset(p, 0x5A, n);
+        break;
+    case 1:                                    // 逐 byte 順寫
+        for (uint32_t i = 0; i < n; i++) {
+            p[i] = (uint8_t)(seed + i);
+        }
+        break;
+    case 2: {                                  // 16-bit 順寫（舊 encode 內圈）
+        uint16_t *q = (uint16_t *)(void *)p;
+        for (uint32_t i = 0; i < n / 2u; i++) {
+            q[i] = (uint16_t)(seed + i);
+        }
+        break;
+    }
+    case 3: {                                  // 32-bit 順寫
+        uint32_t *q = (uint32_t *)(void *)p;
+        for (uint32_t i = 0; i < n / 4u; i++) {
+            q[i] = seed + i;
+        }
+        break;
+    }
+    case 4: {                                  // encode 真寫法：word 1/4/7/10…（stride 6 B）
+        uint16_t *q = (uint16_t *)(void *)p;
+        const uint32_t nw = n / 2u;
+        for (uint32_t t = 1; t + 2u < nw; t += 3u) {
+            q[t] = (uint16_t)(seed + t);
+        }
+        break;
+    }
+    default: {                                 // encode 真讀法：16 條 pointer 交錯，每次 4 B
+        const uint8_t *s[16];
+        const uint32_t lane_px = n / 4u / 16u;
+        uint32_t acc = 0;
+        for (int k = 0; k < 16; k++) {
+            s[k] = p + (size_t)k * (size_t)lane_px * 4u;
+        }
+        for (uint32_t i = 0; i < lane_px; i++) {
+            for (int k = 0; k < 16; k++) {
+                acc += *(const uint32_t *)(const void *)s[k];
+            }
+            for (int k = 0; k < 16; k++) {
+                s[k] += 4;
+            }
+        }
+        s_bench_sink = acc;
+        break;
+    }
+    }
+    return (uint32_t)(esp_timer_get_time() - t0);
+}
+
+// 5 次取最小：避開中斷／DMA 搶 bus 的一次性抖動。
+static uint32_t bench_min(uint8_t *p, uint32_t n, int kind)
+{
+    uint32_t best = 0;
+    for (int i = 0; i < 5; i++) {
+        const uint32_t us = bench_once(p, n, kind);
+        if (best == 0 || us < best) {
+            best = us;
+        }
+    }
+    return best;
+}
+
+static void on_writebench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    uint8_t *slot = nc_i80_drv_slot_buf(0);
+    const uint32_t slot_b = nc_i80_drv_slot_bytes();
+    const uint32_t canvas_b = s_content.px * NC_PX_BPP;
+    if (slot == NULL || slot_b == 0) {
+        reply_json(ctx, NC4_CMD_WRITEBENCH_RSP, "{\"err\":\"no_slot\"}");
+        return;
+    }
+    uint8_t *canvas = s_content.canvas;
+    const bool canvas_tmp = (canvas == NULL || canvas_b == 0);
+    if (canvas_tmp) {
+        canvas = (uint8_t *)heap_caps_malloc(canvas_b ? canvas_b : 4u,
+                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (canvas == NULL) {
+            reply_json(ctx, NC4_CMD_WRITEBENCH_RSP, "{\"err\":\"oom\"}");
+            return;
+        }
+    }
+    // 槽：memset／byte／u16／u32／mask 散寫；畫布：同樣五種 ＋ 16 流交錯讀。
+    const uint32_t s_memset = bench_min(slot, slot_b, 0);
+    const uint32_t s_b8 = bench_min(slot, slot_b, 1);
+    const uint32_t s_u16 = bench_min(slot, slot_b, 2);
+    const uint32_t s_u32 = bench_min(slot, slot_b, 3);
+    const uint32_t s_mask = bench_min(slot, slot_b, 4);
+    const uint32_t c_memset = bench_min(canvas, canvas_b, 0);
+    const uint32_t c_u32 = bench_min(canvas, canvas_b, 3);
+    const uint32_t c_read16 = bench_min(canvas, canvas_b, 5);
+    if (canvas_tmp) {
+        heap_caps_free(canvas);
+    }
+    char j[416];
+    (void)snprintf(j, sizeof(j),
+                   "{\"slot_b\":%u,\"canvas_b\":%u,\"px\":%u,"
+                   "\"slot_at\":%08x,\"canvas_at\":%08x,"
+                   "\"slot\":{\"memset\":%u,\"b8\":%u,\"u16\":%u,\"u32\":%u,\"mask\":%u},"
+                   "\"canvas\":{\"memset\":%u,\"u32\":%u,\"read16\":%u},\"us\":1}",
+                   (unsigned)slot_b, (unsigned)canvas_b, (unsigned)s_content.px,
+                   (unsigned)(uintptr_t)slot, (unsigned)(uintptr_t)canvas,
+                   (unsigned)s_memset, (unsigned)s_b8, (unsigned)s_u16, (unsigned)s_u32,
+                   (unsigned)s_mask, (unsigned)c_memset, (unsigned)c_u32,
+                   (unsigned)c_read16);
+    reply_json(ctx, NC4_CMD_WRITEBENCH_RSP, j);
 }
 
 // 0xF081：逐幀間隔統計（payload[0]=1 → 先 reset）；回 0xF082。
@@ -2290,6 +2506,7 @@ static const nc_action_t s_actions[] = {
     { NC4_CMD_FLATTIME, on_flattime, "pair" },
     { NC4_CMD_APPLYTIME, on_applytime, "pair" },
     { NC4_CMD_RENDER_STATS, on_stats, "pair" },
+    { NC4_CMD_WRITEBENCH, on_writebench, "pair" },
 };
 
 NC_ACTION_TABLE_DEF(nc_pair_task_table, "pair", s_actions);

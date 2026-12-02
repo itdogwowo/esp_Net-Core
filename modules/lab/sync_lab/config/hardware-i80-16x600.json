@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "_comment": [
+    "16×600 負載基線（已驗證、可重現）的 hardware 段：一條 I80 bus、16 個 data 腳 → 16-bit bus。",
+    "放上裝置 /config/hardware.json（store-relative；寫 /data/config/... 會 err_write_fail），",
+    "配 driver-16x600.json 就是 status §7.544 量到 17 fps、0 drop 的那個配置。",
+    "physical 事實：只有 GPIO3–6／48 有真燈（6 條 × 20 顆），其餘腳位係 dummy lane，",
+    "用嚟填滿 16 lane 摸邊界；wr/dc/cs = -1（16-bit bus 唔用 WR）。"
+  ],
+  "UART": {
+    "enable": 0,
+    "list": []
+  },
+  "I80": {
+    "enable": 1,
+    "list": [
+      {
+        "data": [3, 4, 5, 6, 48, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17],
+        "wr": -1,
+        "dc": -1,
+        "cs": -1,
+        "freq": 80000000
+      }
+    ]
+  }
+}

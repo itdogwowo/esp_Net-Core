@@ -68,6 +68,62 @@ def _sdkconfig_freshness(cfg: dict) -> Check:
     return Check("sdkconfig", OK, f"與 defaults 同步（{len(sdkconfigs)} 個 build）")
 
 
+def _pixel_ring_budget(cfg: dict) -> Check:
+    """環（i80.prd）放 internal 會唔會食爆內部 RAM → pixel 任務起唔到（0 幀）。
+
+    環 = slots × align64(64 + px×4)。px 係 **一條 lane** 的像素數，總數要乘 lane 數
+    （driver.json 每條線一個 px，Kconfig 的 LEDS 係每條線的預設值）。
+
+    量到的事實（B06，internal 預算 ~78 KB、7 條任務 stack 27.5 KB，見 status §7.544）：
+        px=1     環 384 B      → 7/7 loop、50 fps
+        16×150   環 28,992 B   → 7/7 loop、50 fps（剩 7.4 KB，好緊）
+        16×250   環 48,064 B   → 6/7 loop、**0 幀**
+        16×600   環 115,392 B  → plan ok:false，render 從未啟動
+    所以超過 ~32 KB 就一定要 CONFIG_NETCORE_PIXEL_RING_PSRAM=y。
+    """
+    root = env.build_root(cfg)
+    sdkconfigs = sorted(root.glob("*/sdkconfig")) if root.exists() else []
+    bad: list[str] = []
+    tight: list[str] = []
+    checked = 0
+    for sdk in sdkconfigs:
+        v: dict[str, str] = {}
+        for line in sdk.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("CONFIG_") and "=" in line:
+                k, _, val = line.partition("=")
+                v[k] = val
+        if v.get("CONFIG_NETCORE_PIXEL") != "y":
+            continue
+        # 只驗 esp32s3：上面那組數字係 S3 量出來的。P4 的內部 SRAM 大得多
+        # （P4_check 同樣 115 KB 環放 internal 都夠），用同一個門檻會假報。
+        if v.get("CONFIG_IDF_TARGET", "esp32s3").strip('"') != "esp32s3":
+            continue
+        lanes = int(v.get("CONFIG_NETCORE_PIXEL_I80_LANES", "1"))
+        width = int(v.get("CONFIG_NETCORE_PIXEL_I80_BUS_WIDTH", "1"))
+        led = int(v.get("CONFIG_NETCORE_PIXEL_LEDS", "1"))
+        slots = int(v.get("CONFIG_NETCORE_PIXEL_RING_SLOTS", "3"))
+        px = led * (lanes if width >= 8 else 1)      # 一條 data 線 = 一個 lane
+        slot = ((64 + px * 4 + 63) // 64) * 64
+        ring = slots * slot
+        checked += 1
+        if v.get("CONFIG_NETCORE_PIXEL_RING_PSRAM") == "y":
+            continue                                  # 已放 PSRAM，冇問題
+        if ring > 32768:
+            bad.append(f"{sdk.parent.name}（{px} px → 環 {ring:,} B，internal 放唔落）")
+        elif ring > 24576:
+            tight.append(f"{sdk.parent.name}（{px} px → 環 {ring:,} B，剩餘空間好緊）")
+    if bad:
+        return Check("pixel 環", FAIL, "；".join(bad),
+                     "加 CONFIG_NETCORE_PIXEL_RING_PSRAM=y 再 --fresh；"
+                     "內情見 docs/00_pm/status.md §7.544")
+    if tight:
+        return Check("pixel 環", WARN, "；".join(tight),
+                     "再大少少就會 0 幀（任務起唔到）：CONFIG_NETCORE_PIXEL_RING_PSRAM=y")
+    if not checked:
+        return Check("pixel 環", OK, "沒有 pixel build")
+    return Check("pixel 環", OK, f"{checked} 個 build 都夠位（或已放 PSRAM）")
+
+
 def run_checks(cfg: dict, board_query: str | None = None, quick: bool = False) -> list[Check]:
     checks: list[Check] = []
 
@@ -126,6 +182,9 @@ def run_checks(cfg: dict, board_query: str | None = None, quick: bool = False) -
 
     # 9) sdkconfig 新鮮度
     checks.append(_sdkconfig_freshness(cfg))
+
+    # 9b) 環（i80.prd）放唔放得落 internal：唔夠就會「0 幀 + 7/7 少幾條」
+    checks.append(_pixel_ring_budget(cfg))
 
     # 10) 磁碟
     du = shutil.disk_usage(env.ROOT)

@@ -38,6 +38,10 @@ struct nc_pixel_backend {
     nc_pixel_q_t *ring;              // 這個後端要讀的環（nc_render_bind_lanes() 設定）
     uint8_t lanes;                   // 這個後端幾條 lane（i80 可以 1..8／16）
     uint8_t width;                   // i80 的 bus 寬度（8／16）；其他後端 = 0
+    // 分段（chunk）：一幀分幾塊 DMA 送出（1 = 唔分）。後端在 acquire／encode 時填，
+    // render_task 用它們決定「這一個 submit 是整幀還是其中一塊」。
+    uint8_t chunk_n;                 // 一幀幾塊（0 當 1）
+    uint8_t chunk_i;                 // 這塊是第幾塊（0-based）
 
     // 取一格 seq > post_seq 的。成功填 slot／payload／px／seq。
     bool (*acquire)(nc_pixel_backend_t *b, uint32_t post_seq, uint32_t *slot,
@@ -86,6 +90,10 @@ typedef struct {
     uint32_t       px;        // legacy：= dma_px（每 lane 最多幾顆；舊路徑用）
     uint32_t       ring_px;   // canonical frame px（Σ line px；0 = 跟 px）
     uint32_t       dma_px;    // DMA 時間 px（max line px；0 = 跟 px）
+    // 分段（chunk）送出：每次 DMA 幾顆（0 或 >= dma_px = 唔分，整幀一筆）。
+    // 用途見 nc_i80_out.c：整幀大槽（16×600 = 86,800 B）寫入只有 ~14 MB/s，
+    // 拆細之後槽放得落 internal RAM，寫入成本由毫秒級變幾十 µs。
+    uint32_t       chunk_px;
     uint8_t        n_line;    // >0 = 逐線獨立來源（line_px[]）
     uint16_t       line_px[16];
     nc_px_format_t fmt;
@@ -134,6 +142,12 @@ typedef struct {
     uint32_t frames;      // 交出的幀（所有 lane）
     uint32_t fresh;       // 用到新格
     uint32_t starved;     // 後端全部在飛／沒有新格
+    // 2026-12-02：starved 拆成三個真正原因。16×600 量到 tick 50 Hz 但只有 44 fps，
+    // 12% 的空節拍一直唔知係「生產者慢」抑或「DMA 槽未還」抑或「ready 隊列滿」——
+    // 三者要改的地方完全唔同，所以分開數（由後端 nc_render_stat_starve() 回報）。
+    uint32_t starve_nonew;    // 環裏冇新格（生產者＝paint/effect 慢）
+    uint32_t starve_noslot;   // 三個 DMA 槽全部在飛（DMA 未完成／reclaim 未跑）
+    uint32_t starve_qfull;    // ready 隊列滿（push 未 submit）
     uint32_t late;        // 節拍遲到
     uint32_t fail;        // 編碼／後端失敗
     uint32_t skipped;     // 假消費掉的中間幀
@@ -145,6 +159,9 @@ typedef struct {
 } nc_px_stat_t;
 
 void   nc_render_get_stats(nc_px_stat_t *out);
+// 後端回報「這一輪為咩冇格」：1 = 冇新格、2 = 冇空 DMA 槽、3 = ready 隊列滿。
+// 由 nc_i80_out.c（acquire）同 nc_render_task.c（encode）呼叫。
+void   nc_render_stat_starve(int why);
 size_t nc_render_json(char *out, size_t cap);     // 0xF061 與 STATUS 用
 // 0xF081：逐幀間隔的穩定性（n/avg/sd/min/max/bad/1 ms histogram）
 size_t nc_render_stats_json(char *out, size_t cap);
