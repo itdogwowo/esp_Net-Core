@@ -1,13 +1,16 @@
 {
   "version": 1,
   "_comment": [
-    "sync 5 段（2026-12-01 用家定案）：每段 50 幀 = 1 秒 @50 fps（原本節奏，唔改）。",
-    "phi：呼吸 3072（0 起 0 收）；彩虹 3072／341／1706（120° 色輪）。"
+    "sync 效果（2026-12-02 簡化）：",
+    "· sync_breath（id 20）＝ 一條正弦波；三個 mode（r/g/b）都引用它，只改 map 的 write。",
+    "· sync_rainbow_rgb（id 27）＝ 一條 RGB 交錯值流（spacing=17 ≈ 122°/值）→ 一個 px 一次寫齊 4 B。",
+    "· sync_dark（id 26）＝ keep l_max 0。",
+    "舊的 sync_breath_g/b、sync_rainbow_r/g/b（三份一模一樣的 program）已刪。"
   ],
   "effects": [
     {
       "id": 20,
-      "name": "sync_breath_r",
+      "name": "sync_breath",
       "pixel_n": 20,
       "program": [
         {
@@ -16,106 +19,6 @@
           "l_max": 384,
           "l_lim": 0,
           "phi": 3072,
-          "end_Time": 50
-        }
-      ],
-      "step": 1,
-      "spacing": 0,
-      "offset": 0,
-      "speed": 1,
-      "reverse": false
-    },
-    {
-      "id": 21,
-      "name": "sync_breath_g",
-      "pixel_n": 20,
-      "program": [
-        {
-          "type": "math_now",
-          "F": 10,
-          "l_max": 384,
-          "l_lim": 0,
-          "phi": 3072,
-          "end_Time": 50
-        }
-      ],
-      "step": 1,
-      "spacing": 0,
-      "offset": 0,
-      "speed": 1,
-      "reverse": false
-    },
-    {
-      "id": 22,
-      "name": "sync_breath_b",
-      "pixel_n": 20,
-      "program": [
-        {
-          "type": "math_now",
-          "F": 10,
-          "l_max": 384,
-          "l_lim": 0,
-          "phi": 3072,
-          "end_Time": 50
-        }
-      ],
-      "step": 1,
-      "spacing": 0,
-      "offset": 0,
-      "speed": 1,
-      "reverse": false
-    },
-    {
-      "id": 23,
-      "name": "sync_rainbow_r",
-      "pixel_n": 20,
-      "program": [
-        {
-          "type": "math_now",
-          "F": 10,
-          "l_max": 384,
-          "l_lim": 0,
-          "phi": 3072,
-          "end_Time": 50
-        }
-      ],
-      "step": 1,
-      "spacing": 0,
-      "offset": 0,
-      "speed": 1,
-      "reverse": false
-    },
-    {
-      "id": 24,
-      "name": "sync_rainbow_g",
-      "pixel_n": 20,
-      "program": [
-        {
-          "type": "math_now",
-          "F": 10,
-          "l_max": 384,
-          "l_lim": 0,
-          "phi": 341,
-          "end_Time": 50
-        }
-      ],
-      "step": 1,
-      "spacing": 0,
-      "offset": 0,
-      "speed": 1,
-      "reverse": false
-    },
-    {
-      "id": 25,
-      "name": "sync_rainbow_b",
-      "pixel_n": 20,
-      "program": [
-        {
-          "type": "math_now",
-          "F": 10,
-          "l_max": 384,
-          "l_lim": 0,
-          "phi": 1706,
           "end_Time": 50
         }
       ],
@@ -138,6 +41,26 @@
       ],
       "step": 0,
       "spacing": 0,
+      "offset": 0,
+      "speed": 1,
+      "reverse": false
+    },
+    {
+      "id": 27,
+      "name": "sync_rainbow_rgb",
+      "pixel_n": 60,
+      "program": [
+        {
+          "type": "math_now",
+          "F": 10,
+          "l_max": 1024,
+          "l_lim": 0,
+          "phi": 0,
+          "end_Time": 50
+        }
+      ],
+      "step": 1,
+      "spacing": 17,
       "offset": 0,
       "speed": 1,
       "reverse": false

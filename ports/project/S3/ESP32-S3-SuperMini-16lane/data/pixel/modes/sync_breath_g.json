@@ -8,12 +8,12 @@
   "mapping": "textkit",
   "white": 0,
   "_comment": [
-    "sync_breath_g：一段 50 幀 = 1 秒 @50 fps（原本節奏）。"
+    "sync_breath_g：引用同一條 sync_breath effect，只改 write=g（唔再各自一條 effect）。"
   ],
   "map": [
     {
       "group": "textkit.full",
-      "effect": "sync_breath_g",
+      "effect": "sync_breath",
       "write": "g"
     }
   ]

@@ -275,13 +275,13 @@ static size_t layout_cache_file_max(void)
 #if defined(CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB) && CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB > 0
     return (size_t)CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB * 1024u;
 #else
-    // 2026-12-02：Kconfig 預設 0（「不限」）在這個 repo 實際上是災難。
-    // 逐像素的 layout（sync_rainbow：9,600 px × 3 entry）會變成 28,800 runs，
-    // 一張 cache 就 28,800 × 16 B ＝ 460 KB；9 個 mode 一共 715,484 B，
-    // 把 896 KB 的 data 分區食到 free=0 → 之後所有 put 都 err_write_fail
-    // （連 /config/tasks.json 都寫唔入），prebuild 亦長期「失敗 3」。
-    // 0 = 用預設上限 32 KB：細表照樣有 cache，大表每次重建（build 40 ms 級）。
-    return 32u * 1024u;
+    // ★ 2026-12-02 用家定案：**唔再設每檔上限**（原本 32 KB）。
+    //   理由：超過上限的 mode 每次循環都要重建（實測 40–267 ms，而且卡在 paint loop），
+    //   比「cache 食 FAT」更難接受；FAT 食滿有 SD 卡等後備，重建的時間冇替代品。
+    //   真正的護欄只剩下面的動態總預算（FAT 剩餘 − 96 KB 保留量），
+    //   而 96 KB 已經夠放 4 個 config（≈7 KB）＋ state ＋ OTA 暫存。
+    //   Kconfig 想硬限就照樣寫 CONFIG_NETCORE_PIXEL_LAYOUT_CACHE_FILE_KB。
+    return 8u * 1024u * 1024u;      // 8 MB：實務上等於不限（最大 layout 460 KB）
 #endif
 }
 
@@ -792,7 +792,12 @@ static void content_loop(void *arg)
             continue;
         }
         content_auto_advance();                   // registry auto_play（如果 list>1）
-        content_prepare_next();                   // 播放時預建下一張（playlist 次序）
+        // 預建下一張會佔用 3.5 ms（cache 讀）到 40 ms（建表）——如果環已經好滿，
+        // render 隨時要下一格，呢刻做預建就會令佢餓死（實測換場會遲一幀 30 ms）。
+        // 所以只在環仲有一格以上空間時才預建；冇位就留到下一輪。
+        if (nc_px_ring_fill(s_content.q) + 2u <= nc_px_ring_slots(s_content.q)) {
+            content_prepare_next();
+        }
         taskYIELD();                              // render（prio 更高）先跑
     }
 }
@@ -1129,7 +1134,11 @@ static void content_prepare_next(void)
                  esp_err_to_name(e), (unsigned)s_content.next_layout.njobs);
         return;
     }
-    (void)nc_px_layout_flatify(&s_content.next_layout);   // 默認 PSRAM
+    // 只有 runs 多過熱路徑門檻才需要 6 B 表；runs=1（呼吸／純色／新彩虹）時
+    // flatify 9,600 px 要 ~38 ms，白白卡住 paint loop（換場抖動的主因）。
+    if (s_content.next_layout.nruns > 64u) {
+        (void)nc_px_layout_flatify(&s_content.next_layout);
+    }
     // 2026-12-02：**runtime 預建唔寫 cache**。
     // 寫 cache 係「下次開機快」的優化，但一次寫入實測 363,024 µs（363 ms，
     // 80 B 的檔也一樣：FAT＋WL 要抹一個 4 KB sector，抹寫期間 cache 停用），
@@ -1140,6 +1149,10 @@ static void content_prepare_next(void)
         ESP_LOGD(TAG, "預建下一張：%u B 唔寫 cache（runtime 寫入 363 ms 會掉幀）",
                  (unsigned)cache_bytes);
     }
+    ESP_LOGI(TAG, "預建下一張：%s —— %s（%u us）",
+             nc_px_name_dict_global_str(m->name_id),
+             next_from_build ? "建表（cache miss）" : "由 cache 讀",
+             (unsigned)((esp_timer_get_time() - t0)));
     s_content.next_mode_name_id = m->name_id;
     s_content.next_map_name_id = map->name_id;
     snprintf(s_content.next_mode_name, sizeof(s_content.next_mode_name), "%s",

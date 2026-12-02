@@ -8,23 +8,14 @@
   "mapping": "textkit",
   "white": 0,
   "_comment": [
-    "sync_rainbow：一段 50 幀 = 1 秒 @50 fps（原本節奏）。"
+    "sync_rainbow（2026-12-02 改）：一個 entry、write=rgb，一個 px 一次寫 4 byte。",
+    "舊版 3 個 entry（r/g/b 疊同一 px）→ 28,800 runs、172.8 KB flat、apply 20.3 ms。"
   ],
   "map": [
     {
       "group": "textkit.full",
-      "effect": "sync_rainbow_r",
-      "write": "r"
-    },
-    {
-      "group": "textkit.full",
-      "effect": "sync_rainbow_g",
-      "write": "g"
-    },
-    {
-      "group": "textkit.full",
-      "effect": "sync_rainbow_b",
-      "write": "b"
+      "effect": "sync_rainbow_rgb",
+      "write": "rgb"
     }
   ]
 }

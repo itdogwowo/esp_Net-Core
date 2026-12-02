@@ -50,6 +50,9 @@ void nc_px_layout_set_nce_values(uint32_t (*fn)(void))
 #include "esp_heap_caps.h"
 #endif
 
+// run 數少過呢個數就唔讀 flat 表，直接照 run 寫（見 apply_runs 上面的說明）。
+#define NC_PX_APPLY_RUNS_MAX 64u
+
 static void *lalloc(size_t n)
 {
     if (n == 0) {
@@ -680,8 +683,11 @@ esp_err_t nc_px_layout_build(const nc_px_mode_t *mode, const nc_px_map_t *map,
     lfree(e_src);
     lfree(src);
     lfree(ht);
-    // 6 B 單表：換場時展開一次（失敗就維持 nflat = 0，熱路徑照行 runs）
-    out->flat_err = (int16_t)nc_px_layout_flatify(out);
+    // 6 B 單表：只有 runs 多過熱路徑門檻才展開（runs ≤ 64 時 apply 根本唔讀 flat，
+    // 而 flatify 9,600 px 要 45 ms —— 換場預建就是被它拖慢的，見 §7.549 之後的量測）。
+    out->flat_err = (out->nruns > NC_PX_APPLY_RUNS_MAX)
+                        ? (int16_t)nc_px_layout_flatify(out)
+                        : 0;
     return ESP_OK;
 }
 
@@ -973,7 +979,7 @@ static uint32_t apply_flat(const nc_px_layout_t *l, uint16_t *const *vals, uint8
 // （呼吸／純色）只有 1 個 run，讀幾個 job／aprog 標頭就夠。
 // 注意：彩虹類（r/g/b 三個 entry 疊在同一組 px）runs = 3 × px = 28,800，
 // 一定走 flat 表；呢個亦係佢 255 ms 預建＋單色 bug 的來源（見 needs_clear 上面註解）。
-#define NC_PX_APPLY_RUNS_MAX 64u
+// （定義搬到檔頭，build／load 收尾都要用）
 
 // run 迴圈本體（冇 flat 表、或者 run 數少時用）。
 static uint32_t apply_runs(const nc_px_layout_t *l, uint16_t *const *vals, uint8_t *dst)
@@ -1700,7 +1706,10 @@ esp_err_t nc_px_layout_load(nc_px_layout_t *out, const char *path, uint32_t key,
     }
     lfree(buf);
     // 表唔入快取檔（衍生資料）：讀完一樣展開，行為同 build 一模一樣
-    out->flat_err = (int16_t)nc_px_layout_flatify(out);
+    // （同 build 一樣：只有 runs > 門檻才需要 flat 表）
+    out->flat_err = (out->nruns > NC_PX_APPLY_RUNS_MAX)
+                        ? (int16_t)nc_px_layout_flatify(out)
+                        : 0;
     layout_compute_excl(out);
     return ESP_OK;
 }

@@ -17228,3 +17228,44 @@ rainbow 12.3 → 7.7 ms。完整拆帳、改動位置同回家重試步驟：
 
 **順手記低（會再踩）**：16×600 全速之下 `ota.py` 的 BEGIN 會撞 TASK_WDT（`rst=6`）→
 `BEGIN 失敗: no reply`。**先降載去 1×1（`/tmp/stress_backup_*`）→ reboot → 再 OTA**，之後才上 16×600。
+
+---
+
+### 7.550 2026-12-02 23:0x 彩虹 20.3 → 2.83 ms（單 entry RGB）＋effect 由 8 條收成 3 條＋cache 上限取消
+
+**用家指正**：「RGB 其實係同一個波」＋「RGBW 四通道一次寫完係快路徑」＋「32 KB 上限冇必要」。
+
+**A. 彩虹：3 個 entry（慢）→ 1 個 entry、`write:"rgb"`（快）**
+
+舊版 `sync_rainbow` map 三條 entry（r/g/b 各一條 effect），apply 要掃同一組 9,600 px **三次**、
+每次只寫 1 byte，仲要每幀讀 172.8 KB flat 表：
+
+| | 舊（3 entry） | 新（1 entry RGB） |
+|---|---|---|
+| runs | 28,800 | **1** |
+| flat 表 | 172.8 KB（每幀讀） | **0** |
+| 每 px 寫入 | 3 × 1 byte | **1 × 4 byte** |
+| `apply` | **20.30 ms** | **2.83 ms** |
+| 值流 | 3 條獨立 | 1 條 60 值（`spacing=17` → 每值 122° → 一個 px 三通道唔同相位） |
+
+**B. effect 由 8 條 → 3 條**：三條 breath effect 的 program 完全一樣，改成
+`sync_breath` 一條，三個 mode 只改 `map[].write`（r/g/b）。剩下
+`sync_breath`／`sync_dark`／`sync_rainbow_rgb`。
+
+**C. 刪 4 個孤兒 mode**（`rainbow.json`／`rgb_breath.json`／`sync_breath.json`／`white_breath.json`）：
+它們引用已刪除的 effect，亦是 `prebuild` 的 `too_big 2 / failed 1` 來源。清完之後
+`prebuild = {present:5, built:0, too_big:0, failed:0}`。
+
+**D. cache 每檔上限 32 KB → 8 MB（實務不限）**：用家定案「寧願食 FAT，也不要每次重建 40–267 ms」，
+剩下唯一的護欄是動態總預算（FAT 剩 − 96 KB 保留）。FAT 現時仍剩 688 KB（80%）。
+
+**E. flatify 改按需**（`runs > 64` 才建）：build／cache load／runtime 預建三處都改。
+預建由 38 ms → **18.5 ms（miss）／3.5–7.7 ms（cache hit）**，`flat=0 B`。
+
+**F. 預建限流（環要有空位才做）**：實測 **bad% 冇變**（4.0%）→ 證明 4% 不是預建造成。
+`content_swap_next()` 本身只 0.12–0.22 ms；換場後 paint 要等 effect 發佈**新 plan 的第一幀**
+（最長一個 effect 週期 ≈ 20 ms）→ render 遲一幀（30 ms）→ `nc_render_clock` 用 slack 追返（8 ms）。
+**用家接受 10 ms 波動**，所以不再為此重構。
+
+**量測（16×600、tick 20 ms、5 段循環）**：`avg 20.00 ms`、`pair 2.87 ms`、
+`apply 2.83 ms`、`bad 2.9–4.0%`、50.00 fps、FAT 剩 688 KB。
