@@ -17164,3 +17164,34 @@ DMA 會在半幀中間斷流（WS2812 latch 會令燈條閃）。要開就得先
 **副作用（要記住）**：只改 `/config/system.json` 的 `frame_interval_ms` **唔會生效**——
 state blob（`.bin`）在 `src_hash` 對得上時係權威，要連其他 config 一齊上傳（hash 變）才會用 JSON。
 實測：上傳 13 ms 之後仍然 50.3 fps（舊 tick 照跑），要再上傳 `tasks.json` ＋ `system.json` 才換到。
+
+### 7.548　2026-12-02 17:5x（追查「paint 由 5.3 ms 變 18.6 ms」：撤回的代價 + 兩個量法陷阱）
+
+**真機（`app=bce658e5`、`sync_breath_b`、`fm=16`、16×600）**
+
+| 欄位 | 值 |
+|---|---|
+| `pair.avg_us` | **18,644** |
+| `clear.avg_us` | **4,607** |
+| `apply.avg_us` | **14,012**（內含 clear → 真 apply ≈ 9.4 ms） |
+| `enc_us` | 10,707–13,195 |
+| `starved` | 49,775／116,366（43%，全部 `s_nonew`） |
+
+**根因**：今天撤回「單通道 write 順手寫齊 4 個通道、唔清格」的優化（因為 `sync_rainbow` 三個
+entry 疊同一 px，清零會令彩色塌成單色）。撤回後 `needs_clear()` 對 r/g/b/w 一律 true →
+每幀多一次 38,400 B memset（4.6 ms），而單通道寫法由「整 32-bit word 順寫」變「隔 4 byte 寫
+1 byte」→ 每條 32 B cache line 要 fill + writeback，apply 由 5,319 → 9.4 ms。
+`0xF083` 佐證：DMA 槽 memset 86,800 B = 10,235 µs（8.5 MB/s）vs canvas 38,400 B = 1,965 µs，
+成本係 cache line 數唔係 byte 數（同 §7.547 A 一致）。
+
+**兩個量法陷阱**：① `pair = clear + apply + white + commit`（`nc_px_pipe_stats.c:77`）；
+② `apply` 的 `a0` 取在 `ring_begin_ex()` 之前，包住 memset → `apply` 14.0 其實 = 4.6 + 9.4。
+
+**正解（未改 code）**：清格改成「每個環格在 layout 改變之後清一次」（唔係每幀）；
+無重疊 layout（每個 px 只有一個 run 覆蓋，build 時以 owner count 判定）可以寫整 32-bit word，
+有重疊（rainbow）保持只寫自己 byte＋compose。預期 breath `pair` 18.6 → **5.3 ms**、
+rainbow 12.3 → 7.7 ms。完整拆帳、改動位置同回家重試步驟：
+[pixel-paint-cost-2026-12-02.md](../03_notes/pixel-paint-cost-2026-12-02.md)。
+
+**順手要查**：`0xF07F` 的 `path_diff` 回 0xFFFFFFFF（自檢前置條件失敗），而佢本來就係用嚟防
+「兩條 apply 路徑寫出唔同結果」的同類 bug。
