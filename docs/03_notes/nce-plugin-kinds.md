@@ -350,3 +350,78 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 | **E1** | `.nce` 效果參數（`pixel_n`／`speed`／`reverse`，同現有欄位）＋ `nc_params()` schema ＋ mode `params` ＋ `status fx`（只列效果） | ~250 行 |
 | **E2** | 算法 import（bulk fill：sin／tri／hsv）＋版本檢查＋文件 | ~150 行 |
 | **E3**（延後） | `kind=3` 產生器、program 外掛 `type`、bundle | 見 §1–§12 |
+
+---
+
+## 14. 參數傳輸：固定位置（slot）＋自述 KEY
+
+**用家問**：要唔要預留空位，讓效果按需要喺指定位置收數值？之後按位置收而唔係按 KEY，
+會唔會容易處理？定係有方法自己宣告有咩 KEY 可以入？
+
+**答案：兩個都要，但分工唔同。**
+
+| 層 | 用邊種 | 幾時 | 為什麼 |
+|---|---|---|---|
+| **設定／UI**（mode JSON、`status fx`） | **KEY**（名） | 換場、改參數、UI 顯示 | 人睇得明；唔使記位置 |
+| **Runtime**（效果 tick 內） | **位置**（slot） | 每幀讀 | wasm 內冇 string parse；最快、最簡單 |
+
+### 14.1 固定 params block（16 × u32 = 64 B）
+
+```
+slot 0  pixel_n      ← 標準欄位（同 effects.json 一樣）
+slot 1  speed
+slot 2  reverse
+slot 3  step
+slot 4  spacing
+slot 5  offset
+slot 6  reserved
+slot 7  reserved
+slot 8..15  effect extras（由 nc_params() 自述，最多 8 個）
+```
+
+- **標準 slot 固定**：每個效果都有，唔使自己宣告；host 直接填。
+- **extras（8..15）**：效果用 `nc_params()` 宣告
+  `{name, type, min, max, def}`；host 按宣告次序放入 slot 8、9、…
+- 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[8]` = 第一個 extra。
+- 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
+
+### 14.2 自述 KEY：`nc_params()`
+
+```
+nc_params() -> i32   回 guest 記憶體指標：
+  +0  count u16, +2 reserved u16
+  +4  entry[count] × 16 B：{ name_off u32, type u8, flags u8, def u16,
+                              min u32, max u32 }
+```
+
+- `name_off` → guest 內 NUL-terminated 名（≤15 字）。
+- 只在 **load 時讀一次**；host 建 `name → slot` 表，之後寫值唔使再 parse。
+- `status fx` 用這個表出 UI（slider／toggle／color picker）。
+
+### 14.3 為什麼唔全部用 KEY？
+
+- wasm 內要 parse 字串／查字典 → 慢、複雜、易錯；
+- runtime 每幀都要讀 → 位置係 O(1)；
+- KEY 只需要喺「設定」同「顯示」用，唔需要入熱路徑。
+
+### 14.4 為什麼唔全部用位置？
+
+- 效果自己發明的 extra，UI 唔知係咩、範圍幾多 → 一定要有 KEY 描述；
+- 冇 KEY 就冇得驗證（min/max/type）同出 UI。
+
+### 14.5 其他方法（可以唔用固定 block）
+
+| 方法 | 評語 |
+|---|---|
+| Guest 宣告一個 IN region（名 `params`） | 同固定 block 一樣，但 layout 由 region 決定；好處係唔使改 v2 佈局，壞處係多一層 region 解析 |
+| Host 逐個 `nc_param(i, value)` call | 每個 ≈2 µs；3–8 個參數都可以，但多參數就慢，而且仍然係位置 |
+| JSON blob（名＋值）入 guest | 最靈活但最慢、最複雜；唔建議 |
+
+**建議**：用 §14.1 固定 block（最簡單、最快），region 方式留做備選。
+
+### 14.6 未決
+
+1. extras 8 個夠唔夠？（16 個 slot，扣 6 標準＋2 保留 = 8）
+2. `pixel_n` 放 slot 0 定係效果自己宣告？（我建議固定 slot 0，因為所有效果都要）
+3. 標準 slot 要唔要加 `white`／`bright`？（我建議唔要：mode 做）
+4. 效果冇宣告 `nc_params()` = 只用標準 slot（唔使宣告）——接受？
