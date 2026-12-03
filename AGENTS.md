@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-01（host test **31 支**，新增 `sched_test`；三機同步實驗＋schedule 快取格式落地，見 `status.md` §7.533）
+> **最後更新**：2026-12-04（host test **31 支**；網絡 RX 緩衝實測：每條 TCP line 實際 32,820 B、最小可用 20.5 KB，見 §7.557）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1214,6 +1214,7 @@ commit message 說明。
 | 2026-12-01 | **兩板同步 baseline（各自 USB）**：1 秒 3 段燈效（sync modes maxF=150）已在 11401@0012／1401@5960 驗到；`fps_sync` 每板只送一次 MODE_SET，30 s：n=1251/1252、avg 19999/20000、sd 205/53、overrun 0/0、starved 48/47、missing −1/−2、相對 −800 ppm、MODE elapsed 差 281→415 ms。三機未做（第三板未接、master ESP-NOW 配置未上）。文件 sync-test-2026-12 §7、status §7.522。未 push。 | lead（AI） |
 | 2026-12-01 | **兩板 60 秒同步**：11401@0012／1401@5960，各 USB；每板一次 MODE_SET（mode20、delay1000）；結果 n=2751/2752、frames=2675/2647、missing−1/−2、avg=20000/20000、sd=49/67、overrun 0/0、starved 76/105、bad 0/0、ppm +363.6/+727.3、相對−363.6 ppm、MODE elapsed 差 263→411 ms（55 s）。5 分鐘只有 1401 成功（11401 中途斷；n=14501 missing−1 starved524 +69 ppm）。三機未做（第三板未接）。status §7.523。未 push。 | lead（AI） |
 | 2026-12-01 | **第三塊板 OTA＋slave A**：1401（MAC 2c:59:60）OTA `bd8dd641`（27.6 s／51.5 KB/s，END 驗證通過），配置 slave-a cid0011、pixel 任務 lv4/loop1、0xF079 sync_breath、0xF081 20000 µs；11401 改 master 0001。ESP-NOW probe 0011 0/5（slave link frames=0）未通。兩板各自 USB 30 s：n=1251/1252、frames=1248/1211、missing−1/−2、avg=19999/19999、sd=195/205、overrun 0/0、starved 3/41、相對−800 ppm、MODE elapsed 差 271→414 ms。只有兩塊 USB 板，第三塊 0x0012 未枚舉。status §7.524。未 push。 | lead（AI） |
+| 2026-12-04 | **網絡 RX 緩衝實測（P4 上板）**：managed line 其實配兩份——slot FIFO ＋ parser ring（`max(region, slot×slots)`），預設 TCP 總量 **32,820 B** 而唔係文件寫的 16,410；S3-Matrix 三條 TCP＋UDP= 82,050 B，才是「S3 爆炸」來源。`0xF040` 掃描（P4-ETH、8K 幀、3–5 reps）：預設 4.48–5.12 MB/s／0 掉幀；20.5 KB（region 12,320／4,115×2）3.9 MB/s（−13%）；14 KB 2.8；10 KB 0.9。ring 必須 ≥ max_frame+slot，只做一幀會掉 97%。舊「1 slot 必掉 493/500」係 PULL 時代，PUSH net line 1 slot 零掉幀（慢 ~14%）。順手修好 P4/C3 `--tests` build（WAMR 只給 S3 → 非 S3 stub）＋`make.py --tests-ids`（0xF040 之前被編走）。host 全綠、S3 tests build OK；文件 `net-rx-buffer-2026-12-04.md`、status §7.557 | lead（AI） |
 | 2026-12-03 | **RMT 驅動落地＋`drv_spi_led` → `drv_spi`**：`driver/drv_rmt`（通用 TX：`set_bits`／`submit_bytes`／`slot_done`；IDF v6.1.1 的 channel＋encoder API）＋`nc_pixel_backend_rmt.c`（WS2812 應用層：timing→40 MHz tick、reset gap 檢查）＋`hardware.json` `RMT.list[]` 型別化（`gpio`／`mode`／`dma`）＋驗收 project `ESP32-S3-SuperMini-RMT`（1 px、GPIO48）。上板：四任務 running、環 `rmt.prd`、LED 實際呼吸變色；`CONFIG_NETCORE_PIXEL_RMT` +21,008 B。順手修 esp_lcd I80 缺 `nc_i80_drv_underrun` 的 link error、mock 後端改嚴格 FIFO、pxLayout_test 對齊按需 flatify | lead（AI） |
 
 

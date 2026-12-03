@@ -17509,3 +17509,65 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 
 **未做**：Slave 的乾淨 route 配置（今次用對稱橋接驗）；921600 下大幀／FILE 串流的
 吞吐（今次只量 188／666 B 往返）；5 Mbps 以上的 BER 曲線。
+
+### 7.557 2026-12-04（網絡 RX 緩衝實測：每條 TCP line 真實 **32,820 B**；20.5 KB 版本 −13%）
+
+**範圍**：用家問「網絡線路 8K 緩存、無線有線都 8K，所以 S3 爆炸；有線最少可以幾多」。
+P4-ETH 上板（`--tests --tests-ids=0,2`）用 `0xF040` 掃 `links[].rx`，先修正「8K」的計法，
+再給可選的最小值。完整表格／重現命令：
+[`net-rx-buffer-2026-12-04.md`](../03_notes/net-rx-buffer-2026-12-04.md)。
+
+**設計事實（已改 net-lines §5）**
+
+- managed line 配**兩份**：slot FIFO（`slot_size × slots`）＋ parser ring
+  （`max(region, slot_size × slots)`）。文件以前只寫 slot。
+- 預設 TCP 實際 = **32,820 B**（16,410＋16,410），不是 16,410；
+  S3-Matrix 三條 TCP＋一條 UDP = **82,050 B**（無 PSRAM 板全部 internal）——這才是「爆炸」來源。
+- ring 必須 ≥ `max_frame + slot_size`：`nc4_parser_feed()` 先寫入、後解析。
+  ring 只做一幀（8,205）→ 8,000 payload 掉 **363/500**；8,230＋4,115 掉 **458/500**。
+
+**實測（P4-ETH、100 Mbps、payload 8,000、500 幀、3–5 reps 中位）**
+
+| 設定（region／slot×slots） | total | MB/s | 掉幀 |
+|---|---:|---:|---:|
+| 預設 16,410／8,205×2 | 32,820 | **4.48–5.12** | 0 |
+| 16,410／8,205×1 | 24,615 | 3.86–3.94 | 0 |
+| 16,410／4,115×2 | 24,640 | 3.90–3.99 | 0 |
+| 12,320／4,115×2 | 20,550 | 3.87–4.25 | 0 |
+| 10,253／2,048×2 | 14,349 | 2.82–2.96 | 0 |
+| 9,229／1,024×1 | 10,253 | 0.91 | 0 |
+
+- 4K 幀（payload 4,000、1,000 幀）：預設 5.03；8,230／4,115×2（16,460）**3.97（−21%）**。
+- **1 slot＋ring 16,410 零掉幀**，只慢 ~14% → 舊文件「1 slot 必掉 493/500」係 PULL 時代，
+  已撤回；真正限制是 ring 容量＋slot 大小的固定成本。
+- 主機走 Wi-Fi（10.10.1.31），RTT 3.8–95 ms 波動，所以每格取中位；絕對值受 Wi-Fi 限制。
+
+**建議**
+
+1. **先關沒用的 link**（`links[].enable=0`）：S3-Matrix 預設 3 TCP＋1 UDP，只用 6000 就省
+   `32,820＋16,410 = 49,230 B`，零速度代價。
+2. 8K 要省：`region 12,320／slot 4,115／slots 2`（20,550，−37% 記憶體、−13% 速度）。
+   再細急速變慢，不建議。
+3. 只收 4K（FILE chunk）：`region 8,230／slot 4,115／slots 2`（16,460，−20%）。
+4. 真正要「又細又快」＝ frame-aligned 零複製（slot 一整幀、parser 直接解析、不要 ring）。
+   `system.json` 註解寫了 `rx.mode: push_frame`，但 code 未 parse；legacy TCP bus 有
+   `frame_aligned`，net line 未接。
+
+**同時修好兩件擋路的事**
+
+1. **P4／C3 的 `--tests` 建置根本 build 唔到**：`plugin` 無條件
+   `REQUIRES espressif__wasm-micro-runtime`，但依賴只喺 S3 fetch。新增
+   `nc_plugin_wamr_stub.c`＋CMake target 判斷（非 S3 明確回「不支援」）；
+   P4 tests image 1.1 MB build／flash／0xF040 正常。
+2. **`make.py --tests-ids`**：以前所有 `NC_TEST_ALLOW_N=0`，`0xF040` 被編走；
+   現在 build／flash 都明確傳 `-DNC_TEST_IDS`（同 `NC_ENABLE_TESTS` 一樣唔靠 cache）。
+
+**驗證**
+
+- P4-ETH：`fw=0f239af-dirty`、`app=4e914bb0`、`idf=v6.1.1`；
+  `status net` bus `eth_tcp1` region 16,410／slots 2×8,205；默認 5.05 MB/s、lost=0。
+- Host tests 全綠；S3 tests build 931.6 KB OK（WAMR 路徑未變）。
+- 量測工具：`modules/lab/net_rx_lab/`（runtime 上傳 config → reboot → 0xF040；原始 JSON 在 `out/`）。
+
+**未做**：frame-aligned net line（真正的 4× 記憶體下降）；S3 實機（無 PSRAM）上用
+20.5 KB 配置跑一次；WS／UDP 的同樣掃描。

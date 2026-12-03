@@ -52,7 +52,7 @@ def cmd_build(cfg: dict, args: argparse.Namespace) -> int:
         clean=args.clean, fresh=args.fresh,
         do_doctor=not args.no_doctor,
         do_archive=False if args.no_archive else None,
-        tests=args.tests, wifi=args.wifi,
+        tests=args.tests, wifi=args.wifi, tests_ids=args.tests_ids,
         project=args.project, no_project=args.no_project,
     )
 
@@ -62,6 +62,7 @@ def cmd_flash(cfg: dict, args: argparse.Namespace) -> int:
     return builder.flash(cfg, _board_of(cfg, args), port=args.port, mode=mode,
                          minimal=args.minimal, no_build=args.no_build,
                          dry_run=args.dry_run, tests=args.tests,
+                         tests_ids=args.tests_ids,
                          project=args.project, no_project=args.no_project)
 
 
@@ -205,6 +206,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--tests", action="store_true",
                    help="測試映像（NC_ENABLE_TESTS=ON：0xF00x 指令與 test_* 任務）；"
                         "預設 OFF＝出貨映像。之前靠 CMake cache 記住上一個值，現在每次都明確傳")
+    p.add_argument("--tests-ids", default=None,
+                   help="測試 ID（逗號分隔；0=公共永遠在，1=measure，2=network，3=pixel，4=ncm）；"
+                        "例：--tests --tests-ids=0,2")
     p.add_argument("--wifi", dest="wifi", action="store_true", default=None,
                    help="把 CONFIG_NETCORE_WIFI=y 編進映像（只影響這次 build；預設照 project）")
     p.add_argument("--no-wifi", dest="wifi", action="store_false",
@@ -224,6 +228,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--erase", action="store_true", help="全清再燒")
     p.add_argument("--minimal", action="store_true")
     p.add_argument("--tests", action="store_true", help="測試映像（NC_ENABLE_TESTS=ON）")
+    p.add_argument("--tests-ids", default=None, help="測試 ID（逗號分隔；同 build 的 --tests-ids）")
     p.add_argument("--no-build", action="store_true", help="不先建置，直接燒現有 image")
     p.add_argument("--dry-run", action="store_true", help="只印出會執行的命令，不真的燒")
     p.set_defaults(fn=cmd_flash)

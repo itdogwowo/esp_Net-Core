@@ -69,17 +69,35 @@ Core
 
 `nc_cfg_rx_default()` 現在就是 **2026-11-15 量測後**的公約數（net-test-matrix §4.6）：
 
-| kind | 預設 |
+| kind | 預設（slot FIFO） |
 |---|---|
-| `*_tcp` | 2 × 8,205 B（region 16,410） |
-| `*_ws` | 2 × 8,192 B（region 16,384） |
+| `*_tcp` | 2 × 8,205 B（slot） |
+| `*_ws` | 2 × 16,384 B（slot） |
 | `*_udp` | 1 × 8,205 B |
 | `uart`／`cdc`／`usb_jtag` | 量測值（1 KB／4,128 B） |
 | `*_http` | 不建 bus；`rx` 不會 allocate |
 
-所以 P4-ETH／S3-N16R8 這種有 PSRAM 的板，config **不需要寫 `rx`**。
-4 MB／無 PSRAM 的 Matrix 仍然要覆寫：1 slot、UDP 4,096（記憶體＋datagram 上限）。
-`slot_size` 是 `recvfrom()` 上限，不是純記憶體；改細會截斷幀。
+⚠ **上表只是 slot；managed line 實際佔兩份**（2026-12-04 量測，見
+[`net-rx-buffer-2026-12-04.md`](net-rx-buffer-2026-12-04.md)）：
+
+```text
+ring  = max(rx.region, rx.slot_size × rx.slots)   // parser 環
+slots = rx.slot_size × rx.slots                    // slot FIFO
+total = ring + slots
+```
+
+所以一條 TCP line 預設是 **32,820 B**（16,410＋16,410），不是 16,410。
+S3-Matrix 預設開三條 TCP＋一條 UDP，即 82,050 B（未計 USB／UART）。
+
+- 有 PSRAM 的板（P4-ETH／N16R8）仍然可以唔寫 `rx`；但要知道總量是 2× slot。
+- 無 PSRAM 的板**先關掉沒用的 link**（`links[].enable=0`），零速度代價；
+  真的要用多條，才考慮 `region 12,320／slot 4,115／slots 2`（20,550 B，−13% 速度）。
+- **ring 最少要 `max_frame + slot_size`**：`nc4_parser_feed()` 是先寫入、後解析，
+  ring 只做一幀（8,205）會掉 97% 的 8K 幀。舊文件「1 slot 必掉」只適用於 2026-11-16
+  之前的 PULL driver；現在的 PUSH＋反壓 1 slot 不會丟，只會慢 ~14%。
+- `slot_size` 是速度槓桿：8,205 → 4,115 已慢 13–21%；再細會急速變慢
+  （2,048 → 2.8 MB/s、1,024 → 0.9 MB/s）。省記憶體要靠架構（frame-aligned），
+  不是把 slot 縮到貼身。
 
 要減少 config 的正確做法是調整 `nc_cfg_rx_default()`，不是逐條刪 `rx`；
 反過來，也不要把預設改回 8 slots（8 × 8,205 = 65,640 B／線，係未量測前的舊值）。

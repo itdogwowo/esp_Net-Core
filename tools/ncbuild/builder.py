@@ -59,7 +59,7 @@ def _wifi_now(build: Path) -> bool | None:
     return False
 
 def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
-              wifi: bool | None = None) -> list[str]:
+              wifi: bool | None = None, tests_ids: str | None = None) -> list[str]:
     args = [f'-DPORT={port.hw_rel}', f'-DPROJECT={port.pj_rel}',
             f'-DIDF_TARGET={port.chip}',
             # 每次明確傳版本：build dir 會 cache PROJECT_VER，不傳就可能沿用舊值。
@@ -71,6 +71,10 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
     # 明確傳：CMake 的 cache 會記住上一次的值，靠「不傳」＝靠運氣。
     # 之前的坑：`make.py build s3` 看似建 release，其實重用了 NC_ENABLE_TESTS=ON 的 cache。
     args.append("-DNC_ENABLE_TESTS=" + ("ON" if tests else "OFF"))
+    # 測試 ID（0=公共，1=measure，2=network，3=pixel，4=ncm）；冇指定 = CMake 預設 "0"。
+    # 一定要每次明確傳：cache 會記住上一次的值，同 NC_ENABLE_TESTS 同一個坑。
+    if tests and tests_ids:
+        args.append("-DNC_TEST_IDS=" + shlex.quote(tests_ids))
     if wifi is not None:
         args.append("-DNC_EXTRA_DEFAULTS=" + shlex.quote(str(_wifi_defaults(build, wifi))))
     return args
@@ -93,7 +97,8 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
           jobs: int | None = None, clean: bool = False, fresh: bool = False,
           do_doctor: bool = True, do_archive: bool | None = None,
           tests: bool = False, project: str | None = None,
-          no_project: bool = False, wifi: bool | None = None) -> int:
+          no_project: bool = False, wifi: bool | None = None,
+          tests_ids: str | None = None) -> int:
     port = env.resolve_board(board_query, project=project, no_project=no_project)
     d, b, chip = port.hw, port.board, port.chip
     board = port.output_name
@@ -122,7 +127,7 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
             print(f"→ 清掉 {build.relative_to(env.ROOT) if build.is_relative_to(env.ROOT) else build}")
 
     build.parent.mkdir(parents=True, exist_ok=True)
-    args = _idf_args(port, build, minimal, tests, wifi)
+    args = _idf_args(port, build, minimal, tests, wifi, tests_ids)
     out_dir = env.artifacts_dir(cfg)
     ts = artifacts.stamp()
     log = out_dir / "logs" / f"{board}_{ts}{'_minimal' if minimal else ''}.log"
@@ -226,7 +231,8 @@ def build_all(cfg: dict, *, minimal: bool = False, jobs: int | None = None,
 def flash(cfg: dict, board_query: str | None, *, port: str | None = None,
           mode: str = "app", minimal: bool = False, no_build: bool = False,
           dry_run: bool = False, tests: bool = False,
-          project: str | None = None, no_project: bool = False) -> int:
+          project: str | None = None, no_project: bool = False,
+          tests_ids: str | None = None) -> int:
     pt = env.resolve_board(board_query, project=project, no_project=no_project)
     b = pt.board
     board = pt.output_name
@@ -256,7 +262,7 @@ def flash(cfg: dict, board_query: str | None, *, port: str | None = None,
     # -DNC_ENABLE_TESTS 都會重新 configure＋重編。以前呢裡漏咗 tests，
     # 所以 `make.py flash s3 --tests` 先建測試映像、再喺 app-flash 時
     # 悄悄重編成 release 才寫入（燒上去嘅同建好嘅唔係同一顆）。
-    args = _idf_args(pt, bdir, minimal, tests)
+    args = _idf_args(pt, bdir, minimal, tests, tests_ids=tests_ids)
     cmd_map = {
         "app": "app-flash",
         "full": "flash",

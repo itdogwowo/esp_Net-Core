@@ -1,0 +1,170 @@
+# 網絡 RX 緩衝：每條 line 實際用幾多、最少可以幾多（2026-12-04）
+
+> 問題（用家）：「網絡線路是 8K 緩存，無線和有線都是 8K，所以 S3 直接爆炸。
+> 想調少，但第一步想知有線最少可以多少仍然保持足夠速度。」
+>
+> 結論先講：**文件上的「8K」只是 slot；每條 TCP line 實際佔 32,820 B**
+> （slot FIFO 16,410 ＋ parser ring 16,410）。呢個設計係**速度最優**，但**記憶體不是最優**：
+> 縮到 20.5 KB 會慢 13%，再細就急速變慢（2.8 KB 級 → 0.9 MB/s）。
+> 真正省記憶體要改架構（frame-aligned 零複製），唔係調 config。
+
+- 量測日期：2026-12-04
+- 板：ESP32-P4-ETH（32 MB flash／32 MB PSRAM、RMII IP101、100 Mbps full）
+- firmware：`--tests --tests-ids=0,2`（`fw=0f239af-dirty`、`idf=v6.1.1`）
+- 主機：macOS（`10.10.1.31`，**Wi-Fi** 連同一個 LAN）→ 絕對速率受 Wi-Fi 限制，
+  但同一時段 A/B 比較仍然有效；RTT 3.8–95 ms 波動大，所以每格取 3–5 次中位。
+- 工具：`modules/lab/net_rx_lab/net_rx_lab.py`（runtime 上傳 `system.json` → reboot → `0xF040`）
+
+---
+
+## 1. 先修正一個一直計錯的數
+
+`nc_net_lines.c` 對每條 managed line 做**兩份**配置：
+
+```c
+size_t bytes = l->rx.slot_size * l->rx.slots;      // slot FIFO（nc_buf，PSRAM）
+if (l->rx.region > bytes) bytes = l->rx.region;    // parser ring（另一份 malloc）
+...
+nc4_bus_cfg_t bc = { .rx_region = ln->rx_region,   // ← 呢份係 ring
+                     .rx_ring_size = l->rx.slot_size,
+                     .rx_slots = l->rx.slots };    // ← 呢份係 slots
+```
+
+所以一條 TCP line 的總量是：
+
+```text
+ring  = max(rx.region, rx.slot_size × rx.slots)
+slots = rx.slot_size × rx.slots
+total = ring + slots
+```
+
+| kind（預設） | slot FIFO | ring | **實際 total** | 舊文件寫的 |
+|---|---:|---:|---:|---:|
+| TCP | 2×8,205 = 16,410 | 16,410 | **32,820** | 「16,410」 |
+| UDP | 1×8,205 = 8,205 | 8,205 | **16,410** | 「8,205」 |
+| WS（kind=ws） | 2×16,384 = 32,768 | 32,768 | **65,536** | 「32,768」 |
+| CDC／USJ | 4×256 = 1,024 | 4,128 | **5,152** | 「4,128」 |
+
+S3-Matrix 有三條已啟用 TCP（一條 port 80 係 HTTP，唔建 bus）＋一條 UDP：
+`32,820 + 32,820 + 16,410 = 82,050 B`，全部落在 internal（無 PSRAM 板）——
+這就是「S3 爆炸」的來源，唔是 8K 這個數字本身。
+
+---
+
+## 2. ring 為何要 ≥ 一幀＋一個 chunk
+
+`nc4_parser_feed()` 的順序是「**先檢查空間、寫入，然後才解析**」：
+
+```c
+if (nc_buf_space(parser->ring) < len) { 丟棄 pending; return NO_MEM; }
+nc_buf_write(parser->ring, data, len);
+for (;;) { ... 解析完整幀 ... }
+```
+
+所以環內最多會同時存在「未完成幀 + 下一個 chunk」。對 8,192 payload（幀 8,205）：
+最少要 `8,205 + slot_size`。實測（8,000 payload、幀 8,013）：
+
+| ring | slot | 結果 |
+|---:|---:|---|
+| 8,205 | 8,205 | 掉 **363/500**（97% 的幀根本組不起來） |
+| 8,230 | 4,115 | 掉 **458/500** |
+| 9,229 | 1,024 | **0 掉幀**（剛好 ≥ 8,205+1,024） |
+| 8,717 | 512 | **0 掉幀** |
+| 16,410 | 8,205 | **0 掉幀**（預設） |
+
+**結論：`region` 不可以只是「一幀」；要 `max_frame + slot_size`。**
+舊文件「TCP 最少 2 slots」的講法，在 2026-11-16 的 PUSH net-line 路徑已經不準——
+真正限制是 ring 容量，不是 slot 數（見 §3）。
+
+---
+
+## 3. 量測：8K 幀（payload 8,000、500 幀、3–5 reps 中位）
+
+| 設定（region／slot×slots） | ring | total | 中位 MB/s | 掉幀 |
+|---|---:|---:|---:|---:|
+| **預設 16,410／8,205×2** | 16,410 | **32,820** | **4.48–5.12** | 0 |
+| 16,410／8,205×1 | 16,410 | 24,615 | 3.86–3.94 | 0 |
+| 16,410／4,115×2 | 16,410 | 24,640 | 3.90–3.99 | 0 |
+| 12,320／4,115×2 | 12,320 | 20,550 | 3.87–4.25 | 0 |
+| 10,253／2,048×4 | 10,253 | 18,445 | 3.86 | 0 |
+| 10,253／2,048×2 | 10,253 | 14,349 | 2.82–2.96 | 0 |
+| 9,229／1,024×1 | 9,229 | 10,253 | 0.91 | 0 |
+| 8,717／512×1 | 8,717 | 9,229 | 0.48 | 0 |
+
+- 預設（32,820）＝ **4.5–5.1 MB/s**，同 2026-11-15 的 5.5 MB/s 同級
+  （今次主機走 Wi-Fi、RTT 較差）。
+- **−37% 記憶體（20.5 KB）＝ −13% 速度**；再細（14.3 KB）＝ −35%；10 KB 級＝ −80%。
+- `1×8,205 + ring 16,410` **零掉幀**，只慢 ~14%——推翻了舊文件「1 slot 必掉 493/500」。
+  那時是舊 PULL driver；現在的 net line 是 PUSH＋TCP 反壓，1 slot 不會丟，只會排隊。
+
+## 4. 量測：4K 幀（payload 4,000、1,000 幀、3 reps 中位）
+
+| 設定（region／slot×slots） | ring | total | 中位 MB/s | 掉幀 |
+|---|---:|---:|---:|---:|
+| 預設 16,410／8,205×2 | 16,410 | 32,820 | **5.03** | 0 |
+| 8,224／4,115×2 | 8,230 | 16,460 | 3.97（−21%） | 0 |
+| 8,224／4,115×1 | 8,224 | 12,339 | 2.96（−41%） | 0 |
+| 6,157／2,048×2 | 6,157 | 10,253 | 2.79（−45%） | 0 |
+
+即使是 4K 幀，slot 縮到 4,115 仍然慢 21%——因為每個 slot 都付一次
+「recv → commit → kick → decode 醒」的固定成本，slot 越小、每 MB 付越多次。
+**slot_size 才是速度槓桿，不是 ring。**
+
+---
+
+## 5. 咁「最少」是多少？
+
+分三種「夠用」的定義：
+
+| 目標 | 每條 TCP line | 相對預設 | 實測 |
+|---|---:|---:|---|
+| **不掉速**（±5% 內） | 32,820（預設） | 100% | 4.5–5.1 MB/s |
+| **可接受慢 13%**（8K 幀） | 20,550（region 12,320、4,115×2） | 63% | 3.9 MB/s |
+| **只收 4K 幀、可慢 20%** | 16,460（region 8,230、4,115×2） | 50% | 4.0 MB/s |
+| **極限貼身**（唔建議） | 9–10 KB | 30% | 0.5–0.9 MB/s |
+
+**建議：**
+1. **先關掉沒用的 link**（`links[].enable=0`）——零速度代價。S3-Matrix 預設開了三條 TCP
+   ＋一條 UDP，如果只用 6000，關掉 8080／6001 即省 `32,820 + 16,410 = 49,230 B`。
+   這是 S3 最有效的第一步，比調 buffer 好。
+2. 仍然要 8K 幀、又要省：用 `region 12,320、slot_size 4,115、slots 2`（20,550，−37% 記憶體、
+   −13% 速度）。**不要**再往下——14 KB 以下開始明顯慢。
+3. 只收 4K（FILE chunk）：`region 8,230、slot_size 4,115、slots 2`（16,460，−20% 速度）。
+4. **真正要「又細又快」要改架構**：frame-aligned 零複製（每個 slot 一整幀、parser 直接
+   解析 slot、不要 ring）。`system.json` 的註解已經寫了 `rx.mode: push_frame`，但
+   **code 未 parse 呢個欄位**；legacy TCP bus 有 `frame_aligned`，net line 未接。
+   做好之後每條 8K line 可以只佔 ~8.2 KB（slot），係現時的 1/4。
+
+---
+
+## 6. 重現
+
+```bash
+# 建 P4 tests（0xF040 在 test ID 2；以前 P4 的 --tests 建置係壞的，見 §7）
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-P4-ETH \
+    --project ESP32-P4-ETH --tests --tests-ids=0,2
+
+# 預設（32,820）
+python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 status net
+python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 bench --payload 8000 --count 500
+
+# 20.5 KB 版本（reboot 後生效）
+python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 set-rx \
+    --region 12320 --slot 4115 --slots 2 --chunk 4115
+python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 reboot
+python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 sweep --payload 8000 --count 500 --reps 3
+```
+
+原始數據：`modules/lab/net_rx_lab/out/sweep-2026*.json`。
+
+---
+
+## 7. 量測路上撞到的三件事（已修，見 status §7.557）
+
+1. **P4 的 `--tests` 建置根本 build 唔到**：plugin 無條件 `REQUIRES
+   espressif__wasm-micro-runtime`，但依賴只喺 S3 fetch。加非 S3 stub 之後
+   P4/C3 的 tests 映像才 build 得成（0xF040 才有）。
+2. **`make.py` 冇 `--tests-ids`**：所有 `NC_TEST_ALLOW_N=0`，0xF040 被編走。
+   已加 `--tests-ids`（build／flash 都帶）。
+3. **廣播查詢會被 DROP**（2026-12-01 政策）：`0xF040`／STATUS 要用 unicast
+   `<cID>`；用 `0xFFFF` 會「冇回覆」但其實裝置正常。

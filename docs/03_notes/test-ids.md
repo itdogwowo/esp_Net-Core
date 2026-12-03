@@ -74,5 +74,9 @@ CMake 會為 0–7 每個 ID 產生 `NC_TEST_ALLOW_<id>=1/0`，C 這樣用：
 
 - 已做：`NC_TEST_IDS`（CACHE）、0 自動加入、`NC_TEST_ALLOW_0..7` 產生、
   `main`／`test_action` 都收到這些 define。
+- 已做（2026-12-04）：**`make.py build／flash --tests-ids=0,2`**（`tools/ncbuild` 每次
+  明確傳 `-DNC_TEST_IDS`，同 `NC_ENABLE_TESTS` 一樣唔靠 cache）。P4 的
+  `--tests` 建置之前根本 build 唔到（plugin 無條件 require WAMR），同日加咗
+  非 S3 stub；詳見 [`net-rx-buffer-2026-12-04.md`](net-rx-buffer-2026-12-04.md) §7。
 - 未做：`test_action` 的 58 條按 ID 分段（`#if NC_TEST_ALLOW_1/2/3/4`）；
-  `modules/` 的 `build.json` 掃描與過濾；`make.py --tests-ids` 參數。
+  `modules/` 的 `build.json` 掃描與過濾。
