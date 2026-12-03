@@ -39,7 +39,7 @@
   ;; 每 tick：hue = 定點累加（65536 = 1 個 hue 單位）；RGB = tri(h), tri(h+85), tri(h+170)
   (func (export "nc_tick") (param $seq i32) (param $t i32) (result i32)
     (local $i i32) (local $o i32) (local $hf i32) (local $hue i32) (local $x i32)
-    ;; 時間相位：time_us >> 13 → 每 8.2 ms 加 1（50 fps 一幀 +2.4）
+    ;; 一格一格：phase = seq × 3（唔用時間；50 fps 一幀 +3，約 85 幀一圈）
     (local.set $hf (i32.shl
       (i32.and (i32.shr_u (local.get $t) (i32.const 13)) (i32.const 255))
       (i32.const 16)))

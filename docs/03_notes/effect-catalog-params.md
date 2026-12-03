@@ -148,3 +148,62 @@
 3. **越界**：clamp＋W（本文建議）定拒絕成個 mode？
 4. **改名／版本**：效果改參數名 = 舊 mode 的 params 被忽略（W）；要唔要
    schema version 令舊 mode 明示失敗？
+---
+
+## 6. 契約：一格一格推進，**冇時間**（2026-12-03 用家重申）
+
+- **效果係 frame-stepped**：
+c_tick(seq) 只有 **frame number**，唔再傳 	ime_us。
+  同一個 seq ＋同一組 params → 同一個輸出（deterministic）；三機同步靠呢個，
+  唔可以靠 wall clock。
+- **移除 
+c_now_us import**：guest 拿唔到時間。白名單剩 
+c_print*／
+c_gpio_*
+  （＋下面 §7 的 bulk math）。
+- **節奏**：ncm 由 effect task **每幀叫一次**（50 Hz），唔再係 100 Hz 自由跑。
+  （現時 effect task hook 已經係 50 Hz；period_ms 只係 standalone 舊路。）
+- **現況要改**（未做）：
+  | 位 | 現況 |
+  |---|---|
+  | 
+c_mod_abi.h v2 | 
+c_tick(seq, time_us)（2 個參數） |
+  | 
+c_plugin_tick_v2 | 傳 (seq, time_us) |
+  | import 白名單 | 仲有 
+c_now_us |
+  | ainbow_effects | 之前用 	ime_us >> 13；**已改** seq × 3（一格一格） |
+- **ABI 版本**：新 tick 簽名＝**v3**（bi=3）；v2 模組仍然載入得（2 參數）
+  做過渡，但新模組一律 v3、唔會拿到時間。
+
+## 7. 可以讓效果 IMPORT 的算法（用家問：正弦波等方法好快）
+
+**成本先講清楚**：host import call 實測 **≈2.0–2.4 µs／call**（pi_cost_lab）。
+600 px 逐顆叫一次 sine ＝ 1.2–1.4 ms，等於成個 tick（2.2 ms）一半以上，
+**逐顆 call 唔划算**。所以有三個做法：
+
+| 做法 | 成本 | 評語 |
+|---|---|---|
+| A. 逐顆 call 
+c_sin(phase) | 2 µs × px | ❌ 600 px 已經 1.2 ms，未計 wasm 本身 |
+| B. **Bulk fill**（建議） | 1 call ＋ native loop | ✅ 一次過填 N 個值；native 用同一張 sine 表，輸出同內建效果**逐 bit 一樣** |
+| C. 共享表（可選） | bind 時 copy 1–2 KB | ✅ guest 自己 lookup，冇 call overhead；代價係 guest 記憶體 |
+
+**建議先做 B 的三個**（API 名暫定）：
+
+`
+nc_wave_sin(dst_off, n, phase, step, amp, off)   ; 12-bit sine → u16 值
+nc_wave_tri(dst_off, n, phase, step, amp, off)   ; 三角波（平價版）
+nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rgb 用）
+`
+
+- dst_off 係 guest 記憶體位移（通常就係 OUT region），host 直接寫入；
+  **唔使 copy 出黎再 copy 入去**。
+- 呢啲 import 要版本化（bi=3 的 math=1）：模組 manifest 寫 imports: ["math"]，
+  loader 見到唔識就明示拒絕（同 ABI 一樣，唔好靜默）。
+- catalog（§2）每項加 bi／imports，UI 可以講「呢個效果要邊個 API 版本」。
+
+**同 JSON 效果的關係**：JSON program 已經係 native 引擎（sine 表），
+所以「want 快」其實可以直接用 JSON；.nce 的價值係**演算法自由**（狀態機、
+自訂 pattern）。bulk fill 係折衷：guest 控制結構，native 做重數學。
