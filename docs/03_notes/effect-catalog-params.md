@@ -152,58 +152,112 @@
 
 ## 6. 契約：一格一格推進，**冇時間**（2026-12-03 用家重申）
 
-- **效果係 frame-stepped**：
-c_tick(seq) 只有 **frame number**，唔再傳 	ime_us。
-  同一個 seq ＋同一組 params → 同一個輸出（deterministic）；三機同步靠呢個，
+- **效果係 frame-stepped**：`nc_tick(seq)` 只有 **frame number**，唔再傳 `time_us`。
+  同一個 `seq` ＋同一組 `params` → 同一個輸出（deterministic）；三機同步靠呢個，
   唔可以靠 wall clock。
-- **移除 
-c_now_us import**：guest 拿唔到時間。白名單剩 
-c_print*／
-c_gpio_*
+- **移除 `nc_now_us` import**：guest 拿唔到時間。白名單剩 `nc_print*`／`nc_gpio_*`
   （＋下面 §7 的 bulk math）。
 - **節奏**：ncm 由 effect task **每幀叫一次**（50 Hz），唔再係 100 Hz 自由跑。
-  （現時 effect task hook 已經係 50 Hz；period_ms 只係 standalone 舊路。）
+  （現時 effect task hook 已經係 50 Hz；`period_ms` 只係 standalone 舊路。）
 - **現況要改**（未做）：
+
   | 位 | 現況 |
   |---|---|
-  | 
-c_mod_abi.h v2 | 
-c_tick(seq, time_us)（2 個參數） |
-  | 
-c_plugin_tick_v2 | 傳 (seq, time_us) |
-  | import 白名單 | 仲有 
-c_now_us |
-  | ainbow_effects | 之前用 	ime_us >> 13；**已改** seq × 3（一格一格） |
-- **ABI 版本**：新 tick 簽名＝**v3**（bi=3）；v2 模組仍然載入得（2 參數）
+  | `nc_mod_abi.h` v2 | `nc_tick(seq, time_us)`（2 個參數） |
+  | `nc_plugin_tick_v2` | 傳 `(seq, time_us)` |
+  | import 白名單 | 仲有 `nc_now_us` |
+  | `rainbow_effects` | 之前用 `time_us >> 13`；**已改** `seq × 3`（一格一格） |
+
+- **ABI 版本**：新 tick 簽名＝**v3**（`abi=3`）；v2 模組仍然載入得（2 參數）
   做過渡，但新模組一律 v3、唔會拿到時間。
 
 ## 7. 可以讓效果 IMPORT 的算法（用家問：正弦波等方法好快）
 
-**成本先講清楚**：host import call 實測 **≈2.0–2.4 µs／call**（pi_cost_lab）。
+**成本先講清楚**：host import call 實測 **≈2.0–2.4 µs／call**（`api_cost_lab`）。
 600 px 逐顆叫一次 sine ＝ 1.2–1.4 ms，等於成個 tick（2.2 ms）一半以上，
 **逐顆 call 唔划算**。所以有三個做法：
 
 | 做法 | 成本 | 評語 |
 |---|---|---|
-| A. 逐顆 call 
-c_sin(phase) | 2 µs × px | ❌ 600 px 已經 1.2 ms，未計 wasm 本身 |
+| A. 逐顆 call `nc_sin(phase)` | 2 µs × px | ❌ 600 px 已經 1.2 ms，未計 wasm 本身 |
 | B. **Bulk fill**（建議） | 1 call ＋ native loop | ✅ 一次過填 N 個值；native 用同一張 sine 表，輸出同內建效果**逐 bit 一樣** |
 | C. 共享表（可選） | bind 時 copy 1–2 KB | ✅ guest 自己 lookup，冇 call overhead；代價係 guest 記憶體 |
 
 **建議先做 B 的三個**（API 名暫定）：
 
-`
+```
 nc_wave_sin(dst_off, n, phase, step, amp, off)   ; 12-bit sine → u16 值
 nc_wave_tri(dst_off, n, phase, step, amp, off)   ; 三角波（平價版）
 nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rgb 用）
-`
+```
 
-- dst_off 係 guest 記憶體位移（通常就係 OUT region），host 直接寫入；
+- `dst_off` 係 guest 記憶體位移（通常就係 OUT region），host 直接寫入；
   **唔使 copy 出黎再 copy 入去**。
-- 呢啲 import 要版本化（bi=3 的 math=1）：模組 manifest 寫 imports: ["math"]，
+- 呢啲 import 要版本化（`abi=3` 的 `math=1`）：模組 manifest 寫 `imports: ["math"]`，
   loader 見到唔識就明示拒絕（同 ABI 一樣，唔好靜默）。
-- catalog（§2）每項加 bi／imports，UI 可以講「呢個效果要邊個 API 版本」。
+- catalog（§2）每項加 `abi`／`imports`，UI 可以講「呢個效果要邊個 API 版本」。
 
 **同 JSON 效果的關係**：JSON program 已經係 native 引擎（sine 表），
-所以「want 快」其實可以直接用 JSON；.nce 的價值係**演算法自由**（狀態機、
+所以「想快」其實可以直接用 JSON；`.nce` 的價值係**演算法自由**（狀態機、
 自訂 pattern）。bulk fill 係折衷：guest 控制結構，native 做重數學。
+
+## 8. `.nce` 產生波形時的標準參數詞彙（2026-12-03 用家問）
+
+**前題**：循環（play_loop／registry）喺外面已經有，`.nce` 只需要「產生波形時要調嘅數」。
+用家觀察：效果好豐富，但多數係**速度**同**顏色**。下面係建議的標準名——效果可以
+加自己嘅 extra，但**常用嘅要用同一個名**，UI／自動化才識得砌控制項。
+
+### 8.1 標準名（wave 類效果）
+
+| 名 | 型別 | 範圍 | 預設 | 意思 | 對照 JSON 效果 |
+|---|---|---|---|---|---|
+| `speed` | u16 | 0..4095 | 48 | 每幀相位前進幾多（12-bit 一圈 = 4096） | `step`／`speed` |
+| `phase` | u16 | 0..4095 | 0 | 起始相位 | `offset`／`phi` |
+| `spacing` | u16 | 0..4095 | 7 | 相鄰兩顆燈的相位差（600 px 用 7 ≈ 一圈） | `spacing` |
+| `bright` | u16 | 0..4095 | 4095 | 整體亮度（12-bit） | `l_max` |
+| `hue` | u16 | 0..4095 | 0 | 色相（0..4095 = 360°） | —（`.nce` 才有） |
+| `sat` | u16 | 0..4095 | 4095 | 飽和度 | — |
+| `white` | u16 | 0..100 | 0 | 白色混入 %（同 mode 的 `white` 同義） | — |
+| `direction` | bool | — | false | 反轉空間次序 | `reverse` |
+| `shape` | enum | sin／tri／saw／pulse／square | sin | 波形（可選；冇 = 效果自己定） | `type` |
+| `seed` | u32 | 0..2³²−1 | 0 | 隨機效果的種子（deterministic） | — |
+
+- **color 三件套**：`hue`／`sat`／`bright`（HSV）＋`white` 已經足夠表達大部分顏色效果；
+  要直接指定 RGB 就用 `r`／`g`／`b`（u16 0..4095）三個，唔好再發明 `color1`／`color2`。
+- **`speed` 單位係「相位」**：12-bit 一圈 = 4096；`speed=48` ≈ 85 幀（1.7 s）一圈。
+- **`shape` 係可選**：效果自己寫死波形就唔使宣告；想俾人換波形才加。
+  值同 JSON 效果的 type 對齊（sin/tri/saw/pulse/square）。
+- 效果可以加 extra（例如 `arms`、`twist`），但**唔好用上面嘅名做第二種意思**。
+
+### 8.2 例子：`rainbow_effects` 的 schema
+
+```
+nc_params() → count=5
+  { "speed",   u16, 0..4095, def=48   }
+  { "spacing", u16, 0..4095, def=7    }
+  { "hue",     u16, 0..4095, def=0    }
+  { "bright",  u16, 0..4095, def=4095 }
+  { "sat",     u16, 0..4095, def=4095 }
+```
+
+mode JSON：
+
+```json
+"params": { "rainbow_effects": { "speed": 60, "spacing": 7, "bright": 2048 } }
+```
+
+### 8.3 為什麼要標準名（而唔係每個效果自創）
+
+1. **UI 自動出控制項**：`status fx` 有 name／type／min／max → slider／color picker／toggle；
+   自創名就只可以出一個數字框。
+2. **跨效果一致**：同一個 mode 由 `rainbow_effects` 換去 `fire_effects`，
+   `speed`／`bright` 照樣有意義。
+3. **同 JSON 效果同一個詞彙**：`speed`／`spacing`／`phase`／`bright` 兩邊都係同一件事。
+4. **唔限制自由**：extra 參數照加，標準名只係「呢幾個一定有相同意思」。
+
+### 8.4 夠唔夠？
+
+- 對「速度＋顏色」為主的 wave 效果：**夠**（speed／hue／sat／bright／white／spacing／phase）。
+- 對「多層／多段」效果：加 extra（`arms`、`layers`、`fade`…），機制一樣。
+- 對「隨機」效果：`seed` 確保 deterministic（同 seq 一齊）。
+- 真正缺嘅係**波形選擇**（`shape` 或者 LUT）；其餘都可以用 extra 補。
