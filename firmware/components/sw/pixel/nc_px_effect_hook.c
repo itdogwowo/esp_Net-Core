@@ -24,3 +24,15 @@ nc_px_effect_load_fn_t nc_px_effect_load_hook(void)
 {
     return s_load;
 }
+
+static nc_px_effect_params_fn_t s_params;
+
+void nc_px_effect_set_params_hook(nc_px_effect_params_fn_t fn)
+{
+    s_params = fn;
+}
+
+nc_px_effect_params_fn_t nc_px_effect_params_hook(void)
+{
+    return s_params;
+}

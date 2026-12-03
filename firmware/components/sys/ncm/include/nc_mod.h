@@ -164,6 +164,11 @@ uint32_t nc_mod_frame_id(void);
 size_t nc_mod_info_json(char *buf, size_t cap);
 size_t nc_mod_status_json(char *buf, size_t cap);
 
+// 效果參數（2026-12-03）：mode JSON 的 params 經 hook 入嚟。
+// key = "pixel_n"／"speed"／"reverse"／"step"／"spacing"／"offset"（標準 slot）。
+// 回 ESP_OK；模組唔存在／冇 params block → NOT_FOUND；未知 key → INVALID_ARG。
+esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value);
+
 #ifdef __cplusplus
 }
 #endif

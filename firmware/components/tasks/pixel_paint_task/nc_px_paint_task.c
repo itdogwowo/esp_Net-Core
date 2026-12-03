@@ -62,6 +62,7 @@
 #include "nc_pixel_core.h"
 #include "nc_prio.h"
 #include "nc_px_asset.h"
+#include "nc_px_effect_hook.h"   // mode params → 效果（2026-12-03）
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
 #include "nc_px_layout.h"
@@ -1168,6 +1169,23 @@ static void content_prepare_next(void)
              (unsigned)s_content.next_us);
 }
 
+// 2026-12-03：把 mode JSON 的 params 交俾效果（ncm 寫入效果的 params block）。
+// 效果未載入時 ncm 自己排隊，載入後補套；呢度只負責「講一次」。
+static void apply_mode_params(const nc_px_mode_t *mode)
+{
+    const nc_px_effect_params_fn_t fn = nc_px_effect_params_hook();
+    if (fn == NULL || mode == NULL || mode->nparam == 0) {
+        return;
+    }
+    for (uint32_t i = 0; i < mode->nparam; i++) {
+        const char *eff = nc_px_name_dict_global_str(mode->param[i].effect_id);
+        const char *key = nc_px_name_dict_global_str(mode->param[i].key_id);
+        if (eff != NULL && key != NULL) {
+            fn(eff, key, mode->param[i].value);
+        }
+    }
+}
+
 // 切換到已預建的下一張：swap layout／assets，唔重建。
 static esp_err_t content_swap_next(const nc_px_mode_t *mode)
 {
@@ -1199,6 +1217,7 @@ static esp_err_t content_swap_next(const nc_px_mode_t *mode)
     nc_pipe_aprog_publish(s_content.layout.aprog, s_content.layout.naprog, s_plan_gen);
     s_last_apply_us = (uint32_t)(esp_timer_get_time() - t0);
     s_last_swap_us = s_last_apply_us;
+    apply_mode_params(mode);
     ESP_LOGI(TAG, "換場（預建 swap）：%s、%u us、runs=%u",
              nc_px_name_dict_global_str(mode->name_id),
              (unsigned)s_last_apply_us, (unsigned)s_content.layout.nruns);
@@ -1361,6 +1380,7 @@ static esp_err_t content_apply_mode_locked(const nc_px_mode_t *mode)
              (unsigned)s_content.layout.nruns, (unsigned)s_content.layout.naprog,
              (unsigned)s_content.layout.skipped, (unsigned)s_last_apply_us,
              nc_px_ring_name(s_content.q));
+    apply_mode_params(mode);
     return ESP_OK;
 }
 

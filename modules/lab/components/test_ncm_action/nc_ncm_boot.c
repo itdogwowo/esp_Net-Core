@@ -39,6 +39,48 @@
 
 static const char *TAG = "ncm";
 
+// ── mode params（2026-12-03）──
+// paint 換場時經 hook 交 (effect, key, value)；效果未載入就先排隊，
+// ncm_effect_load 之後補套。標準 key 由 nc_mod_set_param() 映射去 slot。
+#define NCM_PENDING_PARAMS 8
+static struct {
+    char eff[24];
+    char key[16];
+    uint32_t v;
+} s_pend[NCM_PENDING_PARAMS];
+static int s_npend;
+
+static void ncm_params(const char *eff, const char *key, uint32_t v)
+{
+    if (eff == NULL || key == NULL) {
+        return;
+    }
+    if (nc_mod_set_param(eff, key, v) == ESP_OK) {
+        return;                       // 已載入：即刻套
+    }
+    for (int i = 0; i < s_npend; i++) {
+        if (strcmp(s_pend[i].eff, eff) == 0 && strcmp(s_pend[i].key, key) == 0) {
+            s_pend[i].v = v;          // 同一個 eff+key 覆蓋舊值
+            return;
+        }
+    }
+    if (s_npend >= NCM_PENDING_PARAMS) {
+        ESP_LOGW(TAG, "params 排隊滿（%d）→ 丟棄 %s.%s", NCM_PENDING_PARAMS, eff, key);
+        return;
+    }
+    snprintf(s_pend[s_npend].eff, sizeof(s_pend[0].eff), "%s", eff);
+    snprintf(s_pend[s_npend].key, sizeof(s_pend[0].key), "%s", key);
+    s_pend[s_npend].v = v;
+    s_npend++;
+}
+
+static void ncm_params_replay(void)
+{
+    for (int i = 0; i < s_npend; i++) {
+        (void)nc_mod_set_param(s_pend[i].eff, s_pend[i].key, s_pend[i].v);
+    }
+}
+
 // ncm 係「任務管理器同一層」的載入器，唔應該自己揀核心：
 //   · loop core = NC_TASK_CORE_ANY → 由 FreeRTOS 排程／任務管理器決定；
 //   · 插件任務（kind=normal）嘅核由 tasks.json affinity 決定（管理器收斂）；
@@ -257,6 +299,7 @@ static esp_err_t ncm_on_start(const nc_task_res_view_t *res, int n)
     // 叫 ncm_effect_tick()；ncm 唔再需要常駐 host loop（s_loops nloops=0）。
     nc_px_effect_set_tick_hook(ncm_effect_tick);
     nc_px_effect_set_load_hook(ncm_effect_load);
+    nc_px_effect_set_params_hook(ncm_params);   // mode params → 效果 params block
 #endif
     (void)nc_task_post_register(ncm_post_start);
     // ⚠ 契約：nc_status 的 provider 只回「值」，key 由 status_add 補。
@@ -331,6 +374,7 @@ static void ncm_effect_load(void)
     }
     ESP_LOGI(TAG, "ncm 效果插件（.nce）：掃到 %d（bad=%d）、載入 %d",
              sc->count, sc->bad, n);
+    ncm_params_replay();          // 開機時 paint 交落嘅 params，載入後補套
     heap_caps_free(sc);
 }
 

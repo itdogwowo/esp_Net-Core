@@ -17420,3 +17420,36 @@ function）。tests 映像（RMT project `--tests`，ncm＋WAMR）＋ runtime
    `status ncm` 每個模組加 `us／max_us／cyc／max_cyc` 診斷。
 
 **未做**：AOT（L1）對比、release 收納 ncm、開機次序修正。
+
+### 7.555 2026-12-03（`.nce` 效果參數 E1：params block ＋ mode `params` ＋ `status ncm.p`）
+
+**範圍**（用家收窄）：只做緩衝效果（`kind=2`），算法只做 import；效果參數用返
+**現有欄位**（`pixel_n`／`speed`／`reverse`／`step`／`spacing`／`offset`），
+唔發明 `length`／`direction`。
+
+**改動**
+
+- `nc_mod_abi.h`：`NC_MOD_PARAMS_REGION_ID 0xFFFF`、`NC_MOD_PARAMS_SLOTS 16`、
+  標準 slot 常數（pixel_n／speed／reverse／step／spacing／offset）。
+- `nc_plugin.c/h`：`nc_plugin_params_block()`——搵 IN region（name_id 0xFFFF）、
+  回 32 B u16 slots 指標。
+- `nc_mod.c/h`：`nc_mod_set_param(name,key,value)`（標準 key → slot）；
+  load 時寫預設；`status ncm` 每模組加 `"p":[6 個 u16]`。
+- `nc_px_effect_hook.h/.c`：`nc_px_effect_set_params_hook()`。
+- `nc_px_layer.h/.c`：mode JSON 頂層 `"params": { "<效果>": { "<key>": n } }`
+  （最多 6 條；標準 key）。
+- `nc_px_paint_task.c`：換場成功後 `apply_mode_params()` 交俾 hook。
+- `nc_ncm_boot.c`：`ncm_params()`（未載入先排隊）＋ `ncm_params_replay()`。
+- `modules/effects/rainbow_effects`：宣告 params IN region；讀 slot 1（speed）
+  做 hue step、slot 2（reverse）反轉空間。
+
+**真機驗證**（COM29、tests 映像 `0xee0b0`／952.2 KB、`app=80af4512`）
+
+- mode `rainbow_ext` 帶 `"params":{"rainbow_effects":{"speed":3}}`；
+  `status ncm` → `"p":[0,3,0,1,0,0]`（pixel_n=0、speed=3、reverse=0、step=1），
+  `.nce` live、`bad 0`、tick **2.34 ms**、`max_us 55.6 ms`（換場 stall，strikes 0）。
+- 踩到：mode parser 新分支漏咗 `:`（`nc_px_js_str_dup()` 之後要 `eat(':')`），
+  第一次 `rainbow_ext.json` 解析失敗、0xF06D 回 `mode_not_found`；補返後正常。
+
+**未做**：`nc_params()` extras schema／slot 6..15、`status fx` catalog、
+`nc_param(i)` 通知、模式層 `bright`、算法 import（E2）。

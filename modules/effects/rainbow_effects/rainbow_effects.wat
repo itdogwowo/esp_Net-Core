@@ -1,79 +1,81 @@
-;; rainbow_effects.wat — 真效果（`.nce`）示範：600 px 彩虹，ABI v2。
+;; rainbow_effects.wat — 真效果（`.nce`）：600 px 彩虹，ABI v2。
 ;;
-;; 為什麼係 600 px：呢支係「外置效果成本」實驗用——同 16×600 的一條 lane 一樣
-;; 的輸出量（600 × RGB = 1,800 B），量出來嘅 tick 成本可以直接同原生效果比較。
-;; 要改 px：改 OUT_BYTES（= px × 3）、迴圈上界同 HUE_STEP（= 65536 × 256 / px）。
+;; 2026-12-03：加 params block（IN region、name_id 0xFFFF、16 × u16 = 32 B）。
+;;   slot 0 pixel_n、1 speed、2 reverse、3 step、4 spacing、5 offset（標準）；
+;;   host 喺 load 時寫預設、mode 再覆寫。效果 tick 內自己讀。
+;;   呢支示範只用 speed（slot 1，8-bit hue step／幀）同 reverse（slot 2，0/1）。
 ;;
-;; v2 版本（2026-12-03）：第一版每顆燈叫 3 次 $tri（wasm→wasm call），實測
-;; tick 63–70 ms／600 px（WAMR 直譯 call overhead 太大）→ 呢版把 tri 內聯、
-;; hue 用 16.16 定點累加（唔再每顆除 600），目標 < 16 ms budget。
-;;
-;; export（v2 契約，兩個 kind 同一組）：
-;;   nc_declare() -> i32   guest 寫 region 表（+32）並回 region 數
-;;   nc_bind()    -> i32   讀 host 填好的 offset（表 +8）
-;;   nc_init()    -> i32   0 = OK
-;;   nc_tick(seq,time_us) -> i32   每 tick 寫 out region
-;;
-;; region 表項（16 B）：+0 dir +1 align +2 name_id +4 bytes +8 offset +12 flags
+;; region 表（+32，每項 16 B）：+0 dir、+1 align、+2 name_id、+4 bytes、+8 offset
+;;   0: OUT  1800 B（600 px × RGB）
+;;   1: IN   NC_MOD_PARAM_REGION_ID = 0xFFFF、32 B
 (module
   (memory (export "memory") 1)
 
   (global $out (mut i32) (i32.const 0))
+  (global $par (mut i32) (i32.const 0))
 
-  ;; ① declare：1 個 OUT region（600 px × RGB = 1,800 B）
   (func (export "nc_declare") (result i32)
+    ;; region 0：OUT（1,800 B）
     (i32.store8 (i32.const 32) (i32.const 1))       ;; dir = OUT
     (i32.store8 (i32.const 33) (i32.const 0))       ;; align = 0 → 16
     (i32.store16 (i32.const 34) (i32.const 1))      ;; name_id = 1
-    (i32.store (i32.const 36) (i32.const 1800))     ;; bytes = 600 × 3
-    (i32.const 1))
+    (i32.store (i32.const 36) (i32.const 1800))
+    ;; region 1：IN params（32 B、name_id = 0xFFFF）
+    (i32.store8 (i32.const 48) (i32.const 0))       ;; dir = IN
+    (i32.store8 (i32.const 49) (i32.const 0))
+    (i32.store16 (i32.const 50) (i32.const 0xFFFF))
+    (i32.store (i32.const 52) (i32.const 32))
+    (i32.const 2))
 
-  ;; ② bind：host 已把 offset 寫入表 +8
   (func (export "nc_bind") (result i32)
-    (global.set $out (i32.load (i32.const 40)))
+    (global.set $out (i32.load (i32.const 40)))     ;; region 0 offset
+    (global.set $par (i32.load (i32.const 56)))     ;; region 1 offset
     (i32.const 0))
 
   (func (export "nc_init") (result i32)
     (i32.const 0))
 
-  ;; 每 tick：hue = 定點累加（65536 = 1 個 hue 單位）；RGB = tri(h), tri(h+85), tri(h+170)
+  ;; 每 tick：hue = seq × speed（8-bit）+ 每 px 0.4267 hue；reverse 反轉空間次序。
   (func (export "nc_tick") (param $seq i32) (param $t i32) (result i32)
     (local $i i32) (local $o i32) (local $hf i32) (local $hue i32) (local $x i32)
-    ;; 一格一格：phase = seq × 3（唔用時間；50 fps 一幀 +3，約 85 幀一圈）
-    (local.set $hf (i32.shl
-      (i32.and (i32.shr_u (local.get $t) (i32.const 13)) (i32.const 255))
-      (i32.const 16)))
+    (local $ph i32) (local $spd i32) (local $rev i32) (local $idx i32)
+    (local.set $spd (i32.load16_u (i32.add (global.get $par) (i32.const 2))))
+    (if (i32.eqz (local.get $spd)) (then (local.set $spd (i32.const 1))))
+    (local.set $rev (i32.load16_u (i32.add (global.get $par) (i32.const 4))))
+    (local.set $ph (i32.and (i32.mul (local.get $seq) (local.get $spd))
+                            (i32.const 255)))
     (local.set $i (i32.const 0))
     (block $done
       (loop $loop
         (br_if $done (i32.ge_u (local.get $i) (i32.const 600)))
-        ;; hue = (hf >> 16) & 255
+        (local.set $idx (local.get $i))
+        (if (local.get $rev)
+          (then (local.set $idx (i32.sub (i32.const 599) (local.get $i)))))
+        ;; hf = idx × 27962 + (ph << 16)（16.16 定點；27962 ≈ 65536×256/600）
+        (local.set $hf (i32.add
+          (i32.mul (local.get $idx) (i32.const 27962))
+          (i32.shl (local.get $ph) (i32.const 16))))
         (local.set $hue (i32.and (i32.shr_u (local.get $hf) (i32.const 16))
                                  (i32.const 255)))
         (local.set $o (i32.add (global.get $out)
                                (i32.mul (local.get $i) (i32.const 3))))
-        ;; r = tri(hue)
         (local.set $x (local.get $hue))
         (i32.store8 (local.get $o)
           (if (result i32) (i32.lt_u (local.get $x) (i32.const 128))
             (then (i32.mul (local.get $x) (i32.const 2)))
             (else (i32.mul (i32.sub (i32.const 255) (local.get $x)) (i32.const 2)))))
-        ;; g = tri(hue+85)
         (local.set $x (i32.and (i32.add (local.get $hue) (i32.const 85))
                                (i32.const 255)))
         (i32.store8 (i32.add (local.get $o) (i32.const 1))
           (if (result i32) (i32.lt_u (local.get $x) (i32.const 128))
             (then (i32.mul (local.get $x) (i32.const 2)))
             (else (i32.mul (i32.sub (i32.const 255) (local.get $x)) (i32.const 2)))))
-        ;; b = tri(hue+170)
         (local.set $x (i32.and (i32.add (local.get $hue) (i32.const 170))
                                (i32.const 255)))
         (i32.store8 (i32.add (local.get $o) (i32.const 2))
           (if (result i32) (i32.lt_u (local.get $x) (i32.const 128))
             (then (i32.mul (local.get $x) (i32.const 2)))
             (else (i32.mul (i32.sub (i32.const 255) (local.get $x)) (i32.const 2)))))
-        ;; hf += 65536 × 256 / 600 = 27962（round）
-        (local.set $hf (i32.add (local.get $hf) (i32.const 27962)))
         (local.set $i (i32.add (local.get $i) (i32.const 1)))
         (br $loop)))
     (i32.const 0)))

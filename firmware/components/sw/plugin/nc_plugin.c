@@ -124,6 +124,45 @@ esp_err_t nc_plugin_region_ptr(nc_plugin_t p, int n, const uint8_t **ptr, uint32
     return ESP_ERR_NOT_SUPPORTED;
 }
 
+// ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAMS_REGION_ID）。
+esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *bytes)
+{
+    if (slots == NULL || bytes == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!nc_plugin_ready() || p == NULL || s_be->linear == NULL || !v2_is_tracked(p)) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    uint32_t lin = 0;
+    uint8_t *base = s_be->linear(p, &lin);
+    if (base == NULL || lin < NC_MOD_V2_DATA_OFF) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    nc_mod_desc_v2_t d;
+    memcpy(&d, base + NC_MOD_V2_DESC_OFF, sizeof(d));
+    if (d.abi != NC_MOD_ABI_V2 || d.n_regions > NC_PLUGIN_REGION_MAX ||
+        NC_MOD_V2_TABLE_OFF + d.n_regions * NC_MOD_V2_REGION_BYTES > lin) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    for (uint32_t i = 0; i < d.n_regions; i++) {
+        nc_mod_region_t r;
+        memcpy(&r, base + NC_MOD_V2_TABLE_OFF + i * NC_MOD_V2_REGION_BYTES, sizeof(r));
+        if (r.dir != NC_MOD_REGION_IN || r.name_id != NC_MOD_PARAMS_REGION_ID) {
+            continue;
+        }
+        if (r.offset > lin || r.bytes > lin - r.offset) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        if (r.bytes < NC_MOD_PARAMS_BYTES) {
+            return ESP_ERR_INVALID_SIZE;     // 太細：唔夠 16 個 u16 slot
+        }
+        *slots = (uint16_t *)(base + r.offset);
+        *bytes = r.bytes;
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes)
 {
     if (fb == NULL || bytes == NULL) {

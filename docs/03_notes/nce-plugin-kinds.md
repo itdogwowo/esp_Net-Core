@@ -334,6 +334,29 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 - host 只負責把這組欄位**原值**交給效果（效果自己決定點用）；host 唔會
   再用佢哋去 reinterpret 效果輸出（除非將來明確講明）。
 
+#### 13.2.1 已實作（E1，2026-12-03）
+
+- **params block**：效果喺 `nc_declare()` 宣告一個 IN region
+  （`name_id = 0xFFFF`、`bytes = 32`）；host 喺 bind 後寫入 16 × u16。
+  - slot 0 `pixel_n`、1 `speed`、2 `reverse`、3 `step`、4 `spacing`、5 `offset`。
+  - 預設值（load 時）：`speed=1`、`reverse=0`、`step=1`、`spacing=0`、`offset=0`、
+    `pixel_n` = manifest px（v2 暫時 0）。
+- **mode JSON** 頂層：
+  ```json
+  "params": { "rainbow_effects": { "speed": 3 } }
+  ```
+  paint 喺換場時經 `nc_px_effect_set_params_hook()` 交俾 ncm；
+  ncm 未載入就先排隊，`ncm_effect_load` 後補套。
+- **`status ncm`** 每個模組多一個 `"p":[pixel_n,speed,reverse,step,spacing,offset]`，
+  可以直接睇到 host 寫咗乜。
+- **示範**：`rainbow_effects.nce` 讀 slot 1（speed）做 hue step、
+  slot 2（reverse）反轉空間次序。
+- **真機驗證**（COM29、tests 映像 `0xee0b0`）：
+  mode `rainbow_ext` 帶 `params.speed=3` → `status ncm` 見到
+  `"p":[0,3,0,1,0,0]`；`.nce` live、`bad 0`、tick 2.34 ms。
+- **未做**：`nc_params()` extras schema、slot 6..15、`status fx` catalog、
+  `nc_param(i)` 通知、模式層 `bright`。
+
 ### 13.3 算法：只做 import
 
 - 算法係 **host 函數**（native，快），效果喺 wasm 內 call：

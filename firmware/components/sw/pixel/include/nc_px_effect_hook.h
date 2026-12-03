@@ -11,6 +11,8 @@
 //   · 冇註冊 = 乜都唔做（effect task 照行，nce 保持全 0 黑）。
 #pragma once
 
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -25,6 +27,12 @@ nc_px_effect_tick_fn_t nc_px_effect_tick_hook(void);
 
 void nc_px_effect_set_load_hook(nc_px_effect_load_fn_t fn);
 nc_px_effect_load_fn_t nc_px_effect_load_hook(void);
+
+// 效果參數鉤子（2026-12-03）：mode JSON 的 params 喺換場時交俾載入器。
+// 載入器（ncm）把 value 寫入效果宣告的 params block（標準 slot 0..5）。
+typedef void (*nc_px_effect_params_fn_t)(const char *effect, const char *key, uint32_t value);
+void nc_px_effect_set_params_hook(nc_px_effect_params_fn_t fn);
+nc_px_effect_params_fn_t nc_px_effect_params_hook(void);
 
 #ifdef __cplusplus
 }

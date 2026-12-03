@@ -128,6 +128,10 @@ struct nc_mod {
     nc_task_loop_t loop;                  // task 模組自己的 loop（固定 tick）
 #endif
     uint32_t seq;                         // 模組自己的 tick 序號
+    // params block（2026-12-03）：效果宣告的 IN region（name_id 0xFFFF、32 B）。
+    // NULL = 冇宣告（效果唔收參數）。host 喺 load 時寫預設，mode 再覆寫。
+    uint16_t *params;
+    uint32_t  params_bytes;
     nc_meta_t     meta;                   // 自我描述（name / desc / requires / provides）
     uint16_t     cmds[NC_MOD_MAX_CMDS];
     uint8_t      ncmds;
@@ -676,6 +680,20 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
                      name, esp_err_to_name(lerr));
             slot->bad = true;
             slot->ok = false;
+        } else if (slot->decl.ver == NC_NCD_VERSION_V2) {
+            // 效果參數 block（可選）：有就即刻寫預設值（mode 之後再覆寫）。
+            uint16_t *blk = NULL;
+            uint32_t nbytes = 0;
+            if (nc_plugin_params_block(slot->plugin, &blk, &nbytes) == ESP_OK) {
+                slot->params = blk;
+                slot->params_bytes = nbytes;
+                slot->params[NC_MOD_PARAMS_SPEED] = 1;
+                slot->params[NC_MOD_PARAMS_REVERSE] = 0;
+                slot->params[NC_MOD_PARAMS_STEP] = 1;
+                slot->params[NC_MOD_PARAMS_SPACING] = 0;
+                slot->params[NC_MOD_PARAMS_OFFSET] = 0;
+                slot->params[NC_MOD_PARAMS_PIXEL_N] = (uint16_t)slot->px;
+            }
         }
     }
 
@@ -1004,6 +1022,46 @@ int nc_mod_declare_res(const nc_mod_scan_t *scan)
     return n;
 }
 
+esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value)
+{
+    static const struct {
+        const char *key;
+        int slot;
+    } k_std[] = {
+        { "pixel_n", NC_MOD_PARAMS_PIXEL_N },
+        { "speed",   NC_MOD_PARAMS_SPEED },
+        { "reverse", NC_MOD_PARAMS_REVERSE },
+        { "step",    NC_MOD_PARAMS_STEP },
+        { "spacing", NC_MOD_PARAMS_SPACING },
+        { "offset",  NC_MOD_PARAMS_OFFSET },
+    };
+    if (name == NULL || key == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    int slot = -1;
+    for (size_t i = 0; i < sizeof(k_std) / sizeof(k_std[0]); i++) {
+        if (strcmp(key, k_std[i].key) == 0) {
+            slot = k_std[i].slot;
+            break;
+        }
+    }
+    if (slot < 0) {
+        return ESP_ERR_INVALID_ARG;       // extras：等 nc_params() schema 做完先
+    }
+    for (int i = 0; i < NC_MOD_MAX_MODULES; i++) {
+        nc_mod_t *m = &s_mods[i];
+        if (!m->used || strcmp(m->name, name) != 0) {
+            continue;
+        }
+        if (m->params == NULL) {
+            return ESP_ERR_NOT_FOUND;     // 效果冇宣告 params block
+        }
+        m->params[slot] = (uint16_t)((value > 0xFFFFu) ? 0xFFFFu : value);
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
 esp_err_t nc_mod_select(const char *name)
 {
     if (name == NULL) {
@@ -1284,6 +1342,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         "\"budget_us\":%u,\"manifest\":%d,\"ver\":%u,"
                         "\"state\":%u,\"stack\":%u,\"cmds\":%u,"
                         "\"us\":%u,\"max_us\":%u,\"cyc\":%u,\"max_cyc\":%u,"
+                        "\"p\":[%u,%u,%u,%u,%u,%u],"
                         "\"attached\":%d}",
                         first ? "" : ",", m->name,
                         m->fmt == NC_MOD_FMT_AOT ? "aot" : "wasm",
@@ -1297,6 +1356,12 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         (unsigned)m->state, (unsigned)d.stack, (unsigned)d.ncmds,
                         (unsigned)m->last_us, (unsigned)m->max_us,
                         (unsigned)m->last_cyc, (unsigned)m->max_cyc,
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_PIXEL_N] : 0),
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_SPEED] : 0),
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_REVERSE] : 0),
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_STEP] : 0),
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_SPACING] : 0),
+                        (unsigned)(m->params ? m->params[NC_MOD_PARAMS_OFFSET] : 0),
                         m->attached ? 1 : 0);
         first = false;
     }

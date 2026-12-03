@@ -681,6 +681,62 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
                 if (!parse_play_loop(&j, &out->play_loop) && !nc_px_js_skip(&j)) {
                     return ESP_ERR_INVALID_ARG;
                 }
+            } else if (strcmp(key, "params") == 0) {
+                // 效果參數：{ "<效果名>": { "<key>": number, … }, … }
+                // 標準 key：pixel_n／speed／reverse／step／spacing／offset。
+                if (!nc_px_js_eat(&j, '{')) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+                if (!nc_px_js_eat(&j, '}')) {
+                    for (;;) {
+                        char *eff = nc_px_js_str_dup(&j);
+                        if (eff == NULL) {
+                            return ESP_ERR_INVALID_ARG;
+                        }
+                        const uint32_t eff_id =
+                            nc_px_name_dict_global_intern(eff, strlen(eff));
+                        free(eff);
+                        if (!nc_px_js_eat(&j, ':')) {
+                            return ESP_ERR_INVALID_ARG;
+                        }
+                        if (!nc_px_js_eat(&j, '{')) {
+                            return ESP_ERR_INVALID_ARG;
+                        }
+                        if (!nc_px_js_eat(&j, '}')) {
+                            for (;;) {
+                                char k[24];
+                                if (!nc_px_js_key(&j, k, sizeof(k))) {
+                                    return ESP_ERR_INVALID_ARG;
+                                }
+                                uint32_t v = 0;
+                                if (nc_px_js_num(&j, 0xFFFFu, &v) != NC_PX_JSN_OK) {
+                                    return ESP_ERR_INVALID_ARG;
+                                }
+                                if (out->nparam < sizeof(out->param) / sizeof(out->param[0])) {
+                                    out->param[out->nparam].effect_id = eff_id;
+                                    out->param[out->nparam].key_id =
+                                        nc_px_name_dict_global_intern(k, strlen(k));
+                                    out->param[out->nparam].value = v;
+                                    out->nparam++;
+                                }
+                                if (nc_px_js_eat(&j, ',')) {
+                                    continue;
+                                }
+                                if (nc_px_js_eat(&j, '}')) {
+                                    break;
+                                }
+                                return ESP_ERR_INVALID_ARG;
+                            }
+                        }
+                        if (nc_px_js_eat(&j, ',')) {
+                            continue;
+                        }
+                        if (nc_px_js_eat(&j, '}')) {
+                            break;
+                        }
+                        return ESP_ERR_INVALID_ARG;
+                    }
+                }
             } else if (strcmp(key, "maxF") == 0) {
                 uint32_t v = 0;
                 if (nc_px_js_num(&j, 65535, &v) == NC_PX_JSN_OK) {

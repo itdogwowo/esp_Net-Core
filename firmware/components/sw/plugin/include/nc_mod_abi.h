@@ -161,6 +161,42 @@ typedef struct {
 #define NC_MOD_V2_EXPORT_TICK    "nc_tick"      // (seq:i32, time_us:i32) -> i32
 #define NC_MOD_V2_EXPORT_PARAM   "nc_param"     // (i:i32) -> i32（可選）
 
+// ── params block（2026-12-03）：效果參數，16 × u16 = 32 B ──
+// 效果宣告一個 IN region（name_id = 0xFFFF、bytes = 32）；host 喺 bind 後寫入：
+//   slot 0 pixel_n、1 speed、2 reverse、3 step、4 spacing、5 offset、
+//   6..15 extras（效果用 nc_params() 自述）。
+// 值域：大部分 12-bit；pixel_n 用盡 u16；reverse 0/1。
+#define NC_MOD_PARAMS_REGION_ID    0xFFFFu
+#define NC_MOD_PARAMS_SLOTS        16
+#define NC_MOD_PARAMS_BYTES        (NC_MOD_PARAMS_SLOTS * 2)
+
+#define NC_MOD_PARAMS_PIXEL_N      0u
+#define NC_MOD_PARAMS_SPEED        1u
+#define NC_MOD_PARAMS_REVERSE      2u
+#define NC_MOD_PARAMS_STEP         3u
+#define NC_MOD_PARAMS_SPACING      4u
+#define NC_MOD_PARAMS_OFFSET       5u
+#define NC_MOD_PARAMS_EXTRA_FIRST  6u
+
+// extras schema（nc_params()，可選）：guest 記憶體
+//   +0 count u16、+2 reserved u16、+4 entry × 16 B
+// entry：name_off u32、type u8、flags u8、def u16、min u32、max u32
+#define NC_MOD_PARAMS_EXPORT      "nc_params"
+#define NC_MOD_PARAM_TYPE_U16     0
+#define NC_MOD_PARAM_TYPE_I16     1
+#define NC_MOD_PARAM_TYPE_BOOL    2
+#define NC_MOD_PARAM_TYPE_U32     3
+#define NC_MOD_PARAM_TYPE_COLOR   4
+
+typedef struct {
+    uint32_t name_off;   // guest 內 NUL-terminated 名（≤15 字）
+    uint8_t  type;       // NC_MOD_PARAM_TYPE_*
+    uint8_t  flags;      // 0
+    uint16_t def;
+    uint32_t min;
+    uint32_t max;
+} nc_mod_param_desc_t;   // 16 B
+
 // ── 每幀預算（host 量測；連續超支就降級）──
 #define NC_MOD_FRAME_BUDGET_US   16000   // 33 ms 幀的一半
 // 2026-12-03：3 → 8。換場（build layout／寫 cache）會令 effect task 被擋
