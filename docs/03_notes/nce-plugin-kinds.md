@@ -365,18 +365,21 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 | **設定／UI**（mode JSON、`status fx`） | **KEY**（名） | 換場、改參數、UI 顯示 | 人睇得明；唔使記位置 |
 | **Runtime**（效果 tick 內） | **位置**（slot） | 每幀讀 | wasm 內冇 string parse；最快、最簡單 |
 
-### 14.1 固定 params block（16 × u32 = 64 B）
+### 14.1 固定 params block（16 × u16 = 32 B）
+
+用家指正：u32 太浪費——大部分值 12-bit、`pixel_n` 16-bit、`reverse` 1 bit。
+改成 **每個 slot 2 B，總共 32 B**。
 
 ```
-slot 0  pixel_n      ← 標準欄位（同 effects.json 一樣）
-slot 1  speed
-slot 2  reverse
-slot 3  step
-slot 4  spacing
-slot 5  offset
+slot 0  pixel_n      u16（0..65535；輸出值的長度）
+slot 1  speed        u16（12-bit 值域）
+slot 2  reverse      u16（0 = 正向、1 = 反向）
+slot 3  step         u16（12-bit）
+slot 4  spacing      u16（12-bit）
+slot 5  offset       u16（12-bit）
 slot 6  reserved
 slot 7  reserved
-slot 8..15  effect extras（由 nc_params() 自述，最多 8 個）
+slot 8..15  effect extras（u16；最多 8 個）
 ```
 
 - **標準 slot 固定**：每個效果都有，唔使自己宣告；host 直接填。
@@ -384,6 +387,9 @@ slot 8..15  effect extras（由 nc_params() 自述，最多 8 個）
   `{name, type, min, max, def}`；host 按宣告次序放入 slot 8、9、…
 - 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[8]` = 第一個 extra。
 - 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
+- **將來要大過 16-bit 的 extra**（`color`／`seed`）：schema 的 `type` 話俾 host 知，
+  host 俾佢**兩個連續 slot**（u32 = 2 × u16），block 唔使加大。
+- 為什麼唔 pack 12-bit：只省 8 B，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
 
 ### 14.2 自述 KEY：`nc_params()`
 
