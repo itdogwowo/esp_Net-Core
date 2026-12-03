@@ -49,7 +49,10 @@
 
 ### 3.2 記憶體
 
-- OUT region：`bytes = 2 × period`，`period ≤ 4096`（暫定；見 §7）。
+- OUT region：`bytes = 2 × period`，**唔設固定上限**；唯一約束係
+  `2 × period ≤ 模組自己宣告的 mem_bytes`（唔可以超過自己的 linear memory）。
+  Host 要 copy 一份入 PSRAM 做 wave table：配唔到 → **明示 skip**（NO_MEM，log 講明），
+  唔會 truncate／靜靜用半張表。實際大小由模組自己按需要申請（用家定案：內部點算由佢）。
 - 值域 12-bit（0..4095），同現有值流一致；host 可以 `>>4` 出 8-bit。
 - Host 讀完之後 copy 入自己的 wave table（PSRAM），或者直接引用 guest 記憶體
   （唯讀；模組唔會再改）——第一階段用 copy，簡單安全。
@@ -106,21 +109,19 @@ generator 唔會出畫面；mode 的 `map[].effect` 只可以引用**效果**。
 |---|---|
 | `kind` 未知 | `ERR_KIND`，拒絕 |
 | generator 缺 `nc_gen_fill`／`nc_gen_period` | 拒絕（`ERR_EXPORT`） |
-| `period` = 0 或 > 上限 | 拒絕（`ERR_SIZE`） |
+| `period` = 0 或 `2 × period > mem_bytes` | 拒絕（`ERR_SIZE`）|
 | `nc_gen_fill` 回非 0／trap | 標 bad，唔會用半張表 |
 | program 引用唔存在的 generator | 整個資產拒絕（W log） |
 | 舊 firmware 見 `kind=3` | 拒絕（只收 1／2）——向後安全 |
 
-## 7. 未決（要用家決定）
+## 7. 已定案（2026-12-03 用家）
 
-1. **表長度上限**：256（512 B）／1024（2 KB）／4096（8 KB）？
-   我建議 **1024**（2 KB，夠 600 px 一個週期以上，又唔會霸太多 PSRAM）。
-2. **program 引用寫法**：`{"type":"gen","name":"…"}`（我建議）定
-   `{"type":"lut","gen":"…"}`？
-3. **generator 可唔可以俾多個效果共用**？（同一個表、refcount；我建議可以，
-   因為 generator 係唯讀。）
-4. **`period` 邊個定**：模組自己（`nc_gen_period`）定 host 喺 params 指定？
-   我建議模組自述，host 只驗上限。
+1. **表長度**：**唔設固定上限**。內部點運算由模組自己決定；佢開機時按需要申請
+   緩衝（`mem_bytes`），host 只驗 `2 × period ≤ mem_bytes`；copy 入 PSRAM 失敗 →
+   明示 skip（NO_MEM），唔 truncate、唔用半張表。
+2. **program 引用寫法**：`{"type":"gen","name":"…"}`（暫定，實作 P2 前再確認）。
+3. **generator 共用**：可以（唯讀表、refcount）；第一階段先做單一引用。
+4. **`period` 邊個定**：模組自述（`nc_gen_period`），host 只驗上限（見 1）。
 
 ## 8. 分階段
 
@@ -165,3 +166,30 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 
 **一條規則**：如果一個 generator **只係一個效果私用**，就唔好獨立成檔——
 直接喺效果內部做（或者 build-time include），避免為咗 share 而爆檔案數。
+
+**用家定案（2026-12-03）**：混合方案（A 為主、B 後加）可以接受，**一步一半做**；
+但因為已經知道目標，**建立時要為 B 預留空間**，唔好寫死「一個檔一個 module」的假設。
+下面 §10 就係預留位。
+
+---
+
+## 10. 為 bundle（一檔多 module）預留的空間
+
+今日只做 A（一檔一 module），但以下幾樣**而家就定好**，將來加 B 唔使重寫：
+
+| 預留位 | 今日 | 將來（bundle） | 為什麼 |
+|---|---|---|---|
+| manifest `reserved`（v2 header +10，u16） | 寫 **1**（module 數） | `n > 1` = bundle；loader 要讀 module 表 | 舊 loader 忽略呢個欄位 → 向後安全 |
+| manifest `version` | 2 | **3** = bundle 容器（header 加 module 表） | 舊 loader 見 version>2 已拒絕 |
+| `flags` u16 | 0 | bit15 = bundle table；**未知 bit 要拒絕** | 避免舊 loader 誤讀新格式 |
+| 模組名 | 檔名 stem（`.nce`）／meta `name` 優先 | bundle 內每個 module 用 meta `name`，唔靠檔名 | 同一檔多 module 唔會撞名 |
+| loader probe | 回 1 個 entry | 回 **N 個 entry**（同一檔多 module） | API 由「單一」改成「list」，今日就寫成 list（n=1） |
+| 工具鏈 | `ncm_build.py` 一檔一 module | `--bundle` 把多個 module 打包成一個檔 | 輸出格式變，loader 路徑不變 |
+
+**實作紀律**：
+- 今日所有「一個檔」的假設（`probe`、arena 切片、catalog name、`ncm_build`）
+  都要寫成「一個檔 → N 個 module」，N 今日 = 1；
+- 唔好喺 UI／文件寫死「`.nce` = 一個效果」；寫「一個 `.nce` 可以載 N 個 module
+  （今日 N=1）」；
+- bundle 的 module 表放邊（header 定 meta）留到做 B 時定，但 `reserved`／
+  `version`／`flags` 三個位今日已經預留。
