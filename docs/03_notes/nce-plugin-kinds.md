@@ -129,3 +129,39 @@ generator 唔會出畫面；mode 的 `map[].effect` 只可以引用**效果**。
 | **P1** | `nc_ncd` 收 `kind=3`／`abi=3`；`nc_plugin` 加 generator open（declare→bind→init→period→fill）；host copy 表；`status fx` 列 generator | ~250 行 |
 | **P2** | program 段落 `type:"gen"`（name → table index）＋ engine 查表；mode 可以用 | ~150 行 |
 | **P3** | `.nce` 效果 import `nc_gen_fill`（bulk）；generator 共用／refcount；AOT 對比 | 待定 |
+
+---
+
+## 9. 打包粒度：一個檔案一個模組，定一個檔案多個？
+
+**現況**：`.nce` = 一個檔案一個模組（一個 manifest、一個 payload、一個 kind）；
+JSON 效果 = 一個 `effects.json` 可以放多個 entry（`{"effects":[...]}`）。
+
+| 方案 | 好處 | 壞處 | 幾時合適 |
+|---|---|---|---|
+| **A. 一檔一模組**（現況） | 隔離（壞一個唔影響其他）、刪／換／OTA granular、catalog 用檔名、loader／toolchain 已經係咁 | 檔案多（幾百個細檔） | **v1 建議** |
+| **B. 一檔多模組**（bundle） | 檔案少、可以 share 同一份 wasm binary（多 instance）、一個作者一個包 | 容器格式要改（多 manifest entry）、loader 要逐個 instantiate、unload 粒度變粗、錯一個要決定是否整包拒絕 | 檔案數／上傳時間成為問題，或者要 share 大段代碼 |
+| **C. 混合** | 平時一檔一 module；需要時 pack 成 bundle | 兩種格式並存，工具／文件要處理兩套 | 將來 |
+
+**建議：v1 用 A（一檔一模組）**，理由：
+
+1. ABI／loader／`ncm_build.py` 已經係一檔一 module；P1／P2 未做，唔好同時加兩種複雜度。
+2. **隔離**：一個壞模組 = 一個壞檔；bundle 要諗「其中一個壞，其餘載唔載」。
+3. **檔案數唔係問題**：FAT ＋ 增量掃描（FILE_SCAN 每 tick 一個檔）已經係咁設計；
+   幾百個 300 B–2 KB 的檔案完全正常。
+4. **catalog 簡單**：`.nce` 的 name = 檔名 stem（現況）；bundle 就要 name 去重、
+   同一檔案內同名點算。
+5. **共享代碼**用 build-time（wat include／同一份原始碼編多個模組），唔使 runtime bundle。
+
+**幾時再諗 B**（任何一條）：
+- 檔案數 > 幾百，掃描／上傳時間明顯；
+- 多個模組要共享大段代碼（bundle 可以 share 同一份 wasm module binary，多個 instance）；
+- 想要「一個作者／一個應用一個包」的發佈單位（例如一個 `.ncp` 包 5 個效果）。
+
+**到時個樣**（先記住，唔做）：容器加一個 bundle 版本＝一個 wasm payload ＋ N 個
+manifest entry（每個 name／kind／entry export），loader 逐個 instantiate；
+或者一個 wasm 多 export（`effect:rainbow`／`gen:wave`）。兩者都要改 `nc_ncd`／
+`nc_plugin`／`ncm_build.py`，所以留到真有需要。
+
+**一條規則**：如果一個 generator **只係一個效果私用**，就唔好獨立成檔——
+直接喺效果內部做（或者 build-time include），避免為咗 share 而爆檔案數。
