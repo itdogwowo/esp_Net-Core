@@ -377,19 +377,20 @@ slot 2  reverse      u16（0 = 正向、1 = 反向）
 slot 3  step         u16（12-bit）
 slot 4  spacing      u16（12-bit）
 slot 5  offset       u16（12-bit）
-slot 6  reserved
-slot 7  reserved
-slot 8..15  effect extras（u16；最多 8 個）
+slot 6..15  effect extras（u16；最多 10 個）
 ```
 
 - **標準 slot 固定**：每個效果都有，唔使自己宣告；host 直接填。
-- **extras（8..15）**：效果用 `nc_params()` 宣告
-  `{name, type, min, max, def}`；host 按宣告次序放入 slot 8、9、…
-- 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[8]` = 第一個 extra。
+- **extras（6..15）**：效果用 `nc_params()` 宣告
+  `{name, type, min, max, def}`；host 按宣告次序放入 slot 6、7、…
+- 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[6]` = 第一個 extra。
 - 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
 - **將來要大過 16-bit 的 extra**（`color`／`seed`）：schema 的 `type` 話俾 host 知，
   host 俾佢**兩個連續 slot**（u32 = 2 × u16），block 唔使加大。
 - 為什麼唔 pack 12-bit：只省 8 B，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
+- **冇「保留位」**：原本 6–7 想留給將來標準欄位，但冇具體用途；
+  真係要加標準欄位就開 params block v2（或者由 module 自己宣告），
+  唔用投機保留位（用家 2026-12-03 指正）。
 
 ### 14.2 自述 KEY：`nc_params()`
 
