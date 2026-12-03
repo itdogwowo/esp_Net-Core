@@ -99,6 +99,42 @@ def main() -> int:
         # 稀疏 schema：Kconfig 字串只放真正接燈的腳（Matrix 只有 14）
         ok("wiring.json 與 sdkconfig 的腳位一致（只真腳）", want == [14], str(want))
 
+        # ── 1b. LED_WS2812 + bus.type=rmt（2026-12-03 定案形狀）──
+        print("ncportgen：LED_WS2812 的 rmt 通道")
+        rmt_hw = tmp / "rmt_hw"
+        rmt_hw.mkdir(parents=True, exist_ok=True)
+        (rmt_hw / "board.json").write_text(json.dumps(
+            {"name": "RmtBoard", "chip": "esp32s3", "flash": {"size_mb": 4},
+             "psram": {}, "cpu_mhz": 240, "console": "uart0"}, ensure_ascii=False),
+            encoding="utf-8")
+        (rmt_hw / "wiring.json").write_text(json.dumps(
+            {"version": 1,
+             "RMT": {"enable": 1, "list": [{"gpio": 48, "mode": "tx", "dma": 1}]}},
+            ensure_ascii=False), encoding="utf-8")
+
+        def gen_rmt(items: list[dict], out: str):
+            (rmt_hw / "driver.json").write_text(json.dumps(
+                {"version": 1, "LED_WS2812": {"enable": 1, "list": items}},
+                ensure_ascii=False), encoding="utf-8")
+            return subprocess.run(
+                [PY, str(ROOT / "tools" / "ncportgen.py"),
+                 "--hardware", str(rmt_hw), "--out", str(tmp / out)],
+                capture_output=True, text=True, encoding="utf-8", errors="replace")
+
+        one = [{"bus": {"type": "rmt", "index": 0}, "px": 1, "order": "GRB", "d_stay": 0}]
+        p = gen_rmt(one, "rmt_out")
+        ok("rmt 生成成功", p.returncode == 0, p.stderr.strip())
+        c = (tmp / "rmt_out" / "nc_port.c").read_text(encoding="utf-8")
+        ok("hardware 有 n_rmt = 1", ".n_rmt = 1" in c)
+        ok("backend = RMT", ".backend = NC_LED_BACKEND_RMT" in c)
+        ok("bus = RMT 通道 index 0", ".bus = 0," in c)
+        ok("單線：冇 n_line／line_px", ".n_line" not in c and ".line_px" not in c)
+        ok("px = 1、fmt = ws2812", ".px = 1," in c and '.fmt = "ws2812"' in c)
+        p = gen_rmt(one + [dict(one[0], bus={"type": "rmt", "index": 1})], "rmt_bad")
+        ok("rmt 兩條線 → 非 0 退出", p.returncode != 0)
+        ok("錯誤訊息講「一條 channel 一條線」",
+           "一條 channel" in (p.stderr + p.stdout), (p.stderr + p.stdout)[-200:])
+
         # ── 2. project 覆寫 pixel → board 的 LED 段讓位 ──
         print("ncportgen：project 覆寫 pixel（Show2400）")
         p = gen("S3/ESP32-S3-Zero", tmp / "z2400", "S3/ESP32-S3-Zero-Show2400")
@@ -208,6 +244,21 @@ def main() -> int:
                                    bus={"type": "i80", "index": 0})}, wiring=rmt_wiring)
         ok("rmt 引用 I80 bus → error", any("bus 引用 hardware 層" in e for e in r.errors),
            str(r.errors))
+
+        # LED_WS2812（定案形狀）的 rmt 通道：一份 config 一個 backend、一條線。
+        rws = {"LED_WS2812": {"enable": 1, "list": [
+            {"bus": {"type": "rmt", "index": 0}, "px": 1, "order": "GRB", "d_stay": 0}]}}
+        r, on = check(rws, wiring=rmt_wiring)
+        ok("LED_WS2812 rmt：0 error、回 True", not r.errors and on is True, str(r.errors))
+        r, _ = check({"LED_WS2812": {"enable": 1, "list": [
+            {"bus": {"type": "rmt", "index": 0}, "px": 1, "order": "GRB", "d_stay": 0},
+            {"bus": {"type": "rmt", "index": 1}, "px": 1, "order": "GRB", "d_stay": 0}]}},
+            wiring=rmt_wiring)
+        ok("LED_WS2812 兩條 rmt 線 → error", any("只可以 1 項" in e for e in r.errors),
+           str(r.errors))
+        r, _ = check(rws, wiring=WIRING)
+        ok("LED_WS2812 rmt 但 wiring 冇 RMT → error",
+           any("RMT.list" in e for e in r.errors), str(r.errors))
 
         r, _ = check({"LED": dict(good_led, px=0)})
         ok("px=0 → error", any("px=" in e for e in r.errors), str(r.errors))

@@ -448,14 +448,16 @@ def _suppressed_stub(suppressed: list[str]) -> str:
 
 def _gen_led_ws2812(driver: dict, wiring: dict,
                     suppressed: list[str] | None) -> tuple[str, dict]:
-    """driver.json 的 LED_WS2812 段 →（暫時）legacy nc_led_cfg_t。
+    """driver.json 的 LED_WS2812 段 → legacy nc_led_cfg_t（render 重用現有後端）。
 
-    新設定：`LED_WS2812 = { enable, list:[ {bus:{type:"i80",index:<line>},
-    px, order, d_stay}, ... ] }`
-      · 每個 list item = 一條線；item 的 bus.index 是第幾條 data line（0..N-1）。
-      · S3 只有一個 I80 → legacy nc_led_cfg_t.bus 固定 0（hardware I80 list index），
-        lanes = list item 數；px = 每條線的 px（目前 driver 要求全部一樣）。
-      · timing 唔寫入 config：clk/bit_cells/t0h/t1h 全部 0 → codec 用 driver 預設。
+    定案形狀（2026-11-28；2026-12-03 加 RMT 通道）：
+      `LED_WS2812 = { enable, list:[ { bus:{type,index}, px, order, d_stay }, ... ] }`
+      · 每個 list item = 一條線；bus 引用 hardware 層**同一個名的 list**：
+          i80：index = 第幾條 data line（0..N-1）；lanes = item 數。
+          rmt：index = RMT.list[] 的通道；一條通道一條線 → list 只可以 1 項。
+      · 一份 config 只表達一個 backend（legacy nc_led_cfg_t 只有一個 bus）。
+      · timing／format／backend／lanes 唔寫入 config：格式由 order 決定，
+        時序由 driver 內建預設。
     """
     section = driver.get("LED_WS2812")
     if not isinstance(section, dict):
@@ -484,9 +486,21 @@ def _gen_led_ws2812(driver: dict, wiring: dict,
     if len(items) > 16:
         raise GenError(f"LED_WS2812.list 有 {len(items)} 條線（I80 上限 16）")
 
+    # 一份 config 只表達一個 backend：由第一項的 bus.type 決定（之後每項要一致）。
+    first = items[0]
+    first_bus = first.get("bus") if isinstance(first, dict) else None
+    family = str((first_bus or {}).get("type") or "").lower() if isinstance(first_bus, dict) else ""
+    if family not in ("i80", "rmt"):
+        raise GenError('LED_WS2812.list[0].bus.type 要係 "i80" 或 "rmt"'
+                       "（腳位在 hardware 層，這裡只引用通道）")
+    if family == "rmt" and len(items) != 1:
+        raise GenError(f"LED_WS2812：RMT 一條 channel 一條線，list 只可以 1 項"
+                       f"（現在 {len(items)} 項；多線 RMT 等 render 支援多後端）")
+
     px0 = None
     line_px = []
     fmt = "ws2812"
+    bus_idx = 0
     for i, it in enumerate(items):
         if not isinstance(it, dict):
             raise GenError(f"LED_WS2812.list[{i}] 要係物件")
@@ -494,14 +508,20 @@ def _gen_led_ws2812(driver: dict, wiring: dict,
         if not isinstance(bus, dict):
             raise GenError(f"LED_WS2812.list[{i}].bus 要係物件："
                            '{ "type": "i80", "index": 0 }')
-        if str(bus.get("type") or "").lower() != "i80":
-            raise GenError(f"LED_WS2812.list[{i}].bus.type 要係 \"i80\""
-                           "（LED_WS2812 只係 I80 多線；RMT 用 LED 段的 backend=\"rmt\"，"
-                           "唔好靜默當 i80）")
+        ty = str(bus.get("type") or "").lower()
+        if ty != family:
+            raise GenError(f"LED_WS2812.list[{i}].bus.type={ty!r}"
+                           f"（同 list[0] 的 {family!r} 唔一致；一份 config 一個 backend）")
         line = num(bus.get("index"), -1)
-        if line != i:
-            raise GenError(f"LED_WS2812.list[{i}].bus.index={line}（要順序 {i}；"
-                           "index = 第幾條 data line）")
+        if family == "i80":
+            if line != i:
+                raise GenError(f"LED_WS2812.list[{i}].bus.index={line}（要順序 {i}；"
+                               "index = 第幾條 data line）")
+        else:
+            if line < 0:
+                raise GenError(f"LED_WS2812.list[{i}].bus.index={line}"
+                               "（RMT 通道 index；指 wiring.json 的 RMT.list[]）")
+            bus_idx = line
         px = num(it.get("px"), 0)
         if px < 1 or px > LED_PX_MAX:
             raise GenError(f"LED_WS2812.list[{i}].px={px}（1..{LED_PX_MAX}）")
@@ -520,35 +540,58 @@ def _gen_led_ws2812(driver: dict, wiring: dict,
                     raise GenError(f"LED_WS2812.list[{i}].order={order!r} 看不懂"
                                    "（GRB／RGB／GRBW／RGBW）")
 
-    # px0 = 最長那條線的 px；所有 lane 都用它（auto-align）。
-    # hardware 層：S3 只有一個 I80 → legacy bus=0；但一定要有足夠 data 腳。
-    buses = ((wiring.get("I80") or {}).get("list") or [])
-    if not buses:
-        raise GenError("wiring.json 冇 I80.list（LED_WS2812 要 I80 資料腳）")
-    used = [x for x in (num(v, -1) for v in (buses[0].get("data") or [])) if x >= 0]
-    if len(used) < len(items):
-        raise GenError(f"LED_WS2812 要 {len(items)} 條線，但 wiring.json I80[0].data "
-                       f"只有 {len(used)} 支有效腳")
-    lanes = len(items)
+    if family == "i80":
+        # px0 = 最長那條線；所有 lane 都用它（auto-align）。hardware：S3 只有一個 I80。
+        buses = ((wiring.get("I80") or {}).get("list") or [])
+        if not buses:
+            raise GenError("wiring.json 冇 I80.list（LED_WS2812 要 I80 資料腳）")
+        used = [x for x in (num(v, -1) for v in (buses[0].get("data") or [])) if x >= 0]
+        if len(used) < len(items):
+            raise GenError(f"LED_WS2812 要 {len(items)} 條線，但 wiring.json I80[0].data "
+                           f"只有 {len(used)} 支有效腳")
+        lanes = len(items)
+        n_line = lanes
+        backend_c = "NC_LED_BACKEND_I80"
+        bus_c = 0
+        note = "// i80：每條線可以不同 px／內容：frame=Σpx、DMA 時間=maxpx；短線尾出 reset。"
+    else:
+        rmt_list = ((wiring.get("RMT") or {}).get("list") or [])
+        if not (0 <= bus_idx < len(rmt_list)):
+            raise GenError(f"LED_WS2812.list[0].bus.index={bus_idx} 指唔到 wiring.json "
+                           f"RMT.list（這塊板有 {len(rmt_list)} 條）")
+        b = rmt_list[bus_idx]
+        if not isinstance(b, dict) or num(b.get("gpio"), -1) < 0:
+            raise GenError(f"wiring.json RMT[{bus_idx}].gpio 未填（LED_WS2812 引用它）")
+        lanes = 1
+        n_line = 0
+        backend_c = "NC_LED_BACKEND_RMT"
+        bus_c = bus_idx
+        note = "// rmt：一條 channel 一條線；px 就是整條（冇逐線 line_px）。"
+
     body = [
         "// driver 層：LED_WS2812（來源 driver.json 的 LED_WS2812 段）。",
-        "// 每條線可以不同 px／內容：frame=Σpx、DMA 時間=maxpx；短線尾出 reset。",
-        "// timing 不在 config —— codec 用格式／driver 內建預設。",
+        note,
+        f"// bus = hardware 層 {family}.list[{bus_c}]；timing 不在 config —— codec 用驅動預設。",
         "static const nc_led_cfg_t s_led = {",
         "    .present = true,",
         "    .enable = true,",
-        "    .backend = NC_LED_BACKEND_I80,",
-        "    .bus = 0,",
+        f"    .backend = {backend_c},",
+        f"    .bus = {bus_c},",
         f"    .lanes = {lanes},",
         f"    .px = {px0},",
         f"    .fmt = {cstr(fmt)},",
-        f"    .n_line = {lanes},",
-        "    .line_px = {" + ", ".join(str(v) for v in line_px) + "},",
+    ]
+    if n_line > 0:
+        body += [
+            f"    .n_line = {n_line},",
+            "    .line_px = {" + ", ".join(str(v) for v in line_px) + "},",
+        ]
+    body += [
         "};",
         "const nc_led_cfg_t *nc_port_led(void) { return &s_led; }",
     ]
     return "\n".join(body) + "\n", {
-        "present": True, "enable": True, "backend": "i80", "bus": 0,
+        "present": True, "enable": True, "backend": family, "bus": bus_c,
         "px": px0, "format": fmt, "lanes": lanes, "wired": True,
         "line_px": line_px, "source": "LED_WS2812",
     }
@@ -746,7 +789,7 @@ def gen_preset(wiring: dict, hw_rel: str) -> dict:
             "它會被 build 嵌入、並在 /data/config/hardware.json 缺失時 seed 到裝置；"
             "**唔係** firmware 內建預設本身：真正的內建預設是 nc_port.c（同樣由 wiring.json 生成）。",
             "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild"
-            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80；"
+            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／RMT；"
             "I2C／I2S／ENC／XL9555 未 parse）。",
             "燈鏈（LED）不在這份：它是 driver 層，寫在該板的 driver.json，"
             "build 時生成 nc_led_cfg_t（見 nc_port.c）。",
@@ -773,8 +816,8 @@ def gen_preset_devices(driver: dict | None, suppressed: list[str] | None) -> dic
         "_comment": [
             "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
             "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
-            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/…）。",
-            "目前 firmware 真正支援：LED（ws2812 via i80）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
+            "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
             "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。",
         ],
     }

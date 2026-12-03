@@ -17295,13 +17295,13 @@ GRB／GRBW bytes、reset ≥ 80 µs。**reset 唔寫入波形**：送完保持 e
 
 **D. `hardware.json` 的 `RMT.list[]` 型別化**：`{gpio, mode:tx/rx, dma}`；
 `ncportgen` 生成 `.n_rmt`／`.rmt`、`nc_cfg_load.c` 的 `apply_rmt()`、state 的
-`rmt0.*` override 一齊接上。wiring：SuperMini GPIO48（板載 1 顆）、Matrix GPIO14
-（64 顆）、Zero GPIO1。
+`rmt0.*` override 一齊接上。wiring：SuperMini GPIO48（板載 1 顆）；Matrix／Zero 的
+wiring 當時也加過，但 §7.552 已還原（要用再加，硬件事實一樣）。
 
 **E. 成本**：`CONFIG_NETCORE_PIXEL_RMT=y` 對 Matrix image **+21,008 B**
 （851,968 vs 830,960；esp_driver_rmt 本身）。600 px 一幀 ≈ 17.3 ms（50 fps 只剩
-2.7 ms 餘裕）、9,600 px 288 ms → RMT 係小鏈直路，大畫面仍然 I80。SuperMini 的
-board sdkconfig 已開 RMT（驗收 project 用）；Matrix 預設唔開（project 要就自己加）。
+2.7 ms 餘裕）、9,600 px 288 ms → RMT 係小鏈直路，大畫面仍然 I80。
+（§7.552 之後：RMT 由 **project** sdkconfig 開，board 預設唔開。）
 
 **上板（S3-SuperMini、COM29、USJ）**：image `3f9d50d9-dirty`（app `00c23daf`）、
 idf v6.1.1、驗收 project `ESP32-S3-SuperMini-RMT`（1 px、板載 GPIO48）。
@@ -17325,3 +17325,36 @@ idf v6.1.1、驗收 project `ESP32-S3-SuperMini-RMT`（1 px、板載 GPIO48）�
 **驗證**：host 31/31（cfgstruct 加 RMT 型別／壞 mode；portgen 加 rmt backend、
 `apply_rmt`、bus 引用檢查）；Matrix／P4／SuperMini-RMT 建置 0 warnings；
 `board.py check` 0 errors。
+
+> **後續（2026-12-03）**：用家指正設定形狀，下面 §7.552 把 RMT 改回 `LED_WS2812`
+> 定案並還原 board 層改動。本節的「上板」數字係 legacy `LED` 段版本（nc_led_cfg_t 一樣）。
+
+### 7.552 2026-12-03 RMT 設定改回定案形狀（`LED_WS2812`）＋還原我改錯的設定層
+
+**用家指正**：我在 SuperMini board driver.json 的 LED 段寫
+`backend:"rmt"`／`bus:{type:"rmt",index:0}`（但 `enable:0`）、改咗三塊板的 wiring、
+把 RMT 開在 board sdkconfig、又手寫 project driver.json —— 同定案唔一致：
+**腳位在 hardware、driver 只引用 bus、新 project 用 `LED_WS2812` 系列**。
+
+**A. 還原（`f75c031`）**：SuperMini／Matrix／Zero 的 wiring、SuperMini `driver.json`、
+board `sdkconfig.defaults`、project `driver.json` 全部回到 `4838819` 狀態；
+`git diff 4838819 -- ports` = 空（設定層同開工前 100% 一樣）。
+
+**B. 改回定案形狀**：`LED_WS2812.list[].bus.type` 支援 **`rmt`**
+（一條 channel 一條線、`list` 只可以 1 項；`i80` 行為不變）：
+- runtime：`apply_led_ws2812()`（`nc_cfg_load.c`）；
+- build-time：`_gen_led_ws2812()`（`ncportgen.py`）＋ `board.py` 的同一組驗證；
+- 文件：[`driver-config.md`](../02_guides/driver-config.md) §1.5／C2 已改成定案形狀。
+
+**C. 驗收 project** `ESP32-S3-SuperMini-RMT`（重新建立，唔再改 board）：
+- `data/config/driver.json` = `LED_WS2812 { enable:1, list:[{bus:{type:"rmt",index:0},
+  px:1, order:"GRB", d_stay:0}] }`（devices 預置，runtime seed）；
+- `sdkconfig.defaults` 開 `CONFIG_NETCORE_PIXEL=y`／`_CONTENT=y`／`_RMT=y`／`_RMT_DMA=y`
+  （後端由 **project** 開，唔再寫入 board）；
+- `wiring.json` 只加 SuperMini 的 `RMT.list[0]`（GPIO48、tx、dma）——硬件事實。
+
+**D. 等價性**：產出的 `nc_led_cfg_t` 同上次上板一樣（`backend=RMT`、`bus=0`、`px=1`、
+`fmt=ws2812`、`n_line=0`）；image 834.0 KB（`0xd0810`）。
+⚠ **未重新上板**：§7.551 的 LED 呼吸／變色係 legacy `LED` 段版本；今次只改 config 的
+表達方式（parse 路徑由 `apply_dev_led` 變 `apply_led_ws2812`），有需要可以再 OTA 一次
+確認（大約 2–4 分鐘＋還原）。

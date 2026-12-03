@@ -593,27 +593,60 @@ def _check_led_ws2812(d: Path, drv: dict, wiring: dict | None,
         return True
     if len(items) > 16:
         r.err(f"{label}.list 有 {len(items)} 條線（I80 上限 16）")
-    buses = ((wiring or {}).get("I80") or {}).get("list") or []
-    if not buses:
-        r.err(f"{label}: wiring.json 冇 I80.list（LED_WS2812 要 I80 資料腳）")
-        return True
-    b = buses[0]
-    used = [x for x in (b.get("data") or []) if isinstance(x, int) and x >= 0]
-    if len(used) < len(items):
-        r.err(f"{label} 要 {len(items)} 條線，但 wiring.json I80[0].data 只有 {len(used)} 支有效腳")
+    # 2026-12-03：bus.type 決定 family（i80 多線／rmt 單線），一份 config 一個 backend。
+    first = items[0] if items else None
+    first_bus = first.get("bus") if isinstance(first, dict) else None
+    family = str((first_bus or {}).get("type") or "").lower() if isinstance(first_bus, dict) else ""
+    if family not in ("i80", "rmt"):
+        r.err(f'{label}.list[0].bus.type 要係 "i80" 或 "rmt"（腳位在 hardware 層，這裡只引用通道）')
+        family = "i80"
+    if family == "i80":
+        buses = ((wiring or {}).get("I80") or {}).get("list") or []
+        if not buses:
+            r.err(f"{label}: wiring.json 冇 I80.list（LED_WS2812 要 I80 資料腳）")
+        else:
+            b = buses[0]
+            used = [x for x in (b.get("data") or []) if isinstance(x, int) and x >= 0]
+            if len(used) < len(items):
+                r.err(f"{label} 要 {len(items)} 條線，但 wiring.json I80[0].data "
+                      f"只有 {len(used)} 支有效腳")
+    else:
+        if len(items) != 1:
+            r.err(f"{label}：RMT 一條 channel 一條線，list 只可以 1 項"
+                  f"（現在 {len(items)} 項；多線 RMT 要等 render 支援多後端）")
+        rmt_list = ((wiring or {}).get("RMT") or {}).get("list") or []
+        if not rmt_list:
+            r.err(f"{label}: wiring.json 冇 RMT.list（LED_WS2812 引用了 rmt 通道）")
+        else:
+            idx = _int_of((first_bus or {}).get("index"), -1)
+            if idx is None or idx < 0 or idx >= len(rmt_list):
+                r.err(f"{label}.list[0].bus.index={idx} 指唔到 wiring.json RMT.list"
+                      f"（這塊板有 {len(rmt_list)} 條）")
+            else:
+                b = rmt_list[idx]
+                if not isinstance(b, dict) or (_int_of(b.get("gpio"), -1) or -1) < 0:
+                    r.err(f"{label}: wiring.json RMT[{idx}].gpio 未填")
+                if str(b.get("mode") or "tx").lower() != "tx":
+                    r.err(f"{label}: wiring.json RMT[{idx}].mode 要係 tx（LED 只可以掛 TX）")
     for i, it in enumerate(items):
         il = f"{label}.list[{i}]"
         if not isinstance(it, dict):
             r.err(f"{il} 要係物件")
             continue
         bus = it.get("bus")
-        if not isinstance(bus, dict) or str(bus.get("type") or "").lower() != "i80":
-            r.err(f'{il}.bus 要係 {{ "type": "i80", "index": {i} }}')
-        else:
+        ty = str(bus.get("type") or "").lower() if isinstance(bus, dict) else ""
+        if not isinstance(bus, dict) or ty != family:
+            want = f'{{ "type": "{family}", "index": {i if family == "i80" else 0} }}'
+            r.err(f"{il}.bus 要係 {want}（同 list[0] 同一個 backend）")
+        elif family == "i80":
             idx = _int_of(bus.get("index"), -1)
             if idx != i:
                 r.err(f"{il}.bus.index={idx}（每 item 一條線，index 要等於 {i}；"
                       "S3 只有一個 I80，index = 第幾條 data line）")
+        else:
+            idx = _int_of(bus.get("index"), -1)
+            if idx is None or idx < 0:
+                r.err(f"{il}.bus.index={idx}（RMT 通道 index）")
         px = _int_of(it.get("px"), 0)
         if px is None or not (1 <= px <= LED_MAX_PX):
             r.err(f"{il}.px={it.get('px')} 唔合法（1..{LED_MAX_PX}）")

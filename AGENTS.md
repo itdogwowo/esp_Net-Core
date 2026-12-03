@@ -668,7 +668,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
   `I2C`／`I2S`／`ENC`／`XL9555` 仍然未 parse。**`I80` 由 2026-11-24 起真的生效**：
   `/data/config/hardware.json` 的 `I80.list[]`（`data`／`wr`／`dc`／`cs`／`freq`；
   `bus_width` 由 `len(data)` 推出）開機由 `nc_cfg_apply_hardware()` 讀，改腳位唔使重 build。
-- **應用硬件（device）層（2026-11-26）**：`/data/config/driver.json`（runtime **最高權威**，改完 reboot 生效；壞檔／缺檔才回 build-time `driver.json`）；`nc_cfg_devices()` 解析，render 優先讀它；未支援 device 寫 `enable=1` 會大聲 warn。目前只有 LED 有 runtime device 支援。
+- **應用硬件（device）層（2026-11-26）**：`/data/config/driver.json`（runtime **最高權威**，改完 reboot 生效；壞檔／缺檔才回 build-time `driver.json`）；`nc_cfg_devices()` 解析，render 優先讀它；未支援 device 寫 `enable=1` 會大聲 warn。目前只有 LED 有 runtime device 支援；**LED 的定案形狀 = `LED_WS2812`**（每 item 一條線、`bus` 引用 hardware 的 list；`i80`／`rmt` 都收），完整規則見 [`driver-config.md`](docs/02_guides/driver-config.md) §1.5。
 - **硬件能力要 per-chip**：大表（[`hw-matrix.md`](docs/03_notes/hw-matrix.md)）＋真實資源對照
   （[`hw-coverage.md`](docs/03_notes/hw-coverage.md)）；S3 冇 ETH MAC（只可 SPI PHY）、C3 冇
   PCNT／MCPWM／SDIO／LCD／PARLIO／touch，RMT 只有 4；用單一最大值會靜默越界。
@@ -802,9 +802,11 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
   （`busy_drop`）、距上一幀送完 < reset 唔交（`gap_drop`）—— 排隊會令兩幀之間
   冇 low gap，燈鏈會當成同一幀。
 - 一條 RMT 通道＝一條 lane。腳位在 `hardware.json` 的 `RMT.list[]`
-  （`gpio`／`mode`／`dma`；schema 由 2026-11-27 大表已有 `rmt0..7`），
-  `driver.json` 用 `bus:{type:"rmt",index:N}` 引用；未型別化的 project 仍然有
-  `CONFIG_NETCORE_PIXEL_RMT_PIN` 過渡。
+  （`gpio`／`mode`／`dma`；schema 由 2026-11-27 大表已有 `rmt0..7`）。
+  裝置用**定案形狀** `LED_WS2812.list[].bus={type:"rmt",index:N}` 引用
+  （一個通道一條線，`list` 只可以 1 項）；`CONFIG_NETCORE_PIXEL_RMT_PIN`
+  只係未型別化 project 的過渡。形狀全文見
+  [`driver-config.md`](docs/02_guides/driver-config.md) §1.5。
 - **成本**：600 px 一幀 ≈ 17.3 ms（800 kHz 歸零碼），50 fps 只剩 2.7 ms 餘裕；
   9,600 px 要 288 ms —— RMT 係小鏈直路，大畫面仍然用 I80。開後端
   （`CONFIG_NETCORE_PIXEL_RMT=y`）令 Matrix image **+21,008 B**（esp_driver_rmt）。

@@ -30,7 +30,10 @@
 
 ---
 
-## 1.5 新系列：`LED_WS2812`（2026-11-28 起；每 item = 一條線）
+## 1.5 定案形狀：`LED_WS2812`（2026-11-28；2026-12-03 加 RMT）
+
+> **新 project／新 pair 一律用這個形狀**。legacy `LED` 段仍然接受（過渡；
+> 時脈式燈 WS2801／APA102 目前仍然用 `LED`），但唔應該再喺新設定度出現。
 
 ```json
 {
@@ -45,14 +48,23 @@
 }
 ```
 
-- **`bus.index` = 第幾條 data line**（S3 只有一個 I80；0..N-1 對應 wiring 的 `I80.list[0].data[]`）。
-- `px` = 每條線幾顆；**每條線有自己內容**，px 可以不同：
-  - frame（環）= Σ px：`[line0][line1]...` 每段獨立；
-  - DMA／傳輸時間 = max(px)；短線完成後出 reset；
-  - 冇寫入 list 的線＝0 buffer。
+- **一份 `LED_WS2812` 只表達一個 backend**（legacy `nc_led_cfg_t` 只有一個 bus）：
+  `list[0].bus.type` 決定 family，其餘 item 一定要一致。
+- `bus` 引用 hardware 層**同一個名的 list**（腳位永遠不在這裡）：
+
+  | `bus.type` | `bus.index` 意思 | `list` 限制 |
+  |---|---|---|
+  | `i80` | 第幾條 data line（0..N-1，對 `wiring.I80.list[0].data[]`） | 1..16 項；`lanes` = 項數 |
+  | `rmt` | `wiring.RMT.list[]` 的通道 index（gpio 在該通道） | **只可以 1 項**（一條通道一條線；多線 RMT 要等 render 支援多後端） |
+
+- `px` = 每條線幾顆：
+  - i80：每條線可以有自己內容／不同 px（frame = Σpx、DMA 時間 = max(px)、短線尾出 reset）；
+  - rmt：一條線，`px` 就是整條。
 - `order`：`GRB`／`RGB` → `ws2812`；`GRBW`／`RGBW` → `ws2812w`。
-- **冇 `timing`／`format`／`backend`／`lanes`**：選咗 `LED_WS2812` 就由 driver 決定時序；
-  legacy `LED` block 仍然接受（過渡期），但新 project／新 pair 建議用 `LED_WS2812`。
+- **冇 `timing`／`format`／`backend`／`lanes`**：格式由 `order` 決定、時序由 driver 內建預設。
+- `enable=0` = 整組明確唔用（`list` 可以空）；`enable=1` 但 list 空 = invalid。
+- runtime：FAT 的 `/data/config/driver.json` 同一個形狀；`apply_devices()` 優先讀
+  `LED_WS2812`，冇才讀 legacy `LED`（`devices.json` 係舊名，仍然接受）。
 - 其他系列（`LED_PWM`／`LED_PCA9685`／`LED_APA102`）config 已預留，backend 未實作。
 
 ## 2. 完整可複製範例
@@ -135,30 +147,38 @@ CONFIG_NETCORE_CONTENT=y
 
 ### C2. RMT 單線歸零碼（WS2812／WS2812W／WS2815；2026-12-03）
 
+`hardware.json`（`wiring.json` 同一個形狀；**腳位永遠在這裡**）：
+
+```json
+"RMT": { "enable": 1, "list": [ { "gpio": 48, "mode": "tx", "dma": 1 } ] }
+```
+
+`driver.json`（定案形狀 `LED_WS2812`）：
+
 ```json
 {
-  "LED": {
-    "enable": 1, "backend": "rmt", "bus": { "type": "rmt", "index": 0 },
-    "lanes": 1, "px": 64, "format": "ws2812",
-    "timing": { "clk_hz": 2500000, "bit_cells": 3, "t0h": 1, "t1h": 2 }
+  "version": 1,
+  "LED_WS2812": {
+    "enable": 1,
+    "list": [
+      { "bus": { "type": "rmt", "index": 0 }, "px": 1, "order": "GRB", "d_stay": 0 }
+    ]
   }
 }
 ```
 
-- `hardware.json` 要有一段（`wiring.json` 同一個形狀）：
-
-  ```json
-  "RMT": { "enable": 1, "list": [ { "gpio": 14, "mode": "tx", "dma": 1 } ] }
-  ```
-
-  `bus.index` 就是 `RMT.list[]` 的 index（一個 list item = 一條 TX 通道 = 一條 line）。
-- `timing` 同 I80 共用（`clk_hz` × `bit_cells`＝bit 週期；`t0h`／`t1h` 是「幾個 clk cell」），
-  firmware 換成 RMT tick（40 MHz 預設）。唔寫 = 用格式預設（2.5 MHz／3／1／2）。
-- **`lanes` 只可以 1**（一條 RMT 通道一條線）。
-- image 要編 `CONFIG_NETCORE_PIXEL_RMT=y`（project 的 sdkconfig.defaults；預設 n，
-  開咗大約 +21 KB）。冇編就 `board.py check` 會 warn，上板會大聲報錯並跳過 lane。
+- `bus.index` = `RMT.list[]` 的通道 index；**一個通道一條線，list 只可以 1 項**
+  （要兩條 RMT 線就要兩份 config／等 render 支援多後端）。
+- 格式由 `order` 決定（`GRB`→`ws2812`、`GRBW`→`ws2812w`）；有時脈線的燈
+  （WS2801／APA102）**唔可以**走 rmt，一定用 SPI。
+- 時序用 driver 內建預設（2.5 MHz × 3 cells：bit 1.2 µs、T0H 0.4、T1H 0.8）；
+  RMT tick 解析度係 `CONFIG_NETCORE_PIXEL_RMT_RESOLUTION_HZ`（預設 40 MHz）。
+- image 要編 `CONFIG_NETCORE_PIXEL_RMT=y`（**project** 的 sdkconfig.defaults；預設 n，
+  大約 +21 KB）。冇編就上板會大聲報錯並跳過 lane。
 - RMT 係**單線**：600 px 一幀 ≈ 17.3 ms。大畫面用 I80（多線並行），RMT 留給小鏈
   同「唔想用 I80 一堆 dummy 腳」的板。
+- 驗收 project：[`ESP32-S3-SuperMini-RMT`](../../ports/project/S3/ESP32-S3-SuperMini-RMT/project.json)
+  （1 px、GPIO48；status §7.551）。
 
 ### D. 唔點燈但要量 CPU（EffectPerf 類）
 

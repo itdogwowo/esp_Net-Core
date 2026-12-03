@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "_comment": [
+    "應用硬件（device）層：RMT 驗收 project 的預置（會 seed 成 /data/config/driver.json）。",
+    "腳位在 hardware 層：wiring.json 的 RMT.list[0]（gpio 48、tx、dma）；",
+    "這裡只寫「引用邊條通道、一條線幾顆、線材次序」——format 由 order 決定、",
+    "時序由驅動內建預設（2.5 MHz × 3 cells：bit 1.2 µs、T0H 0.4、T1H 0.8）。",
+    "LED_WS2812 係 2026-11-28 定案的新形狀（每 item 一條線）；legacy LED 段只係過渡。"
+  ],
+  "LED_WS2812": {
+    "enable": 1,
+    "list": [
+      {
+        "bus": { "type": "rmt", "index": 0 },
+        "px": 1,
+        "order": "GRB",
+        "d_stay": 0
+      }
+    ]
+  }
+}

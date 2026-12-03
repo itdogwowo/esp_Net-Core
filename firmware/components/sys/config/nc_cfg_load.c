@@ -1692,6 +1692,11 @@ static void apply_led_ws2812(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_
         return;
     }
 
+    // 2026-12-03：bus.type 決定 backend。
+    //   i80：item i = data line i；lanes = 條數。
+    //   rmt：一條 channel ＝ 一條線；legacy cfg 只有一個 backend／bus，
+    //        所以 list 只可以 1 項（多線 RMT 要等 render 支援多後端）。
+    bool rmt = false;
     uint16_t px0 = 0;
     const cJSON *it = NULL;
     uint16_t i = 0;
@@ -1703,17 +1708,43 @@ static void apply_led_ws2812(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_
         }
         const cJSON *bus = item(it, "bus");
         const cJSON *ty = cJSON_IsObject(bus) ? item(bus, "type") : NULL;
-        if (!cJSON_IsString(ty) || strcmp(ty->valuestring, "i80") != 0) {
-            st->invalid++;
-            ESP_LOGW(TAG, "LED_WS2812.list[%u].bus.type 要係 \"i80\" → 這組停用", (unsigned)i);
-            l->enable = false;
+        const char *ts = cJSON_IsString(ty) ? ty->valuestring : NULL;
+        if (i == 0) {
+            if (ts != NULL && strcmp(ts, "i80") == 0) {
+                rmt = false;
+            } else if (ts != NULL && strcmp(ts, "rmt") == 0) {
+                rmt = true;
+            } else {
+                st->invalid++;
+                ESP_LOGW(TAG, "LED_WS2812.list[0].bus.type 要係 \"i80\" 或 \"rmt\" → 這組停用");
+                l->enable = false;
+            }
         }
-        const cJSON *ix = cJSON_IsObject(bus) ? item(bus, "index") : NULL;
-        if (!cJSON_IsNumber(ix) || ix->valueint != (int)i) {
-            st->invalid++;
-            ESP_LOGW(TAG, "LED_WS2812.list[%u].bus.index 要係 %u（第幾條 data line）",
-                     (unsigned)i, (unsigned)i);
-            l->enable = false;
+        if (rmt) {
+            if (ts == NULL || strcmp(ts, "rmt") != 0 || n != 1) {
+                st->invalid++;
+                ESP_LOGW(TAG, "LED_WS2812（rmt）：一條 channel 一條線，list 只可以 1 項"
+                              "（一份 config 一個 backend）→ 這組停用");
+                l->enable = false;
+            }
+            const cJSON *ix = cJSON_IsObject(bus) ? item(bus, "index") : NULL;
+            if (!cJSON_IsNumber(ix) || ix->valueint < 0 || ix->valueint > 7) {
+                st->invalid++;
+                ESP_LOGW(TAG, "LED_WS2812.list[%u].bus.index 要係 RMT 通道 index（0..7）",
+                         (unsigned)i);
+                l->enable = false;
+            } else {
+                l->backend = NC_LED_BACKEND_RMT;
+                l->bus = (int8_t)ix->valueint;
+            }
+        } else {
+            const cJSON *ix = cJSON_IsObject(bus) ? item(bus, "index") : NULL;
+            if (!cJSON_IsNumber(ix) || ix->valueint != (int)i) {
+                st->invalid++;
+                ESP_LOGW(TAG, "LED_WS2812.list[%u].bus.index 要係 %u（第幾條 data line）",
+                         (unsigned)i, (unsigned)i);
+                l->enable = false;
+            }
         }
         const cJSON *px = item(it, "px");
         if (!cJSON_IsNumber(px) || px->valueint < 1 || px->valueint > 65535) {
@@ -1735,14 +1766,20 @@ static void apply_led_ws2812(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_
         i++;
     }
     if (l->enable) {
-        l->lanes = (uint8_t)i;
-        l->px = px0;   // legacy：max(px)；line_px[] 才是每線獨立 px
-        l->n_line = (uint8_t)i;
+        if (rmt) {
+            l->lanes = 1;
+            l->px = px0;
+            l->n_line = 0;          // 單線：px 就是整條
+        } else {
+            l->lanes = (uint8_t)i;
+            l->px = px0;            // legacy：max(px)；line_px[] 才是每線獨立 px
+            l->n_line = (uint8_t)i;
+        }
         if (fmt_w) {
             snprintf(l->fmt, sizeof(l->fmt), "ws2812w");
         }
-        ESP_LOGI(TAG, "driver.json LED_WS2812：%u 條線 × %u px、fmt=%s（timing 由 driver 內建）",
-                 (unsigned)l->lanes, (unsigned)l->px, l->fmt);
+        ESP_LOGI(TAG, "driver.json LED_WS2812：%s %u 條線 × %u px、fmt=%s（timing 由 driver 內建）",
+                 rmt ? "rmt" : "i80", (unsigned)l->lanes, (unsigned)l->px, l->fmt);
     }
 }
 
