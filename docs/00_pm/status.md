@@ -17384,3 +17384,39 @@ Kconfig `_RMT_MEM_SYMBOLS` 預設 1024 → 22 個 block（硬件只有 4）→
 - `px_rmt: … no-DMA、reset ≥ 80 µs、3 槽`；四任務 running、環 `rmt.prd`；
 - **LED 照常呼吸／變色（待用家確認）** → no-DMA 波形一樣，而且冇佔 GDMA。
 - 驗證：host 31/31、`board.py check` 0 errors、image 834.2 KB（`0xd08a0`）。
+
+### 7.554 2026-12-03（外置效果實驗：真 `.nce` 600 px 彩虹 **2.2 ms／tick**，50 fps sd 14 µs）
+
+**目標**（next-plan §5.3）：量外置（`.nce`／WAMR）效果的真實成本，同原生對比。
+
+**做法**：新 [`modules/effects/rainbow_effects`](../../modules/effects/rainbow_effects/)
+（ABI v2，OUT region 600×RGB = 1,800 B；hue 用 16.16 定點累加、tri 內聯唔叫
+function）。tests 映像（RMT project `--tests`，ncm＋WAMR）＋ runtime
+`driver.json` px=600（RMT 1 lane、DMA 17.28 ms）；mode `rainbow_ext`
+（`write:"rgb"`）。板上只有第一顆 LED，但 1,800 B 真的送出（第一顆的顏色會跟
+彩虹走）。
+
+**數據**（COM29、`0xF081 --reset` 20 s 窗、`.nce` live）：
+
+| 項目 | 數值 |
+|---|---|
+| `.nce` tick | **2.20–2.36 ms**（520k–566k cyc @240 MHz） |
+| 每 px 成本 | ≈ **1.2 µs／px**（600 px × RGB 3 B） |
+| 幀 | avg 20,000 µs、**sd 14 µs**、bad 0、late 0 |
+| ncm tick | 100 Hz（period 10 ms）→ 約 **22% 一個核** |
+| mailbox | `pub: bytes=1800 px=1800`（publish 正常） |
+| 映像 | tests **950.8 KB**（ncm+WAMR 已包；release RMT 834.2 KB） |
+
+**踩到兩件事**：
+
+1. **開機次序**：paint 喺 ~640 ms build layout，但 mailbox 要等 ncm 第一次 publish
+   （~670 ms）才有大小 → NCE `nv=0` → `layout err=ESP_ERR_NOT_FOUND`（開機黑，
+   要 0xF06D 再切一次）。修法（未做）：ncm load 完 plugin 就
+   `nc_px_nce_init(OUT bytes)`，或者 paint 等 effect load 完才 build layout。
+2. **預算量 wall time**：換場 build layout 會令 tick wall 47–70 ms（CPU cycles
+   一樣，因為 CCOUNT 係 core free-running counter，唔係 per-task）→ 3 strikes
+   會殺死完全正常的模組。今次 `NC_MOD_BUDGET_STRIKES` 3 → **8**（≈160 ms 容忍），
+   模組活住；長遠應該「host 操作期間暫停預算」或者用 task-level runtime 統計。
+   `status ncm` 每個模組加 `us／max_us／cyc／max_cyc` 診斷。
+
+**未做**：AOT（L1）對比、release 收納 ncm、開機次序修正。

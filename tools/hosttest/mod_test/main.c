@@ -469,17 +469,18 @@ int main(void)
     unload_all();
     CHECK(count_modules() == 0, "卸載後實例表清空");
 
-    case_begin("連續超支 3 次 → 停用（前兩次只記 strike）");
+    case_begin("連續超支 NC_MOD_BUDGET_STRIKES 次 → 停用（之前只記 strike）");
     CHECK(nc_mod_load(other) == ESP_OK, "載入 plasma");
     s_mode = RENDER_SLOW;
+    for (uint32_t i = 1; i < NC_MOD_BUDGET_STRIKES; i++) {
+        nc_mod_tick();
+        char want[32];
+        (void)snprintf(want, sizeof(want), "\"strikes\":%u", (unsigned)i);
+        CHECK(strstr(status(), want) != NULL, "第 %u 次超支 → strike=%u", (unsigned)i, (unsigned)i);
+        CHECK(nc_mod_live() != NULL, "第 %u 次之後仍然在跑", (unsigned)i);
+    }
     nc_mod_tick();
-    CHECK(strstr(status(), "\"strikes\":1") != NULL, "第 1 次超支 → strike=1");
-    CHECK(nc_mod_live() != NULL, "第 1 次之後仍然在跑");
-    nc_mod_tick();
-    CHECK(strstr(status(), "\"strikes\":2") != NULL, "第 2 次 → strike=2");
-    CHECK(nc_mod_live() != NULL, "第 2 次之後仍然在跑");
-    nc_mod_tick();
-    CHECK(nc_mod_live() == NULL, "第 3 次 → 停用");
+    CHECK(nc_mod_live() == NULL, "第 %u 次 → 停用", (unsigned)NC_MOD_BUDGET_STRIKES);
     CHECK(strstr(status(), "\"bad\":1") != NULL, "標記 bad");
     s_mode = RENDER_OK;
     unload_all();
@@ -589,16 +590,18 @@ int main(void)
         CHECK(nc_res_check("other", why, sizeof(why)), "沒有 requires 的 owner → 通過");
     }
 
-    case_begin("v2：連續 3 次超支 → bad（同 v1 同一套預算）");
+    case_begin("v2：連續 NC_MOD_BUDGET_STRIKES 次超支 → bad（同 v1 同一套預算）");
     CHECK(nc_mod_load(v2_good) == ESP_OK, "載入 v2");
     s_v2_slow = 1;
+    for (uint32_t i = 1; i < NC_MOD_BUDGET_STRIKES; i++) {
+        nc_mod_tick();
+        char want[32];
+        (void)snprintf(want, sizeof(want), "\"strikes\":%u", (unsigned)i);
+        CHECK(strstr(status(), want) != NULL, "第 %u 次超支 → strike=%u", (unsigned)i, (unsigned)i);
+        CHECK(nc_mod_live() != NULL, "第 %u 次之後仍然在跑", (unsigned)i);
+    }
     nc_mod_tick();
-    CHECK(strstr(status(), "\"strikes\":1") != NULL, "第 1 次超支 → strike=1");
-    CHECK(nc_mod_live() != NULL, "第 1 次之後仍然在跑");
-    nc_mod_tick();
-    CHECK(strstr(status(), "\"strikes\":2") != NULL, "第 2 次 → strike=2");
-    nc_mod_tick();
-    CHECK(nc_mod_live() == NULL, "第 3 次 → 停用");
+    CHECK(nc_mod_live() == NULL, "第 %u 次 → 停用", (unsigned)NC_MOD_BUDGET_STRIKES);
     CHECK(strstr(status(), "\"bad\":1") != NULL, "標記 bad");
     s_v2_slow = 0;
     unload_all();

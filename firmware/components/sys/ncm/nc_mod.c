@@ -23,6 +23,8 @@
 #include "esp_log.h"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
+#include "esp_cpu.h"
+#include "sdkconfig.h"
 #include "nc_cfg.h"
 #include "nc_task.h"
 #define mod_now_us() esp_timer_get_time()
@@ -114,6 +116,12 @@ struct nc_mod {
     bool     self_tick;        // 已經有自己嘅 loop（task 模組自己按 frame 推進）
     uint8_t  state;            // nc_mod_state_t
     uint8_t  strikes;          // 連續超支次數
+    // 診斷（2026-12-03 外置效果實驗）：最後一次 tick 的 wall／CPU 成本。
+    // wall 會被 host 端 stall（換場 build layout）拉長；CPU cycles 唔會。
+    uint32_t last_us;
+    uint32_t max_us;
+    uint32_t last_cyc;
+    uint32_t max_cyc;
 
     nc_mod_decl_t decl;                   // 解碼後的 manifest（沒 manifest 就是預設值）
 #ifndef NC_MOD_HOST_TEST
@@ -1090,6 +1098,9 @@ static bool slot_tick(nc_mod_t *m, bool publish_hook)
         m->state = 2;                  // STARTED → RUNNING
     }
     const int64_t t0 = mod_now_us();
+#ifndef NC_MOD_HOST_TEST
+    const uint32_t c0 = esp_cpu_get_cycle_count();
+#endif
     // v2 插件用 nc_tick(seq, time_us)；v1 用舊 step(frame_id)。
     const esp_err_t err = (m->decl.ver == NC_NCD_VERSION_V2)
                               ? nc_plugin_tick_v2(m->plugin, m->seq, (uint32_t)t0)
@@ -1098,6 +1109,17 @@ static bool slot_tick(nc_mod_t *m, bool publish_hook)
         s_tick_hook(m->plugin);            // 例如把 .nce framebuffer 交去值流信箱
     }
     const int64_t dt = mod_now_us() - t0;
+    m->last_us = (uint32_t)dt;
+    if ((uint32_t)dt > m->max_us) {
+        m->max_us = (uint32_t)dt;
+    }
+#ifndef NC_MOD_HOST_TEST
+    const uint32_t dt_cyc = esp_cpu_get_cycle_count() - c0;
+    m->last_cyc = dt_cyc;
+    if (dt_cyc > m->max_cyc) {
+        m->max_cyc = dt_cyc;
+    }
+#endif
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "%s render 失敗（%s）→ 標記 bad", m->name, esp_err_to_name(err));
@@ -1109,10 +1131,15 @@ static bool slot_tick(nc_mod_t *m, bool publish_hook)
         return false;
     }
     const uint32_t budget = m->decl.budget_us ? m->decl.budget_us : NC_MOD_FRAME_BUDGET_US;
-    if (dt > budget) {
+    // 預算用 wall time（模組要喺一幀之內完成）；CPU cycles 只係診斷，
+    // 唔可以用嚟做預算：CCOUNT 係 core 的 free-running counter，任務被搶佔時
+    // 佢照樣行（實測換場 stall 期間 wall 49 ms／cyc 11.8M = 49 ms）。
+    const bool over = (dt > (int64_t)budget);
+    if (over) {
         if (++m->strikes >= NC_MOD_BUDGET_STRIKES) {
-            ESP_LOGE(TAG, "%s 連續 %u 次超支（%lld µs > %u）→ 停用",
-                     m->name, (unsigned)m->strikes, (long long)dt, (unsigned)budget);
+            ESP_LOGE(TAG, "%s 連續 %u 次超支（wall %lld µs／CPU %u cyc > budget %u µs）→ 停用",
+                     m->name, (unsigned)m->strikes, (long long)dt,
+                     (unsigned)m->last_cyc, (unsigned)budget);
             m->bad = true;
             m->ok = false;
             if (s_live == m) {
@@ -1120,8 +1147,9 @@ static bool slot_tick(nc_mod_t *m, bool publish_hook)
             }
             return false;
         }
-        ESP_LOGW(TAG, "%s 超支 %lld µs（strike %u/%u）", m->name,
-                 (long long)dt, (unsigned)m->strikes, (unsigned)NC_MOD_BUDGET_STRIKES);
+        ESP_LOGW(TAG, "%s 超支（wall %lld µs／CPU %u cyc，strike %u/%u）", m->name,
+                 (long long)dt, (unsigned)m->last_cyc, (unsigned)m->strikes,
+                 (unsigned)NC_MOD_BUDGET_STRIKES);
     } else {
         m->strikes = 0;
     }
@@ -1255,6 +1283,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         "\"layer\":%d,\"prio\":%d,\"px\":%u,"
                         "\"budget_us\":%u,\"manifest\":%d,\"ver\":%u,"
                         "\"state\":%u,\"stack\":%u,\"cmds\":%u,"
+                        "\"us\":%u,\"max_us\":%u,\"cyc\":%u,\"max_cyc\":%u,"
                         "\"attached\":%d}",
                         first ? "" : ",", m->name,
                         m->fmt == NC_MOD_FMT_AOT ? "aot" : "wasm",
@@ -1266,6 +1295,8 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         (unsigned)d.budget_us,
                         d.has_manifest ? 1 : 0, (unsigned)d.ver,
                         (unsigned)m->state, (unsigned)d.stack, (unsigned)d.ncmds,
+                        (unsigned)m->last_us, (unsigned)m->max_us,
+                        (unsigned)m->last_cyc, (unsigned)m->max_cyc,
                         m->attached ? 1 : 0);
         first = false;
     }

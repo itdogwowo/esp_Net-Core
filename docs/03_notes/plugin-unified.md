@@ -139,3 +139,21 @@ host 政策層（task registry／mode），**唔再放 module 契約**。
   bind 之後 guest 仍然可以亂寫自己記憶體（沙箱內）→ 消費者讀到的值是模組自己負責。
 - `kind` 保留為政策標籤，但兩個 kind 的能力要一樣（import 白名單、tick 簽名）；
   如果將來真係要分權限，應該用 region 的 capability，而唔係再加 kind 分支。
+---
+
+## 7. 外置成本（2026-12-03 真機實測，status §7.554）
+
+真效果 `modules/effects/rainbow_effects`（ABI v2、600 px × RGB = 1,800 B、
+hue 定點累加、tri 內聯）：
+
+| 項目 | 數值 |
+|---|---|
+| `.nce` tick | **2.20–2.36 ms**（520k–566k cyc @240 MHz） |
+| 每 px | ≈ 1.2 µs（600 px × RGB） |
+| 幀（50 fps） | avg 20,000 µs、**sd 14 µs**、bad 0 |
+| ncm tick | 100 Hz → 約 22% 一個核 |
+
+- 之前 lab 的 197 µs 係 4 B 輸出，唔可以外推；**真效果用 600 px 量到嘅係 2.2 ms**。
+- 開機次序：paint 早過 ncm 第一次 publish build layout → NCE `nv=0`、開機黑；
+  要 0xF06D 再切一次。未修。
+- 預算係 wall time；換場 stall 47–70 ms 會被當成模組超支 → strikes 3→8 容忍。

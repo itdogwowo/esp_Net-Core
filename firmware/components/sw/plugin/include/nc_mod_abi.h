@@ -163,7 +163,10 @@ typedef struct {
 
 // ── 每幀預算（host 量測；連續超支就降級）──
 #define NC_MOD_FRAME_BUDGET_US   16000   // 33 ms 幀的一半
-#define NC_MOD_BUDGET_STRIKES    3       // 連續 3 次超支 → 標記 bad
+// 2026-12-03：3 → 8。換場（build layout／寫 cache）會令 effect task 被擋
+// 40–70 ms（實測 600 px、WAMR tick 本身只 2.2 ms），連續幾幀超支就會把
+// 一個完全冇問題的 .nce 停用。8 次（≈160 ms）仍然可以在 0.2 秒內抓到真慢的模組。
+#define NC_MOD_BUDGET_STRIKES    8       // 連續 8 次超支 → 標記 bad
 
 #ifdef __cplusplus
 }
