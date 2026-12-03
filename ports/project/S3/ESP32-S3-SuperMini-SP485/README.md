@@ -122,3 +122,28 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 - 同一塊板換 project／`fs_format` 之後，`/data/config` 會重 seed；角色改動要重新上傳。
 - 半雙工：同一時間只可以一邊發。Master 轉寄時會排隊等 UART TX 完成（`uart_wait_tx_done`），
   唔會斷幀；但 921600 下一幀 4 KB 要 ~44 ms，連續大幀會拉高 USB 回覆延遲。
+
+## 8. 上板實測（2026-12-03，C firmware `app=ae40bfce`、fw `5368840`、IDF v6.1.1）
+
+兩塊板都燒同一支 image（esptool `--full`，erase 後寫入），A（cID `0x6410`）USB 接 PC，
+B（cID `0x9E9C`）做 Slave；A 出廠配置就是 Master 橋接。
+
+```
+A：nc4.py --port A --addr 0x9E9C status sys   ← 經 RS-485 問 B
+→ 回 cid 40604（B），20 次連續 20/20
+RTT min／median／max = 10.7／13.2／17.1 ms（188 B payload）
+status cfg（666 B）經 RS-485 回：24.5 ms → 明確快過 115200（115200 光傳 666 B 就要 58 ms）
+```
+
+- 開機 `hwcheck` 證實腳位：`{"pin":10,"owner":"uart","label":"tx"},
+  {"pin":11,"owner":"uart","label":"rx"},{"pin":9,"owner":"uart","label":"en"}`。
+- `status net`：A `uart0 frames=32 drops=0`、B `uart0 frames=30 drops=0` —— RS-485 兩邊都冇掉幀。
+- **`status` 一定要帶 `--addr <cID>`**：廣播（`0xFFFF`）的查詢類指令照 2026-12-01 的
+  廣播政策係 **DROP**（唔執行、唔回），所以 `nc4.py status` 唔加 `--addr` 會以為「沒回應」。
+- 橋接係「所有 USB 入嘅幀都出 RS-485」（轉寄在 ADDR 過濾之前），所以總線上會見到
+  連發給自己的指令；Slave 收到會 drop。如果覺得嘈，把 Slave 的 `usb0`／`uart0`
+  route 改做 `[decode0]`（唔轉寄）就只做本地執行。
+- 換 project／`fs_format` 之後 `/data/config` 會重新 seed；**seed 只會在檔案不存在時寫**，
+  所以由其他 project 轉過來要 `fs_format` 一次，否則仍然係舊 hardware.json（UART 未開）。
+- S3 由軟件入 ROM download mode（MicroPython `machine.bootloader()`）之後，USB 仍然
+  掛住舊裝置、esptool 連不到 —— **要拔電、按住 BOOT 再插電**（今次實測）。

@@ -17453,3 +17453,59 @@ function）。tests 映像（RMT project `--tests`，ncm＋WAMR）＋ runtime
 
 **未做**：`nc_params()` extras schema／slot 6..15、`status fx` catalog、
 `nc_param(i)` 通知、模式層 `bright`、算法 import（E2）。
+
+### 7.556 2026-12-03（SP485／RS-485：新 project ＋ 兩塊 SuperMini 上板 20/20）
+
+**範圍**：兩塊 SuperMini ＋ 外掛 SP485 模組（DE/RE 併成一支 EN）做 RS-485 半雙工
+測試台；先量線速，再落一個 esp_Net-Core project（`ESP32-S3-SuperMini-SP485`），
+兩塊板燒同一支 image 對測。
+
+**接線（兩塊一樣）**：GPIO9 → EN（active-high，1=發送）、GPIO10 → TX（DI）、
+GPIO11 → RX（RO）、UART1、8N1、`en_settle_ms=1`；A／B 雙絞線＋共用 GND。
+
+**改動**
+
+- `ports/project/S3/ESP32-S3-SuperMini-SP485/`：`project.json`＋`data/config/`
+  （hardware／system／network／tasks／driver）＋README。
+  - `UART` 寫在 **project 的 hardware.json**，唔寫落板子 `wiring.json`：GPIO9/10/11
+    同 `ESP32-S3-SuperMini-16lane` 的 dummy I80 lane（D7..D15=GPIO7..15）撞，
+    而且 SP485 是外掛模組（部署設定，不是板子事實）。
+  - 出廠角色 Master 橋接：`usb0 → [decode0, uart0]`、`uart0 → [decode0, usb0]`。
+- 建置 711.5 KB（`0xb1e20`）；host tests 全綠；`ports/presets/STATUS.md` 重新生成。
+
+**線速（MicroPython 側、同接線、逐 byte 對 sum）**：單向 32 KB 全部 byte-perfect
+
+| baud | 吞吐 |
+|---|---|
+| 115200 | 11.5 KB/s |
+| 921600 | 92.2 KB/s |
+| 2 Mbps | 198.6 KB/s |
+| 3 Mbps | 299.7 KB/s |
+| 5 Mbps | 498.0 KB/s |
+
+app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.6 KB/s、921600 → 58 KB/s、
+3 Mbps → 96 KB/s（每幀 ~6 ms＝quiet 3 ms＋settle 1 ms＋尾巴 1–2 ms）。
+
+**上板（C firmware、IDF v6.1.1、`fw=5368840`、`app=ae40bfce`）**
+
+- A（`0x6410`）USB 接 PC、B（`0x9E9C`）Slave；`nc4.py --addr 0x9E9C status sys`
+  經 RS-485 回 B 的 sys（`cid=40604`）**20/20**；RTT **10.7／13.2／17.1 ms**
+  （min／median／max，188 B payload）。
+- `status cfg`（666 B）經 RS-485 **24.5 ms** → 明顯快過 115200（光傳 666 B 已要 58 ms）。
+- 開機 `hwcheck` 證實 claims：pin10=uart.tx、pin11=uart.rx、pin9=uart.en；
+  `status net` 兩邊 `uart0 drops=0`（A frames 32／B frames 30）。
+
+**踩到**
+
+1. **廣播查詢被 DROP**：2026-12-01 廣播政策下 `STATUS_GET`（`0x1101`）用 `0xFFFF`
+   係「唔執行、唔回」→ `nc4.py status` 一定要 `--addr <cID>`，否則以為板子沒回應。
+2. **橋接會把「給自己」的 USB 幀也送上 RS-485**（轉寄在 ADDR 過濾之前）；Slave
+   收到會 drop，但計數會偏高。要安靜就把 Slave 兩條 route 改 `[decode0]`。
+3. **換 project 要 `fs_format`**：`/data/config/*.json` 只會在檔案不存在時 seed；
+   由其他 project 轉過來會沿用舊 hardware.json（UART 未開）。
+4. **S3 軟件入 download mode 會卡**：MicroPython `machine.bootloader()` 之後 USB
+   仍掛住舊 TinyUSB 裝置，esptool 連不到、REPL 不答 → 要拔電、按住 BOOT 再插電
+   （今次實測）。
+
+**未做**：Slave 的乾淨 route 配置（今次用對稱橋接驗）；921600 下大幀／FILE 串流的
+吞吐（今次只量 188／666 B 往返）；5 Mbps 以上的 BER 曲線。
