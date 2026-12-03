@@ -636,7 +636,10 @@ static void test_flat6_matches_runs(void)
     nc_px_layout_t lay;
     check(nc_px_layout_build(&mode, &map, &assets, inv, 1, &lay) == ESP_OK, "建立");
     check(sizeof(nc_px_flat6_t) == 6, "nc_px_flat6_t 就係 6 B");
-    check(lay.nflat > 0, "build 之後自動展開 6 B 表");
+    // 2026-12-02 起 flat 表改「按需」：runs ≤ NC_PX_APPLY_RUNS_MAX（64）時 build 唔展開，
+    // apply 直接行 runs（換場預建由 38 ms → 18.5 ms，見 status §7.550）。
+    check(lay.nflat == 0, "runs ≤ 64：build 之後唔展開 6 B 表（按需）");
+    check(nc_px_layout_flatify(&lay) == ESP_OK, "按需 flatify 成功");
     uint32_t total = 0;
     for (uint32_t r = 0; r < lay.nruns; r++) {
         total += lay.run[r].count;
@@ -748,6 +751,9 @@ static void test_many_effects(void)
     check(nc_px_layout_build(&mode, &map, t, inv, 1, &lay) == ESP_OK, "建立");
     check(lay.naprog == n, "aprog 數 = 40（唔再截 32）");
     check(lay.skipped == 0, "冇 skip");
+    // 40 條 run 仍然 ≤ 64 → build 唔展開；按需 flatify 之後才 160 筆。
+    check(lay.nflat == 0, "runs = 40 ≤ 64：按需政策下唔展開");
+    check(nc_px_layout_flatify(&lay) == ESP_OK, "按需 flatify 成功");
     check(lay.nflat == (uint32_t)n * 4u, "6 B 表 = 40 × 4 = 160 筆");
     nc_px_layout_free(&lay);
     nc_px_asset_tbl_free(t);
@@ -774,6 +780,7 @@ static void test_apply_range(void)
     nc_px_mode_t mode = { .id = 1, .name = "m", .nentry = 1, .entry = &en };
     nc_px_layout_t lay;
     check(nc_px_layout_build(&mode, &map, &assets, inv, 1, &lay) == ESP_OK, "建立");
+    check(nc_px_layout_flatify(&lay) == ESP_OK, "按需 flatify");
     check(lay.nflat > 0, "有 flat 表");
     uint16_t va[24];
     for (int i = 0; i < 24; i++) {

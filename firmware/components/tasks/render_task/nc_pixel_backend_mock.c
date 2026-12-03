@@ -34,14 +34,12 @@ static bool mock_acquire(nc_pixel_backend_t *b, uint32_t post_seq, uint32_t *slo
                          const uint8_t **payload, uint32_t *px, uint32_t *seq)
 {
     mock_t *m = (mock_t *)b->ctx;
-    const nc_px_hdr_t *h = NULL;
     uint32_t s = 0;
-    const uint8_t *p = nc_px_ring_peek(m->q, &h, &s);
-    if (p == NULL || s == post_seq) {
-        // 沒有新格，或只是同一格（slave 的 render.py 在停止/暫停時也是「重送中性值」）
-        if (p != NULL) {
-            nc_px_ring_release(m->q, s);
-        }
+    // 2026-12-03：跟 i80／spi 一樣走 nc_px_ring_take()（嚴格 FIFO）。
+    // 之前用 peek 是最新優先（mailbox）；2026-12-01 全條管線改 FIFO 之後就同
+    // 其他後端語義唔同：mock 會把中間格當「已讀」掉，host 測試對不上。
+    const uint8_t *p = nc_px_ring_take(m->q, post_seq, NULL, &s);
+    if (p == NULL) {
         return false;
     }
     // 找一格空的
@@ -54,8 +52,8 @@ static bool mock_acquire(nc_pixel_backend_t *b, uint32_t post_seq, uint32_t *slo
             return true;
         }
     }
-    // 全部在飛：真的 mock 不會卡住，直接還掉環裡那一格並當成沒拿到（下次再試）
-    nc_px_ring_release(m->q, s);
+    // 全部在飛：本輪唔好拎（FIFO 之下 untake 係 no-op —— 下一輪會攞返同一格）
+    nc_px_ring_untake(m->q, s);
     return false;
 }
 
