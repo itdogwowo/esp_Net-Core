@@ -207,6 +207,21 @@ nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rg
 用家觀察：效果好豐富，但多數係**速度**同**顏色**。下面係建議的標準名——效果可以
 加自己嘅 extra，但**常用嘅要用同一個名**，UI／自動化才識得砌控制項。
 
+### 8.0 已經由現有機制覆蓋（唔好重複加）
+
+| `.nce` 想加嘅 | 現有機制 | 結論 |
+|---|---|---|
+| `white`（白色混入） | **mode JSON 的 `white`／`white_mix`**：paint 每幀 `white_mix()`，**所有效果**（`.nce` 都在內）都受 | ❌ 唔好加 |
+| `bright`（master 亮度） | 冇 mode-level；JSON 效果用 segment 的 `l_max`／`l_lim`（**只係 JSON**，`.nce` 唔經） | ⚠ 建議加 **mode-level `bright`**（§8.5），`.nce` 唔使自己再做 |
+| `l_max`／`l_lim` | JSON program 的 segment 欄位（`.nce` 冇 program） | ❌ 唔搬去 `.nce`；要 master 就用 mode bright |
+| `pixel_n`／px | mode/group＋OUT region 大小 | ❌ |
+| `write`（r/g/b/rgb）／group／range | mode 的 `map` | ❌ |
+| 幀率／loop | `play_loop`／registry／50 fps | ❌ |
+| 抖動／bit depth | paint 的 dither＋encode 的 12→8 bit | ❌ |
+
+- 另外 `speed`／`spacing`／`phase`／`reverse` 係 **JSON effect 的 play 欄位**；
+  `.nce` 唔經（`cached_vals` 直接回 mailbox 值），所以 `.nce` 要自己嗰幾個。
+
 ### 8.1 標準名（wave 類效果）
 
 | 名 | 型別 | 範圍 | 預設 | 意思 | 對照 JSON 效果 |
@@ -214,16 +229,14 @@ nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rg
 | `speed` | u16 | 0..4095 | 48 | 每幀相位前進幾多（12-bit 一圈 = 4096） | `step`／`speed` |
 | `phase` | u16 | 0..4095 | 0 | 起始相位 | `offset`／`phi` |
 | `spacing` | u16 | 0..4095 | 7 | 相鄰兩顆燈的相位差（600 px 用 7 ≈ 一圈） | `spacing` |
-| `bright` | u16 | 0..4095 | 4095 | 整體亮度（12-bit） | `l_max` |
 | `hue` | u16 | 0..4095 | 0 | 色相（0..4095 = 360°） | —（`.nce` 才有） |
 | `sat` | u16 | 0..4095 | 4095 | 飽和度 | — |
-| `white` | u16 | 0..100 | 0 | 白色混入 %（同 mode 的 `white` 同義） | — |
 | `direction` | bool | — | false | 反轉空間次序 | `reverse` |
 | `shape` | enum | sin／tri／saw／pulse／square | sin | 波形（可選；冇 = 效果自己定） | `type` |
 | `seed` | u32 | 0..2³²−1 | 0 | 隨機效果的種子（deterministic） | — |
 
-- **color 三件套**：`hue`／`sat`／`bright`（HSV）＋`white` 已經足夠表達大部分顏色效果；
-  要直接指定 RGB 就用 `r`／`g`／`b`（u16 0..4095）三個，唔好再發明 `color1`／`color2`。
+- **color**：`hue`／`sat` 由 `.nce` 控制；**亮度交返 mode 的 `bright`**（§8.5）、
+  白色交返 mode 的 `white`（§8.0），唔好三處都做。
 - **`speed` 單位係「相位」**：12-bit 一圈 = 4096；`speed=48` ≈ 85 幀（1.7 s）一圈。
 - **`shape` 係可選**：效果自己寫死波形就唔使宣告；想俾人換波形才加。
   值同 JSON 效果的 type 對齊（sin/tri/saw/pulse/square）。
@@ -232,18 +245,18 @@ nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rg
 ### 8.2 例子：`rainbow_effects` 的 schema
 
 ```
-nc_params() → count=5
+nc_params() → count=4
   { "speed",   u16, 0..4095, def=48   }
   { "spacing", u16, 0..4095, def=7    }
   { "hue",     u16, 0..4095, def=0    }
-  { "bright",  u16, 0..4095, def=4095 }
   { "sat",     u16, 0..4095, def=4095 }
 ```
 
-mode JSON：
+mode JSON（亮度／白色喺 mode 一次過）：
 
 ```json
-"params": { "rainbow_effects": { "speed": 60, "spacing": 7, "bright": 2048 } }
+"white": 0, "bright": 100,
+"params": { "rainbow_effects": { "speed": 60, "spacing": 7 } }
 ```
 
 ### 8.3 為什麼要標準名（而唔係每個效果自創）
@@ -251,13 +264,21 @@ mode JSON：
 1. **UI 自動出控制項**：`status fx` 有 name／type／min／max → slider／color picker／toggle；
    自創名就只可以出一個數字框。
 2. **跨效果一致**：同一個 mode 由 `rainbow_effects` 換去 `fire_effects`，
-   `speed`／`bright` 照樣有意義。
-3. **同 JSON 效果同一個詞彙**：`speed`／`spacing`／`phase`／`bright` 兩邊都係同一件事。
+   `speed`／`hue` 照樣有意義。
+3. **同 JSON 效果同一個詞彙**：`speed`／`spacing`／`phase` 兩邊都係同一件事。
 4. **唔限制自由**：extra 參數照加，標準名只係「呢幾個一定有相同意思」。
 
 ### 8.4 夠唔夠？
 
-- 對「速度＋顏色」為主的 wave 效果：**夠**（speed／hue／sat／bright／white／spacing／phase）。
+- 對「速度＋顏色」為主的 wave 效果：**夠**（speed／hue／sat／spacing／phase）。
 - 對「多層／多段」效果：加 extra（`arms`、`layers`、`fade`…），機制一樣。
 - 對「隨機」效果：`seed` 確保 deterministic（同 seq 一齊）。
 - 真正缺嘅係**波形選擇**（`shape` 或者 LUT）；其餘都可以用 extra 補。
+
+### 8.5 建議新增：mode-level `bright`（0..100）
+
+- 位置：mode JSON 頂層（同 `white` 並排）；paint 喺 `white_mix` **之前**乘：
+  `canvas = canvas * bright / 100`。
+- 好處：JSON 效果（`l_max` 仍然係 segment 波形）同 `.nce` 都用同一個 master 亮度；
+  `.nce` 唔使再宣告 `bright`，UI 只需要一個「亮度」slider（mode 級）。
+- 預設 100；0 = 全黑（等同 mute）。
