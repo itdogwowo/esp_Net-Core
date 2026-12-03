@@ -306,22 +306,33 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 | 做 | 唔做（延後） |
 |---|---|
 | `.nce` `kind=2` 效果（緩衝輸出） | `.nce` `kind=3` 產生器插件 |
-| 效果參數：`length`／`speed`／`direction` | program 段落引用外掛 generator（`type` = 外掛名） |
+| 效果參數：**現有欄位** `pixel_n`／`speed`／`reverse`（＋`step`／`spacing`／`offset`） | program 段落引用外掛 generator（`type` = 外掛名） |
 | mode JSON 傳效果參數 | bundle（一檔多 module） |
 | `status fx` 列效果＋參數 | 算法 catalog、算法共用／refcount |
 | host **import 函數**（算法）俾效果 call | AOT 對比 |
 
-### 13.2 緩衝效果參數（暫定，單位待用家確認）
+### 13.2 緩衝效果參數：**用返現有欄位，唔好發明新名**
 
-| 名 | 型別 | 意思 | 待定 |
-|---|---|---|---|
-| `length` | u16 | 緩衝／pattern 的長度 | 單位：px？值數？period？ |
-| `speed` | u16 | 每幀前進幾多 | 單位：12-bit 相位？px？格？ |
-| `direction` | bool（或 i8） | 正向／反向 | bool 定 ±1？ |
+用家指正（2026-12-03）：大部分功能**已經有**——
+「長度」就係 `pixel_n`、「方向」就係 `reverse`、「速度」就係 `speed`；
+唔應該另外叫 `length`／`direction`。
 
-- **顏色**：暫時由效果內部決定（唔設 `hue`／`sat` param）；
-  將來真係要交俾用家才加 extra。
-- 其他（`shape`／`seed`／`white`／`bright`）全部延後；`white` 仍然由 mode 做。
+| 現有欄位 | 意思 | `.nce` 效果點理解 |
+|---|---|---|
+| `pixel_n` | **輸出值的長度**（效果自己計） | 效果輸出幾個 value；**同申請的記憶體（`mem_bytes`／OUT region）冇關係** |
+| `speed` | 幾多幀行一步 | 已有 |
+| `reverse` | 方向（false 正向／true 反向） | 已有 |
+| `step` | 每幀相位前進 | 已有 |
+| `spacing` | 空間相位差 | 已有 |
+| `offset` | 起始相位 | 已有 |
+
+- **`pixel_n` 係輸出緩衝區的長度，唔係輸入**：效果可能仲需要其他緩衝／數值
+  （input／scratch），那些由效果自己申請（`mem_bytes`），同 `pixel_n` 無關。
+  所以 host **唔會**用 `pixel_n` 去計 allocation；allocation 只跟模組自己報的
+  `mem_bytes`（同 §11 的 class／fallback 規則）。
+- 顏色、`shape`、`seed`、`white`、`bright` 全部延後；`white` 仍然由 mode 做。
+- host 只負責把這組欄位**原值**交給效果（效果自己決定點用）；host 唔會
+  再用佢哋去 reinterpret 效果輸出（除非將來明確講明）。
 
 ### 13.3 算法：只做 import
 
@@ -336,6 +347,6 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 
 | 階段 | 內容 | 大小 |
 |---|---|---|
-| **E1** | `.nce` 效果參數（length/speed/direction）＋ `nc_params()` schema ＋ mode `params` ＋ `status fx`（只列效果） | ~250 行 |
+| **E1** | `.nce` 效果參數（`pixel_n`／`speed`／`reverse`，同現有欄位）＋ `nc_params()` schema ＋ mode `params` ＋ `status fx`（只列效果） | ~250 行 |
 | **E2** | 算法 import（bulk fill：sin／tri／hsv）＋版本檢查＋文件 | ~150 行 |
 | **E3**（延後） | `kind=3` 產生器、program 外掛 `type`、bundle | 見 §1–§12 |
