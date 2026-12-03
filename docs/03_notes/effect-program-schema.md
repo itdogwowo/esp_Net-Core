@@ -15,7 +15,7 @@
 |---|---|---|---|---|---|
 | `name` | string | ≤ 23 字 | — | ✅ | 資產名；mode 的 `effect` 用呢個引用 |
 | `pixel_n` | u16 | 1..65535 | 0 → 當 1 | ⚠ | 一條值流幾多個值（每顆燈一個） |
-| `program` | array | 1..N 段 | — | ✅ | 波形段（見 §2） |
+| `program` | array | 1..N 段 | — | ✅ | 段落（每段一個數值產生器，見 §2） |
 | `step` | u16 | 0..65535 | 0 | | **時間軸**：每幀相位前進幾格 |
 | `spacing` | u16 | 0..65535 | 0 | | **空間軸**：相鄰兩顆燈的相位差 |
 | `offset` | u16 | 0..65535 | 0 | | 起始相位 |
@@ -32,7 +32,7 @@
 
 | key | 型別 | 範圍 | 預設 | 邊個 type 用 | 意思 |
 |---|---|---|---|---|---|
-| `type` | string | 6 個值（§3） | — | 全部 | 波形種類；未知 → 整個資產拒絕 |
+| `type` | string | 內建 6 個名＋外掛 generator 名 | — | 全部 | **數值產生器名稱**：`math_now`… 或 `.nce` generator 名；未知 → 整個資產拒絕 |
 | `F`（別名 `f`） | u16 | 0..65535 | 0 | math／square／pulse_wave／pulse | 相位增量（每幀幾多 1/10 步） |
 | `l_max` | u16 | 0..4095 | 0 | 全部（starter 除外） | 上限（12-bit） |
 | `l_lim` | u16 | 0..4095 | 0 | 全部（starter 除外） | 下限／offset；`l_range = l_max − l_lim` |
@@ -87,13 +87,14 @@ l_range    = l_max − l_lim
 ## 5. 需要加嗎？先整合，再擴展
 
 **結論：現有 7 個 segment key 夠用；唔好逐種波形加一個 type。**
-真正值得加嘅係一個**通用波形載體**，唔係一堆新欄位。
+真正值得加嘅係一個**通用數值產生器**（LUT），唔係一堆新欄位。
+「波形」只係數值產生器的子類；以後 noise／random／constant／envelope 都係同一個 `type` 位。
 
 ### 5.1 提議（按優先）
 
 | 候選 | 形態 | 解決什麼 | 今日可否表達 | 優先 |
 |---|---|---|---|---|
-| **`lut`** | 新 type `"lut"` ＋ `"lut":[12-bit × 2..64]`（循環、線性插值） | 三角／鋸齒／雜訊／任意波形，一個 type 搞掂 | ❌ 要用多段 sin/square 拼，或者 `.nce` | ★高 |
+| **`lut`** | 新 type `"lut"` ＋ `"lut":[12-bit × 2..64]`（循環、線性插值） | 三角／鋸齒／雜訊／任意曲線，一個 type 搞掂 | ❌ 要用多段 sin/square 拼，或者 `.nce` | ★高 |
 | **`duty`** | `"duty":0..1000`（千分比） | square/pulse_wave 的 duty（唔再靠門檻） | 部分（門檻唔係線性 duty） | ★中 |
 | **`env`** | `"fade_in"/"fade_out"` 幀數 | 段落淡入淡出（唔使另加 keep 段） | ❌ | 低 |
 | **`blend`** | `"blend":0..1` | 兩段之間 crossfade | ❌ | 低 |
@@ -118,5 +119,7 @@ l_range    = l_max − l_lim
 
 - 為每種波形加一個 type（tri_now／saw_now／noise_now…）：type 表會爆炸，
   firmware 每次加波形都要改 parser＋engine＋測試。
-- 加 `color`／`channel` 入 program：寫邊個通道係 mode 的 `write` 決定，唔關波形事。
+- 用「波形函數」做統稱：佢哋唔一定係波（noise／lut／constant 都係同一層），
+  統稱用「數值產生器」，見 [effect-terms.md](effect-terms.md)。
+- 加 `color`／`channel` 入 program：寫邊個通道係 mode 的 `write` 決定，唔關產生器事。
 - 加 `fps`／`time` 入 program：效果係一格一格（§6，status §7.554）。
