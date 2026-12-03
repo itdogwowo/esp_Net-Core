@@ -150,8 +150,12 @@ CONFIG_NETCORE_CONTENT=y
 `hardware.json`（`wiring.json` 同一個形狀；**腳位永遠在這裡**）：
 
 ```json
-"RMT": { "enable": 1, "list": [ { "gpio": 48, "mode": "tx", "dma": 1 } ] }
+"RMT": { "enable": 1, "list": [ { "gpio": 48, "mode": "tx" } ] }
 ```
+
+- **`dma` 唔寫＝自動**：driver 按「一幀幾多 symbol」（bytes × 8）決定——
+  ≤ 48（通道自己的硬件 RAM）就 no-DMA、唔佔 GDMA；更大才向 GDMA 攞，攞唔到會
+  明示降級（W＋照跑）。要強制就寫 `"dma": 0`／`"dma": 1`（escape hatch）。
 
 `driver.json`（定案形狀 `LED_WS2812`）：
 

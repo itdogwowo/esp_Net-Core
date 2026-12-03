@@ -490,14 +490,6 @@ menu "esp_Net-Core"
             40 MHz = 25 ns／tick：WS2812 的 0.4／0.8 µs 剛好 16／32 tick。
             改細（例如 10 MHz）省電但時序誤差大；RMT 時鐘上限 80 MHz。
 
-    config NETCORE_PIXEL_RMT_DMA
-        bool "RMT 用 GDMA（S3／P4／C6；C3 冇）"
-        depends on NETCORE_PIXEL_RMT && SOC_RMT_SUPPORT_DMA
-        default y
-        help
-            DMA 模式唔佔 RMT 的 48-word 硬件記憶體，長鏈唔會每個 ping-pong 都中斷。
-            payload 一樣要 internal RAM（driver 已強制，唔會靜默放 PSRAM）。
-
     config NETCORE_PIXEL_RMT_MEM_SYMBOLS
         int "RMT DMA／記憶體緩衝（symbol 數）"
         depends on NETCORE_PIXEL_RMT

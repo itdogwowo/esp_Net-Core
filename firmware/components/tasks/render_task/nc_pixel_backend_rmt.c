@@ -276,32 +276,22 @@ nc_pixel_backend_t *nc_px_backend_rmt(const nc_px_rmt_cfg_t *cfg)
 
     (void)nc_hw_claim(cfg->pin, "pixel", "rmt", NC_HW_CLAIM_WRITE);
 
-#ifdef CONFIG_NETCORE_PIXEL_RMT_DMA
-    const bool use_dma = true;
-#else
-    const bool use_dma = false;
-#endif
+    // DMA 由驅動按「一幀幾多 symbol」自動決定（cfg.dma = -1）：
+    // 1 px WS2812 = 3 B × 8 = 24 symbols ≤ 48-word RAM → no-DMA（唔佔 GDMA）；
+    // 幾百 px 先至值得用 DMA。想強制就喺 driver cfg 寫 0／1。
     nc_rmt_drv_cfg_t dc = {
         .pin = cfg->pin,
         .resolution_hz = res,
         .slot_bytes = d->nbytes,
         .mem_block_symbols = (uint16_t)CONFIG_NETCORE_PIXEL_RMT_MEM_SYMBOLS,
         .slots = d->slots,
-        .with_dma = use_dma,
+        .dma = -1,
         .invert_out = false,
     };
     esp_err_t err = nc_rmt_drv_install(&dc);
-#if defined(SOC_RMT_SUPPORT_DMA) && SOC_RMT_SUPPORT_DMA
-    if (err == ESP_ERR_NOT_SUPPORTED && dc.with_dma) {
-        // 有啲封裝／舊 revision 會話 DMA 唔支援；明示降級（W）再試一次。
-        ESP_LOGW(TAG, "RMT DMA 唔支援 → 改用 no-DMA（效能會差，但波形一樣）");
-        dc.with_dma = false;
-        err = nc_rmt_drv_install(&dc);
-    }
-#endif
     if (err != ESP_OK) {
-        ESP_LOGE(TAG, "RMT driver 安裝失敗（pin=%d、%u B、dma=%d）：%s",
-                 cfg->pin, (unsigned)d->nbytes, dc.with_dma ? 1 : 0, esp_err_to_name(err));
+        ESP_LOGE(TAG, "RMT driver 安裝失敗（pin=%d、%u B）：%s",
+                 cfg->pin, (unsigned)d->nbytes, esp_err_to_name(err));
         rmt_be_free(d);
         return NULL;
     }

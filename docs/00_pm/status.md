@@ -17358,3 +17358,29 @@ board `sdkconfig.defaults`、project `driver.json` 全部回到 `4838819` 狀態
 ⚠ **未重新上板**：§7.551 的 LED 呼吸／變色係 legacy `LED` 段版本；今次只改 config 的
 表達方式（parse 路徑由 `apply_dev_led` 變 `apply_led_ws2812`），有需要可以再 OTA 一次
 確認（大約 2–4 分鐘＋還原）。
+
+### 7.553 2026-12-03 RMT 的 DMA 改由應用自動決定（wiring 唔再寫 `dma`）
+
+**用家**：GDMA 係共用池、使用時會不斷交換，唔應該喺 wiring 寫死；應用要幾多就自己攞。
+（前題見 §7.552 之後的討論：I80 同 RMT 共用 S3 的 5 對 AHB GDMA，週邊通道就獨立。）
+
+**A. 改法**：`nc_rmt_drv_cfg_t.with_dma(bool)` → `dma(int8_t)`：
+`-1` 自動（預設）／`0` 強制 no-DMA／`1` 強制 DMA。
+
+- 自動規則：`frame symbols = slot_bytes × 8`（bytes encoder 每 byte 最多 8 個 symbol）。
+  ≤ 48（通道自己的 48-word RAM）→ **no-DMA**（唔佔 GDMA；1 px WS2812 = 24 symbols）；
+  更大 → 向 GDMA 攞；攞唔到（池用爆／晶片唔支援）→ **明示降級** W＋no-DMA 照跑。
+- wiring 範例：`{ "gpio": 48, "mode": "tx" }`（`dma` 只留 escape hatch）；
+  `nc_cfg_types.dma` 改 `int8_t`、`apply_rmt` 預設 `-1`（只有明寫才 override）；
+  `ncportgen` 生成 `.dma = -1`；移除 `CONFIG_NETCORE_PIXEL_RMT_DMA`。
+
+**B. 踩到（已修）**：非 DMA 模式 IDF 用 `mem_block_symbols / 48` 做 `mem_block_num`；
+Kconfig `_RMT_MEM_SYMBOLS` 預設 1024 → 22 個 block（硬件只有 4）→
+`rmt_new_tx_channel` 回 `ESP_ERR_NOT_FOUND`（`drv_rmt: … dma=0` 但起唔到）。
+修法：非 DMA 固定一個 block（48 symbols）。
+
+**C. 上板**（COM29、1 px、GPIO48）：image `8d44d4e4-dirty`（app `09b9f74e`）：
+- `drv_rmt: RMT 就緒：pin 48、res 40000000 Hz、no-DMA、mem 48 symbols、一槽 3 B、3 槽`
+- `px_rmt: … no-DMA、reset ≥ 80 µs、3 槽`；四任務 running、環 `rmt.prd`；
+- **LED 照常呼吸／變色（待用家確認）** → no-DMA 波形一樣，而且冇佔 GDMA。
+- 驗證：host 31/31、`board.py check` 0 errors、image 834.2 KB（`0xd08a0`）。

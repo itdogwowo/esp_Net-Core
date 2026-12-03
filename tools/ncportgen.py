@@ -410,11 +410,14 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
         mode = str(it.get("mode") or "tx").lower()
         if mode not in ("tx", "rx"):
             raise GenError(f"wiring.json RMT.list[{rmt_idx}].mode={mode!r}（tx／rx）")
+        # DMA：唔寫 = -1（自動；由 driver 按 frame 大小／GDMA 池決定）。
+        dma = it.get("dma")
+        dma_c = "-1" if dma is None else ("1" if num(dma) else "0")
         items.append(
             "        { "
             f".enable = true, .gpio = {g}, .mode = "
             f"{'NC_RMT_MODE_RX' if mode == 'rx' else 'NC_RMT_MODE_TX'}, "
-            f".dma = {'true' if num(it.get('dma'), 0) else 'false'} }},")
+            f".dma = {dma_c} }},")
     if len(items) > MAX["rmt"]:
         raise GenError(f"RMT 有 {len(items)} 條可用，上限 {MAX['rmt']}")
     summary["counts"]["rmt"] = len(items)

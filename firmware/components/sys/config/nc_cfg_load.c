@@ -1114,7 +1114,19 @@ static void apply_rmt(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
                 continue;
             }
         }
-        e.dma = get_bool(it, "dma", false, st);
+        // DMA 預設自動（-1）；只有用戶明寫 dma 才當 override。
+        e.dma = -1;
+        const cJSON *dm = item(it, "dma");
+        if (dm != NULL) {
+            if (cJSON_IsBool(dm)) {
+                e.dma = cJSON_IsTrue(dm) ? 1 : 0;
+            } else if (cJSON_IsNumber(dm)) {
+                e.dma = (dm->valueint != 0) ? 1 : 0;
+            } else {
+                st->invalid++;
+                continue;
+            }
+        }
         e.enable = true;
         out->rmt[out->n_rmt++] = e;
     }

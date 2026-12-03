@@ -38,9 +38,11 @@ typedef struct {
     uint32_t slot_bytes;          // 每槽 payload 上限（bytes encoder 用）
     uint16_t mem_block_symbols;   // RMT 內部記憶體／DMA 緩衝（symbol 數；0 = 1024）
     uint8_t  slots;               // 2..NC_RMT_DRV_SLOTS_MAX
-    // S3／P4／C6 的 RMT 有 GDMA；C3 冇（`SOC_RMT_SUPPORT_DMA`）。
-    // 開 true 但晶片唔支援 → install 回 ESP_ERR_NOT_SUPPORTED（唔靜默降級，由呼叫端決定）。
-    bool     with_dma;
+    // DMA：-1 = **自動**（預設；frame 放得落通道自己的 48-word RAM 就 no-DMA，
+    //        更大才向 GDMA 攞；攞唔到會明示降級），0 = 強制 no-DMA，1 = 強制 DMA。
+    // 為什麼係自動：GDMA 池係 i80／SPI／RMT 共用（S3 5 對），一條 1 px 燈鏈
+    // 唔應該白佔一條；用唔用應該由「應用要送幾多」決定，唔係由 wiring 寫死。
+    int8_t   dma;
     bool     invert_out;
 } nc_rmt_drv_cfg_t;
 

@@ -450,7 +450,7 @@ uint32_t nc_state_apply_to_cfg(void)
             rm->mode = (u == (uint32_t)NC_RMT_MODE_RX) ? NC_RMT_MODE_RX : NC_RMT_MODE_TX;
             n++;
         }
-        if (get_b(NC_KEY_RMT0_DMA, &bv)) { rm->dma = bv; n++; }
+        if (get_b(NC_KEY_RMT0_DMA, &bv)) { rm->dma = bv ? 1 : 0; n++; }
     }
     nc_devices_cfg_t *dv = nc_cfg_devices_mut();
     if (dv != NULL && dv->present && dv->led_decl && nc_state_unit_active(NC_UNIT_LED)) {

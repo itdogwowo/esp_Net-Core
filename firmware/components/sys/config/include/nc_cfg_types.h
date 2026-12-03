@@ -271,7 +271,9 @@ typedef struct {
     bool     enable;
     int8_t   gpio;           // 訊號腳；-1 = 未設定
     uint8_t  mode;           // nc_rmt_mode_t
-    bool     dma;
+    // DMA：-1 = 自動（預設；由 driver 按 frame 大小／GDMA 池決定），
+    // 0 = 強制 no-DMA，1 = 強制 DMA。2026-12-03 起預設自動 —— 唔使喺 wiring 寫。
+    int8_t   dma;
 } nc_rmt_cfg_t;
 
 typedef struct {

@@ -121,18 +121,36 @@ esp_err_t nc_rmt_drv_install(const nc_rmt_drv_cfg_t *cfg)
     d->slot_bytes = cfg->slot_bytes;
     d->resolution_hz = (cfg->resolution_hz == 0) ? RMT_DEFAULT_RESOLUTION_HZ
                                                  : cfg->resolution_hz;
-    d->with_dma = cfg->with_dma;
 
-    uint32_t mem_sym = (cfg->mem_block_symbols == 0)
-                           ? (cfg->with_dma ? RMT_DEFAULT_MEM_SYMBOLS
-                                            : RMT_MIN_MEM_SYMBOLS)
-                           : cfg->mem_block_symbols;
+    // DMA 由**應用**決定（2026-12-03）：frame symbols = slot_bytes × 8（bytes encoder
+    // 每個 byte 最多 8 個 symbol）。放得落 RMT 自己的 48-word RAM 就用 no-DMA
+    // ——唔佔 GDMA、留返條池俾 i80／SPI；更大先至值得向 GDMA 攞。
+    // cfg->dma：-1 = 自動（預設）；0／1 = 強制（escape hatch）。
+    const uint32_t frame_sym = (uint32_t)cfg->slot_bytes * 8u;
+    bool want_dma;
+    if (cfg->dma < 0) {
+        want_dma = (frame_sym > RMT_MIN_MEM_SYMBOLS);
+    } else {
+        want_dma = (cfg->dma != 0);
+    }
+#if !SOC_RMT_SUPPORT_DMA
+    want_dma = false;
+#endif
+
+    // 非 DMA 模式只用通道的一個 48-word block（ping-pong refill 已經夠；
+    // 用多個 block 會令 mem_block_num 超出硬件供應，IDF 直接回 NOT_FOUND）。
+    uint32_t mem_sym = cfg->mem_block_symbols;
+    if (!want_dma) {
+        mem_sym = RMT_MIN_MEM_SYMBOLS;
+    } else if (mem_sym == 0) {
+        mem_sym = RMT_DEFAULT_MEM_SYMBOLS;
+    }
     if (mem_sym < RMT_MIN_MEM_SYMBOLS) {
         mem_sym = RMT_MIN_MEM_SYMBOLS;
     }
     mem_sym &= ~1u;                 // IDF 要求偶數
 
-    const rmt_tx_channel_config_t cc = {
+    rmt_tx_channel_config_t cc = {
         .gpio_num = cfg->pin,
         .clk_src = RMT_CLK_SRC_DEFAULT,
         .resolution_hz = d->resolution_hz,
@@ -141,18 +159,29 @@ esp_err_t nc_rmt_drv_install(const nc_rmt_drv_cfg_t *cfg)
         .intr_priority = 0,
         .flags = {
             .invert_out = cfg->invert_out,
-            .with_dma = cfg->with_dma,
+            .with_dma = want_dma,
             .allow_pd = false,
             .init_level = false,    // idle 拉低：WS2812 reset／匯流排空閒都在低電平
         },
     };
     esp_err_t err = rmt_new_tx_channel(&cc, &d->chan);
+    if (err != ESP_OK && want_dma && cfg->dma < 0) {
+        // 自動模式拿唔到 GDMA（池用爆／晶片唔支援）→ 明示降級，唔靜默失敗。
+        ESP_LOGW(TAG, "RMT DMA 拿唔到（%s）→ 改 no-DMA（ISR 多啲，波形一樣）",
+                 esp_err_to_name(err));
+        want_dma = false;
+        cc.flags.with_dma = false;
+        cc.mem_block_symbols = RMT_MIN_MEM_SYMBOLS;
+        mem_sym = RMT_MIN_MEM_SYMBOLS;
+        err = rmt_new_tx_channel(&cc, &d->chan);
+    }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "rmt_new_tx_channel 失敗（pin=%d res=%u dma=%d）：%s",
-                 cfg->pin, (unsigned)d->resolution_hz, cfg->with_dma ? 1 : 0,
+                 cfg->pin, (unsigned)d->resolution_hz, want_dma ? 1 : 0,
                  esp_err_to_name(err));
         return err;
     }
+    d->with_dma = want_dma;
     const rmt_tx_event_callbacks_t cbs = { .on_trans_done = rmt_done_cb };
     err = rmt_tx_register_event_callbacks(d->chan, &cbs, d);
     if (err != ESP_OK) {
@@ -185,7 +214,7 @@ esp_err_t nc_rmt_drv_install(const nc_rmt_drv_cfg_t *cfg)
     }
     d->ready = true;
     ESP_LOGI(TAG, "RMT 就緒：pin %d、res %u Hz、%s、mem %u symbols、一槽 %u B、%u 槽",
-             cfg->pin, (unsigned)d->resolution_hz, cfg->with_dma ? "DMA" : "no-DMA",
+             cfg->pin, (unsigned)d->resolution_hz, d->with_dma ? "DMA" : "no-DMA",
              (unsigned)mem_sym, (unsigned)d->slot_bytes, (unsigned)d->slots);
     return ESP_OK;
 }

@@ -35,11 +35,11 @@
       "板載 1 顆 WS2812（GPIO48）＝一條 RMT TX 通道（2026-12-03 型別化）。",
       "腳位只在 hardware 層；driver.json 用 LED_WS2812.list[].bus={\"type\":\"rmt\",\"index\":0} 引用。",
       "enable=1 只代表硬體存在；用不用由 driver.json 的 LED_WS2812.enable 決定。",
-      "dma：S3 的 RMT 有 GDMA；用 DMA 之後 payload 仍然要 internal（driver 已保證）。"
+      "dma 唔寫＝自動（driver 按 frame 大小決定；1 px = 24 symbols ≤ 48-word RAM → no-DMA）。"
     ],
     "enable": 1,
     "list": [
-      { "gpio": 48, "mode": "tx", "dma": 1 }
+      { "gpio": 48, "mode": "tx" }
     ]
   },
   "I2C": {

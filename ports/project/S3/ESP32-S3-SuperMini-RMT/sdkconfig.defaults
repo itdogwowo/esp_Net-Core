@@ -11,8 +11,8 @@ CONFIG_NETCORE_PIXEL=y
 CONFIG_NETCORE_CONTENT=y
 
 # RMT 後端（通用 drv_rmt ＋ WS2812 應用層）。預設 n：只有這個 project 開。
+# DMA 由驅動按 frame 大小自動決定（1 px = 24 symbols ≤ 48 → no-DMA）。
 CONFIG_NETCORE_PIXEL_RMT=y
-CONFIG_NETCORE_PIXEL_RMT_DMA=y
 CONFIG_NETCORE_PIXEL_RMT_RESOLUTION_HZ=40000000
 
 # paint 的 on_start 要解析 map／mode；main task 預設 3,072 B 不够。

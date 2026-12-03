@@ -460,12 +460,14 @@ int main(void)
     hs = parse_hw("{\"version\":1,\"RMT\":{\"enable\":1,\"list\":["
                   "{\"gpio\":48,\"mode\":\"tx\",\"dma\":1},"
                   "{\"gpio\":14,\"mode\":\"rx\",\"dma\":0},"
+                  "{\"gpio\":7,\"mode\":\"tx\"},"
                   "{\"gpio\":-1}]}}", &hw);
-    ok("n_rmt=2（gpio=-1 未接線唔算一條）", hw.n_rmt == 2);
-    ok("rmt0：gpio=48、tx、dma", hw.rmt[0].gpio == 48 &&
-       hw.rmt[0].mode == NC_RMT_MODE_TX && hw.rmt[0].dma && hw.rmt[0].enable);
-    ok("rmt1：gpio=14、rx、no-dma", hw.rmt[1].gpio == 14 &&
-       hw.rmt[1].mode == NC_RMT_MODE_RX && !hw.rmt[1].dma);
+    ok("n_rmt=3（gpio=-1 未接線唔算一條）", hw.n_rmt == 3);
+    ok("rmt0：gpio=48、tx、dma=1", hw.rmt[0].gpio == 48 &&
+       hw.rmt[0].mode == NC_RMT_MODE_TX && hw.rmt[0].dma == 1 && hw.rmt[0].enable);
+    ok("rmt1：gpio=14、rx、dma=0", hw.rmt[1].gpio == 14 &&
+       hw.rmt[1].mode == NC_RMT_MODE_RX && hw.rmt[1].dma == 0);
+    ok("rmt2：dma 冇寫 → -1（自動）", hw.rmt[2].gpio == 7 && hw.rmt[2].dma == -1);
     ok("零 invalid", hs.invalid == 0);
     hs = parse_hw("{\"version\":1,\"RMT\":{\"enable\":1,\"list\":["
                   "{\"gpio\":48,\"mode\":\"both\"}]}}", &hw);

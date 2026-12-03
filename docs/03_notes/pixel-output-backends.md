@@ -73,6 +73,9 @@ render_task：DMA 完成還格 → submit → 硬件
   TX-capable；i80 屬 LCD_CAM），但**DMA 通道會爭**：同時用爆 5 條 TX 就
   `ESP_ERR_NOT_FOUND`（install 時明示失敗，唔會靜默）。`dma=0` 的 RMT 只用自己
   48-word RAM，完全唔碰 GDMA。
+- **DMA 由應用自動決定**（同一個 commit）：`wiring` 唔使寫 `dma`；driver 按
+  frame symbols（bytes × 8）≤ 48 就用 no-DMA（1 px 燈鏈唔白佔 GDMA），更大才
+  攞 GDMA，攞唔到明示降級。`dma:0/1` 只係 escape hatch。
 - **成本**：600 px 一幀 ≈ 17.3 ms、9,600 px 288 ms（單線）→ RMT 係小鏈直路；
   大畫面仍然 I80。`CONFIG_NETCORE_PIXEL_RMT=y` 對 Matrix image 係 **+21,008 B**
   （esp_driver_rmt 本身）。

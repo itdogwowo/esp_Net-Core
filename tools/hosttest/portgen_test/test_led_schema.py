@@ -109,7 +109,7 @@ def main() -> int:
             encoding="utf-8")
         (rmt_hw / "wiring.json").write_text(json.dumps(
             {"version": 1,
-             "RMT": {"enable": 1, "list": [{"gpio": 48, "mode": "tx", "dma": 1}]}},
+             "RMT": {"enable": 1, "list": [{"gpio": 48, "mode": "tx"}]}},
             ensure_ascii=False), encoding="utf-8")
 
         def gen_rmt(items: list[dict], out: str):
@@ -130,6 +130,7 @@ def main() -> int:
         ok("bus = RMT 通道 index 0", ".bus = 0," in c)
         ok("單線：冇 n_line／line_px", ".n_line" not in c and ".line_px" not in c)
         ok("px = 1、fmt = ws2812", ".px = 1," in c and '.fmt = "ws2812"' in c)
+        ok("DMA 未寫 → .dma = -1（自動）", ".dma = -1" in c)
         p = gen_rmt(one + [dict(one[0], bus={"type": "rmt", "index": 1})], "rmt_bad")
         ok("rmt 兩條線 → 非 0 退出", p.returncode != 0)
         ok("錯誤訊息講「一條 channel 一條線」",
