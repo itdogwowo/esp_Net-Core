@@ -150,6 +150,7 @@ class State:
     def device_list(self) -> list[dict[str, Any]]:
         return [{"device": d.key, "port": d.port, "sim": d.sim,
                  "connected": bool(d.link and d.link.connected),
+                 "addr": (hex(d.link.addr) if d.link is not None else None),
                  "active": d.key == self.active}
                 for d in self.devices.values()]
 
@@ -247,6 +248,24 @@ def _friendly_connect_error(port: str, e: Exception) -> str:
     return f"連唔到 {port}：{text}"
 
 
+def _identify_addr(link) -> int | None:
+    """連線後用 0x100D 學裝置 cid，之後全部請求改用單播。
+
+    2026-12-01 起 firmware 嘅**廣播查詢預設 DROP**（只剩 0x100D 廣播會回），
+    所以 WebMaster 唔可以再用 0xFFFF 問 STATUS／FILE／OTA——會全部 timeout。
+    呢個 handshake 係廣播，舊 firmware 唔識就冇回覆 → 維持廣播（向後兼容）。
+    """
+    req = bytes([1, 0xFF, 0xFF, 0x00, 0x00, 0x00])   # ver, reply_cid=FF, timeout_ms=0, force=0
+    try:
+        cmd, rsp = link.request(0x100D, req, expect={0x100E}, timeout=1.2)
+    except LinkError:
+        return None
+    if cmd != 0x100E or len(rsp) < 3:
+        return None
+    cid = rsp[1] | (rsp[2] << 8)
+    return cid if 0 < cid < 0xFFFF else None
+
+
 def _connect(state: State, body: dict) -> dict:
     sim = bool(body.get("sim"))
     port = "sim" if sim else str(body.get("port") or "").strip()
@@ -275,6 +294,10 @@ def _connect(state: State, body: dict) -> dict:
                 link = SimLink(SimDevice(state.sim_root))
             else:
                 link = SerialLink(port)
+                # 廣播查詢會被新 firmware DROP：連上即刻學 cid，之後用單播。
+                cid = _identify_addr(link)
+                if cid is not None:
+                    link.addr = cid
         except LinkError as e:
             raise HTTPException(status_code=400, detail=str(e))
 
@@ -641,6 +664,22 @@ def create_app(sim_root: str | Path | None = None,
     @app.post("/api/connect")
     def api_connect(body: dict = Body(...)):
         return _connect(state, body)
+
+    @app.post("/api/addr")
+    def api_addr(body: dict = Body(...)):
+        """手動設定 NC4 目標位址（null／0 = 廣播）。連線時會自動用 0x100D 學 cid。"""
+        link = state.require()
+        try:
+            raw = body.get("addr")
+            addr = 0xFFFF if raw in (None, "") else int(str(raw), 0)
+        except (ValueError, TypeError):
+            raise HTTPException(status_code=400, detail="addr 要係整數（例 0x3868）")
+        if addr == 0:
+            addr = 0xFFFF
+        if not (0 <= addr <= 0xFFFF):
+            raise HTTPException(status_code=400, detail="addr 超出 16-bit")
+        link.addr = addr
+        return {"ok": True, "addr": hex(addr)}
 
     @app.post("/api/disconnect")
     def api_disconnect(device: str = Query("")):

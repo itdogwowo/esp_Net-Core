@@ -43,6 +43,9 @@ class BaseLink:
         self.on_line: Callable[[str], None] | None = None
         self.on_frame: Callable[[int, bytes], None] | None = None
         self.on_close: Callable[[str], None] | None = None
+        # 2026-12-03：NC4 目標位址。0xFFFF = 廣播（舊行為）。
+        # 新 firmware（2026-12-01 起）廣播查詢預設 DROP → 連線後要學 cid 改用單播。
+        self.addr: int = 0xFFFF
         self._waiters: list[_Waiter] = []
         self._waiters_lock = threading.Lock()
         self._req_lock = threading.Lock()
@@ -145,7 +148,7 @@ class SerialLink(BaseLink):
     def send(self, cmd: int, payload: bytes = b"") -> None:
         if not self.connected:
             raise LinkError("not connected")
-        frame = nc4.pack(cmd, payload)
+        frame = nc4.pack(cmd, payload, addr=self.addr)
         try:
             with self._write_lock:
                 self._ser.write(frame)
