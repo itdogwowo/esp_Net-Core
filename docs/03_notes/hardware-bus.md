@@ -87,3 +87,30 @@ firmware/components/
 
 **任務的 core 可以自由選**：因為硬體存取本來就只有一個 owner，
 把 task 釘到某核並不會讓它「更安全」——這正是上一輪拿掉 `hw` 強制 core 的原因。
+
+---
+
+## 6. DMA（GDMA）唔另建管理器（2026-12-03）
+
+**結論：唔需要；等真有 ≥ 3 個自家 DMA 消費者先講。**
+
+- **IDF 已經係管理器**：`esp_driver_dma` 的 `gdma_new_ahb_channel()` 本身就係
+  refcount＋pool（S3：1 組 × 5 對 TX／RX）；所有 driver（i80 直驅、RMT、SPI、SD）
+  都經它。我們再建一個 allocator ＝兩份真相，最易出事的是「帳面話 free、實際 occupied」。
+- **失敗係明示的**：攞唔到 channel 會 `ESP_ERR_NOT_FOUND`，backend 大聲 log 並停用
+  lane（status §7.553 實測）；唔會靜默用錯通道。
+- **已經有 policy**：RMT 的 auto-DMA（frame ≤ 48 symbols → no-DMA）就係最有效的
+  「管理」——細鏈唔佔 GDMA、大鏈先攞，比中央帳本更直接（§7.553）。
+- 現在自家消費者只有 2 個：i80（1 條）＋ RMT（自動，最多 1 條）；SPI／SD 由 IDF
+  內部管。S3 5 對池好夠。
+
+**哪天要做**（任何一條）：
+1. 同一映像有 ≥ 3 個自家 DMA 消費者（例如 P4：LCD＋2×RMT＋PARLIO＋SPI 面板）；
+2. 出現 `NOT_FOUND`，但 status／log 睇唔出邊個佔用（debug 要帳面）；
+3. 要為面板保留一條 GDMA（政策），或要 cap RMT lane 數；
+4. RMT 多 lane 落地（>1 channel）。
+
+**到時個形狀**：唔係 §3 那個 task 層非同步管理器（嗰個係 device owner），而是
+`sys/hw` 旁邊一個**薄帳面＋政策**：統一 helper／`__wrap_gdma_*` 記錄
+`(owner, label, channel_id)`，`status mem` 顯示用量，保留規則寫成 policy；真正分配
+仍然交返 IDF。到時仍然係「加法」，唔使重構。
