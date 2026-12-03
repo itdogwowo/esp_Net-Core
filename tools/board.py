@@ -95,17 +95,17 @@ CONSOLE_SYM = {
 # driver.json 只寫「邊個裝置、掛邊條 bus（bus = {type,index}）、裝置參數」。
 # 這些段出現在 driver.json = 放錯層（舊專案 slave/config.json 是一個大檔，會誘人咁做）。
 DRV_HW_SECTIONS = ("ETH", "PIN", "SPI", "I2C", "I80", "UART", "I2S",
-                   "PWM", "SDIO", "ENC", "XL9555")
+                   "PWM", "SDIO", "ENC", "XL9555", "RMT")
 DRV_KNOWN = {"version", "_comment", "USB", "TFT", "SDcard", "Audio", "PCM5102",
              "LED_WS2812", "LED_PWM", "LED_PCA9685", "LED_APA102",
              "GT1151Q", "HUSB238", "PCA9685", "APA102", "WS2812", "uartMotor",
              "LED", "IMU"}
 BUS_KINDS = {"spi": "SPI", "i2c": "I2C", "uart": "UART", "i2s": "I2S",
-             "sdio": "SDIO", "i80": "I80"}
+             "sdio": "SDIO", "i80": "I80", "rmt": "RMT"}
 
 LED_BACKENDS = ("i80", "spi", "rmt", "parlio", "direct", "mock")
 # 有 firmware 後端的（其餘只有 schema；上板會大聲報錯並跳過該 lane）
-LED_BACKEND_WIRED = ("i80", "spi", "direct", "mock")
+LED_BACKEND_WIRED = ("i80", "spi", "rmt", "direct", "mock")
 # 格式 → 線材次序（跟 sw/pixel/nc_pixel_encode.c 的 format 表一致）
 LED_FMT_ORDER = {"ws2812": ("GRB",), "ws2812w": ("GRBW",), "ws2815": ("GRB",),
                  "ws2801": ("RGB",), "apa102": ("BGR", "BGRW")}
@@ -139,7 +139,7 @@ RUNTIME_KEYS_BY_FILE = {
     # 它出現在 project 層是為了讓用戶在 /data/config 看得到、改得到。
     # 改 wiring 之後跑 tools/sync_hardware_presets.py 同步。
     "hardware.json": {"version", "_comment", "_gpio_convention", "ETH", "USB", "PIN", "SPI",
-                      "I2C", "I80", "UART", "I2S", "PWM", "SDIO", "ENC", "XL9555"},
+                      "I2C", "I80", "UART", "I2S", "PWM", "SDIO", "ENC", "XL9555", "RMT"},
     # driver.json = 應用硬件（device）層；只有 LED 有 driver，其餘段寫 enable=1 會 warn。
     "driver.json": {"version", "_comment", "LED", "WS2812", "LED_WS2812",
                     "LED_PWM", "LED_PCA9685", "LED_APA102",
@@ -711,11 +711,33 @@ def _check_led(d: Path, drv: dict, wiring: dict | None,
                     r.err(f"{label}: wiring.json SPI[{idx}] 的 GPIO.mosi／sck 未填")
         if _int_of(led.get("lanes"), 1) not in (None, 1):
             r.err(f"{label}.lanes={led.get('lanes')}：SPI 只有一條 MOSI，只可以 1 條 lane")
+    elif backend == "rmt":
+        # 2026-12-03：RMT 有一條 TX 通道 = 一條線；腳位由 hardware 層的 RMT.list[] 來。
+        if not isinstance(bus, dict) or str(bus.get("type") or "").lower() != "rmt":
+            r.err(f'{label}: backend=rmt 要用 bus 引用 hardware 層：'
+                  '{ "type": "rmt", "index": 0 }')
+        else:
+            idx = _int_of(bus.get("index"), -1)
+            b = _resolve_bus(wiring, "RMT", idx, f"{label}.bus", r) if idx >= 0 else None
+            if idx < 0:
+                r.err(f"{label}: bus.index=-1（未接）但 enable 是開的 —— "
+                      "先在 wiring.json 的 RMT 段填好 gpio，再把 index 指過去")
+            elif b is not None:
+                g = _int_of(b.get("gpio"), -1)
+                if g is None or g < 0:
+                    r.err(f"{label}: wiring.json RMT[{idx}].gpio 未填")
+                mode = str(b.get("mode") or "tx").lower()
+                if mode != "tx":
+                    r.err(f"{label}: wiring.json RMT[{idx}].mode={mode!r}"
+                          "（LED 只可以掛 tx 通道）")
+        if _int_of(led.get("lanes"), 1) not in (None, 1):
+            r.err(f"{label}.lanes={led.get('lanes')}：一條 RMT 通道只推一條線，"
+                  "只可以 1 條 lane")
     elif backend in ("direct", "mock"):
         if bus is not None:
             r.err(f"{label}: backend={backend} 唔掛匯流排，請移除 bus")
     elif isinstance(bus, dict):
-        # rmt／parlio 未有 driver：bus 可以預留，寫了就照樣驗 index。
+        # parlio 未有 driver：bus 可以預留，寫了就照樣驗 index。
         _check_bus_ref(wiring, bus, f"{label}.bus", True, r)
 
     # 後端要真係編得入 image，否則 JSON 寫得再對都只會「大聲報錯然後跳過」。
@@ -728,6 +750,9 @@ def _check_led(d: Path, drv: dict, wiring: dict | None,
     if backend == "spi" and str(cfg_port.get("NETCORE_PIXEL_SPI") or "") not in ("y", "1"):
         r.warn(f"{label}: backend=spi 但 sdkconfig 冇開 CONFIG_NETCORE_PIXEL_SPI → "
                "spi 後端唔會編入")
+    if backend == "rmt" and str(cfg_port.get("NETCORE_PIXEL_RMT") or "") not in ("y", "1"):
+        r.warn(f"{label}: backend=rmt 但 sdkconfig 冇開 CONFIG_NETCORE_PIXEL_RMT → "
+               "rmt 後端唔會編入，上板會跳過這道 lane")
     return True
 
 

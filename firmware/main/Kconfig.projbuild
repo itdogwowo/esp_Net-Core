@@ -458,4 +458,53 @@ menu "esp_Net-Core"
             WS2801 上限 25 MHz、APA102 上限 20 MHz（保守起見預設 2.4 MHz）。
             一顆燈 3–4 B ⇒ 64 顆約 0.7 ms。
 
+    config NETCORE_PIXEL_RMT
+        bool "RMT 後端（單線歸零碼：WS2812／WS2812W／WS2815）"
+        depends on NETCORE_PIXEL && SOC_RMT_SUPPORTED
+        default n
+        help
+            一條 RMT TX 通道 = 一條燈鏈。腳位比 I80 少（RMT 只要一支；
+            I80 要 8 條 data＋WR＋DC），但一次只推一條線：傳輸時間 = px × 24 × bit 週期。
+            600 px 一幀 ≈ 17.3 ms（50 fps 之下只剩 2.7 ms 餘裕），
+            所以 RMT 適合小鏈（幾十至幾百 px）；大畫面仍然用 I80（多線並行）。
+
+            腳位在 hardware.json 的 RMT.list[]（runtime 可覆蓋，唔使重 build）；
+            下面的 _PIN／_RESOLUTION 只是未型別化／未遷移 project 的過渡。
+
+    config NETCORE_PIXEL_RMT_PIN
+        int "RMT TX 腳位（hardware 未有 RMT 段時的過渡）"
+        depends on NETCORE_PIXEL_RMT
+        default 48
+        range -1 48
+        help
+            LED.bus 指到 hardware.json RMT.list[] 時用 hardware 的 gpio；
+            指唔到（-1）才用這個。S3 的板載 WS2812 常見於 GPIO48（SuperMini）
+            或 GPIO14（Matrix 8×8）、GPIO1（Zero）。
+
+    config NETCORE_PIXEL_RMT_RESOLUTION_HZ
+        int "RMT tick 解析度（Hz）"
+        depends on NETCORE_PIXEL_RMT
+        default 40000000
+        range 1000000 80000000
+        help
+            40 MHz = 25 ns／tick：WS2812 的 0.4／0.8 µs 剛好 16／32 tick。
+            改細（例如 10 MHz）省電但時序誤差大；RMT 時鐘上限 80 MHz。
+
+    config NETCORE_PIXEL_RMT_DMA
+        bool "RMT 用 GDMA（S3／P4／C6；C3 冇）"
+        depends on NETCORE_PIXEL_RMT && SOC_RMT_SUPPORT_DMA
+        default y
+        help
+            DMA 模式唔佔 RMT 的 48-word 硬件記憶體，長鏈唔會每個 ping-pong 都中斷。
+            payload 一樣要 internal RAM（driver 已強制，唔會靜默放 PSRAM）。
+
+    config NETCORE_PIXEL_RMT_MEM_SYMBOLS
+        int "RMT DMA／記憶體緩衝（symbol 數）"
+        depends on NETCORE_PIXEL_RMT
+        default 1024
+        range 48 8192
+        help
+            4 B／symbol；1024 = 4 KB（DMA 之下分兩個 ping-pong 節點）。
+            越大中斷越少、越多 internal RAM；no-DMA 之下受硬件 48-word 區塊限制。
+
 endmenu

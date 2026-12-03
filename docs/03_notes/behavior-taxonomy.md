@@ -286,7 +286,7 @@ typedef struct {
               tasks/render_task：peek → encode → backend（i80／spi／direct／mock）→ DMA
                        │
                        ▼
-              driver/drv_i80、drv_spi_led
+              driver/drv_i80、drv_spi
 ```
 
 ---
@@ -375,7 +375,7 @@ DATA（/data/）
 
 | 能力 | MP | C 現況 | 影響 |
 |---|---|---|---|
-| 晶片層（`lib/hw`） | `lib/hw/TFT.py`、`pca9685.py`、`xl9555.py` | ❌ `components/hw/` 未落地（`drv_spi_led` 暫時兼任燈種） | 第二顆晶片出現時冇家 |
+| 晶片層（`lib/hw`） | `lib/hw/TFT.py`、`pca9685.py`、`xl9555.py` | ❌ `components/hw/` 未落地（`drv_spi` 暫時兼任燈種） | 第二顆晶片出現時冇家 |
 | 效果框架／內容分離 | `effect_core.py` vs `pixel/effects/` | producer 一個檔做效果＋抖動＋demo＋參數 | 加效果要改 C、要重燒 |
 | DATA program（路 A） | `effects.json` 的 `program` | ❌ 冇 | 每個效果都係 C 代碼 |
 | 內建效果（路 B/C） | `effects.py` | 🟡 有 6 個硬編碼效果 | — |

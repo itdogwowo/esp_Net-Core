@@ -1,11 +1,11 @@
 // nc_pixel_backend_spi.c — 渲染器 ↔ SPI 燈驅動的轉接層（task 側）。
 //
-// driver/drv_spi_led 只管 SPI（MOSI/SCLK、時鐘、DMA 槽）；
+// driver/drv_spi 只管 SPI（MOSI/SCLK／CS、時鐘、mode、DMA 槽）；
 // 這一支負責：格式檢查（只吃時脈式燈）、codec、把位樣本打包成 MSB-first byte 流、
 // 環的 acquire/release 與 slot ↔ seq 對應。
 //
 // 一位 = 一個 SPI 時脈。WS2801／APA102 是這個後端唯一的用途；
-// WS2812 這類歸零碼燈走 I80（見 nc_i80_out.c）。
+// WS2812 這類歸零碼燈走 I80（nc_i80_out.c）或 RMT（nc_pixel_backend_rmt.c）。
 #include <sdkconfig.h>
 
 #if CONFIG_NETCORE_PIXEL_SPI
@@ -17,11 +17,11 @@
 #include "esp_log.h"
 #include "nc_hw.h"
 #include "nc_render.h"
-#include "nc_spi_led_drv.h"
+#include "nc_spi_drv.h"
 
 static const char *TAG = "px_spi";
 
-#define SPI_SLOTS_MAX NC_SPI_LED_DRV_SLOTS_MAX
+#define SPI_SLOTS_MAX NC_SPI_DRV_SLOTS_MAX
 
 typedef struct {
     nc_pixel_backend_t be;
@@ -79,7 +79,7 @@ static bool spi_encode(nc_pixel_backend_t *b, uint32_t slot)
     }
     // codec 交出的是一格一個 bit 的樣本（方便 host 測試逐位比對）；
     // SPI 要的是「8 個 bit 塞一個 byte」（MSB first）。打包在轉接層做。
-    uint8_t *out = nc_spi_led_drv_slot_buf((int)slot);
+    uint8_t *out = nc_spi_drv_slot_buf((int)slot);
     if (out == NULL) {
         return false;
     }
@@ -97,7 +97,7 @@ static bool spi_submit(nc_pixel_backend_t *b, uint32_t slot, uint32_t seq)
 {
     (void)seq;
     spi_be_t *d = (spi_be_t *)b->ctx;
-    if (!nc_spi_led_drv_submit((int)slot, d->bits)) {
+    if (!nc_spi_drv_submit((int)slot, d->bits)) {
         d->seq[slot] = 0;
         d->pay[slot] = NULL;
         return false;
@@ -126,9 +126,9 @@ static size_t spi_json(nc_pixel_backend_t *b, char *out, size_t cap)
                            "\"fmt\":\"%s\",\"px\":%u,\"bits\":%u,\"clk\":%u,"
                            "\"submitted\":%u,\"fail\":%u}",
                            nc_px_format_name(d->fmt), (unsigned)d->px, (unsigned)d->bits,
-                           (unsigned)nc_spi_led_drv_clock(),
-                           (unsigned)nc_spi_led_drv_submitted(),
-                           (unsigned)nc_spi_led_drv_fail());
+                           (unsigned)nc_spi_drv_clock(),
+                           (unsigned)nc_spi_drv_submitted(),
+                           (unsigned)nc_spi_drv_fail());
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }
 
@@ -142,7 +142,7 @@ static void spi_be_free(spi_be_t *d)
         heap_caps_free(d->samples);
         d->samples = NULL;
     }
-    nc_spi_led_drv_uninstall();
+    nc_spi_drv_uninstall();
 }
 
 nc_pixel_backend_t *nc_px_backend_spi(const nc_px_spi_cfg_t *cfg)
@@ -198,20 +198,22 @@ nc_pixel_backend_t *nc_px_backend_spi(const nc_px_spi_cfg_t *cfg)
     (void)nc_hw_claim(cfg->pin_mosi, "pixel", "spi_mosi", NC_HW_CLAIM_WRITE);
     (void)nc_hw_claim(cfg->pin_sclk, "pixel", "spi_sclk", NC_HW_CLAIM_WRITE);
 
-    const nc_spi_led_drv_cfg_t dc = {
+    const nc_spi_drv_cfg_t dc = {
         .pin_mosi = cfg->pin_mosi,
         .pin_sclk = cfg->pin_sclk,
+        .pin_cs = -1,               // 燈鏈冇 CS（WS2801／APA102 唔用）
         .host = cfg->host,
         .clock_hz = cfg->clock_hz,
+        .mode = cfg->mode,
         .slot_bytes = (d->bits + 7u) / 8u,
         .slots = d->slots,
     };
-    if (nc_spi_led_drv_install(&dc) != ESP_OK) {
-        ESP_LOGE(TAG, "SPI LED driver 安裝失敗");
+    if (nc_spi_drv_install(&dc) != ESP_OK) {
+        ESP_LOGE(TAG, "SPI driver 安裝失敗");
         spi_be_free(d);
         return NULL;
     }
-    d->slots = (uint8_t)nc_spi_led_drv_slots();
+    d->slots = (uint8_t)nc_spi_drv_slots();
 
     (void)snprintf(d->be.name, sizeof(d->be.name), "spi");
     d->be.lanes = 1;
@@ -223,7 +225,7 @@ nc_pixel_backend_t *nc_px_backend_spi(const nc_px_spi_cfg_t *cfg)
     d->be.json = spi_json;
     ESP_LOGI(TAG, "SPI adapter 就緒：%s、%u 顆、clk %u Hz、一幀 %u 位",
              nc_px_format_name(cfg->fmt), (unsigned)d->px,
-             (unsigned)nc_spi_led_drv_clock(), (unsigned)d->bits);
+             (unsigned)nc_spi_drv_clock(), (unsigned)d->bits);
     return &d->be;
 }
 

@@ -87,9 +87,10 @@
 | `driver/drv_usb` | 🔶 **部分（2026-11-30）** | 生產側只露 `nc_usb_cdc_write()`／`nc_usb_cdc_flush()`（lab CDC bench 用）；TinyUSB 安裝／RX callback／`cdc.rx` 任務仍在 `main` | 中（熱路徑仍在 main） |
 | `driver/drv_sd` | ✅ **新（2026-11-30）** | 卡 registry（`nc_drv_sd_attach`／`set_drive`／`ready`／`mount`／`drive`）、raw sector 讀寫、bus 資訊；`__wrap_sdmmc_*` sector 計數（tests 映像才編）。`sd_boot()`／hardware.json 解析／VFS 掛卸／FAT 擁有者仍在 `main`＋`sys/store` | 低（只交 handle，行為不變） |
 | `driver/drv_eth` | ⏸ 未抽 | `esp_eth` ＋ `esp_netif`（P4 才有） | 低（S3 不編） |
-| `driver/drv_i2c` / `drv_spi` | ⏸ 未有 | 等真的有晶片／面板再接 | — |
+| `driver/drv_i2c` | ⏸ 未有 | 等真的有晶片／面板再接 | — |
 | `driver/drv_i80` | ✅ **2026-11-18** | I80（LCD_CAM 8080）＋ GDMA：腳位／PCLK／DMA 槽／完成回呼。`nc_i80_drv_install/submit/slot_done` | 低（只被 pixel_task 用） |
-| `driver/drv_spi_led` | ✅ **2026-11-18** | SPI 時脈式燈串（WS2801／APA102）：`nc_spi_led_drv_install/submit` | 低（預設未開） |
+| `driver/drv_spi` | ✅ **2026-11-18**（2026-12-03 由 `drv_spi_led` 改名） | SPI 主機（MOSI／SCLK／可選 CS、clock、mode、DMA 槽）：`nc_spi_drv_install/submit`。**唔知 WS2801／APA102** —— 那是 `nc_pixel_backend_spi.c` | 低（預設未開） |
+| `driver/drv_rmt` | ✅ **2026-12-03** | RMT TX：channel／tick／記憶體／bytes＋copy encoder／完成回呼。`nc_rmt_drv_set_bits/submit_bytes/slot_done`。**唔知 WS2812** —— 波形由應用給 | 低（預設未開；開啟 +21,008 B） |
 | `bus/bus_net` | ✅ 已搬 | TCP／WS／UDP／HTTP（原 `sys/transport`） | 低（S3 只用 json） |
 | `bus/bus_nc4` | ⏸ 未搬 | 匯流排框架 ＋ 出口表（原 `sys/nc4`） | 中（熱路徑） |
 
@@ -137,5 +138,5 @@
 - `sys/store` 同時管 FAT 與 USB MSC —— **FAT 的擁有者**屬於 store，但「USB 裝置怎麼裝」屬於 `drv_usb`；
 - `pixel` 已經不再放 `sys`：環／編碼在 `sw/pixel`、效果在 `effects/pixel_effects/`（目標；
   現時仍在 `sw/pixel`）；效果宿主在 `tasks/pixel_task`、渲染在 `tasks/render_task`；
-  硬體在 `driver/drv_i80`／`drv_spi_led`（2026-11-18／11-19）。
+  硬體在 `driver/drv_i80`／`drv_spi`／`drv_rmt`（2026-11-18／12-03）。
   切的時候要保住「一個 owner」這條（見 [fat-ownership.md](fat-ownership.md)）。

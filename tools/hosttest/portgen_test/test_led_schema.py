@@ -188,6 +188,27 @@ def main() -> int:
         ok("parlio 未有 driver → warn", any("未有 firmware 後端" in w for w in r.warns),
            str(r.warns))
 
+        # 2026-12-03：RMT 有後端了（drv_rmt）→ 唔可以再 warn；bus 要指到 RMT.list[]。
+        rmt_wiring = dict(WIRING, RMT={"enable": 1,
+                                       "list": [{"gpio": 14, "mode": "tx", "dma": 1}]})
+        rmt_led = {"enable": 1, "backend": "rmt", "bus": {"type": "rmt", "index": 0},
+                   "lanes": 1, "px": 64, "format": "ws2812"}
+        r, on = check({"LED": rmt_led}, wiring=rmt_wiring,
+                      cfg={"NETCORE_PIXEL": "y", "NETCORE_PIXEL_RMT": "y"})
+        ok("rmt：0 error、回 True", not r.errors and on is True, str(r.errors))
+        ok("rmt：冇「未有 firmware 後端」warn",
+           not any("未有 firmware 後端" in w for w in r.warns), str(r.warns))
+        r, _ = check({"LED": dict(rmt_led, bus={"type": "rmt", "index": 0},
+                                   format="apa102")}, wiring=rmt_wiring)
+        ok("rmt + apa102（時脈格式）→ error",
+           any("時脈格式" in e or "配唔到" in e for e in r.errors), str(r.errors))
+        r, _ = check({"LED": dict(rmt_led, lanes=2)}, wiring=rmt_wiring)
+        ok("rmt lanes=2 → error", any("lanes" in e for e in r.errors), str(r.errors))
+        r, _ = check({"LED": dict(rmt_led, backend="rmt",
+                                   bus={"type": "i80", "index": 0})}, wiring=rmt_wiring)
+        ok("rmt 引用 I80 bus → error", any("bus 引用 hardware 層" in e for e in r.errors),
+           str(r.errors))
+
         r, _ = check({"LED": dict(good_led, px=0)})
         ok("px=0 → error", any("px=" in e for e in r.errors), str(r.errors))
 
@@ -202,6 +223,8 @@ def main() -> int:
            "static void apply_i80(" in load_c and "apply_i80(root, out, st);" in load_c)
         ok("nc_cfg_load.c 有 apply_spi 且被呼叫",
            "static void apply_spi(" in load_c and "apply_spi(root, out, st);" in load_c)
+        ok("nc_cfg_load.c 有 apply_rmt 且被呼叫",
+           "static void apply_rmt(" in load_c and "apply_rmt(root, out, st);" in load_c)
 
         r, _ = check({"LED": dict(good_led, **{"timing": {"t0h": 3, "t1h": 2}})})  # type: ignore[arg-type]
         ok("t0h >= t1h → error", any("t0h < t1h" in e for e in r.errors), str(r.errors))

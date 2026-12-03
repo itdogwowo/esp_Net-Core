@@ -1,0 +1,115 @@
+{
+  "version": 1,
+  "_comment": [
+    "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
+    "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
+    "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
+    "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+    "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。"
+  ],
+  "TFT": {
+    "_comment": "pins 的值是 wiring.json PIN.list 的 label；xl9555 是 I80 面板用的 IO 編號（不是 label）",
+    "enable": 0,
+    "bus": {
+      "type": "spi",
+      "index": -1
+    },
+    "profile": "ST7789",
+    "pins": {
+      "dc": "tft_dc",
+      "cs": "tft_cs",
+      "rst": "tft_rst",
+      "bl": "tft_bl"
+    },
+    "xl9555": {
+      "rst": 0,
+      "bl": 1
+    }
+  },
+  "APA102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "spi",
+          "index": -1
+        },
+        "profile": "APA102"
+      }
+    ]
+  },
+  "PCA9685": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "i2c",
+          "index": -1
+        },
+        "profile": "PCA9685"
+      }
+    ]
+  },
+  "PCM5102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "i2s",
+          "index": -1
+        },
+        "profile": "PCM5102",
+        "GPIO": {
+          "xsmt": null
+        }
+      }
+    ]
+  },
+  "GT1151Q": {
+    "enable": 0,
+    "bus": {
+      "type": "i2c",
+      "index": -1
+    },
+    "int": "touch_int",
+    "profile": "GT1151Q"
+  },
+  "HUSB238": {
+    "enable": 0,
+    "bus": {
+      "type": "i2c",
+      "index": -1
+    },
+    "profile": "HUSB238"
+  },
+  "uartMotor": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "uart",
+          "index": -1
+        },
+        "profile": "UART_MOTOR"
+      }
+    ]
+  },
+  "LED": {
+    "_comment": [
+      "RMT 驗收 project（S3-SuperMini 板載 1 顆 WS2812、GPIO48）：呢份係 devices 預置。",
+      "腳位在 wiring.json 的 RMT.list[0]（gpio／mode／dma）；要用就寫",
+      "  \"backend\": \"rmt\", \"bus\": {\"type\":\"rmt\",\"index\":0}, \"px\": 1, \"format\": \"ws2812\"",
+      "build 時 CMake 會優先嵌入 project 的 data/config/driver.json（見 main/CMakeLists.txt）。",
+      "backend：i80／spi／rmt 都有 firmware 後端；parlio 未有（lane 會停用＋log）。"
+    ],
+    "enable": 1,
+    "backend": "rmt",
+    "bus": {
+      "type": "rmt",
+      "index": 0
+    },
+    "lanes": 1,
+    "px": 1,
+    "format": "ws2812"
+  }
+}

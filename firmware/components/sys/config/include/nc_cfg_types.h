@@ -133,7 +133,8 @@ typedef struct {
 
 // ── hardware 層（hardware.json）：實體匯流排 ──
 // 一個層一個檔，跟 system/tasks 同一個生命周期（seed → load → struct）。
-// 已型別化：ETH、SDIO、PIN、PWM、UART、I80、SPI（2026-11-24 補 I80／SPI）。
+// 已型別化：ETH、SDIO、PIN、PWM、UART、I80、SPI（2026-11-24 補 I80／SPI；
+// 2026-12-03 補 RMT）。
 // 其他段（I2C/I2S/ENC/XL9555）只會被計入 unknown —— **改它們不會生效**，
 // 等有 driver 用到再逐個加型別。
 #define NC_CFG_MAX_SDIO 2
@@ -142,6 +143,7 @@ typedef struct {
 #define NC_CFG_MAX_PIN  16
 #define NC_CFG_MAX_I80  2
 #define NC_CFG_MAX_SPI  2
+#define NC_CFG_MAX_RMT  8          // 同 schema 的 rmt0..rmt7（S3／P4 有 8 個 TX 通道）
 #define NC_CFG_I80_DATA_MAX 16     // D0..D15（8-bit 用前 8 支）
 #define NC_CFG_PIN_LABEL_MAX 16
 #define NC_CFG_PWM_LABEL_MAX 16
@@ -255,6 +257,23 @@ typedef struct {
     int8_t   miso;
 } nc_spi_cfg_t;
 
+// RMT：舊專案原形狀 `{enable, gpio, mode, dma}`。schema 的 rmt0..rmt7 已是
+// `hardware.json:RMT.list[N].{enable,gpio,mode,dma}`（2026-11-27 大表），
+// 2026-12-03 正式型別化：pins 只在 hardware 層，driver 只引用 index。
+//   · mode 只有 "tx" 會用（RX 屬將來 IR／接收）；寫 "rx" 的通道唔會啟用。
+//   · dma = 用 GDMA（S3／P4／C6 支援；C3 冇）。
+typedef enum {
+    NC_RMT_MODE_TX = 0,
+    NC_RMT_MODE_RX,
+} nc_rmt_mode_t;
+
+typedef struct {
+    bool     enable;
+    int8_t   gpio;           // 訊號腳；-1 = 未設定
+    uint8_t  mode;           // nc_rmt_mode_t
+    bool     dma;
+} nc_rmt_cfg_t;
+
 typedef struct {
     uint16_t      version;
     nc_eth_cfg_t  eth;
@@ -270,6 +289,8 @@ typedef struct {
     nc_i80_cfg_t  i80[NC_CFG_MAX_I80];
     uint8_t       n_spi;
     nc_spi_cfg_t  spi[NC_CFG_MAX_SPI];
+    uint8_t       n_rmt;
+    nc_rmt_cfg_t  rmt[NC_CFG_MAX_RMT];
 } nc_hardware_cfg_t;
 
 // ── driver 層（driver.json 的 LED 段）：掛在匯流排上的燈鏈 ──

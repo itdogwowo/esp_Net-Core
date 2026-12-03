@@ -294,6 +294,10 @@ uint32_t nc_i80_drv_done_count(void) { return s_i80.done_count; }
 uint32_t nc_i80_drv_fail(void)       { return s_i80.fail; }
 uint32_t nc_i80_drv_inflight(void)   { return s_i80.inflight; }
 uint32_t nc_i80_drv_pclk(void)       { return s_i80.pclk_hz; }
+// esp_lcd 版：FIFO 由 esp_lcd 自己管，冇 LL 的 underrun 事件可以讀。
+// 但 header 有這個欄位、nc_i80_out.c 的 status 一定會叫 → 一定要有定義
+// （2026-12-03 之前冇，任何 I80=esp_lcd 的 project 一 link 就爆 undefined reference）。
+uint32_t nc_i80_drv_underrun(void)   { return 0; }
 
 #else   // !SOC_LCD_I80_SUPPORTED
 

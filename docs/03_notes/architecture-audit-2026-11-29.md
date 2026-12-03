@@ -100,7 +100,7 @@ tests ELF 有 `__wrap_sdmmc_*`、release 冇；上板（SuperMini，冇 SD 卡�
 
 ## 8. 已批核／合理例外（不變）
 
-- `tasks/render_task` → `drv_i80`／`drv_spi_led`：文件寫明後端轉接例外。
+- `tasks/render_task` → `drv_i80`／`drv_spi`：文件寫明後端轉接例外。
 - `effects/pixel_effects` → `pixel`（sw）：effects 依賴 sw 契約，正確方向。
 - `action/*` → sys／sw：正確方向。
 

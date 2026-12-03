@@ -408,7 +408,7 @@ esp_Net-Core/
 │  ├─ components/sw/plugin/  插件工具：解碼 .nct／.nce ＋ 實例化 ＋ tick（唯一識 WAMR）
 │  ├─ components/tasks/      pixel_effect_task、pixel_paint_task、pixel_encode_task、render_task（公用輸出層）
 │  ├─ components/effects/    內建效果
-│  ├─ components/driver/     drv_i80、drv_spi_led、drv_uart、drv_usb、drv_sd
+│  ├─ components/driver/     drv_i80、drv_spi、drv_rmt、drv_uart、drv_usb、drv_sd
 │  └─ components/bench/      0xF065／0xF077 量測
 ├─ ports/
 │  ├─ hardware/<chip>/<board>/   board.json／wiring.json／driver.json／sdkconfig
@@ -727,8 +727,9 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 - `pixel_effect_task`／`pixel_paint_task` 只在 `CONFIG_NETCORE_CONTENT=y` 存在；
   `pixel_encode_task`／`render_task` 屬 `CONFIG_NETCORE_PIXEL`，release 都有；
   `render_task` 係公用輸出層（LCD 將來共用），唔屬 pixel 系列。
-- 後端支援矩陣：`i80`／`spi` 已實作；`rmt`（C 系列／S3）同 `parlio`（P4）嘅
-  adapter／pins 仍然待做，見 [`pixel-output-backends.md`](docs/03_notes/pixel-output-backends.md)。
+- 後端支援矩陣：`i80`／`spi`／`rmt`（2026-12-03 起，S3／P4／C6）已實作；
+  `parlio`（P4）嘅 adapter／pins 仍然待做，見
+  [`pixel-output-backends.md`](docs/03_notes/pixel-output-backends.md)。
   `driver.json` 寫了未實作的 backend 會大聲報錯、停用 lane，唔會靜默退 mock。
 - 環契約：`begin_ex()` 拿的那一格才寫；`commit()` 只發布同一格；
   encode 不可再 peek；**DMA 完成才 reclaim**（reclaim 在 push loop）。
@@ -782,6 +783,33 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 - **每一步的歷史（含失敗實驗與數字）見
   [`docs/04_evolution/pixel-evolution.md`](docs/04_evolution/pixel-evolution.md)**；
   本節只講現況。
+
+### 10.4b RMT（單線歸零碼；2026-12-03）
+
+- 分層同 I80 一樣：`driver/drv_rmt` 只管 channel／tick／記憶體／encoder／完成；
+  `render_task/nc_pixel_backend_rmt.c` 才是「WS2812 應用」（波形、reset、環）。
+- `drv_rmt` 對外係通用 RMT：`nc_rmt_drv_set_bits(bit0,bit1,msb)` ＋
+  `submit_bytes()`／`submit_symbols()`（copy encoder）＋ `slot_done()`；
+  driver 唔知 WS2812／IR／DShot 的分別。
+- **IDF v6.1.1 的 API 同舊版好唔同**：冇 `rmt_config_t`／`rmt_item32_t`；要
+  `rmt_new_tx_channel()` ＋ `rmt_new_bytes_encoder()`／`rmt_new_copy_encoder()`
+  ＋ `rmt_transmit()`，完成由 `on_trans_done` 回呼通知。`rmt_transmit` 明文
+  要求 payload 在 **internal RAM**（唔可以靜默放 PSRAM）。
+- 時序：`driver.json` 的 `timing`（`clk_hz`／`bit_cells`／`t0h`／`t1h`）換成
+  RMT tick（40 MHz＝25 ns；0.4／0.8 µs＝16／32 tick，bit 週期 48 tick）。
+- **reset 唔寫入波形**：bytes encoder 送完保持 `eot_level=0`（低），而 render 節拍
+  20 ms（4 子幀 5 ms）遠大於 50 µs。後端只做兩件事：上一幀未送完唔准排隊
+  （`busy_drop`）、距上一幀送完 < reset 唔交（`gap_drop`）—— 排隊會令兩幀之間
+  冇 low gap，燈鏈會當成同一幀。
+- 一條 RMT 通道＝一條 lane。腳位在 `hardware.json` 的 `RMT.list[]`
+  （`gpio`／`mode`／`dma`；schema 由 2026-11-27 大表已有 `rmt0..7`），
+  `driver.json` 用 `bus:{type:"rmt",index:N}` 引用；未型別化的 project 仍然有
+  `CONFIG_NETCORE_PIXEL_RMT_PIN` 過渡。
+- **成本**：600 px 一幀 ≈ 17.3 ms（800 kHz 歸零碼），50 fps 只剩 2.7 ms 餘裕；
+  9,600 px 要 288 ms —— RMT 係小鏈直路，大畫面仍然用 I80。開後端
+  （`CONFIG_NETCORE_PIXEL_RMT=y`）令 Matrix image **+21,008 B**（esp_driver_rmt）。
+- `drv_spi_led` 同日改名 **`drv_spi`**：同 I80 一樣，driver 通用；
+  「用 SPI 推 WS2801／APA102」係 `nc_pixel_backend_spi.c` 的應用決定。
 
 ### 10.5 抖動
 
@@ -1179,6 +1207,7 @@ commit message 說明。
 | 2026-12-01 | **兩板同步 baseline（各自 USB）**：1 秒 3 段燈效（sync modes maxF=150）已在 11401@0012／1401@5960 驗到；`fps_sync` 每板只送一次 MODE_SET，30 s：n=1251/1252、avg 19999/20000、sd 205/53、overrun 0/0、starved 48/47、missing −1/−2、相對 −800 ppm、MODE elapsed 差 281→415 ms。三機未做（第三板未接、master ESP-NOW 配置未上）。文件 sync-test-2026-12 §7、status §7.522。未 push。 | lead（AI） |
 | 2026-12-01 | **兩板 60 秒同步**：11401@0012／1401@5960，各 USB；每板一次 MODE_SET（mode20、delay1000）；結果 n=2751/2752、frames=2675/2647、missing−1/−2、avg=20000/20000、sd=49/67、overrun 0/0、starved 76/105、bad 0/0、ppm +363.6/+727.3、相對−363.6 ppm、MODE elapsed 差 263→411 ms（55 s）。5 分鐘只有 1401 成功（11401 中途斷；n=14501 missing−1 starved524 +69 ppm）。三機未做（第三板未接）。status §7.523。未 push。 | lead（AI） |
 | 2026-12-01 | **第三塊板 OTA＋slave A**：1401（MAC 2c:59:60）OTA `bd8dd641`（27.6 s／51.5 KB/s，END 驗證通過），配置 slave-a cid0011、pixel 任務 lv4/loop1、0xF079 sync_breath、0xF081 20000 µs；11401 改 master 0001。ESP-NOW probe 0011 0/5（slave link frames=0）未通。兩板各自 USB 30 s：n=1251/1252、frames=1248/1211、missing−1/−2、avg=19999/19999、sd=195/205、overrun 0/0、starved 3/41、相對−800 ppm、MODE elapsed 差 271→414 ms。只有兩塊 USB 板，第三塊 0x0012 未枚舉。status §7.524。未 push。 | lead（AI） |
+| 2026-12-03 | **RMT 驅動落地＋`drv_spi_led` → `drv_spi`**：`driver/drv_rmt`（通用 TX：`set_bits`／`submit_bytes`／`slot_done`；IDF v6.1.1 的 channel＋encoder API）＋`nc_pixel_backend_rmt.c`（WS2812 應用層：timing→40 MHz tick、reset gap 檢查）＋`hardware.json` `RMT.list[]` 型別化（`gpio`／`mode`／`dma`）＋驗收 project `ESP32-S3-SuperMini-RMT`（1 px、GPIO48）。上板：四任務 running、環 `rmt.prd`、LED 實際呼吸變色；`CONFIG_NETCORE_PIXEL_RMT` +21,008 B。順手修 esp_lcd I80 缺 `nc_i80_drv_underrun` 的 link error、mock 後端改嚴格 FIFO、pxLayout_test 對齊按需 flatify | lead（AI） |
 
 
 ---

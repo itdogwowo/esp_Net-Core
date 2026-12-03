@@ -78,7 +78,7 @@ esp_Net-Core/
 │  ├─ CMakeLists.txt                  #   PORT 選擇、sdkconfig 疊層、EXTRA_COMPONENT_DIRS
 │  ├─ main/main.c                     #   ✅ 目前 = 裝配 + 尚未拆出的 handler
 │  ├─ components/
-│  │  ├─ driver/                      # ✅ drv_uart/ drv_i80/ drv_spi_led/ drv_pwm/
+│  │  ├─ driver/                      # ✅ drv_uart/ drv_i80/ drv_spi/ drv_pwm/
 │  │  ├─ hw/                          # ⬜ 具體晶片（TFT／PCA9685／XL9555）；等第二顆晶片才建
 │  │  ├─ bus/                         # ✅ bus_core/ bus_net/ bus_uart/
 │  │  ├─ sys/                         # ✅ nc4/ mem/ config/ task/ store/ hw/ state/ nclog/ core/

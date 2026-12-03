@@ -150,6 +150,7 @@ static void check_preset_hw(const char *path, int expect_eth)
     check_hw_list(root, "SDIO", hw.n_sdio, false, false);
     check_hw_list(root, "SPI", hw.n_spi, false, false);
     check_hw_list(root, "I80", hw.n_i80, false, false);
+    check_hw_list(root, "RMT", hw.n_rmt, false, false);
     cJSON_Delete(root);
 }
 
@@ -454,6 +455,23 @@ int main(void)
     hs = parse_hw("{\"version\":1,\"ETH\":{\"enable\":1,\"mdc_gpio\":31}}", &hw);
     ok("unknown>0", hs.unknown > 0);
     ok("仍然 present + enable", hw.eth.present && hw.eth.enable);
+
+    printf("[19b] hardware：RMT 型別化（2026-12-03）\n");
+    hs = parse_hw("{\"version\":1,\"RMT\":{\"enable\":1,\"list\":["
+                  "{\"gpio\":48,\"mode\":\"tx\",\"dma\":1},"
+                  "{\"gpio\":14,\"mode\":\"rx\",\"dma\":0},"
+                  "{\"gpio\":-1}]}}", &hw);
+    ok("n_rmt=2（gpio=-1 未接線唔算一條）", hw.n_rmt == 2);
+    ok("rmt0：gpio=48、tx、dma", hw.rmt[0].gpio == 48 &&
+       hw.rmt[0].mode == NC_RMT_MODE_TX && hw.rmt[0].dma && hw.rmt[0].enable);
+    ok("rmt1：gpio=14、rx、no-dma", hw.rmt[1].gpio == 14 &&
+       hw.rmt[1].mode == NC_RMT_MODE_RX && !hw.rmt[1].dma);
+    ok("零 invalid", hs.invalid == 0);
+    hs = parse_hw("{\"version\":1,\"RMT\":{\"enable\":1,\"list\":["
+                  "{\"gpio\":48,\"mode\":\"both\"}]}}", &hw);
+    ok("壞 mode → 唔建立 + invalid", hw.n_rmt == 0 && hs.invalid > 0);
+    hs = parse_hw("{\"version\":1,\"RMT\":{\"enable\":0,\"list\":[{\"gpio\":48}]}}", &hw);
+    ok("enable=0 → n_rmt=0", hw.n_rmt == 0);
 
     printf("[22] system：nc4.pool 已移除（2026-11-14）→ 只計 unknown，不影響解析\n");
     {

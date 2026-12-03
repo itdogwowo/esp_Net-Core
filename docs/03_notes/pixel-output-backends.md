@@ -22,15 +22,19 @@ render_task：DMA 完成還格 → submit → 硬件
 | backend 名 | 硬件 | IDF 驅動 | 狀態 |
 |---|---|---|---|
 | `i80` | LCD_CAM 8080（8／16 lane 並行） | `esp_lcd` + `drv_i80` | **已實作**（production） |
-| `spi` | WS2801／APA102（MOSI+SCLK） | `drv_spi_led` | **已實作**（production） |
-| `rmt` | WS2812／自訂波形（單線） | `esp_driver_rmt` | **未實作**（後端 adapter + pins 待做） |
+| `spi` | WS2801／APA102（MOSI+SCLK） | `drv_spi`（2026-12-03 由 drv_spi_led 改名） | **已實作**（production） |
+| `rmt` | WS2812／WS2812W／WS2815（單線） | `drv_rmt`（2026-12-03） | **已實作**（上板驗收見 status §7.551） |
 | `parlio` | P4 並行輸出（1–16 data + clk） | `esp_driver_parlio` | **未實作**（後端 adapter + pins 待做） |
 | `direct` | 軟件 relay（量測） | — | 已實作 |
 | `mock` | 只計數（量 CPU） | — | 已實作 |
 
-> `driver.json` 的 `LED.backend` 已經收 `rmt`／`parlio`（`ncportgen.py` 有 enum），
-> 但 `setup_backends()` 會大聲講「未有 firmware 支援」並停用該 lane —— 唔會靜默
-> 退到 mock。
+> `driver.json` 的 `LED.backend` 由 2026-12-03 起 `rmt` 真的有 firmware 後端；
+> `parlio` 仍然會大聲講「未有 firmware 支援」並停用該 lane —— 唔會靜默退到 mock。
+>
+> **driver 同應用分家**（2026-12-03 用家指正）：`drv_i80`／`drv_spi`／`drv_rmt`
+> 都只管硬體；「這串位元是 WS2812 抑或面板」由 `render_task` 的
+> `nc_i80_out.c`／`nc_pixel_backend_spi.c`／`nc_pixel_backend_rmt.c` 決定。
+> 舊名 `drv_spi_led` 把應用寫進 driver，已改名。
 >
 > **I80 的腳位 schema**（稀疏 `data`、`-1`＝未用、自動 8↔16-bit、自動補 dummy、
 > `wr`／`dc` 可省）見 [`pixel-i80-pin-schema.md`](pixel-i80-pin-schema.md)（2026-11-26 設計稿，未實作）。
@@ -45,16 +49,27 @@ render_task：DMA 完成還格 → submit → 硬件
 - `reclaim()`：**DMA／發射完成才** release 環格（提前還 = torn frame）
 - `json()`：狀態（可選）
 
-## 4. RMT（C 系列／S3）
+## 4. RMT（C 系列／S3／P4；2026-12-03 落地）
 
-- 每條 lane 一個 RMT TX channel；`rmt_new_bytes_encoder()`（或 bytes→symbol）出
-  WS2812 波形。
-- 線材 byte 次序由格式決定（WS2812 = GRB；WS2812W = GRBW）。
-- 時序由 `driver.json` 的 LED 段（`format`／`clk_hz`／`bit_cells`／`t0h`／`t1h`）
-  換成 RMT tick；reset ≥ 50 µs low。
-- 為什麼重要：C3／C6／S3 冇 I80 那麼多 lane，RMT 係最直接的 WS2812 路徑。
-- 腳位：RMT data GPIO list；`hardware.json` 未有 RMT typed 段，暫用 Kconfig／
-  板預設過渡（同 I80 未遷移板一樣），最終要入 hardware 層。
+- 每條 lane 一個 RMT TX channel；driver `drv_rmt` 建 channel ＋ slots，
+  adapter `nc_pixel_backend_rmt.c` 決定波形（WS2812 家族）。
+- **IDF v6.1.1 的 API**：`rmt_new_tx_channel()` ＋ `rmt_new_bytes_encoder()`
+  （bit0／bit1 兩個 symbol）＋ `rmt_transmit()`；完成係 `on_trans_done` 回呼。
+  舊版 `rmt_config_t`／`rmt_item32_t` 已經冇。`rmt_transmit` 要求 payload 在
+  internal RAM。
+- 時序：`driver.json` 的 `timing`（`clk_hz`／`bit_cells`／`t0h`／`t1h`）換成
+  tick（`CONFIG_NETCORE_PIXEL_RMT_RESOLUTION_HZ`，預設 40 MHz）。預設值 =
+  2.5 MHz × 3 cells ⇒ bit 1.2 µs、T0H 0.4、T1H 0.8（16／32／48 tick）。
+- 線材 byte 次序由 codec 決定（WS2812 = GRB；WS2812W = GRBW）。
+- **reset 由「幀間 idle low」提供**：bytes encoder 送完保持低電平；render 節拍
+  20 ms ≫ 50 µs。後端拒絕「上一幀未送完就排隊」（`busy_drop`）及
+  「距上一幀送完 < reset 就交」（`gap_drop`），因為排隊會令兩幀之間冇 low gap。
+- 腳位：`hardware.json` 的 `RMT.list[]`（`gpio`／`mode`／`dma`）；
+  `driver.json` 用 `bus:{type:"rmt",index:N}`。未型別化 project 有
+  `CONFIG_NETCORE_PIXEL_RMT_PIN` 過渡。
+- **成本**：600 px 一幀 ≈ 17.3 ms、9,600 px 288 ms（單線）→ RMT 係小鏈直路；
+  大畫面仍然 I80。`CONFIG_NETCORE_PIXEL_RMT=y` 對 Matrix image 係 **+21,008 B**
+  （esp_driver_rmt 本身）。
 
 ## 5. PARLIO（P4）
 
@@ -68,9 +83,11 @@ render_task：DMA 完成還格 → submit → 硬件
 
 ## 6. 未做（實作順序）
 
-1. `drv_rmt` component（IDF `esp_driver_rmt`）＋ `nc_rmt_out.c` adapter；C3 板驗證。
-2. `hardware.json` 加 `RMT` typed 段（`data[]`／`resolution`），`ncportgen` 生成。
+1. ~~`drv_rmt` component ＋ `nc_pixel_backend_rmt.c` adapter~~ ✅ 2026-12-03（S3 上板見
+   status §7.551；C3／C6 未有板）。
+2. ~~`hardware.json` 加 `RMT` typed 段~~ ✅ 2026-12-03（`RMT.list[]`：
+   `gpio`／`mode`／`dma`；`ncportgen`／`nc_cfg_load`／state override 已接）。
 3. `drv_parlio` component（IDF `esp_driver_parlio`）＋ `nc_parlio_out.c` adapter；
    P4 板驗證。
 4. `hardware.json` 加 `PARLIO` typed 段（`data[]`／`clk`／`freq`）。
-5. 兩者都要有 `bus_ok`／checksum 閘門與真機數字，才寫入 status「已支援」。
+5. PARLIO 要有 `bus_ok`／checksum 閘門與真機數字，才寫入 status「已支援」。

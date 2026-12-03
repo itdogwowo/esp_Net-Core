@@ -1066,6 +1066,60 @@ static void apply_spi(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
     }
 }
 
+// RMT：單線歸零碼（WS2812 家族）／遙控／IR。腳位只在 hardware 層；
+// driver.json 用 bus:{type:"rmt",index:N} 引用。每個 list item 一條通道。
+// 2026-12-03 型別化：之前 schema 已有 rmt0..7（hardware.json:RMT.list[N].*），
+// 但 firmware 冇 parse —— 改 enable=1 係靜靜冇效（違反鐵律 9）。
+static void apply_rmt(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
+{
+    const cJSON *rmt = item(root, "RMT");
+    if (rmt == NULL) {
+        st->defaulted++;
+        return;
+    }
+    if (!cJSON_IsObject(rmt)) {
+        st->invalid++;
+        return;
+    }
+    if (!get_bool(rmt, "enable", false, st)) {
+        out->n_rmt = 0;
+        return;
+    }
+    const cJSON *list = item(rmt, "list");
+    if (!cJSON_IsArray(list)) {
+        st->defaulted++;
+        return;
+    }
+    out->n_rmt = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, list) {
+        if (out->n_rmt >= NC_CFG_MAX_RMT) {
+            st->invalid++;
+            break;
+        }
+        nc_rmt_cfg_t e;
+        memset(&e, 0, sizeof(e));
+        e.gpio = get_pin_opt(it, "gpio", st);
+        if (e.gpio < 0) {
+            st->defaulted++;         // 未接線：同 I80／SPI 一樣，-1 = 未設定
+            continue;
+        }
+        e.mode = NC_RMT_MODE_TX;
+        const cJSON *md = item(it, "mode");
+        if (cJSON_IsString(md) && md->valuestring != NULL) {
+            if (strcmp(md->valuestring, "rx") == 0) {
+                e.mode = NC_RMT_MODE_RX;
+            } else if (strcmp(md->valuestring, "tx") != 0) {
+                st->invalid++;
+                continue;
+            }
+        }
+        e.dma = get_bool(it, "dma", false, st);
+        e.enable = true;
+        out->rmt[out->n_rmt++] = e;
+    }
+}
+
 esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
 {
     if (out == NULL || st == NULL) {
@@ -1092,6 +1146,7 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     static const char *const root_keys[] = {
         "version", "_comment", "_gpio_convention",
         "ETH", "USB", "PIN", "SPI", "I2C", "I80", "UART", "I2S", "PWM", "SDIO", "ENC", "XL9555",
+        "RMT",
     };
     note_unknown(root, root_keys, sizeof(root_keys) / sizeof(root_keys[0]), st);
 
@@ -1102,6 +1157,7 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     apply_uart(root, out, st);   // UART / RS485
     apply_i80(root, out, st);    // I80（LCD／燈鏈）：2026-11-24 起真的生效
     apply_spi(root, out, st);    // SPI（時脈式燈鏈／面板）
+    apply_rmt(root, out, st);    // RMT（歸零碼燈鏈／IR）：2026-12-03 起真的生效
     // 未型別化的段（I2C／I2S／ENC／XL9555／USB）雖然喺 root_keys 內（唔計 unknown），
     // 但 firmware 冇對應 struct／driver：用家寫 enable=1 會**靜靜失效**。
     // 鐵律「唔可以靜靜失效」→ 逐段大聲講（每段最多一次，boot 一次）。

@@ -111,6 +111,7 @@ typedef struct {
     int      pin_sclk;
     int      host;          // SPI2_HOST / SPI3_HOST（-1 = 自動）
     uint32_t clock_hz;
+    uint8_t  mode;          // SPI mode 0..3（0 = 舊行為；由 hardware 的 polarity／phase 推）
     uint32_t px;
     nc_px_format_t fmt;
     uint16_t dither_bits;
@@ -120,6 +121,22 @@ typedef struct {
     uint8_t  slots;
 } nc_px_spi_cfg_t;
 nc_pixel_backend_t *nc_px_backend_spi(const nc_px_spi_cfg_t *cfg);
+
+// "rmt"：單線歸零碼（WS2812／WS2812W／WS2815）。一條 RMT 通道 = 一條 lane。
+//   pin 由 hardware 層的 RMT[led->bus].gpio 來（runtime 可覆蓋）；未有對應段時
+//   才退回 CONFIG_NETCORE_PIXEL_RMT_PIN（同 I80 未遷移板一樣的過渡）。
+//   wave 是「clk cell」時序（同 I80 共用 nc_px_wave_cfg_t），後端換成 RMT tick。
+typedef struct {
+    int      pin;
+    uint32_t px;
+    nc_px_format_t fmt;
+    nc_px_wave_cfg_t wave;
+    uint16_t dither_bits;
+    uint8_t  dither_mode;
+    uint8_t  zone_px;
+    uint8_t  slots;
+} nc_px_rmt_cfg_t;
+nc_pixel_backend_t *nc_px_backend_rmt(const nc_px_rmt_cfg_t *cfg);
 
 // ═══════════════════════ 渲染器 ═══════════════════════
 // 輸出層跑一或多道 lane；每道 lane 一個後端 + 一條環。

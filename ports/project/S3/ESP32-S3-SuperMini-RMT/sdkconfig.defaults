@@ -1,0 +1,24 @@
+# ESP32-S3-SuperMini-RMT — RMT→WS2812 驗收（板載 1 顆 WS2812、GPIO48）。
+#
+# 硬體事實（flash／PSRAM／CPU／console／分區表／RMT 通道與腳位）一律留在
+# ports/hardware/S3/ESP32-S3-SuperMini/sdkconfig.defaults 同 wiring.json；
+# project 只覆寫「這個映像多編哪個功能」。
+#
+# 這裡刻意**不寫** NETCORE_PIXEL_LEDS／_FORMAT／_I80_* —— 那些符號會令 board 的
+# driver.json LED 段讓位（project_pixel_override）；RMT 的 px／格式／腳位要由
+# hardware＋driver 兩層決定，所以只開功能：
+#   · CONFIG_NETCORE_PIXEL：render／pixel_encode_task
+#   · CONFIG_NETCORE_CONTENT：pixel_effect_task／pixel_paint_task＋/data/pixel 效果
+#   · CONFIG_NETCORE_PIXEL_RMT：已經在 board 的 sdkconfig.defaults（+21,008 B）
+CONFIG_NETCORE_PIXEL=y
+CONFIG_NETCORE_CONTENT=y
+
+# paint 的 on_start 要解析 map／mode；main task 預設 3,072 B 不够。
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
+# 這不是吞吐量映像；PXBENCH 屬 test_action，本來就不會進來，這裡明確關掉。
+CONFIG_NETCORE_PXBENCH=n
+
+# 1 px 用 8-bit 直出（唔開抖動），同其他小鏈 project 一致。
+CONFIG_NETCORE_PIXEL_DITHER_BITS=8
+CONFIG_NETCORE_PIXEL_DITHER=0

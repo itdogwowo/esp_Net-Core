@@ -38,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CHIPS = ROOT / "ports" / "hardware" / "_chips"
 
-MAX = {"sdio": 2, "pin": 16, "pwm": 8, "uart": 3, "i80": 2, "spi": 2}
+MAX = {"sdio": 2, "pin": 16, "pwm": 8, "uart": 3, "i80": 2, "spi": 2, "rmt": 8}
 
 LINK_KIND = {
     "cdc": "NC_LINK_CDC", "uart": "NC_LINK_UART", "tcp": "NC_LINK_TCP",
@@ -71,7 +71,7 @@ LED_BACKEND = {
     "mock": "NC_LED_BACKEND_MOCK",
 }
 # 有 firmware 後端的；其餘只是 schema（寫得到、但 render 會降級 → board.py check 會 warn）。
-LED_BACKEND_WIRED = {"i80", "spi", "direct", "mock"}
+LED_BACKEND_WIRED = {"i80", "spi", "rmt", "direct", "mock"}
 
 # 格式 → 線材次序（跟 sw/pixel/nc_pixel_encode.c 的 format 表一致）。
 # 次序由**格式**決定，不是 driver.json 可調的；寫 order 只會被對帳（寫錯就 build 失敗），
@@ -394,6 +394,32 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
     summary["counts"]["spi"] = len(items)
     lines.append(f"    .n_spi = {len(items)},")
     lines.append("    .spi = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
+
+    # ── RMT（單線歸零碼／IR；每個 list item 一條 TX 通道）──
+    # 2026-12-03：pins 只在 hardware 層（同 I80／SPI 一樣），driver.json 用
+    # bus:{type:"rmt",index:N} 引用。schema 的 rmt0..7 早就寫好這個路徑。
+    en, lst = section("RMT", "rmt")
+    items = []
+    for rmt_idx, it in enumerate(lst):
+        if not isinstance(it, dict):
+            raise GenError(f"wiring.json RMT.list[{rmt_idx}] 唔係物件")
+        g = pin(it.get("gpio"))
+        if g < 0:
+            raise GenError(f"wiring.json RMT.list[{rmt_idx}].gpio 未填"
+                           "（要用 RMT 就填好；未接請整段 enable=0）")
+        mode = str(it.get("mode") or "tx").lower()
+        if mode not in ("tx", "rx"):
+            raise GenError(f"wiring.json RMT.list[{rmt_idx}].mode={mode!r}（tx／rx）")
+        items.append(
+            "        { "
+            f".enable = true, .gpio = {g}, .mode = "
+            f"{'NC_RMT_MODE_RX' if mode == 'rx' else 'NC_RMT_MODE_TX'}, "
+            f".dma = {'true' if num(it.get('dma'), 0) else 'false'} }},")
+    if len(items) > MAX["rmt"]:
+        raise GenError(f"RMT 有 {len(items)} 條可用，上限 {MAX['rmt']}")
+    summary["counts"]["rmt"] = len(items)
+    lines.append(f"    .n_rmt = {len(items)},")
+    lines.append("    .rmt = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
     lines.append("};")
     return "\n".join(lines), summary
 
@@ -470,7 +496,8 @@ def _gen_led_ws2812(driver: dict, wiring: dict,
                            '{ "type": "i80", "index": 0 }')
         if str(bus.get("type") or "").lower() != "i80":
             raise GenError(f"LED_WS2812.list[{i}].bus.type 要係 \"i80\""
-                           "（RMT 未實作；唔好靜默當 i80）")
+                           "（LED_WS2812 只係 I80 多線；RMT 用 LED 段的 backend=\"rmt\"，"
+                           "唔好靜默當 i80）")
         line = num(bus.get("index"), -1)
         if line != i:
             raise GenError(f"LED_WS2812.list[{i}].bus.index={line}（要順序 {i}；"
@@ -610,8 +637,8 @@ def gen_led(driver: dict | None, wiring: dict,
     lanes = num(led.get("lanes"), 0)
     width = 0
 
-    if backend_s in ("i80", "spi"):
-        kind = "I80" if backend_s == "i80" else "SPI"
+    if backend_s in ("i80", "spi", "rmt"):
+        kind = {"i80": "I80", "spi": "SPI", "rmt": "RMT"}[backend_s]
         if not isinstance(bus, dict) or bus_type != backend_s:
             raise GenError(f'LED.backend="{backend_s}" 一定要用 bus 引用 hardware 層：'
                            f'{{ "type": "{backend_s}", "index": 0 }}')
@@ -628,11 +655,18 @@ def gen_led(driver: dict | None, wiring: dict,
             if lanes < 1 or lanes > len(used):
                 raise GenError(f"LED.lanes={lanes} 超出 wiring.json I80[{bus_idx}] 的有效腳數 "
                                f"{len(used)}（最多 {len(used)} 條）")
-        else:   # spi
+        elif backend_s == "spi":
             if lanes not in (0, 1):
                 raise GenError(f"LED.lanes={lanes}：SPI 只有一條 MOSI，只可以 1 條 lane")
             lanes = 1
-    else:   # direct / mock：唔掛 bus；rmt / parlio 仲未實作，寫住 bus 都收（方便預留）
+        else:   # rmt
+            if lanes not in (0, 1):
+                raise GenError(f"LED.lanes={lanes}：一條 RMT 通道只推一條線，"
+                               "只可以 1 條 lane")
+            lanes = 1
+            if num(b.get("gpio"), -1) < 0:
+                raise GenError(f"wiring.json RMT[{bus_idx}].gpio 未填（driver.json 引用了它）")
+    else:   # direct / mock：唔掛 bus；parlio 仲未實作，寫住 bus 都收（方便預留）
         if lanes == 0:
             lanes = 1
         if bus is not None and backend_s in ("direct", "mock"):
@@ -646,6 +680,9 @@ def gen_led(driver: dict | None, wiring: dict,
     if fmt not in LED_FMT_ORDER:
         raise GenError(f"LED.format={led.get('format')!r} 看不懂（用 "
                        + " / ".join(LED_FMT_ORDER) + "）")
+    # 2026-12-03：RMT 只出「歸零碼」；有時脈線的燈（WS2801／APA102）一定要 SPI。
+    if backend_s == "rmt" and fmt in ("ws2801", "apa102"):
+        raise GenError(f"LED.backend=\"rmt\" 唔支援 format={fmt!r}（有時脈線；用 backend=\"spi\"）")
     order = led.get("order")
     if isinstance(order, str) and order.strip():
         if order.strip().upper() not in LED_FMT_ORDER[fmt]:
@@ -709,7 +746,8 @@ def gen_preset(wiring: dict, hw_rel: str) -> dict:
             "它會被 build 嵌入、並在 /data/config/hardware.json 缺失時 seed 到裝置；"
             "**唔係** firmware 內建預設本身：真正的內建預設是 nc_port.c（同樣由 wiring.json 生成）。",
             "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild"
-            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80；I2C／I2S／ENC／XL9555 未 parse）。",
+            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／RMT；"
+            "I2C／I2S／ENC／XL9555 未 parse）。",
             "燈鏈（LED）不在這份：它是 driver 層，寫在該板的 driver.json，"
             "build 時生成 nc_led_cfg_t（見 nc_port.c）。",
             "硬體事實（flash/psram/CPU）在 board.json，不在這裡。",
@@ -735,8 +773,8 @@ def gen_preset_devices(driver: dict | None, suppressed: list[str] | None) -> dic
         "_comment": [
             "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
             "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
-            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/…）。",
-            "目前 firmware 真正支援：LED（ws2812 via i80）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
+            "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
             "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。",
         ],
     }
@@ -764,6 +802,7 @@ def gen_activation(wiring: dict, driver: dict | None, led_sum: dict) -> list[dic
         # bus 自己擁有 GPIO，唔依賴 PIN（PIN 只係通用 label 表）
         ("spi", 1, []), ("i2c", 1, []), ("uart", 1, []),
         ("pwm", 1, []), ("i2s", 1, []), ("i80", 1, []), ("enc", 1, []),
+        ("rmt", 1, []),
         ("led", 2, ["i80"]), ("apa102", 2, ["spi"]), ("tft", 2, ["spi"]),
         ("sd", 2, ["sdio"]), ("pca9685", 2, ["i2c"]), ("xl9555", 2, ["i2c"]),
         ("gt1151q", 2, ["i2c"]), ("husb238", 2, ["i2c"]), ("pcm5102", 2, ["i2s"]),
@@ -771,7 +810,7 @@ def gen_activation(wiring: dict, driver: dict | None, led_sum: dict) -> list[dic
     ]
     bus_key = {"pin": "PIN", "sdio": "SDIO", "eth": "ETH", "usb": "USB",
                "spi": "SPI", "i2c": "I2C", "uart": "UART", "pwm": "PWM",
-               "i2s": "I2S", "i80": "I80", "enc": "ENC"}
+               "i2s": "I2S", "i80": "I80", "enc": "ENC", "rmt": "RMT"}
     drv_key = {"led": "LED", "apa102": "APA102", "tft": "TFT", "sd": "SDcard",
                "pca9685": "PCA9685", "xl9555": "XL9555", "gt1151q": "GT1151Q",
                "husb238": "HUSB238", "pcm5102": "PCM5102", "uart_motor": "uartMotor",

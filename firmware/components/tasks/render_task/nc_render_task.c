@@ -18,8 +18,8 @@
 //
 // 檔案分工：
 //   sw/pixel                    環、編碼器、效果引擎（純 C，host 測試同一份）
-//   tasks/render_task           這個檔＋後端轉接（i80／spi／direct／mock）
-//   driver/drv_i80、drv_spi_led 硬件（PCLK／DMA／完成）
+//   tasks/render_task           這個檔＋後端轉接（i80／spi／rmt／direct／mock）
+//   driver/drv_i80、drv_spi、drv_rmt 硬件（PCLK／DMA／RMT channel／完成）
 #include "nc_render.h"
 #include "nc_render_clock.h"
 
@@ -238,6 +238,11 @@ static uint32_t stage_px(const char *be)
 #endif
 #if CONFIG_NETCORE_PIXEL_SPI
     if (strcmp(be, "spi") == 0) {
+        return px;
+    }
+#endif
+#if CONFIG_NETCORE_PIXEL_RMT
+    if (strcmp(be, "rmt") == 0) {
         return px;
     }
 #endif
@@ -531,6 +536,7 @@ static esp_err_t setup_backends(void)
             int mosi = CONFIG_NETCORE_PIXEL_SPI_MOSI;
             int sclk = CONFIG_NETCORE_PIXEL_SPI_SCLK;
             uint32_t clk_hz = CONFIG_NETCORE_PIXEL_SPI_HZ;
+            uint8_t mode = 0;
             const nc_led_cfg_t *led = led_active();
             if (led != NULL) {
                 // 腳位由 hardware 層的 SPI[] 來（同 I80 一樣，runtime 可覆蓋）。
@@ -551,6 +557,9 @@ static esp_err_t setup_backends(void)
                 }
                 mosi = b->mosi;
                 sclk = b->sck;
+                // SPI mode = CPOL<<1 | CPHA（hardware 層寫 polarity／phase）。
+                mode = (uint8_t)((((b->polarity != 0) ? 1u : 0u) << 1) |
+                                 ((b->phase != 0) ? 1u : 0u));
                 if (led->clk_hz > 0) {
                     clk_hz = led->clk_hz;
                 } else if (b->baud > 0) {
@@ -562,6 +571,7 @@ static esp_err_t setup_backends(void)
                 .pin_sclk = sclk,
                 .host = -1,
                 .clock_hz = clk_hz,
+                .mode = mode,
                 .px = pl->px,
                 .fmt = cc.fmt,
                 .dither_bits = cc.bits,
@@ -575,6 +585,56 @@ static esp_err_t setup_backends(void)
                 ESP_LOGE(TAG, "spi 後端建立失敗 → 這道 lane 停用");
             } else if (nc_px_backend_register(be) != ESP_OK) {
                 ESP_LOGE(TAG, "spi 後端登記失敗 → 這道 lane 停用");
+            }
+            continue;
+        }
+#endif
+#if CONFIG_NETCORE_PIXEL_RMT
+        if (strcmp(pl->be, "rmt") == 0) {
+            int pin = CONFIG_NETCORE_PIXEL_RMT_PIN;
+            const nc_led_cfg_t *led = led_active();
+            if (led != NULL) {
+                if (led->backend != NC_LED_BACKEND_RMT) {
+                    continue;
+                }
+                // 腳位由 hardware 層的 RMT[] 來（同 I80／SPI 一樣，runtime 可覆蓋）。
+                const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+                if (hw != NULL && led->bus >= 0) {
+                    if (led->bus >= (int)hw->n_rmt) {
+                        ESP_LOGE(TAG, "LED.bus=%d 指唔到 hardware 的 RMT（這塊板有 %d 條）"
+                                      " → 這道 lane 停用", (int)led->bus, (int)hw->n_rmt);
+                        continue;
+                    }
+                    const nc_rmt_cfg_t *b = &hw->rmt[led->bus];
+                    if (!b->enable || b->gpio < 0 || b->mode != NC_RMT_MODE_TX) {
+                        ESP_LOGE(TAG, "hardware RMT[%d]（enable=%d gpio=%d mode=%u）"
+                                      "唔係可用的 TX → 這道 lane 停用",
+                                 (int)led->bus, b->enable ? 1 : 0, (int)b->gpio,
+                                 (unsigned)b->mode);
+                        continue;
+                    }
+                    pin = b->gpio;
+                } else if (led->bus >= 0) {
+                    ESP_LOGW(TAG, "LED.bus=%d 但 hardware 未型別化 RMT → 用 Kconfig 腳位 %d",
+                             (int)led->bus, (int)pin);
+                }
+            }
+            nc_px_rmt_cfg_t rc = {
+                .pin = pin,
+                .px = pl->px,
+                .fmt = cc.fmt,
+                .wave = cc.wave,
+                .dither_bits = cc.bits,
+                .dither_mode = cc.dither_mode,
+                .zone_px = (uint8_t)cc.zone_px,
+                .slots = (uint8_t)pl->slots,
+            };
+            nc_pixel_backend_t *be = nc_px_backend_rmt(&rc);
+            if (be == NULL) {
+                ESP_LOGE(TAG, "rmt 後端建立失敗（腳位被佔用／格式唔支援／記憶體不足）"
+                              " → 這道 lane 停用");
+            } else if (nc_px_backend_register(be) != ESP_OK) {
+                ESP_LOGE(TAG, "rmt 後端登記失敗 → 這道 lane 停用");
             }
             continue;
         }

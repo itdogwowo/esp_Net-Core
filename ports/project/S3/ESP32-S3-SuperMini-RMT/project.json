@@ -1,0 +1,19 @@
+{
+  "_comment": [
+    "Project 層：RMT 後端驗收（S3/ESP32-S3-SuperMini 板載 1 顆 WS2812、GPIO48）。",
+    "",
+    "用途：真機驗 RMT→WS2812 這條路（driver/drv_rmt ＋ nc_pixel_backend_rmt.c）：",
+    "  · 四層四任務齊、level=4；render 的 0xF061 應見到 be=rmt、submitted/done 上升、fail=0；",
+    "  · 板載 LED 會按效果顯示顏色（GRB 次序／bit 時序錯就會變色或者唔亮）；",
+    "  · 腳位在 hardware 層：wiring.json 的 RMT.list[0]（gpio 48、tx、dma）；",
+    "    driver.json（板級）的 LED.backend=rmt、bus={type:rmt,index:0}、px=1。",
+    "",
+    "建置：python3 make.py build ESP32-S3-SuperMini --project ESP32-S3-SuperMini-RMT",
+    "（RMT 已寫在 board 的 sdkconfig.defaults；image +21,008 B。）"
+  ],
+  "version": 1,
+  "name": "ESP32-S3-SuperMini-RMT",
+  "hardware": "S3/ESP32-S3-SuperMini",
+  "aliases": ["sm-rmt", "rmt-accept"],
+  "seed": ["hardware", "system", "network", "tasks"]
+}

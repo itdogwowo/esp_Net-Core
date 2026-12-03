@@ -440,6 +440,18 @@ uint32_t nc_state_apply_to_cfg(void)
         if (get_i(NC_KEY_SPI_MOSI, &iv)) { sp->mosi = (int8_t)iv; n++; }
         if (get_i(NC_KEY_SPI_MISO, &iv)) { sp->miso = (int8_t)iv; n++; }
     }
+    // RMT（2026-12-03 型別化）：同 I80／SPI 一樣只套 index 0 —— 大表有 rmt0..7，
+    // 但「一個欄位一個 key」的 store 只處理第一個；其餘通道照 hardware.json。
+    if (hw != NULL && hw->n_rmt > 0 && nc_state_unit_active(NC_UNIT_RMT)) {
+        nc_rmt_cfg_t *rm = &hw->rmt[0];
+        if (get_b(NC_KEY_RMT0_ENABLE, &bv)) { rm->enable = bv; n++; }
+        if (get_i(NC_KEY_RMT0_GPIO, &iv)) { rm->gpio = (int8_t)iv; n++; }
+        if (get_u(NC_KEY_RMT0_MODE, &u)) {
+            rm->mode = (u == (uint32_t)NC_RMT_MODE_RX) ? NC_RMT_MODE_RX : NC_RMT_MODE_TX;
+            n++;
+        }
+        if (get_b(NC_KEY_RMT0_DMA, &bv)) { rm->dma = bv; n++; }
+    }
     nc_devices_cfg_t *dv = nc_cfg_devices_mut();
     if (dv != NULL && dv->present && dv->led_decl && nc_state_unit_active(NC_UNIT_LED)) {
         nc_led_cfg_t *led = &dv->led;

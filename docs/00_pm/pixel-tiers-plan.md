@@ -853,8 +853,8 @@ Expected：`h_int` 會**減少**（資產表 BSS 由 8,386 B 變成 N × 262 B�
 **背景**：`pixel_encode_task`（原 `pixel_wave_task`）要出多種硬件格式，唔止 I80／SPI。
 `wave` 呢個名已退役；後端矩陣見 [pixel-output-backends.md](../03_notes/pixel-output-backends.md)。
 
-**現況**：`i80`／`spi` 已實作；`rmt`／`parlio` 係 `driver.json` 已收的名字，但
-`setup_backends()` 會大聲報錯、停用 lane（唔會靜默退 mock）。
+**現況**：`i80`／`spi`／`rmt` 已實作（2026-12-03 加 RMT）；`parlio` 係
+`driver.json` 已收的名字，但 `setup_backends()` 會大聲報錯、停用 lane（唔會靜默退 mock）。
 
 **Files（預計）**：
 
@@ -869,16 +869,19 @@ Expected：`h_int` 會**減少**（資產表 BSS 由 8,386 B 變成 N × 262 B�
 
 **Steps**：
 
-- [ ] **Step 1：RMT driver ＋ adapter（C3 先）**
-  - `rmt_new_tx_channel`（resolution 40 MHz）＋ `rmt_new_bytes_encoder` 或 symbol table；
-    WS2812 時序由 `driver.json` 的 LED 段（`format`／`clk_hz`／`bit_cells`／`t0h`／`t1h`）
-    換成 RMT tick；reset ≥ 50 µs。
-  - `submit` 用 `rmt_transmit`（queue_nonblocking），done callback 記 slot；`reclaim`
-    完成才 `nc_px_ring_release`。
-  - 腳位先用 Kconfig 過渡（單 data GPIO list），同 I80 未遷移板做法一致。
-- [ ] **Step 2：RMT 上板驗收（C3）**
-  - 1 lane、64／300 px：`bus_ok=1`、逐 byte checksum、frame cadence；`0xF061` 的
-    `fail`／`starved` 計數。
+- [x] **Step 1：RMT driver ＋ adapter（S3 先）**（2026-12-03）
+  - `driver/drv_rmt`：IDF v6.1.1 的 `rmt_new_tx_channel`／`rmt_new_bytes_encoder`／
+    `rmt_new_copy_encoder`／`rmt_transmit`／`on_trans_done`；`set_bits(bit0,bit1,msb)`
+    ＋ `submit_bytes()`／`submit_symbols()`＋`slot_done()`。driver 唔知 WS2812。
+  - `render_task/nc_pixel_backend_rmt.c`：WS2812／WS2812W／WS2815 的應用層
+    （timing→tick、線材 bytes、reset gap 檢查、環的 acquire／release）。
+  - 腳位已入 `hardware.json` 的 `RMT.list[]`（`gpio`／`mode`／`dma`）；
+    `CONFIG_NETCORE_PIXEL_RMT_PIN` 只係未型別化 project 的過渡。
+- [x] **Step 2：RMT 上板驗收（S3）**（2026-12-03，1 px 板載）
+  - S3-SuperMini（COM29、USJ）：`ESP32-S3-SuperMini-RMT` project、1 px、GPIO48；
+    driver `pin 48／40 MHz／DMA／3 槽`，四任務 running，環 `rmt.prd`，
+    LED 實際呼吸／變色（用家確認）。詳見 status §7.551。
+  - ⚠ 64／300／600 px 未上板；`0xF061` 計數未量（release 映像）。
 - [ ] **Step 3：PARLIO driver ＋ adapter（P4）**
   - `parlio_new_tx_unit`：data_width = lane 數（1–16）、`output_clk_freq_hz` = bit rate、
     `max_transfer_size` = 一幀 bus bytes；`parlio_tx_unit_transmit` 收 bus word；
@@ -886,8 +889,10 @@ Expected：`h_int` 會**減少**（資產表 BSS 由 8,386 B 變成 N × 262 B�
   - 編碼重用 `nc_px_codec_pack_bus`（同 I80 一樣的 bus word 格式）。
 - [ ] **Step 4：PARLIO 上板驗收（P4）**
   - 16 lane × 600 px：`bus_ok`、fps、CPU；同 I80 對照。
-- [ ] **Step 5：hardware.json typed 段＋`ncportgen`**
-  - `RMT.list[]`（`data`）／`PARLIO.list[]`（`data[]`、`clk`、`freq`）；runtime 可覆蓋。
+- [x] **Step 5a：`hardware.json` RMT typed 段＋`ncportgen`**（2026-12-03）
+  - `RMT.list[]`：`gpio`／`mode`（tx／rx）／`dma`；`ncportgen` 生成 `.n_rmt`／`.rmt`，
+    `nc_cfg_load.c` 的 `apply_rmt()` 解析，state 的 `rmt0.*` override 一併接上。
+- [ ] **Step 5b：`hardware.json` PARLIO typed 段**（`data[]`／`clk`／`freq`）。
 - [ ] **Step 6：文件／Kconfig／status**
 
 **驗收條件**：

@@ -17269,3 +17269,59 @@ rainbow 12.3 → 7.7 ms。完整拆帳、改動位置同回家重試步驟：
 
 **量測（16×600、tick 20 ms、5 段循環）**：`avg 20.00 ms`、`pair 2.87 ms`、
 `apply 2.83 ms`、`bad 2.9–4.0%`、50.00 fps、FAT 剩 688 KB。
+
+### 7.551 2026-12-03 RMT 驅動落地（`drv_rmt`）＋ `drv_spi_led` 改名 `drv_spi`
+
+**用家指正**：`drv_spi_led` 個名把「應用」寫進 driver；i80 係通用周邊，由應用決定
+點用 —— SPI 同新 RMT 都要同一個形狀（driver 只知道硬體）。
+
+**A. 改名（唔改行為）**：`driver/drv_spi_led` → `driver/drv_spi`、
+`nc_spi_led_drv_*` → `nc_spi_drv_*`；新增可選 `pin_cs`／`mode`（SPI mode 0..3，
+由 hardware 的 polarity／phase 推），`uninstall` 會 `spi_bus_remove_device()`
+（舊版唔拆，第二次 install 會撞「bus 已初始化」）。
+
+**B. 新 `driver/drv_rmt`（通用 RMT TX）**：IDF v6.1.1 冇 `rmt_config_t`／
+`rmt_item32_t`；用 `rmt_new_tx_channel()`＋`rmt_new_bytes_encoder()`／
+`rmt_new_copy_encoder()`＋`rmt_transmit()`，完成係 `on_trans_done` 回呼
+（`rmt_transmit` 明文要求 payload 在 internal RAM）。對外：`set_bits(bit0,bit1,msb)`、
+`submit_bytes()`／`submit_symbols()`、`slot_done()`；driver 唔知 WS2812／IR／DShot。
+
+**C. 新 `nc_pixel_backend_rmt.c`（RMT→WS2812 應用層）**：只吃歸零碼格式
+（WS2801／APA102 有時脈線，一定走 SPI）、timing（`clk_hz`／`bit_cells`／
+`t0h`／`t1h`）→ 40 MHz tick（0.4／0.8 µs ＝ 16／32 tick、bit 48 tick）、每幀出
+GRB／GRBW bytes、reset ≥ 80 µs。**reset 唔寫入波形**：送完保持 eot_level=0，
+節拍 20 ms ≫ 50 µs；後端拒絕「上一幀未送完就排隊」（`busy_drop`）同
+「距上一幀送完 < reset」（`gap_drop`）—— 排隊會令兩幀之間冇 low gap。
+
+**D. `hardware.json` 的 `RMT.list[]` 型別化**：`{gpio, mode:tx/rx, dma}`；
+`ncportgen` 生成 `.n_rmt`／`.rmt`、`nc_cfg_load.c` 的 `apply_rmt()`、state 的
+`rmt0.*` override 一齊接上。wiring：SuperMini GPIO48（板載 1 顆）、Matrix GPIO14
+（64 顆）、Zero GPIO1。
+
+**E. 成本**：`CONFIG_NETCORE_PIXEL_RMT=y` 對 Matrix image **+21,008 B**
+（851,968 vs 830,960；esp_driver_rmt 本身）。600 px 一幀 ≈ 17.3 ms（50 fps 只剩
+2.7 ms 餘裕）、9,600 px 288 ms → RMT 係小鏈直路，大畫面仍然 I80。SuperMini 的
+board sdkconfig 已開 RMT（驗收 project 用）；Matrix 預設唔開（project 要就自己加）。
+
+**上板（S3-SuperMini、COM29、USJ）**：image `3f9d50d9-dirty`（app `00c23daf`）、
+idf v6.1.1、驗收 project `ESP32-S3-SuperMini-RMT`（1 px、板載 GPIO48）。
+- boot：`drv_rmt: RMT 就緒：pin 48、res 40000000 Hz、DMA、mem 1024 symbols、一槽 3 B、3 槽`
+- `px_rmt: RMT adapter 就緒：ws2812、1 顆、一幀 3 B、0.03 ms、DMA、reset ≥ 80 µs、3 槽`
+- `0x1005`：render／pixel_encode_task／pixel_paint_task／pixel_effect_task 全部
+  `started=1`、loop running；環 `rmt.prd` 3 × 128 B；paint log 見到
+  `layout：px=1 … 環 rmt.prd`。
+- **LED 實際呼吸／每 10 秒切色（用家確認）** → bit 時序＋GRB 次序正確。
+- ⚠ 未量：`0xF061` 的 `submitted`／`done`／`fail`（release 映像冇測試命令，
+  要 `--tests`）；64／300／600 px 未上板（1 px 只驗波形與資料路徑）。
+- 測完已推回原 image（`app=cee01446`、`fw=0.1.2`）＋還原 `/data/config`。
+
+**順手修（pre-existing）**：`nc_i80_drv.c`（esp_lcd 版）缺
+`nc_i80_drv_underrun()`，任何 `CONFIG_NETCORE_PIXEL_I80=y`＋`DIRECT=n` 的 project
+一 link 就 `undefined reference`（新 project 撞到）；補回傳 0 的定義。
+
+**操作備註**：2026-12-01 起廣播（FF）查詢預設 **DROP**，所以新版 firmware 要用
+`tools/nc4.py --addr <cid>`（`ota.py` 同理）；今次 cid=0x3868。
+
+**驗證**：host 31/31（cfgstruct 加 RMT 型別／壞 mode；portgen 加 rmt backend、
+`apply_rmt`、bus 引用檢查）；Matrix／P4／SuperMini-RMT 建置 0 warnings；
+`board.py check` 0 errors。

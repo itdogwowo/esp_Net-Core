@@ -131,7 +131,34 @@ CONFIG_NETCORE_CONTENT=y
 
 - `hardware.json` 的 `SPI.list[0]` 要 `enable=1`、`mosi`／`sck` ≥ 0（可選 `baud`；driver 的
   `pclk_hz` 有寫就蓋過 `baud`）。
-- 時脈式格式（`ws2801`／`apa102`）一定走 SPI；歸零碼格式（`ws2812*`／`ws2815`）一定走 I80。
+- 時脈式格式（`ws2801`／`apa102`）一定走 SPI；歸零碼格式（`ws2812*`／`ws2815`）走 I80 或 RMT。
+
+### C2. RMT 單線歸零碼（WS2812／WS2812W／WS2815；2026-12-03）
+
+```json
+{
+  "LED": {
+    "enable": 1, "backend": "rmt", "bus": { "type": "rmt", "index": 0 },
+    "lanes": 1, "px": 64, "format": "ws2812",
+    "timing": { "clk_hz": 2500000, "bit_cells": 3, "t0h": 1, "t1h": 2 }
+  }
+}
+```
+
+- `hardware.json` 要有一段（`wiring.json` 同一個形狀）：
+
+  ```json
+  "RMT": { "enable": 1, "list": [ { "gpio": 14, "mode": "tx", "dma": 1 } ] }
+  ```
+
+  `bus.index` 就是 `RMT.list[]` 的 index（一個 list item = 一條 TX 通道 = 一條 line）。
+- `timing` 同 I80 共用（`clk_hz` × `bit_cells`＝bit 週期；`t0h`／`t1h` 是「幾個 clk cell」），
+  firmware 換成 RMT tick（40 MHz 預設）。唔寫 = 用格式預設（2.5 MHz／3／1／2）。
+- **`lanes` 只可以 1**（一條 RMT 通道一條線）。
+- image 要編 `CONFIG_NETCORE_PIXEL_RMT=y`（project 的 sdkconfig.defaults；預設 n，
+  開咗大約 +21 KB）。冇編就 `board.py check` 會 warn，上板會大聲報錯並跳過 lane。
+- RMT 係**單線**：600 px 一幀 ≈ 17.3 ms。大畫面用 I80（多線並行），RMT 留給小鏈
+  同「唔想用 I80 一堆 dummy 腳」的板。
 
 ### D. 唔點燈但要量 CPU（EffectPerf 類）
 
@@ -148,7 +175,7 @@ CONFIG_NETCORE_CONTENT=y
 | key | JSON 路徑 | 型別 | schema 範圍／enum | 實際 parser（`nc_cfg_load.c`） | 作用 |
 |---|---|---|---|---|---|
 | `LED_ENABLE` | `LED.enable` | bool | 0..1 | 收 `true/false` 或 `1/0` | 1 = 用這組燈 |
-| `LED_BACKEND` | `LED.backend` | enum | none／i80／spi／rmt／parlio／direct／mock | 未知字串 → invalid＋**停用**；缺 → 只留 mock | i80／spi 係 production；rmt／parlio 未實作（lane 停用＋log）；direct／mock 量測用 |
+| `LED_BACKEND` | `LED.backend` | enum | none／i80／spi／rmt／parlio／direct／mock | 未知字串 → invalid＋**停用**；缺 → 只留 mock | i80／spi／rmt 係 production；parlio 未實作（lane 停用＋log）；direct／mock 量測用 |
 | `LED_BUS` | `LED.bus.index` | i8 | -1..15 | **-1..1**（第 3 點，見 §4） | 引用 `hardware.I80[.]`／`hardware.SPI[.]`；-1 = 冇 bus |
 | `LED_LANES` | `LED.lanes` | u8 | 1..16 | 1..16；I80 會 clamp 到實際有效腳數 | 幾條並行資料線（SPI 只 1） |
 | `LED_PX` | `LED.px` | u16 | 1..65535 | 1..65535 | **每條 lane** 幾顆；總數 = lanes × px |
@@ -160,7 +187,8 @@ CONFIG_NETCORE_CONTENT=y
 
 - timing **唔寫／寫 0** → 用格式預設（`nc_px_wave_default()`）；WS2812 常用
   `pclk_hz 2,500,000、bit_cells 3、t0h 1、t1h 2`（1.2 µs/bit）。
-- `backend` 同 `bus.type` 要一致（i80 ↔ `"i80"`、spi ↔ `"spi"`）；唔一致 → invalid＋停用。
+- `backend` 同 `bus.type` 要一致（i80 ↔ `"i80"`、spi ↔ `"spi"`、rmt ↔ `"rmt"`）；
+  唔一致 → invalid＋停用。
 - `bus.index` 指唔到／`hardware` 的對應 bus `enable=false`／腳位不全 → **該 lane 停用＋log**，唔會靜默退 mock。
 
 ---
@@ -217,7 +245,7 @@ render: 輸出層就緒：1 道 lane、50 fps（frame_interval_ms=20）；lane0 
 
 | 症狀 | 原因 | 處理 |
 |---|---|---|
-| 燈全黑但 `status tasks` 四條 running | `backend` 寫了未實作值（rmt／parlio）→ lane 停用；或 `hardware.I80.enable=0` | 改回 `i80`／`spi`；check log「這道 lane 停用」 |
+| 燈全黑但 `status tasks` 四條 running | `backend` 寫了未實作值（parlio）→ lane 停用；或 `hardware.I80.enable=0`；或 backend=rmt 但 image 冇編 `CONFIG_NETCORE_PIXEL_RMT` | 改回 `i80`／`spi`／`rmt`（並確認對應 Kconfig）；check log「這道 lane 停用」 |
 | 只著一部分 | `lanes` > hardware data 有效腳數（I80 會 clamp）；`px` 同實際鏈長不符 | 對齊 `I80.list[].data` 長度同 `px` |
 | 顏色次序錯（紅藍互換） | `format` 寫 `ws2812w`（GRBW）但線材係 GRB | 改 `ws2812`；白通道格式才用 `ws2812w` |
 | 改咗 FAT `driver.json` 冇效 | 改錯 layer（改 project 鏡像但冇 rebuild＋`fs_format`） | 直接改 FAT 就 reboot；或 rebuild 後 `fs_format` 重 seed |
