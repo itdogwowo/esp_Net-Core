@@ -82,13 +82,6 @@
       }
     ]
   },
-  "RMT": {
-    "_comment": "板載 WS2812 的資料腳 GPIO1（同 I80 的 D0 同一支；RMT 只需一支腳，唔使 dummy）。用不用由 LED.backend 決定。",
-    "enable": 1,
-    "list": [
-      { "gpio": 1, "mode": "tx", "dma": 1 }
-    ]
-  },
   "I2C": {
     "enable": 0,
     "list": []

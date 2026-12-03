@@ -746,7 +746,7 @@ def gen_preset(wiring: dict, hw_rel: str) -> dict:
             "它會被 build 嵌入、並在 /data/config/hardware.json 缺失時 seed 到裝置；"
             "**唔係** firmware 內建預設本身：真正的內建預設是 nc_port.c（同樣由 wiring.json 生成）。",
             "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild"
-            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／RMT；"
+            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80；"
             "I2C／I2S／ENC／XL9555 未 parse）。",
             "燈鏈（LED）不在這份：它是 driver 層，寫在該板的 driver.json，"
             "build 時生成 nc_led_cfg_t（見 nc_port.c）。",
@@ -773,8 +773,8 @@ def gen_preset_devices(driver: dict | None, suppressed: list[str] | None) -> dic
         "_comment": [
             "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
             "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
-            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
-            "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+            "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/…）。",
+            "目前 firmware 真正支援：LED（ws2812 via i80）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
             "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。",
         ],
     }

@@ -2,7 +2,7 @@
   "_comment": [
     "這份是 build 時由 ports/hardware/S3/ESP32-S3-SuperMini/wiring.json 產生的出廠預置（鏡子）。",
     "它會被 build 嵌入、並在 /data/config/hardware.json 缺失時 seed 到裝置；**唔係** firmware 內建預設本身：真正的內建預設是 nc_port.c（同樣由 wiring.json 生成）。",
-    "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／RMT；I2C／I2S／ENC／XL9555 未 parse）。",
+    "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80；I2C／I2S／ENC／XL9555 未 parse）。",
     "燈鏈（LED）不在這份：它是 driver 層，寫在該板的 driver.json，build 時生成 nc_led_cfg_t（見 nc_port.c）。",
     "硬體事實（flash/psram/CPU）在 board.json，不在這裡。"
   ],
@@ -30,22 +30,6 @@
   "SPI": {
     "enable": 0,
     "list": []
-  },
-  "RMT": {
-    "_comment": [
-      "板載 1 顆 WS2812（GPIO48）＝一條 RMT TX 通道（2026-12-03 型別化）。",
-      "這裡只宣告『這支腳有燈』；用不用由 driver.json／devices.json 的 LED.backend 決定",
-      "（backend=\"rmt\"，bus={\"type\":\"rmt\",\"index\":0}）。",
-      "dma：S3 的 RMT 有 GDMA；用 DMA 之後 payload 仍然要 internal（driver 已保證）。"
-    ],
-    "enable": 1,
-    "list": [
-      {
-        "gpio": 48,
-        "mode": "tx",
-        "dma": 1
-      }
-    ]
   },
   "I2C": {
     "enable": 0,

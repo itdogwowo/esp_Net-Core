@@ -52,11 +52,6 @@ CONFIG_NETCORE_PIXEL_DITHER_BITS=12
 CONFIG_NETCORE_PIXEL_DITHER=1
 # 送燈 450 fps；內建效果 60 fps 更新 → 渲染器大部分時間在重播同一格（hold）
 CONFIG_NETCORE_PIXEL_SPI=n
-# 2026-12-03：RMT 後端（同一條 WS2812 鏈的單線直路）預設**唔開**——production
-# 用 I80；要用就喺 project 的 sdkconfig.defaults 加：
-#   CONFIG_NETCORE_PIXEL_RMT=y
-#   CONFIG_NETCORE_PIXEL_RMT_DMA=y
-# 代價：image +21,008 B（esp_driver_rmt）。腳位在 hardware.json RMT.list[0]（GPIO14）。
 
 # ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
 # 建置開關在 **project 層**：ports/project/<chip>/<board>/sdkconfig.defaults

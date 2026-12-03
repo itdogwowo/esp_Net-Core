@@ -26,14 +26,6 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="../ports/hardware/S3/ESP32-S3-SuperMini/partitions.csv"
 
-# ── 像素渲染器：板載 1 顆 WS2812（GPIO48）走 RMT（2026-12-03）──
-# 只編後端；實際任務由 project 的 tasks.json 決定（預設 project 冇 pixel 任務）。
-# RMT 係單線歸零碼直路：唔需要 I80 的 8 條 data＋WR＋DC，一支腳就夠。
-# 成本：+21,008 B（esp_driver_rmt）。腳位在 wiring.json 的 RMT.list[0]。
-CONFIG_NETCORE_PIXEL_RMT=y
-CONFIG_NETCORE_PIXEL_RMT_DMA=y
-CONFIG_NETCORE_PIXEL_RMT_RESOLUTION_HZ=40000000
-
 # ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
 # 建置開關在 **project 層**：ports/project/<chip>/<board>/sdkconfig.defaults
 #   加 CONFIG_NETCORE_WIFI=y 才會編入（這塊板的 project 目前冇加 → 關）。

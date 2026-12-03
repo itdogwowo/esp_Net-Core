@@ -3,8 +3,8 @@
   "_comment": [
     "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
     "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
-    "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
-    "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+    "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/…）。",
+    "目前 firmware 真正支援：LED（ws2812 via i80）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
     "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。"
   ],
   "TFT": {
@@ -96,17 +96,22 @@
   },
   "LED": {
     "_comment": [
-      "板載 1 顆 WS2812（GPIO48）；**預設唔用**（enable=0）—— 呢塊板冇正式燈效 project。",
-      "腳位在 wiring.json 的 RMT.list[0]（gpio／mode／dma）；要用就寫",
-      "  \"backend\": \"rmt\", \"bus\": {\"type\":\"rmt\",\"index\":0}, \"px\": 1, \"format\": \"ws2812\"",
-      "驗收 project：ports/project/S3/ESP32-S3-SuperMini-RMT（自帶 devices 預置）。",
-      "backend：i80／spi／rmt 都有 firmware 後端；parlio 未有（lane 會停用＋log）。"
+      "通用燈鏈 schema（2026-11-24 定案）。呢塊板冇板載燈 → enable = 0。",
+      "enable = 1 的寫法（以 6 條 WS2812 為例）：",
+      "  \"backend\": \"i80\"（或 spi；rmt／parlio 仲未實作，寫了會大聲報錯）",
+      "  \"bus\": {\"type\": \"i80\", \"index\": 0}   → hardware 層 I80[] 第 0 條",
+      "  \"lanes\": 6                                → 前 6 條資料線真的接燈",
+      "  \"px\": 20                                  → 每條 lane 幾顆（不是總數）",
+      "  \"format\": \"ws2812\"（ws2812／ws2812w／ws2815／ws2801／apa102）",
+      "  \"timing\": {pclk_hz, bit_cells, t0h, t1h}  → 省略 = 用格式本身的預設波形",
+      "腳位**不在這裡**：寫在 wiring.json 的 I80.list[]（data／wr／dc），",
+      "runtime 可以用 /data/config/hardware.json 的同一段覆蓋，唔使重 build。"
     ],
     "enable": 0,
-    "backend": "rmt",
+    "backend": "i80",
     "bus": {
-      "type": "rmt",
-      "index": 0
+      "type": "i80",
+      "index": -1
     },
     "lanes": 1,
     "px": 1,
