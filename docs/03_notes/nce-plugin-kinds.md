@@ -193,3 +193,49 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
   （今日 N=1）」；
 - bundle 的 module 表放邊（header 定 meta）留到做 B 時定，但 `reserved`／
   `version`／`flags` 三個位今日已經預留。
+
+---
+
+## 11. 記憶體：標記類型、fallback、用 `nc_buf`
+
+**用家指示（2026-12-03）**：申請時要標記申請什麼類型；internal 通常有限，
+失敗就試 PSRAM；兩邊都失敗就直接無視（skip）。記得用緩衝工具防止打架。
+
+### 11.1 generator 表的兩種做法
+
+| 做法 | 額外 allocation | 幾時用 |
+|---|---|---|
+| **零拷貝**（建議預設） | **冇**——表留在 guest linear memory，host 用 `nc_plugin` 的 frame 指標直接讀（唯讀） | 表唔需要 internal 加速；最乾淨、冇衝突 |
+| **Host 副本** | 2 × period bytes | 引擎要 `uint16_t *`、或者想放 internal 加速 |
+
+### 11.2 要 allocation 時：一律經 `nc_buf`（唯一緩衝工具）
+
+- 名：`gen.<module>`（`NC_BUF_NAME_MAX` 16，撞名會被拒／`nc_buf_find` 察覺）。
+- `where`：`NC_BUF_SRAM`（internal）／`NC_BUF_PSRAM`；表係唯讀、唔行 DMA，
+  **唔需要 `NC_BUF_DMA`**。
+- 由邊來：
+  1. 模組自述（可選 export `nc_gen_where()`：0 = PSRAM（預設）、1 = INTERNAL）；
+  2. 冇講 → **PSRAM**（表大、唯讀、唔趕）。
+- 申請次序：**標記的 class → 另一個 class → 兩邊都失敗就 skip 模組**
+  （E log；catalog 標 unavailable；**唔 truncate、唔用半張表**）。
+- 好處：`status mem` 的 `buf` 報表見到（`nc_buf_json`）、`NC_BUF_MAX` 防撞名、
+  大小／擁有者／generation 有帳；唔會同其他 buffer 靜靜打架。
+
+### 11.3 已知缺口：WAMR 自己的 allocation 唔在 `nc_buf` 帳面
+
+- `nc_plugin_wamr.c` 的 `wamr_alloc()` 已經有同樣的 fallback：
+  大塊（≥ `WAMR_SMALL_ALLOC`）先 PSRAM 後 internal；細塊先 internal 後 PSRAM；
+  兩邊都唔得交 NULL（WAMR 報錯，loader skip）。
+- 但佢係**直接 `heap_caps_aligned_alloc`**，唔經 `nc_buf`／`nc_plan` →
+  `status mem` 見唔到、同其他 buffer 爭 heap 時冇帳面。
+- 兩個選擇（未定）：
+  a. **接受**：WAMR heap 係已知例外，文件寫明；generator 表走零拷貝就唔會再加。
+  b. **收編**：WAMR 用 `Alloc_With_Pool`，開機由 `nc_plan`／`nc_buf` 攞一塊
+     arena 交俾佢（PSRAM）；咁所有 module 記憶體都入帳，但 pool 用完 = 新模組
+     load 唔到（要預留足夠大）。
+
+### 11.4 實作紀律
+
+- generator 表**優先零拷貝**；要 copy 才 `nc_buf`。
+- 任何 allocation 都要有 class 標記；失敗 fallback；兩邊都失敗 skip＋大聲講。
+- 唔准 raw `heap_caps_malloc` 喺新 code（除非係 WAMR 內部 allocator 呢類已知例外）。
