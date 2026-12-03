@@ -1,0 +1,124 @@
+# ESP32-S3-SuperMini-SP485 — 兩塊板 RS-485（SP485）測試台
+
+> 用途：同一支 image 跑在兩塊 SuperMini，用外掛 SP485 模組互相收發；
+> PC 經 USB 做 Master，RS-485 另一端做 Slave。
+> 2026-12-03 硬件已實測（MicroPython 側、同一組腳位）：**雙向 10/10、5/5，無掉幀**。
+
+---
+
+## 1. 接線（兩塊板一樣）
+
+| ESP32-S3 | SP485 模組 | 說明 |
+|---|---|---|
+| GPIO9 | EN（DE+RE 併埋） | **active-high**：1=發送（DE 拉高）、0=接收。模組如果 DE／RE 分開，兩支一齊接 GPIO9。 |
+| GPIO10 | DI（TX） | ESP32 TX → 模組資料入 |
+| GPIO11 | RO（RX） | 模組資料出 → ESP32 RX |
+| 5V / GND | VCC / GND | 模組 5V；**兩塊板一定要共 GND** |
+| A、B | A、B | 雙絞線，A 接 A、B 接 B；長線兩端加 120Ω 終端 |
+
+- 板子供電：兩塊板各自 USB（或獨立 5V）。USB 只插一塊都可以，另一塊用獨立電源。
+- **TX/RX 已經確認**：GPIO10=TX、GPIO11=RX，不需要對調（對調會完全收不到）。
+
+## 2. 設定（已寫好）
+
+`data/config/hardware.json`：
+
+```json
+"UART": {
+  "enable": 1,
+  "list": [{
+    "id": 1, "baudrate": 921600, "rxbuf": 16384, "txbuf": 16384,
+    "en_settle_ms": 1, "invert_tx": false, "invert_rx": false,
+    "GPIO": { "tx": 10, "rx": 11, "en": 9 }
+  }]
+}
+```
+
+- UART1、8N1、**921600**（保底 115200；實測 3 Mbps 都通，見 §5）。
+- `en_settle_ms=1`：DE 拉高後等 1 ms 才送（0 ms 會吃 start bit）。
+- EN 由 `nc_uart_drv_write()` 自動切：拉高 → settle → 寫 → `uart_wait_tx_done` → 放低。
+- `echo` 預設關：SP485 發送時 RE 一齊關，聽不到自己；量到 self-echo 才開 `links[].echo=1`。
+
+`data/config/system.json`（出廠 = Master 橋接）：
+
+| 來源 | 去哪裡 | 意思 |
+|---|---|---|
+| `usb0` | `[decode0, uart0]` | PC 入的幀先轉寄 RS-485，再本地執行（ADDR 決定邊塊做） |
+| `uart0` | `[decode0, usb0]` | Slave 回覆經 RS-485 返到，原樣轉 USB 給 PC |
+
+轉寄在 ADDR 過濾**之前**，所以 PC 送 `ADDR=<Slave cID>` 的幀會照樣出 uart0。
+
+## 3. 建置／燒錄
+
+```bash
+# 建置（出 artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485.bin）
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-SuperMini \
+    --project ESP32-S3-SuperMini-SP485
+
+# OTA（板子已經有 NC4；唔使 BOOT）
+python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
+    artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485.bin
+
+# 換 project 之後建議重 seed（會清 /data）
+python3 tools/nc4_file.py --port <PORT> set '{"System":{"fs_format":1}}' 1
+python3 tools/nc4.py --port <PORT> reboot
+```
+
+> 兩塊板燒**同一支 image**，角色只用 `/data/config/` 分。
+
+## 4. 角色
+
+### Master（出廠預設）
+
+不用改。`status sys` 記下它的 cID（PC 經它的 USB 進來）。
+
+### Slave（runtime 改，唔使重 build）
+
+在 Slave 自己的 USB 上改 `/data/config/system.json`（`nc4_file.py put`；路徑是 store-relative
+`/config/system.json`）：
+
+- `cID` 改成自己（例如 `"0011"`）
+- `routes` 改成：`usb0 → [decode0]`、`uart0 → [decode0]`（唔轉寄）
+- 可以同時把 `hardware.json` 的 `baudrate` 改成跟 Master 一樣
+
+Slave 的 handler 回覆由「收到幀的那條 bus 的 send」出去＝ UART TX，Master 收到再轉 USB。
+
+## 5. 測試
+
+```bash
+# Master 自己
+python3 tools/nc4.py --port <MASTER_PORT> status sys
+
+# 經 Master 打 Slave（ADDR = Slave 的 cID）
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0011 status sys
+
+# 看兩條線的計數（frames／drops／err）
+python3 tools/nc4.py --port <MASTER_PORT> status net
+```
+
+預期：`status net` 見到 `uart0.frames` 上升、`drops=0`；`--addr` 的 `status sys` 回的是 Slave 的 cID／fw。
+
+## 6. 速度（2026-12-03 同接線實測，MicroPython 側、byte-perfect）
+
+單向 32 KB、逐 byte 校驗（sum 全對，0 掉幀）：
+
+| baud | 實測吞吐 | 說明 |
+|---|---|---|
+| 115200 | 11.5 KB/s | 保底 |
+| 460800 | 46.1 KB/s | |
+| 921600 | **92.2 KB/s** | project 預設 |
+| 2 Mbps | 198.6 KB/s | |
+| 3 Mbps | 299.7 KB/s | |
+| 5 Mbps | 498.0 KB/s | 這條短線仍然 byte-perfect |
+
+app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.6 KB/s、
+921600 → 58 KB/s、3 Mbps → 96 KB/s（每幀約 6 ms：listen-before-talk 3 ms＋settle 1 ms＋尾巴 1–2 ms）。
+所以**大幀／連續流**才追得到線速；細幀會被方向切換開銷主導。
+
+## 7. 已知限制
+
+- 不要把 UART 寫進 `ports/hardware/S3/ESP32-S3-SuperMini/wiring.json`：GPIO9/10/11
+  同 `ESP32-S3-SuperMini-16lane` 的 dummy I80 lane 撞。
+- 同一塊板換 project／`fs_format` 之後，`/data/config` 會重 seed；角色改動要重新上傳。
+- 半雙工：同一時間只可以一邊發。Master 轉寄時會排隊等 UART TX 完成（`uart_wait_tx_done`），
+  唔會斷幀；但 921600 下一幀 4 KB 要 ~44 ms，連續大幀會拉高 USB 回覆延遲。

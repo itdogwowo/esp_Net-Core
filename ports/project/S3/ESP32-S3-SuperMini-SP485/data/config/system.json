@@ -1,0 +1,71 @@
+{
+  "version": 1,
+  "_comment": [
+    "System 層：SP485（RS-485 半雙工）測試台。兩塊 SuperMini 跑同一個 image。",
+    "",
+    "── 出廠角色：Master 橋接 ──",
+    "usb0 → [decode0, uart0]：PC 由 USB 入的幀先轉寄去 RS-485，再本地執行（ADDR 決定邊塊做）。",
+    "uart0 → [decode0, usb0]：Slave 的回覆經 RS-485 返到 Master，原樣轉去 USB 給 PC。",
+    "轉寄發生在 ADDR 過濾之前（nc4.c parser_dispatch），所以 PC 送 ADDR=<Slave cID> 的幀會照樣出 uart0。",
+    "",
+    "── Slave 點設（runtime，唔使重 build）──",
+    "/data/config/system.json：cID 設成自己（例如 \"0011\"）、",
+    "routes 改成 {usb0:[decode0]} 與 {uart0:[decode0]}（只本地執行，唔轉寄）。",
+    "Slave 的 handler 回覆由『收到幀的那條 bus 的 send』出去 = uart0 TX，Master 收到再轉 USB。",
+    "",
+    "── 半雙工 ──",
+    "SP485 的 DE/RE 併成一支 EN（GPIO9，active-high：1=發送、0=接收）；",
+    "TX=GPIO10、RX=GPIO11、UART1、921600 8N1。硬件層見 data/config/hardware.json。",
+    "echo（回音抑制）預設關：RS-485 收發器在發送時 RE 一齊關，聽不到自己；",
+    "如果量到 self-echo（例如 RE 冇併埋）先好開 links[].echo=1。",
+    "",
+    "rx 唔使寫：預設 NC_CFG_USB_RX_REGION = 4,128，放得落 4 KB 的檔案幀（4,115 B）。"
+  ],
+  "cID": "",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "log_debug_mode": 0,
+  "usb": {
+    "cdc_log": 1
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0",
+        "kind": "usb",
+        "index": 0
+      },
+      {
+        "name": "uart0",
+        "kind": "uart",
+        "index": 0
+      }
+    ],
+    "routes": [
+      {
+        "in": "nctx",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "outbound",
+        "out": []
+      },
+      {
+        "in": "usb0",
+        "out": [
+          "decode0",
+          "uart0"
+        ]
+      },
+      {
+        "in": "uart0",
+        "out": [
+          "decode0",
+          "usb0"
+        ]
+      }
+    ]
+  }
+}

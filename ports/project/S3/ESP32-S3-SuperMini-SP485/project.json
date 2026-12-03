@@ -1,0 +1,26 @@
+{
+  "_comment": [
+    "Project 層：SP485（RS-485 半雙工）兩塊板測試台（S3/ESP32-S3-SuperMini）。",
+    "",
+    "硬體：外掛 SP485 模組（DE/RE 併成一支 EN）——",
+    "  ESP32 GPIO9  → EN（active-high：1=發送、0=接收）",
+    "  ESP32 GPIO10 → TX（模組 DI）",
+    "  ESP32 GPIO11 → RX（模組 RO）",
+    "  A／B 雙絞線（建議 120Ω 終端）＋ 兩塊板共用 GND；模組 5V 供電。",
+    "",
+    "為什麼 UART 寫在 project 的 data/config/hardware.json 而唔是板子的 wiring.json：",
+    "  · GPIO9/10/11 同 ESP32-S3-SuperMini-16lane 的 dummy I80 lane（D7..D15=GPIO7..15）撞；",
+    "  · SP485 模組是外掛，屬『這次部署』而不是板子事實。",
+    "  換 project／fs_format 之後如果要保留，重新上傳 /data/config/hardware.json。",
+    "",
+    "出廠角色：Master 橋接（usb0→[decode0,uart0]、uart0→[decode0,usb0]）。",
+    "Slave 配方與測試指令見 README.md。",
+    "",
+    "建置：python3 make.py build ESP32-S3-SuperMini --project ESP32-S3-SuperMini-SP485"
+  ],
+  "version": 1,
+  "name": "ESP32-S3-SuperMini-SP485",
+  "hardware": "S3/ESP32-S3-SuperMini",
+  "aliases": ["sp485", "rs485"],
+  "seed": ["hardware", "system", "network", "tasks"]
+}

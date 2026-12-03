@@ -15,12 +15,12 @@ _同一套設定的「冇 PSRAM」版本——所有 buffer 只可以放 interna
 
 | 檔案 | 存在 | JSON | version | bytes |
 |---|---|---|---|---:|
-| `hardware.json` | ✅ | ✅ | 1 | 1891 |
-| `system.json` | ✅ | ✅ | 1 | 994 |
-| `network.json` | ✅ | ✅ | 1 | 461 |
-| `tasks.json` | ✅ | ✅ | 1 | 1010 |
-| `resources.json` | ✅ | ✅ | 1 | 341 |
-| `driver.json` | ✅ | ✅ | 1 | 780 |
+| `hardware.json` | ✅ | ✅ | 1 | 1815 |
+| `system.json` | ✅ | ✅ | 1 | 950 |
+| `network.json` | ✅ | ✅ | 1 | 446 |
+| `tasks.json` | ✅ | ✅ | 1 | 966 |
+| `resources.json` | ✅ | ✅ | 1 | 332 |
+| `driver.json` | ✅ | ✅ | 1 | 748 |
 
 | 檔案 | schema key | hit | missing | type |
 |---|---:|---:|---:|---:|
@@ -77,12 +77,12 @@ _一份「齊全、跟得過」的 S3 示範設定，唔綁任何一塊板。_
 
 | 檔案 | 存在 | JSON | version | bytes |
 |---|---|---|---|---:|
-| `hardware.json` | ✅ | ✅ | 1 | 1668 |
-| `system.json` | ✅ | ✅ | 1 | 839 |
-| `network.json` | ✅ | ✅ | 1 | 461 |
-| `tasks.json` | ✅ | ✅ | 1 | 807 |
-| `resources.json` | ✅ | ✅ | 1 | 341 |
-| `driver.json` | ✅ | ✅ | 1 | 944 |
+| `hardware.json` | ✅ | ✅ | 1 | 1627 |
+| `system.json` | ✅ | ✅ | 1 | 815 |
+| `network.json` | ✅ | ✅ | 1 | 446 |
+| `tasks.json` | ✅ | ✅ | 1 | 791 |
+| `resources.json` | ✅ | ✅ | 1 | 332 |
+| `driver.json` | ✅ | ✅ | 1 | 903 |
 
 | 檔案 | schema key | hit | missing | type |
 |---|---:|---:|---:|---:|
