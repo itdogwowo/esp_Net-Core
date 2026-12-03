@@ -239,3 +239,107 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 - generator 表**優先零拷貝**；要 copy 才 `nc_buf`。
 - 任何 allocation 都要有 class 標記；失敗 fallback；兩邊都失敗 skip＋大聲講。
 - 唔准 raw `heap_caps_malloc` 喺新 code（除非係 WAMR 內部 allocator 呢類已知例外）。
+
+---
+
+## 12. program 引用 generator：四個寫法（完整對照）
+
+**共同前題**：
+- generator `my_wave`：`kind=3`、period 256、值域 0..4095。
+- 值流效果 = `program`（段落序列）＋播放參數（`step`/`spacing`/`offset`/`speed`/`reverse`）。
+- 段落 = 一個產生器 ＋ `end_Time`；`gen` 段的相位照舊用 `F`／`phi`，
+  查表 `idx = (phase × period) >> 16`（`phase` 係 16-bit）。
+
+### A. 段落 `type:"gen"`（**建議**）
+
+```json
+// effects.json
+{
+  "version": 1,
+  "effects": [
+    {
+      "name": "wave_r",
+      "pixel_n": 600,
+      "program": [
+        { "type": "gen", "name": "my_wave",
+          "F": 16, "phi": 0, "l_max": 4095, "l_lim": 0, "end_Time": 1024 },
+        { "type": "keep", "end_Time": 1280 }
+      ],
+      "step": 1, "spacing": 8, "offset": 0, "speed": 1, "reverse": false
+    }
+  ]
+}
+```
+
+```json
+// mode
+{ "name": "wave", "mapping": "strip", "white": 0, "bright": 100,
+  "map": [ { "group": "strip.full", "effect": "wave_r", "write": "r" } ] }
+```
+
+- generator 係「其中一段」，可以同 `math_now`／`keep` 混合、一段一個 `F`／`phi`／長度。
+- `l_max`／`l_lim` 可選（預設 4095／0）：`v = l_lim + table[idx] × (l_max−l_lim) / 4095`。
+- RGB 要三條效果（`wave_r`／`wave_g`／`wave_b`）或者三個 map entry，
+  同現有 JSON 模式一樣。
+
+### B. `type:"lut"`（generator 或 inline 值表）
+
+```json
+{ "type": "lut", "gen": "my_wave", "F": 16, "phi": 0, "end_Time": 1024 }
+```
+
+將來的 inline 表（同一個 type）：
+
+```json
+{ "type": "lut", "values": [0, 128, 255, 128, 0], "end_Time": 256 }
+```
+
+- 一個 type 同時食「generator 名」同「inline 值表」；UI 統一叫 LUT。
+- 代價：`lut` 呢個名對 generator 唔直觀；parser 要分 `gen`／`values` 兩條路。
+
+### C. 效果層 `gen` 快捷（冇 program）
+
+```json
+{
+  "name": "my_wave_r",
+  "pixel_n": 600,
+  "gen": "my_wave",
+  "step": 1, "spacing": 8, "offset": 0, "speed": 1, "reverse": false
+}
+```
+
+- 整個效果 = 一個 generator；engine 當一段無限循環（段長 = period）。
+- 最省 JSON，但**唔可以混合**多段／多 generator；多一條 schema 路徑。
+
+### D. mode 直接引用（唔經 effects.json）
+
+```json
+{ "name": "gen_rgb", "mapping": "strip", "white": 0,
+  "map": [ { "group": "strip.full", "gen": "my_wave", "write": "r",
+             "F": 16, "spacing": 8 } ] }
+```
+
+- 檔案最少（冇 effect 資產）；但繞過「值流效果」層，播放參數要另放
+  （map entry 定 mode 頂層），同現有 `map[].effect` 模型唔一致；
+  layout／aprog 要為 map entry 直接建表，改動最大。
+
+### 12.1 對照表
+
+| | A `type:"gen"` | B `type:"lut"` | C `effect.gen` | D `map.gen` |
+|---|---|---|---|---|
+| 表達能力 | 段落之一，可混合、可多段 | 同 A，另加 inline 表 | 單一 generator | 單一 generator |
+| 要改 | parser 新 type＋name 解析；engine 多一個 table 指針 | 同 A＋`values` 解析 | parser effect 加 `gen`；engine 特例 | mode parser＋layout 大改 |
+| UI | 「波形段：my_wave」 | 「LUT：my_wave／inline(5)」 | 「產生器：my_wave」 | 「群組→產生器」 |
+| 檔案 | effects.json＋.nce | 同 A | effects.json＋.nce | 只有 .nce |
+| 同現有模型 | ✅ 一致 | ✅ 一致（多一個型態） | ⚠️ 多一條路 | ❌ 唔一致 |
+| 建議 | **v1 做** | P2 預留（inline 表） | 可用 A 表達，唔急 | 唔建議 |
+
+### 12.2 建議
+
+1. **v1 用 A**（`{"type":"gen","name":"…"}`）：改動最細、同現有 program／engine 一致、
+   可以混合多段。
+2. **B 的 `values`（inline LUT）留到 P2**：同一個 `type:"lut"` 可以食 generator 名
+   或 inline 表；到時 A 可以保留做別名（`gen` = `lut` + `gen`）。
+3. **C 唔急**：`program` 一段 + `end_Time` = period 已經表達得到。
+4. **D 唔做**：會令 mode 同 effects.json 兩套模型並存，之後好難收。
+
