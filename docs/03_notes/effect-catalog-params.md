@@ -203,6 +203,10 @@ nc_hsv_fill(dst_off, n, h, s, v, step)           ; HSV → RGB 3 B/px（write:rg
 
 ## 8. `.nce` 產生波形時的標準參數詞彙（2026-12-03 用家問）
 
+> **⚠ 2026-12-03 收窄**：現階段只做緩衝效果，效果參數只有
+> **`length`／`speed`／`direction`**（見 [nce-plugin-kinds.md](nce-plugin-kinds.md) §13）。
+> 下面 §8 的 `hue`／`sat`／`shape`／`seed` 係**將來**的 extra，唔喺 E1。
+
 **前題**：循環（play_loop／registry）喺外面已經有，`.nce` 只需要「產生波形時要調嘅數」。
 用家觀察：效果好豐富，但多數係**速度**同**顏色**。下面係建議的標準名——效果可以
 加自己嘅 extra，但**常用嘅要用同一個名**，UI／自動化才識得砌控制項。

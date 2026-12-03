@@ -4,6 +4,10 @@
 > ① 效果（最終輸出係緩衝）；② 算法（數值產生器，輸入→一個值）。
 > 插件要喺容器入面**標記自己係邊種**，然後兩邊都可以用。
 >
+> **⚠ 2026-12-03 用家收窄範圍：暫時只做 `kind=2`（緩衝效果）；`kind=3` 產生器
+> 延後，算法只做「可以被效果 import」的 host 函數，唔做獨立插件。**
+> 本文 §1–§12 保留做將來設計；現階段實作見 §13。
+>
 > 用字見 [effect-terms.md](effect-terms.md)；現有 ABI 見
 > [plugin-unified.md](plugin-unified.md)。
 
@@ -288,3 +292,50 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 - `value_at()`：`lut != NULL` 時 `v = lut[(phase × period) >> 16]`，之後照
   `l_max`／`l_lim` 縮放；其餘路徑不變。
 - 熱路徑仍然係「查表＋加減」，零 call、零 WAMR。
+
+---
+
+## 13. 2026-12-03 收窄：只做緩衝效果；算法只做 import
+
+**用家定案**：暫時唔處理算法插件，只讓算法「可以被效果 import」；
+先處理**緩衝（效果）**。緩衝容易定義：輸出就係一堆值，只需要控制
+**長度、速度、方向**。
+
+### 13.1 做乜、唔做乜
+
+| 做 | 唔做（延後） |
+|---|---|
+| `.nce` `kind=2` 效果（緩衝輸出） | `.nce` `kind=3` 產生器插件 |
+| 效果參數：`length`／`speed`／`direction` | program 段落引用外掛 generator（`type` = 外掛名） |
+| mode JSON 傳效果參數 | bundle（一檔多 module） |
+| `status fx` 列效果＋參數 | 算法 catalog、算法共用／refcount |
+| host **import 函數**（算法）俾效果 call | AOT 對比 |
+
+### 13.2 緩衝效果參數（暫定，單位待用家確認）
+
+| 名 | 型別 | 意思 | 待定 |
+|---|---|---|---|
+| `length` | u16 | 緩衝／pattern 的長度 | 單位：px？值數？period？ |
+| `speed` | u16 | 每幀前進幾多 | 單位：12-bit 相位？px？格？ |
+| `direction` | bool（或 i8） | 正向／反向 | bool 定 ±1？ |
+
+- **顏色**：暫時由效果內部決定（唔設 `hue`／`sat` param）；
+  將來真係要交俾用家才加 extra。
+- 其他（`shape`／`seed`／`white`／`bright`）全部延後；`white` 仍然由 mode 做。
+
+### 13.3 算法：只做 import
+
+- 算法係 **host 函數**（native，快），效果喺 wasm 內 call：
+  - 例：`nc_wave_sin(dst_off, n, phase, step, amp, off)`（bulk fill）、
+    `nc_wave_tri(...)`、`nc_hsv_fill(...)`。
+- 唔會出現喺 catalog、唔可以被 mode 選中、唔會獨立載入；
+  只係效果內部用嘅工具。
+- 版本化：manifest 寫 `imports:["math1"]`；loader 唔識就**明示拒絕**。
+
+### 13.4 分階段（收窄後）
+
+| 階段 | 內容 | 大小 |
+|---|---|---|
+| **E1** | `.nce` 效果參數（length/speed/direction）＋ `nc_params()` schema ＋ mode `params` ＋ `status fx`（只列效果） | ~250 行 |
+| **E2** | 算法 import（bulk fill：sin／tri／hsv）＋版本檢查＋文件 | ~150 行 |
+| **E3**（延後） | `kind=3` 產生器、program 外掛 `type`、bundle | 見 §1–§12 |
