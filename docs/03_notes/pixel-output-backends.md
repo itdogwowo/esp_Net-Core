@@ -67,6 +67,12 @@ render_task：DMA 完成還格 → submit → 硬件
 - 腳位：`hardware.json` 的 `RMT.list[]`（`gpio`／`mode`／`dma`）；
   `driver.json` 用 `bus:{type:"rmt",index:N}`。未型別化 project 有
   `CONFIG_NETCORE_PIXEL_RMT_PIN` 過渡。
+- **GDMA 係共用的（2026-12-03 釐清）**：S3 的 i80（LCD_CAM）同 RMT TX 都係
+  `gdma_new_ahb_channel()` 由**同一個 AHB GDMA 池**（S3：1 組 × 5 對 = 5 TX＋5 RX）
+  動態攞一條，`gdma_del_channel()` 還。**週邊通道**本身唔相交（S3 RMT 8 ch／其中 4 條
+  TX-capable；i80 屬 LCD_CAM），但**DMA 通道會爭**：同時用爆 5 條 TX 就
+  `ESP_ERR_NOT_FOUND`（install 時明示失敗，唔會靜默）。`dma=0` 的 RMT 只用自己
+  48-word RAM，完全唔碰 GDMA。
 - **成本**：600 px 一幀 ≈ 17.3 ms、9,600 px 288 ms（單線）→ RMT 係小鏈直路；
   大畫面仍然 I80。`CONFIG_NETCORE_PIXEL_RMT=y` 對 Matrix image 係 **+21,008 B**
   （esp_driver_rmt 本身）。

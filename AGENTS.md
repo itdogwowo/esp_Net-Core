@@ -807,6 +807,10 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
   （一個通道一條線，`list` 只可以 1 項）；`CONFIG_NETCORE_PIXEL_RMT_PIN`
   只係未型別化 project 的過渡。形狀全文見
   [`driver-config.md`](docs/02_guides/driver-config.md) §1.5。
+- **`dma` 係模式開關，唔係分配**：GDMA 通道／descriptor／緩衝由 IDF 喺
+  `rmt_new_tx_channel()` 動態攞（同 i80 共用同一個 AHB GDMA 池：S3 5 對 TX／RX；
+  `dma=0` 就只用 RMT 自己 48-word RAM、完全唔碰 GDMA）。用爆池會 install 時
+  `ESP_ERR_NOT_FOUND`（明示失敗）。
 - **成本**：600 px 一幀 ≈ 17.3 ms（800 kHz 歸零碼），50 fps 只剩 2.7 ms 餘裕；
   9,600 px 要 288 ms —— RMT 係小鏈直路，大畫面仍然用 I80。開後端
   （`CONFIG_NETCORE_PIXEL_RMT=y`）令 Matrix image **+21,008 B**（esp_driver_rmt）。
