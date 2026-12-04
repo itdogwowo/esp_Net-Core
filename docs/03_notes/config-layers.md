@@ -619,6 +619,9 @@ DMA 大小（1600）與環數（16/16）**不在 config**——那是 build-time
   裝置把「有咩效果、各自食咩 key」寫入 `effects.json` 的 `"catalog"` member
   （只換這一個 member，其餘原封不動；內容冇變唔寫檔）。手改會被下次開機覆蓋；
   詳見 [nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1。
+  - **seed 預設係空**：project 的 `effects.json` 帶
+    `"catalog": {"version":1,"n":0,"effects":[]}`（未掃描）；開機後按掃描次序填充。
+  - 用戶自己寫的效果照放 `"effects"` 陣列（catalog 唔會碰它）。
 - **三種載體掃入同一張資產表**（`nc_px_asset_tbl_t`／`nc_px_asset_t`）；掃描順序：
   `effects.json` → `*.json`（檔名排序）→ `*.nce`；key = **`name`**；撞名 = 先到者勝 ＋
   `log` 警告（順序固定，所以結果確定）。`id` 只作 alias（MP 遺留），不作 key。

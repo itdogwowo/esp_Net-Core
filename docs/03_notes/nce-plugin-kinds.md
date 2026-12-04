@@ -72,6 +72,11 @@
 - 寫入紀律：**只換 `"catalog"` 一個 member**（文字拼接；其餘內容／排版原封不動）；
   內容冇變 → **唔寫檔**（開機零 flash 磨損）；`.tmp` → rename。FatFS 的 `f_rename`
   唔會覆蓋既有檔（`FR_EXIST`）→ 收到 `EEXIST` 時先 `remove` 再 rename（真機實測）。
+- **預設係空**：每個 project 的 seed `effects.json` 帶一個
+  `"catalog": {"version":1,"n":0,"effects":[]}` 空殼（= 未掃描）。
+  裝置開機掃描後**按掃描次序**填充（`effects.json` 的 `"effects"` 陣列次序 →
+  `*.json` 檔名排序 → `*.nce` 檔名排序）；用戶自己寫的效果放 `"effects"` 陣列，
+  catalog 係生成物、唔使手改。
 - 生成時機：效果器第一次 tick（paint 掃完資產表＋ncm 載入完才做）；未就緒每 250 ms 重試。
 - paint 的 asset parser 對未知 top-level member 係 skip，所以加 catalog 唔影響載入。
 

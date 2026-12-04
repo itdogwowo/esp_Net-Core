@@ -17692,3 +17692,23 @@ JSON 係 key（名）、本身**冇次序** → 所以另存一份**字典表記
 
 **之後可以再壓**：名字放跨模組共用字典、min/max 12-bit packing；
 今次先做 entry 16 → 9 B。
+
+### 7.563 2026-12-04（effects.json seed 帶空 catalog 殼：預設乜都冇 → 開機按掃描次序填）
+
+**用家**：`effects.json` 見唔到自動註冊嗰部分；正常應該所有人預設乜都冇，
+然後按掃描次序排，之後用戶自己放。
+
+**查證**：裝置上的 `/pixel/effects/effects.json` 一直有 `"catalog"`（n=9，按掃描次序）；
+係 **repo 的 project seed** 冇（生成物冇入 seed）——所以打開 repo 檔會以為冇。
+
+**改動**
+
+- 10 個 project 的 seed `effects.json` 都加空殼：
+  `"catalog": {"version":1,"n":0,"effects":[]}`（= 未掃描）。
+- 用戶自己寫的效果照放 `"effects"` 陣列；boot 掃描後按
+  `"effects"` 陣列次序 → `*.json` 檔名 → `*.nce` 檔名填充，只換 catalog member。
+- 文件：nce-plugin-kinds §4.1、config-layers。
+
+**真機驗證**：上傳空殼 seed（3497 B）→ 重開機 → catalog 變成 n=9、按掃描次序
+（breath_r…breathe、pulse_effects、rainbow_effects），檔案 6011 B；paint 照跑
+（nce pub 遞增）。
