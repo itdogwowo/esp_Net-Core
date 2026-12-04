@@ -18011,4 +18011,8 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 3. SET_MASTER 存 NVS（`node/master_cid`），reboot 仍在；但 `erase-flash`／`fs_format`
    會清走，要重跑 `setrole.py`。
 
-**未做**：另外 2 塊 Slave（`0x0012`／`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
+**追加（同日）**：第 3 塊（新板、MicroPython `BENCH-RX-READY`）入 download mode 後
+erase＋燒同一支 `5368840` image（cID 自動 `0x72F0`），`setrole.py --role slave --id 0012`
+→ `0x0012`／routes 全 `[decode0]`／`uart0 rx 4128`，USB 直連驗證 OK。
+
+**未做**：第 4 塊 Slave（`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
