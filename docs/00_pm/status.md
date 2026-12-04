@@ -18023,3 +18023,50 @@ erase＋燒同一支 `5368840` image（cID 自動 `0x72F0`），`setrole.py --ro
 （經 Master 橋接逐個 ping）尚未一起驗。
 
 **未做**：4 塊同時在線的總線壓力／碰撞測試；經 Master 對 3 個 Slave 的一輪掃描。
+
+### 7.579 2026-12-04（四板 RS-485 網絡性能：RTT 9 ms、FILE 29–32 KiB/s、OTA 33 KB/s）
+
+**設定**：Master `0x0001`（USB／`/dev/cu.usbmodem11401`）＋ Slave `0x0011`／`0x0012`／
+`0x0013`（同一條 RS-485、921600、`uart0 rx region 4128`）；四塊同 image
+（`fw=5368840`／`app=ae40bfce`）。
+
+**RTT**（`STATUS_GET sys`、每節點連續 10 次）
+
+| 節點 | ok | min／median／max (ms) |
+|---|---|---|
+| Master `0x0001`（USB） | 10/10 | 4.0／**4.0**／10.6 |
+| Slave `0x0011` | 10/10 | 8.8／**9.1**／10.4 |
+| Slave `0x0012` | 10/10 | 8.9／**9.0**／10.3 |
+| Slave `0x0013` | 10/10 | 9.0／**9.1**／10.5 |
+
+**FILE（經 Master 橋接，64 KiB）**
+
+| 操作 | 傳輸段 | 吞吐 | wall（含開埠 `SETTLE_S=2.5`） |
+|---|---|---|---|
+| PUT chunk 4096 | 2.2 s | **29.0 KiB/s** | 4.8 s |
+| GET chunk 4096 | ~2.0 s | **~32 KiB/s** | 4.5 s |
+| PUT chunk 400 | 3.2 s | 20.0 KiB/s | 5.8 s |
+
+內容逐 byte 一致（`cmp` 過）。
+
+**OTA（`tools/ota.py --addr`，image 728,608 B）**
+
+| 目標 | BEGIN | WRITE | 總 wall | 吞吐 | 結果 |
+|---|---|---|---|---|---|
+| `0x0011` | 0.1 s | 21.4 s | 24.8 s | **33.2 KB/s** | END 驗 SHA 通過、APPLY、`rst=3` |
+| `0x0012`（window 1） | 0.2 s | 21.4 s | 24.8 s | 33.3 KB/s | 同上 |
+| `0x0012`（window 4） | 0.9 s | 21.4 s | 25.6 s | 33.2 KB/s | **pipelining 冇幫助** |
+| `0x0013` | 2.7 s | 22.5 s | 28.5 s | 31.6 KB/s | 同上 |
+
+Master `uart0` 三次 OTA＋檔案測試後：**1,387 幀／3,142,683 B／`drops=0`**（`usb0` drops=1）。
+
+**結論／判斷**
+
+- 四板總線穩定：RTT 9 ms、3 次 712 KB OTA 零掉幀。
+- OTA 與 FILE 都停在同一水平（~30 KB/s），而線速（115200→5 Mbps 實測 92 KB/s @921600）
+  仲有 3 倍空間；`--window 4` 冇改善 → **瓶頸係裝置端（FAT＋WL／raw flash＋SHA）＋
+  每幀固定成本**，唔係 ACK 往返。加大 baud 幫唔到，要改分批／更大 chunk。
+- 細 chunk（400）比大 chunk（4096）慢 30%：固定成本主導。
+
+**未做**：4 塊同時廣播／碰撞壓力；4 塊並行 OTA（半雙工一定串行，只可以量排隊）；
+OTA 期間的 pixel 任務影響（本 project 冇 pixel）。

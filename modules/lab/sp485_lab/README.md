@@ -119,3 +119,30 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 | `setrole.py` | 角色設定（Master／Slave；USB 直連或經橋接） |
 | 角色設定來源 | `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`（工具會改 cID／routes，其餘照抄） |
 | 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、921600） |
+
+## 6. 性能實測（2026-12-04，四板在線）
+
+設定：Master `0x0001`（USB）＋ Slave `0x0011/0012/0013`（RS-485）、UART1 921600、
+`uart0 rx region 4128`。
+
+| 測試 | 結果 |
+|---|---|
+| RTT `status sys`（10 次） | Master **4.0 ms**；每個 Slave **~9.0–9.1 ms**，全部 10/10 |
+| FILE PUT 64 KiB（chunk 4096） | 2.2 s → **29.0 KiB/s**（wall 4.8 s，含開埠 settle 2.5 s） |
+| FILE GET 64 KiB（chunk 4096） | ~2.0 s → **~32 KiB/s**（wall 4.5 s） |
+| FILE 同 chunk 400 | PUT 3.2 s → 20.0 KiB/s（細 chunk 明顯慢） |
+| **OTA** 712 KB（`ota.py --addr`） | **~25 s／塊**：WRITE 21.4 s = **33.2 KB/s**、END 驗 SHA 通過、APPLY 重開 |
+| OTA `--window 4` | 33.2 KB/s ——**冇改善**（瓶頸唔係 ACK RTT） |
+| Master `uart0` 計數 | 3 次 OTA＋檔案測試後：**1,387 幀／3,142,683 B／drops 0** |
+
+**點解係 ~30 KB/s 而唔係線速 92 KB/s**：`--window 4` 冇變 → 唔係來回延遲；
+FILE（FAT＋WL）同 OTA（raw flash＋SHA）都停在同一水平 → 裝置端寫入係瓶頸，
+再加大 baud 幫助有限。要更快就要減少每幀固定成本（更大 chunk／少一次轉寄）或者
+用 `--window` 之上的批次協定。
+
+**OTA 指令**：
+
+```bash
+python3 tools/ota.py --port <MASTER_PORT> --addr 0x0011 \
+    artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485.bin
+```
