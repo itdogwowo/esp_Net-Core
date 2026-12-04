@@ -17713,3 +17713,12 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
   （其實在 PSRAM）；改用 `esp_ptr_external_ram()` 判斷，現在顯示 `where=P`。
 - 結論：NC4 緩衝預設在 PSRAM，唔會食 internal 的 51 KB；要省 PSRAM 就用 20.5–24.6 KB
   （仍 ~5 MB/s）。
+
+### 7.566 2026-12-04（PSRAM 充裕：48 KB／line 已到頂 ~7 MB/s；再多反而慢）
+
+- core1、8K、10 reps：2×12,288（ring 24,576、total **49,152**）p50 **6.71**／max 7.03；
+  4×8,205（65,640）6.62／6.99；2×16,384（65,536）6.64／6.97；3×16,384（98,304）6.16 回落。
+- A/B/A：48 KB ＝ 65.6 KB 的 **99.2%** → 同級。
+- 12,288 slot 一個 push 平均 9,759 B（~1.2 幀），max_read 12,288。
+- 結論：PSRAM 充裕就用 **48 KB／line（core1）** 跑滿 ~7 MB/s；唔好超過 ~65 KB
+  （98 KB 反而 6.16）。5 MB/s 目標仍係 24.6 KB。
