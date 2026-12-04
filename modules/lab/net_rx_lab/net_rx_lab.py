@@ -249,7 +249,8 @@ def load_system_json() -> dict:
 
 
 def make_rx_variant(port: int, region: int | None, slot: int | None,
-                    slots: int | None, chunk: int | None) -> bytes:
+                    slots: int | None, chunk: int | None,
+                    core: str | None = None) -> bytes:
     doc = load_system_json()
     links = doc.setdefault("nc4", {}).setdefault("links", [])
     hit = None
@@ -272,6 +273,11 @@ def make_rx_variant(port: int, region: int | None, slot: int | None,
         hit["rx"] = rx
     else:
         hit.pop("rx", None)
+    if core:
+        # 同一個 A/B/A 基準都要同一個核，否則 baseline 同變數唔可比
+        for r in doc.get("nc4", {}).get("routes", []):
+            if r.get("in") == hit.get("name"):
+                r["out"] = [core]
     return (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode()
 
 
@@ -330,6 +336,10 @@ def _run_matrix(args, variants) -> int:
 
     out = []
     s, rd = wait_up(args.host, args.port)
+    if getattr(args, "core", ""):
+        s.close()
+        s, rd = _apply_and_reboot(args.host, args.port,
+                                  make_rx_variant(args.port, None, None, None, None, args.core))
     a_prev, a_prev_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
     s.close()
     print(f"[base] {a_prev['kbps']:.0f} kbps", flush=True)
@@ -338,11 +348,13 @@ def _run_matrix(args, variants) -> int:
         ring = max(region, slot * slots)
         total = ring + slot * slots
         s, rd = _apply_and_reboot(args.host, args.port,
-                                  make_rx_variant(args.port, region, slot, slots, slot))
+                                  make_rx_variant(args.port, region, slot, slots, slot,
+                                                  getattr(args, "core", "") or None))
         b, b_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
         s.close()
         s, rd = _apply_and_reboot(args.host, args.port,
-                                  make_rx_variant(args.port, None, None, None, None))
+                                  make_rx_variant(args.port, None, None, None, None,
+                                                  getattr(args, "core", "") or None))
         a_next, a_next_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
         s.close()
         base = (a_prev["kbps"] + a_next["kbps"]) / 2.0
@@ -477,6 +489,7 @@ def main() -> int:
     mx.add_argument("--reps", type=int, default=3)
     mx.add_argument("--only", default="")
     mx.add_argument("--set", choices=["8k", "4k"], default="8k")
+    mx.add_argument("--core", default="", help="例 decode1；空白 = 跟 project 預設")
 
     a = ap.parse_args()
     ADDR = a.addr
