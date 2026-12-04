@@ -27,14 +27,15 @@
 "UART": {
   "enable": 1,
   "list": [{
-    "id": 1, "baudrate": 921600, "rxbuf": 16384, "txbuf": 16384,
+    "id": 1, "baudrate": 3000000, "rxbuf": 16384, "txbuf": 16384,
     "en_settle_ms": 1, "invert_tx": false, "invert_rx": false,
     "GPIO": { "tx": 10, "rx": 11, "en": 9 }
   }]
 }
 ```
 
-- UART1、8N1、**921600**（保底 115200；實測 3 Mbps 都通，見 §5）。
+- UART1、8N1、**3 Mbps**（2026-12-04 四板 OTA 實測最佳：44.9 KB/s；
+  921600 33.2、4 Mbps 不穩、5 Mbps 崩——曲線見 §8。保底 115200）。
 - `en_settle_ms=1`：DE 拉高後等 1 ms 才送（0 ms 會吃 start bit）。
 - EN 由 `nc_uart_drv_write()` 自動切：拉高 → settle → 寫 → `uart_wait_tx_done` → 放低。
 - `echo` 預設關：SP485 發送時 RE 一齊關，聽不到自己；量到 self-echo 才開 `links[].echo=1`。
@@ -117,7 +118,7 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 |---|---|---|
 | 115200 | 11.5 KB/s | 保底 |
 | 460800 | 46.1 KB/s | |
-| 921600 | **92.2 KB/s** | project 預設 |
+| 921600 | **92.2 KB/s** | 舊預設（OTA 只有 33 KB/s） |
 | 2 Mbps | 198.6 KB/s | |
 | 3 Mbps | 299.7 KB/s | |
 | 5 Mbps | 498.0 KB/s | 這條短線仍然 byte-perfect |
@@ -132,7 +133,7 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
   同 `ESP32-S3-SuperMini-16lane` 的 dummy I80 lane 撞。
 - 同一塊板換 project／`fs_format` 之後，`/data/config` 會重 seed；角色改動要重新上傳。
 - 半雙工：同一時間只可以一邊發。Master 轉寄時會排隊等 UART TX 完成（`uart_wait_tx_done`），
-  唔會斷幀；但 921600 下一幀 4 KB 要 ~44 ms，連續大幀會拉高 USB 回覆延遲。
+  唔會斷幀；但 3 Mbps 下一幀 4 KB 要 ~11 ms，連續大幀會拉高 USB 回覆延遲。
 
 ## 8. 上板實測（2026-12-03，C firmware `app=ae40bfce`、fw `5368840`、IDF v6.1.1）
 

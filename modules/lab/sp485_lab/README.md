@@ -30,7 +30,7 @@
 ## 1. 前置：板子要跑 C firmware（有 UART driver）
 
 任何近日的 `esp_Net-Core` image 都可以（UART driver 係 firmware 的一部份）；
-想連出廠預置都齊（UART 9/10/11、921600）就燒
+想連出廠預置都齊（UART 9/10/11、3 Mbps）就燒
 `ports/project/S3/ESP32-S3-SuperMini-SP485`：
 
 ```bash
@@ -118,11 +118,11 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 |---|---|
 | `setrole.py` | 角色設定（Master／Slave；USB 直連或經橋接） |
 | 角色設定來源 | `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`（工具會改 cID／routes，其餘照抄） |
-| 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、921600） |
+| 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、3 Mbps） |
 
 ## 6. 性能實測（2026-12-04，四板在線）
 
-設定：Master `0x0001`（USB）＋ Slave `0x0011/0012/0013`（RS-485）、UART1 921600、
+設定：Master `0x0001`（USB）＋ Slave `0x0011/0012/0013`（RS-485）、UART1 3 Mbps、
 `uart0 rx region 4128`。
 
 | 測試 | 結果 |
@@ -146,3 +146,21 @@ FILE（FAT＋WL）同 OTA（raw flash＋SHA）都停在同一水平 → 裝置�
 python3 tools/ota.py --port <MASTER_PORT> --addr 0x0011 \
     artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485.bin
 ```
+
+## 7. baud 曲線（2026-12-04，OTA 728,608 B）
+
+| baud | WRITE | 吞吐 | 備註 |
+|---|---|---|---|
+| 921600 | 21.4 s | 33.2 KB/s | 穩定但慢 |
+| 2 Mbps | 17.1 s | 41.7 KB/s | |
+| **3 Mbps** | **15.9 s** | **44.9 KB/s** | 連做 3 次 44.8／44.8／41.8 → **定案** |
+| 4 Mbps | 15.2 s | 46.9 KB/s | 另一次 95.6 s／7.4 KB/s，仲有一次 master 卡死（要 RTS 重置）|
+| 4.5 Mbps | 15.0 s | 47.3 KB/s | 一次成功，未重測 |
+| 5 Mbps | 75.1 s | 9.5 KB/s | FILE 在 @20480 冇回覆 |
+
+- **5 Mbps 係 C firmware 的懸崖**：MicroPython 時代 5 Mbps byte-perfect，但果時係 1 KB 幀、
+  單向 stream；C 係 4 KB 幀過 uart0 PUSH（4×256 slot、budget 8）再轉 USB，5 Mbps 追唔上 → 掉幀重送。
+- **4 Mbps 已經邊緣**：快起上嚟 47 KB/s，但會忽然變 7 KB/s，甚至 master 卡死。
+- chunk 上限：OTA `caps max_chunk=4096`、FILE >4096 回 `err_write_fail`；加大 `rx.region`
+  （8,256）冇用，已還原 4,128。想再快就要改 firmware（更大 chunk／少一次轉寄）。
+- 廣播掃描（4 塊同時回）：2 輪搵齊 4 個節點、4 個重複回覆去重、0 漏。

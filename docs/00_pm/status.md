@@ -18070,3 +18070,47 @@ Master `uart0` 三次 OTA＋檔案測試後：**1,387 幀／3,142,683 B／`drops
 
 **未做**：4 塊同時廣播／碰撞壓力；4 塊並行 OTA（半雙工一定串行，只可以量排隊）；
 OTA 期間的 pixel 任務影響（本 project 冇 pixel）。
+
+### 7.580 2026-12-04（SP485 baud 曲線：3 Mbps 最佳 44.9 KB/s；4 Mbps 不穩、5 Mbps 崩）
+
+**目的**：把之前「臨時提出」的三個做法測完——(1) 加大 chunk／RX region、(2) 4 塊廣播碰撞、
+(3) 5 Mbps（MicroPython 側 5 Mbps 曾經 byte-perfect，C firmware 未試過）。
+
+**方法**：改 Master＋Slave 的 `/data/config/hardware.json` `baudrate`，兩邊對齊後跑
+`ota.py`（728,608 B）＋FILE 64 KiB，量吞吐；毎次都驗 BEGIN／WRITE／END（SHA）／APPLY。
+
+**OTA 吞吐 vs baud**
+
+| baud | WRITE | 吞吐 | 備註 |
+|---|---|---|---|
+| 921600 | 21.4 s | 33.2 KB/s | 基準、穩定 |
+| 2 Mbps | 17.1 s | 41.7 KB/s | |
+| **3 Mbps** | **15.9 s** | **44.9 KB/s** | 連做 3 次：44.8／44.8／41.8，穩定 |
+| 4 Mbps | 15.2 s | 46.9 KB/s | **同一 baud 另一次 95.6 s／7.4 KB/s**；一次 master 卡死 |
+| 4.5 Mbps | 15.0 s | 47.3 KB/s | 一次成功、未重測 |
+| 5 Mbps | 75.1 s | 9.5 KB/s | FILE 在 @20480 直接「冇回覆」 |
+
+**4 Mbps 的卡死**：對 `0x0012` 做 OTA 時 master 完全唔應（USB 仍枚舉、0 bytes log、
+`status` 冇回），要用 USJ RTS 重置才返（`rst=11`）。重試同一個 OTA 成功但得 7.4 KB/s。
+→ 4 Mbps 已經踩到 C firmware 的 RX 邊界，**唔可以當穩定設定**。
+
+**5 Mbps 點解同 MicroPython 差咁遠**：MicroPython 係「1 KB 幀、單向 stream」；C firmware
+係「4 KB 幀 → uart0 PUSH（4×256 slot、budget 8）→ parser 4,128 B → USB 轉寄」。
+5 Mbps 下一幀 4 KB 只 6.5 ms，PUSH 路徑追唔上 → 掉幀／重送 → 反而慢 3–4 倍。
+
+**加大 chunk／region（臨時做法）結果**：唔可行／冇用。
+
+- OTA 的 chunk 上限係 **4,096**（BEGIN 回的 `caps max_chunk=4096`，ota.py 會 clamp）。
+- FILE `--chunk 8160` 直接 `err_write_fail`（裝置端 FILE_CHUNK 上限 4,096）。
+- `uart0 rx.region` 由 4,128 加到 8,256：FILE／OTA 冇改善 → 已還原 4,128。
+- 所以「更大 chunk」要改 firmware 先有意義；現階段 4 KB 已經係上限。
+
+**廣播／碰撞**（`nc4_identify.py --rounds 5`，4 塊同時回）：4 個節點 2 輪搵齊、
+重複回覆 4 個（去重）、**冇漏**；1 個 master ＋ 3 個 slave 的 jitter/backoff 正常。
+
+**定案**：四塊統一 **3 Mbps**（RTT Master 4.9 ms、Slave 7.9–8.1 ms；OTA 44.9 KB/s、
+每塊 ~20 s）。新 project preset 已改 3 Mbps。master `uart0` 最後一次 OTA 後
+236 幀／732,837 B／`drops=0`。
+
+**未做**：4 Mbps 的卡死根因（RX 路徑／轉寄鎖？）；更大 chunk 要改 firmware caps；
+並行 OTA（半雙工一定串行）。
