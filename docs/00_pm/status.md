@@ -18138,3 +18138,21 @@ OTA 期間的 pixel 任務影響（本 project 冇 pixel）。
 先手動改 3 Mbps（44.9 KB/s，~20 s／塊），做完改返 115200。
 
 **未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。
+
+### 7.582 2026-12-05（手動提速流程驗證：41.7 s 上 3 Mbps、OTA 44.9 KB/s、39.8 s 回落）
+
+**做法**：新增 `modules/lab/sp485_lab/baud.py`（改四塊的 `hardware.json` baudrate，
+Slave 先、Master 最後，逐塊驗證）。流程：115200 → 3 Mbps → OTA → 115200。
+
+| 步驟 | 數值 |
+|---|---|
+| 115200→3 Mbps（4 塊） | **41.7 s** |
+| 3 Mbps→115200 | **39.8 s** |
+| OTA 712 KB @3 Mbps | **15.8 s WRITE／44.9 KB/s**（總 20.0 s） |
+| OTA 712 KB @115200 | **78.7 s WRITE／9.0 KB/s**（總 84.8 s） |
+| RTT @3 Mbps | Master 4.0 ms、Slave 7.8–8.3 ms |
+
+**成本效益**：切換雙程 ~80 s；1 塊唔值（84.8 vs 100），2 塊以上值，4 塊 339 s vs 160 s。
+**結論**：baud 提速維持「手動技巧」，唔入協議；多塊／大批傳輸前用 `baud.py` 一次過切。
+
+**未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。

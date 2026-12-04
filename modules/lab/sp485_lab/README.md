@@ -117,6 +117,7 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 | 檔案 | 作用 |
 |---|---|
 | `setrole.py` | 角色設定（Master／Slave；USB 直連或經橋接） |
+| `baud.py` | **手動提速／還原**（四塊一齊改 `hardware.json` baudrate；`--show` 睇現值） |
 | 角色設定來源 | `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`（工具會改 cID／routes，其餘照抄） |
 | 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、**115200**；baud 由 config 決定） |
 
@@ -172,3 +173,24 @@ python3 tools/ota.py --port <MASTER_PORT> --addr 0x0011 \
 - 大批傳輸（OTA／大檔）之前，用戶可以手動把 `baudrate` 調到 3 Mbps（實測穩定、44.9 KB/s），
   完成後改返 115200。**呢個係小技巧，唔係協議功能**，所以唔會加 SPEED_* 指令落 esp。
 - 4 Mbps 已踩邊界（一次 47 KB/s、一次 7.4 KB/s 仲卡死 master）；5 Mbps 會掉幀。上限建議 3 Mbps。
+
+## 9. 手動提速驗證（2026-12-05 實跑）
+
+```bash
+python3 modules/lab/sp485_lab/baud.py --port <MASTER_PORT> --show          # 睇四塊 baud
+python3 modules/lab/sp485_lab/baud.py --port <MASTER_PORT> --baud 3000000 # 提速
+python3 modules/lab/sp485_lab/baud.py --port <MASTER_PORT> --baud 115200  # 改返
+```
+
+| 步驟 | 實測 |
+|---|---|
+| 115200 → 3 Mbps（四塊：3 Slave 先、Master 後） | **41.7 s**（含逐塊驗證） |
+| 3 Mbps → 115200 | **39.8 s** |
+| OTA 712 KB @3 Mbps | 15.8 s WRITE = **44.9 KB/s**（總 20.0 s） |
+| OTA 712 KB @115200 | 78.7 s WRITE = **9.0 KB/s**（總 84.8 s） |
+| RTT @3 Mbps | Master 4.0 ms、Slave 7.8–8.3 ms |
+
+**值唔值**：切換成本雙程約 **80 s**。
+- 1 塊：115200 84.8 s vs 提速 80 s＋20 s → **唔值**。
+- 2 塊以上：2×84.8=170 s vs 80+40=120 s → 值；4 塊：339 s vs 160 s → **抵**。
+所以「多塊／大批」之前手動提速，單塊細改就咁用 115200。
