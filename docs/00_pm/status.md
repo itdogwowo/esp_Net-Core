@@ -17509,3 +17509,27 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 
 **未做**：Slave 的乾淨 route 配置（今次用對稱橋接驗）；921600 下大幀／FILE 串流的
 吞吐（今次只量 188／666 B 往返）；5 Mbps 以上的 BER 曲線。
+
+### 7.557 2026-12-04（效果參數：runtime 只記 ID；開機目錄＋slot 遮罩 JSON 定案）
+
+**用家問**：slot 表要唔要另外把名字記錄下來，定只記 ID 就夠？另外開機掃描完係咪
+建立一份 JSON，講明有幾多個數值產生器、各自接受咩參數（效果都一樣可以有 extras）？
+
+**定案**
+
+1. **名唔入 runtime、唔落 config／flash**：模組二進位自述（`nc_params()`）係唯一
+   來源；開機掃描時 host 建一次「名 → slot」表（RAM）；tick 內只讀 `params[slot]`。
+   標準 slot 0..5 的名 firmware 內建；extras 的名→slot = 宣告次序。
+2. **開機目錄（catalog）**：paint asset scan ＋ ncm load 結果合併成一份 RAM 目錄，
+   唔寫檔；`status fx` 出 compact（`mask` 遮罩＋`np`），`status fx <name>` 出完整
+   params（slot／key／type／min／max／def）。
+3. **兩個 kind 同一份自述**：效果同數值產生器都用 `nc_params()`；generator 喺 E3
+   用同一個 16-slot block（host 喺 `nc_gen_fill()` 前寫入）。
+
+`mask`：16-bit，bit i = slot i 有意義——呢個就係「遮罩」。
+
+**文件**：[nce-plugin-kinds.md](../03_notes/nce-plugin-kinds.md) §4.1、§14.2、§14.6；
+[effect-catalog-params.md](../03_notes/effect-catalog-params.md) §9。
+
+**未做（E1b）**：`nc_params()` extras 讀取器（host 名表、宣告次序配 slot）、
+目錄建立＋`status fx`、`nc_param(i)` 通知。

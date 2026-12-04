@@ -101,6 +101,9 @@
 
 ### 2.4 API：`STATUS_GET` 新 key `fx`
 
+> 最終形狀見 §9.1（2026-12-04：加 `mask` slot 遮罩、compact／單項兩種、
+> 開機重建唔落 flash）。下面係最初的提案版本。
+
 ```
 → {"fx":{"effects":[
      {"name":"rainbow_effects","kind":"nce","ok":1,"px":600,"bytes":431,
@@ -286,3 +289,74 @@ mode JSON（亮度／白色喺 mode 一次過）：
 - 好處：JSON 效果（`l_max` 仍然係 segment 波形）同 `.nce` 都用同一個 master 亮度；
   `.nce` 唔使再宣告 `bright`，UI 只需要一個「亮度」slider（mode 級）。
 - 預設 100；0 = 全黑（等同 mute）。
+
+---
+
+## 9. 名字 vs ID：邊一層記名（2026-12-04 用家問）
+
+**問題**：slot 表得個位置，要唔要另外把名字記錄下來，定只記 ID 就夠？
+
+**答案：runtime 只記 ID（位置）；名由模組自述、開機重建，唔入 config／flash。**
+
+| 層 | 用咩 | 幾時 | 為什麼 |
+|---|---|---|---|
+| 模組（`.nce` 二進位） | 名＋type＋min/max/def（`nc_params()`） | build 時 baked | 唯一權威；同 region 表同一個自描述機制 |
+| 開機掃描 | `名 → slot` 表 ＋ 目錄 | 開機一次 | 名只在這裡出現；RAM，**唔落 flash** |
+| 每幀 tick | `params[slot]` | 50 Hz | 32 B block、零字串、O(1) |
+| 設定／UI | 名 | 換場／編輯 | 人同 UI 睇得明 |
+
+- **唔使**喺 wiring／mode／`build.json` 重複寫名：名只有一個來源（模組自述）。
+- 標準 6 個 slot 的名由 firmware 內建；extras 的名→slot = **宣告次序**。
+- 模組改名／改版 → 重 build、開機重建目錄；舊 mode 的未知名 = W＋忽略（§2.3）。
+- 呢個係「名只係 UI 概念，位置才係 runtime 概念」的貫徹：名永遠唔會入
+  wasm 熱路徑，亦冇需要持久化的映射表。
+
+### 9.1 開機目錄（slot 遮罩）JSON
+
+- **建立**：boot 時 paint asset scan（`effects.json`→`*.json`→`*.nce`）＋
+  ncm load 回填 `ok/bad/px` → 合併成一份 **RAM 目錄**；唔寫檔、唔落 flash。
+- **目錄（compact）**——`status fx`：
+
+```json
+{"n":2,"ok":2,
+ "effects":[{"name":"rainbow_effects","src":"nce","ok":1,"px":600,
+             "mask":"0x003f","np":0}],
+ "generators":[{"name":"my_wave","src":"nce","ok":1,"period":256,
+                "mask":"0x000e","np":3}]}
+```
+
+- **單項完整**（`status fx <name>`，UI 編輯器用）：
+
+```json
+{"name":"rainbow_effects","kind":"effect","src":"nce","ok":1,"px":600,
+ "mask":"0x003f","np":0,
+ "params":[
+   {"slot":0,"key":"pixel_n","type":"u16","min":0,"max":65535,"def":600},
+   {"slot":1,"key":"speed",  "type":"u16","min":0,"max":4095, "def":1},
+   {"slot":2,"key":"reverse","type":"u16","min":0,"max":1,    "def":0},
+   {"slot":3,"key":"step",   "type":"u16","min":0,"max":4095, "def":1},
+   {"slot":4,"key":"spacing","type":"u16","min":0,"max":4095, "def":0},
+   {"slot":5,"key":"offset", "type":"u16","min":0,"max":4095, "def":0}
+ ]}
+```
+
+```json
+{"name":"fire_effects","kind":"effect","src":"nce","ok":1,"px":600,
+ "mask":"0x007f","np":1,
+ "params":[ … 同上 6 個標準 …,
+   {"slot":6,"key":"arms","type":"u16","min":1,"max":8,"def":3}]}
+```
+
+- 完整 params = **標準 6 個（firmware 內建的範圍）＋ `np` 個 extras**
+  （模組 `nc_params()` 宣告的，按次序 slot 6、7…）。
+- `mask` = **slot 遮罩**（16-bit）：bit i = slot i 有意義；效果的標準 6 個恆設。
+  呢個就係「有幾多個參數、邊幾個位有值」的機器可讀答案。
+- **兩個 kind 共用同一份自述**：效果同數值產生器都用 `nc_params()`。
+  產生器亦可以有 extras：E3 用同一個 16-slot block，host 喺 `nc_gen_fill()`
+  之前寫入（generator 唔擁有輸出，所以唔會喺 tick 熱路徑讀）。
+- 大細：compact ≈ 90 B／項，16 項 ≈ 1.4 KB，status 2.6 KB 上限夠；
+  超出 = `truncated` 旗標（唔交半截 JSON）。
+- `np` = extras 個數（0..10）；標準 6 個唔計（`status fx <name>` 時一齊列，
+  範圍由 firmware 內建表提供）。
+- 目錄就係「有咩可以用、各自食咩參數」的唯一答案——取代現時要讀檔／睇 log；
+  同時係 §3 開機次序的 px 來源。

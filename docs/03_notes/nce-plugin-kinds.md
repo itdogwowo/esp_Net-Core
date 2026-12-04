@@ -63,14 +63,25 @@
 
 ## 4. 宿主點用
 
-### 4.1 catalog
+### 4.1 catalog（開機掃描後建立，唔落 flash）
 
-`status fx` 分兩組（或者同一個 list 帶 `kind`）：
+一份 **RAM 內的目錄**：paint 的 asset scan（`effects.json`→`*.json`→`*.nce`）
+＋ ncm load 回填的 `ok/bad/px` 合併出來；**每次開機重建**，唔寫檔
+（模組改名／改版本 = 重建，冇 stale 名）。`status fx` 直接輸出這份目錄。
 
 ```json
-{"effects":[{"name":"rainbow_effects","kind":"effect","ok":1,"px":600,"params":[…]},
-            {"name":"my_wave","kind":"generator","period":256,"params":[…]}]}
+{"n":2,"ok":2,
+ "effects":[{"name":"rainbow_effects","src":"nce","ok":1,"px":600,
+             "mask":"0x003f","np":0}],
+ "generators":[{"name":"my_wave","src":"nce","ok":1,"period":256,
+                "mask":"0x000e","np":3}]}
 ```
+
+- `mask`：**slot 遮罩**（16-bit）——bit i = slot i 有意義；效果的標準 6 個恆設。
+- `np`：extras 個數（0..10）；完整 `{slot,key,type,min,max,def}` 用 `status fx <name>` 取
+  （標準 6 個由 firmware 內建，extras 由 `nc_params()` 宣告），唔一次過塞爆 status 緩衝。
+- 兩個 kind 共用同一份自述（`nc_params()`）；細節見
+  [effect-catalog-params.md](effect-catalog-params.md) §9。
 
 ### 4.2 值流效果引用 generator
 
@@ -428,6 +439,21 @@ nc_params() -> i32   回 guest 記憶體指標：
 - 只在 **load 時讀一次**；host 建 `name → slot` 表，之後寫值唔使再 parse。
 - `status fx` 用這個表出 UI（slider／toggle／color picker）。
 
+**名唔會入 runtime，亦唔會寫入 config／flash**（2026-12-04 定案）：
+
+| 層 | 記咩 | 存喺邊 |
+|---|---|---|
+| 模組二進位 | 名＋type＋min/max/def（自述） | guest 記憶體，編譯時 baked（唯一權威） |
+| 開機／load | `名 → slot` 表＋目錄 | host RAM，掃描時建一次，**唔落 flash** |
+| 每幀 tick | 只有 slot（`u16` 位置） | params block 32 B |
+| 設定／UI | 名 | mode JSON／`status fx`，即時查表 |
+
+- 標準 slot 0..5 的名由 firmware 內建（`nc_mod_set_param()` 的 `k_std[]`）；
+  模組唔可以重複宣告這 6 個名。
+- extras 的名→slot 映射 = **宣告次序**（第 1 個 extra = slot 6、第 2 個 = 7…），
+  所以 host 只需要記 slot；名只係俾人同 UI 睇。
+- 咁就冇「名 ↔ 位置」的持久設定要維護：模組改版／改名，重 build 就係新真相。
+
 ### 14.3 為什麼唔全部用 KEY？
 
 - wasm 內要 parse 字串／查字典 → 慢、複雜、易錯；
@@ -449,9 +475,11 @@ nc_params() -> i32   回 guest 記憶體指標：
 
 **建議**：用 §14.1 固定 block（最簡單、最快），region 方式留做備選。
 
-### 14.6 未決
+### 14.6 未決 → 已定案（2026-12-04）
 
-1. extras 8 個夠唔夠？（16 個 slot，扣 6 標準＋2 保留 = 8）
-2. `pixel_n` 放 slot 0 定係效果自己宣告？（我建議固定 slot 0，因為所有效果都要）
-3. 標準 slot 要唔要加 `white`／`bright`？（我建議唔要：mode 做）
-4. 效果冇宣告 `nc_params()` = 只用標準 slot（唔使宣告）——接受？
+1. extras = **10 個**（slot 6..15）：16 × u16 = 32 B 定案（用家：12-bit 值域夠用）。
+2. `pixel_n` 固定 slot 0（所有效果都要）。
+3. 標準 slot **唔加** `white`／`bright`：`white` 已係 mode 級；`bright` 建議做
+   mode 級（0..100，未實作）。
+4. 冇宣告 `nc_params()` = 只用標準 slot，接受。
+5. 名唔持久化：只喺模組自述表 ＋ 開機目錄；runtime 只有 slot（§14.2）。
