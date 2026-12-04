@@ -17510,7 +17510,225 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 **未做**：Slave 的乾淨 route 配置（今次用對稱橋接驗）；921600 下大幀／FILE 串流的
 吞吐（今次只量 188／666 B 往返）；5 Mbps 以上的 BER 曲線。
 
-### 7.557 2026-12-04（網絡 RX 緩衝實測：每條 TCP line 真實 **32,820 B**；20.5 KB 版本 −13%）
+### 7.557 2026-12-04（效果參數：runtime 只記 ID；開機目錄＋slot 遮罩 JSON 定案）
+
+**用家問**：slot 表要唔要另外把名字記錄下來，定只記 ID 就夠？另外開機掃描完係咪
+建立一份 JSON，講明有幾多個數值產生器、各自接受咩參數（效果都一樣可以有 extras）？
+
+**定案**
+
+1. **名唔入 runtime、唔落 config／flash**：模組二進位自述（`nc_params()`）係唯一
+   來源；開機掃描時 host 建一次「名 → slot」表（RAM）；tick 內只讀 `params[slot]`。
+   標準 slot 0..5 的名 firmware 內建；extras 的名→slot = 宣告次序。
+2. **開機目錄（catalog）**：paint asset scan ＋ ncm load 結果合併成一份 RAM 目錄，
+   唔寫檔；`status fx` 出 compact（`mask` 遮罩＋`np`），`status fx <name>` 出完整
+   params（slot／key／type／min／max／def）。
+3. **兩個 kind 同一份自述**：效果同數值產生器都用 `nc_params()`；generator 喺 E3
+   用同一個 16-slot block（host 喺 `nc_gen_fill()` 前寫入）。
+
+`mask`：16-bit，bit i = slot i 有意義——呢個就係「遮罩」。
+
+**文件**：[nce-plugin-kinds.md](../03_notes/nce-plugin-kinds.md) §4.1、§14.2、§14.6；
+[effect-catalog-params.md](../03_notes/effect-catalog-params.md) §9。
+
+**未做（E1b）**：`nc_params()` extras 讀取器（host 名表、宣告次序配 slot）、
+目錄建立＋`status fx`、`nc_param(i)` 通知。
+
+### 7.558 2026-12-04（extras 自述落地：模組用 schema region 講「我食咩參數」；rainbow 加 `hue`）
+
+**用家方向**：唔使 host 另外記名——名由 `.nce` 自己描述（效果一樣）。
+今次把設計變成實作（E1b 前半）。
+
+**機制（定案）**
+
+- 模組喺 `nc_declare()` 宣告一個 **OUT region**：`name_id = 0xFFFE`
+  （`NC_MOD_PARAMS_SCHEMA_ID`），bytes = 4 + 16 × count + 名字；
+- 喺 `nc_init()`（bind 之後）寫入 `{count u16, version u16, entry[count] × 16 B}`；
+  entry = `{name_off u32（region 相對）、type u8、flags u8、def u16、min u32、max u32}`；
+  名 = NUL-terminated ASCII（1..15 字），entry i → slot 6+i；
+- host 喺 open（init 之後）讀一次、驗證（名長／重複／標準名／def 範圍／type），
+  copy 入 `nc_mod_t::pdef`（RAM）、寫 defaults；壞 schema → 模組標 bad（唔靜默）；
+- runtime 仍然只讀 32 B params block 的 slot；名只喺 catalog／UI 出現。
+
+**改動**
+
+- `nc_mod_abi.h`：`NC_MOD_PARAMS_SCHEMA_ID 0xFFFE`、`_VER`／`_HDR`／`_ENTRY`、
+  `NC_MOD_PARAMS_EXTRAS 10`；`nc_mod_param_desc_t` 改成 region 佈局
+  （`name_off` = region 相對）；移除未用的 `NC_MOD_PARAMS_EXPORT "nc_params"`。
+- `nc_plugin.c`：`region_by_id()` 共用查表；新增 `nc_plugin_params_schema()`。
+- `nc_mod.c`：純函式 `nc_mod_params_parse()`（host 可測）＋ load 時讀 schema；
+  `nc_mod_set_param()` 支援 extras（名→slot、clamp 入 min/max、W log）；
+  `status ncm` 每模組加 `np`（extras 數）／`mask`（slot 遮罩）。
+- `rainbow_effects.wat`：加 schema region（24 B）＋ extra `hue`（u16、0..4095、
+  預設 0）；tick 內 `hue << 12` 加入 16.16 相位 → 4095 ≈ 一整圈。
+- host test（mod_test）：合法自述／標準名／def 越界／u32 未支援／name_off 指入表／
+  count 超限／名冇 NUL／version 錯（9 條新檢查）。
+- `.nce` 523 → 677 B（payload 443 → 597 B）。
+
+**驗證**
+
+- host：31/31 全綠（mod_test 新增 9 條 schema 檢查）；`.nce` 677 B（payload 597 B）。
+- 真機（S3 SuperMini、tests 映像 953.6 KB `0xee640`、fw `7f88a8d1`、OTA 22.8 s）：
+  `status ncm` → `rainbow_effects` payload 597 B、`ok:1`、`np:1`、`mask:127`
+  （6 標準 ＋ hue）、tick 2.5–2.7 ms、`bad:0`。
+- mode `rainbow_ext` 加 `"hue": 1024`（連 speed=3）→ 0xF06D 套用 → `p:[0,3,0,1,0,0]`；
+  hue 走 extras 名→slot 6（np/mask 已證 schema 讀到，同一個 set 路徑）。
+- 真機 log 有「payload 597 B」；boot 的 extras 摘要行被 USB log 亂碼／超支 flood
+  蓋掉未截到原文——next：等 nclog 起來後補印（或 `status fx` 直接出）。
+- 台面：板子跑 tests 映像＋新 `.nce`，`rainbow_ext`（speed=3、hue=1024）live。
+
+### 7.559 2026-12-04（開機目錄寫入 effects.json 的 `catalog`；示範效果 `pulse_effects`）
+
+**用家想法**：唔另外開 API——掃描後直接改 `effects.json`，建立示範效果，順便把 key 列出來。
+
+**做法（定案＋實作）**
+
+- 效果器第一次 tick（paint 資產表掃完＋ncm 載入完）：目錄寫入
+  `/data/pixel/effects/effects.json` 的 `"catalog"` member。
+  - 只換一個 member（文字拼接）；`effects`／`_comment`／排版原封不動。
+  - 內容冇變 → 唔寫檔（零 flash 磨損）；`.tmp` → rename；FatFS `f_rename`
+    唔覆蓋既有檔（`FR_EXIST`）→ 收到 `EEXIST` 先 remove 再 rename（真機踩到）。
+  - 資產表未就緒（0 個）每 250 ms 重試；paint 對未知 top-level member 係 skip。
+- 目錄格式：`{version, n, effects:[{name, kind, ok?, keys[], params[{slot,key,type,min,max,def}]}]}`；
+  標準 6 slot 由 firmware 內建，extras 接 6..。
+- **示範效果**：新增 `modules/effects/pulse_effects`（`.nce`，600 px 白色脈衝帶；
+  extras `freq` 1..16、`width` 1..2048），同 `rainbow_effects`（`hue`）一齊列 keys。
+- `status fx` 取消（檔案就係目錄）。
+
+**改動**
+
+- `nc_px_catalog.{h,c}`（pixel）：`cat_build`（資產表＋自述 → JSON）＋
+  `nc_px_catalog_merge`（文字掃描併入，唔用 cJSON）＋讀／寫檔（`.tmp`+rename）。
+- `nc_mod.{h,c}`：`nc_mod_param_schema()`（標準 6 ＋ extras 的自述，slot 次序）。
+- lab boot 接線：`cat_lookup()`／`catalog_update()`（第一次 tick 觸發）；
+  test_ncm_action 加 `store` 依賴。
+- `modules/effects/pulse_effects/`：WAT＋build.json；`.nce` 756 B。
+- host test：新增 `catalog_test`（生成／保留原內容／冇變唔寫／換目錄／空 effects／
+  壞 JSON 唔覆蓋）。
+
+**真機（S3 SuperMini、tests 映像 958.8 KB、app `eccc97f6`）**
+
+- `.nce` 2 個：`rainbow_effects`（np=1 mask=127）、`pulse_effects`（np=2 mask=255）；
+  frames 2.3k、nce pub 2.8k、live=rainbow_effects。
+- 目錄寫入成功：log `px_cat: 目錄已更新 …（5579 B）`；下載 effects.json 見到
+  `"catalog"`（n=9：7 JSON＋2 .nce），每個 .nce 列 keys／params（type／min／max／def），
+  原 `effects`／`_comment` 保留。
+- 再開機後檔案大小／內容不變（冇變唔重寫）；paint 照跑（nce pub 遞增）。
+- 已知：`.nce` 的 `px`／`pixel_n def` 暫時 0（v2 manifest 冇 px；真值由 OUT region
+  大小決定）——之後可以由 OUT bytes 補。
+
+### 7.560 2026-12-04（catalog 附示範：generator 段落／效果 entry；color 改用顏色表 ID）
+
+**用家指正**：示範要兩個——一個「產生器」範例（program 段落帶 extras）、一個「效果」
+範例（效果 entry 帶 extras）；`exKey*` 係描述用的假名。顏色應該用 **ID** 表示，
+將來專門做一個顏色表格式（同 effects 一樣係 DATA）儲存，效果只存 ID；
+問設計的 `{slot,key,type,min,max,def}` 夠唔夠存 → **夠**（u16 slot 存 ID）。
+
+**改動**
+
+- `catalog` 加 `"examples"`（純文件，唔會被載入）：
+  - `generator`：`{"type":"my_gen","F":10,"l_max":384,"l_lim":0,"phi":0,
+    "end_Time":160,"exKey1":123,"exKey2":123,"exKey3":123}`（段落 type = 產生器名）；
+  - `effect`：`e_EXAMPLE`（id／name／pixel_n／program／color／exKey*／step…reverse）。
+- `NC_MOD_PARAM_TYPE_COLOR` 由「未支援」改成 **支援**：值 = 顏色表 ID（u16）、單 slot；
+  `nc_mod_params_parse` 收、catalog `type` 字串 = `"color"`；`u32` 仍未支援（兩個 slot）。
+- 文件：nce-plugin-kinds §4.1／§14、effect-catalog-params §9.1；host test catalog_test
+  加示範檢查、mod_test 加 color 收取檢查。
+
+**未做**：顏色表格式（DATA，一個檔多色）＋ UI 顏色選擇器；效果 tick 用 ID 查色。
+
+### 7.561 2026-12-04（params block v2：slot 數可變（u8 count，最多 255）＋字典表）
+
+**用家補充**（原本混合了兩件事）：① 儲存方法 = slot（位置／次序）；② 用戶看的
+JSON 係 key（名）、本身**冇次序** → 所以另存一份**字典表記錄次序**（catalog 的
+`keys` 陣列，次序 = slot 次序；載入時名 → slot）；③ slot 長度「加一個 8-bit
+記錄就夠」——255 非常充足（固定長度若更簡單就固定；實作揀可變＋u8 count）。
+
+**實作（params block v2 佈局）**
+
+- `+0 count u8、+1 version u8、+2 slot[count] u16`；region bytes = 2 + 2×count
+  （module 宣告；count 由 host 按 schema 寫）。標準 slot 0..5 照舊；
+  extras 由 slot 6 起、次序 = schema 次序。
+- host：`nc_plugin_params_block()` 回 region 起點；`nc_mod_params_parse()` 改成
+  caller 緩衝（`out/cap/n`；out=NULL 只數數目）；`pdef` 由固定 10 個改成
+  **動態 array**（malloc／unload free）；新增 `nc_mod_param_head()`／
+  `nc_mod_param_at()` 逐個問（catalog 唔再受 16 上限）。
+- catalog：`nc_px_cat_lookup_t` 改成 head＋param/cap；`cat_build` 動態配置
+  參數 array，列出全部 slot（`keys` = 字典表）。
+- demo `.nce` 重 build：rainbow params region 32 → 16 B（7 slots）、
+  pulse 32 → 18 B（8 slots）；tick offsets +2（header）。
+- host test：mod_test 改新 API（out=NULL 數目、cap 太細、count 250 超限、
+  count=0）；catalog_test 加 26 個 slot 的效果，驗證目錄冇 16 上限。
+
+**真機（S3 SuperMini、tests 映像 959.9 KB、app `c78df979`）**
+
+- 兩個 `.nce` 上傳＋開機：`rainbow_effects` np=1 mask=127、`pulse_effects`
+  np=2 mask=255、`p=[0,1,0,1,0,0]`、live=rainbow；nce pub 遞增。
+- effects.json catalog 照舊列出 6 標準＋extras（freq／width、hue）；
+  檔案內容不變（冇變唔重寫）。
+
+**未做**：>16 個 key 的真機 demo（host 已測 26 個）；顏色表格式（ID → 顏色）。
+
+### 7.562 2026-12-04（schema 精簡 v1：entry 16 → 9 B；`.nce` 細 18–28 B）
+
+**用家問**：可變 length 之後仲可唔可以再壓（「用幾多寫幾多」已經做咗，再壓 schema）。
+
+**改動**
+
+- extras schema region 佈局 v1（`NC_MOD_PARAMS_SCHEMA_VER 1`）：
+  `+0 count u16、+2 version u16、+4 entry[count] × 9 B`
+  = `{ name_off u16（region 相對，region < 64 KB）、min u16、max u16、def u16、type u8 }`；
+  移除 flags（type high bits 保留，必須 0）。舊 16 B 佈局（u32 name_off／min／max）
+  淘汰，version 0 → 明示拒絕。
+- 兩個 demo `.nce` 重寫 `nc_init`（count+version 合成一個 i32.store）：
+  schema region rainbow 24 → **17 B**、pulse 47 → **33 B**；
+  `.nce` 檔案 677 → **659 B**、756 → **728 B**（payload 597 → 579、676 → 648）。
+- mod_test：新佈局（17 B 自述、type high bits 檢查、version 0 拒絕）。
+
+**真機（app `b26dd85e`）**
+
+- rainbow payload 579 B、pulse 648 B；兩者 `ok:1`、np=1／2、mask=127／255；
+  effects.json catalog 內容一樣（冇變唔重寫）；nce pub 遞增。
+
+**之後可以再壓**：名字放跨模組共用字典、min/max 12-bit packing；
+今次先做 entry 16 → 9 B。
+
+### 7.563 2026-12-04（effects.json seed 帶空 catalog 殼：預設乜都冇 → 開機按掃描次序填）
+
+**用家**：`effects.json` 見唔到自動註冊嗰部分；正常應該所有人預設乜都冇，
+然後按掃描次序排，之後用戶自己放。
+
+**查證**：裝置上的 `/pixel/effects/effects.json` 一直有 `"catalog"`（n=9，按掃描次序）；
+係 **repo 的 project seed** 冇（生成物冇入 seed）——所以打開 repo 檔會以為冇。
+
+**改動**
+
+- 10 個 project 的 seed `effects.json` 都加空殼：
+  `"catalog": {"version":1,"n":0,"effects":[]}`（= 未掃描）。
+- 用戶自己寫的效果照放 `"effects"` 陣列；boot 掃描後按
+  `"effects"` 陣列次序 → `*.json` 檔名 → `*.nce` 檔名填充，只換 catalog member。
+- 文件：nce-plugin-kinds §4.1、config-layers。
+
+**真機驗證**：上傳空殼 seed（3497 B）→ 重開機 → catalog 變成 n=9、按掃描次序
+（breath_r…breathe、pulse_effects、rainbow_effects），檔案 6011 B；paint 照跑
+（nce pub 遞增）。
+
+### 7.564 2026-12-04（catalog 成員語義寫清楚：`_comment`／`version`／`n`）
+
+用家問 `"catalog": {"_comment": …, "version": 1, "n": 9}` 係咩意思。已喺
+nce-plugin-kinds §4.1 加「成員意思」表：
+
+- `_comment`：**純說明字串**（專案慣例：所有 JSON 的 `_comment` 只俾人睇，
+  parser／載入器一律忽略）——講明係生成物、手改會被下次開機覆蓋。
+- `version`：**catalog 格式版本**（今日 1）；catalog 結構改動才 +1，
+  同模組 ABI（`abi:2`）／params schema 版本（`NC_MOD_PARAMS_SCHEMA_VER`）無關。
+- `n`：今次掃到的**效果總數**（= `effects` 陣列長度）；現時 9 = 7 JSON program
+  （breath_r/g/b、rainbow_r/g/b、breathe）＋ 2 `.nce`（pulse_effects、rainbow_effects）。
+- `effects[]`：`name`／`kind`／`ok`／`px`／`keys`（字典表）／`params[]`。
+- `examples`：示範模板（唔會被載入）。
+
+effect-catalog-params §9.1 補一句成員分工。
+### 7.565 2026-12-04（網絡 RX 緩衝實測：每條 TCP line 真實 **32,820 B**；20.5 KB 版本 −13%）
 
 **範圍**：用家問「網絡線路 8K 緩存、無線有線都 8K，所以 S3 爆炸；有線最少可以幾多」。
 P4-ETH 上板（`--tests --tests-ids=0,2`）用 `0xF040` 掃 `links[].rx`，先修正「8K」的計法，
@@ -17572,7 +17790,7 @@ P4-ETH 上板（`--tests --tests-ids=0,2`）用 `0xF040` 掃 `links[].rx`，先�
 **未做**：frame-aligned net line（真正的 4× 記憶體下降）；S3 實機（無 PSRAM）上用
 20.5 KB 配置跑一次；WS／UDP 的同樣掃描。
 
-### 7.558 2026-12-04（追查「為何不是 7 MB/s」：MPY 7.37 vs C 5.5，同核先係主因）
+### 7.566 2026-12-04（追查「為何不是 7 MB/s」：MPY 7.37 vs C 5.5，同核先係主因）
 
 **問題**：用家記得同樣測試以前有 7 MB/s，緩衝也是 8K。今次為什麼只有 4.5–5.1？
 
@@ -17603,7 +17821,7 @@ ping 仍正常。恢復：清 NVS＋FAT 頭 64 KB → 重開機自動 format／s
 **現狀**：P4-ETH 已還原預設 rx（region 16,410、2×8,205），NC4 5 MB/s 級、lost=0；
 `/data` 已重新 seed；rawbench 已關。
 
-### 7.559 2026-12-04（查回 7.37 MB/s 的原始測試方法：主機送速，不是裝置解碼）
+### 7.567 2026-12-04（查回 7.37 MB/s 的原始測試方法：主機送速，不是裝置解碼）
 
 **結論**：7.37 同 C 版的 5.4 唔係同一個量，C 版的生產解碼其實**快過** MPY。
 
@@ -17618,12 +17836,12 @@ ping 仍正常。恢復：清 NVS＋FAT 頭 64 KB → 重開機自動 format／s
 - 文件原文：「慢版 pack 的 **74.7% 瓶頸在主機 packing**」→ 量的是主機送速。
 - 同一份文件的權威裝置數字：`bench_decode` **3.13 MB/s @8K**；`pop_frame` 零拷貝後 **4.00**。
 - 今日用同一種主機計時法在 C 版量：未註冊 cmd（parse-only）4.63、真 handler 4.96
-  → 即使照舊方法，今日都只有 ~5（RTT/window 限制，見 §7.558）。
+  → 即使照舊方法，今日都只有 ~5（RTT/window 限制，見 §7.566）。
 - 所以：**MPY 3.13／4.00 < C 5.4–5.55**；7.37 是主機送速＋parse-only＋16K 的混合產物。
 
 **未做**：有線主機（Mac en7）A/B，用來一次過分清網絡與裝置。
 
-### 7.560 2026-12-04（重現 9 MB：raw 雙 stream 10.28／9.72；NC4 5.8）
+### 7.568 2026-12-04（重現 9 MB：raw 雙 stream 10.28／9.72；NC4 5.8）
 
 用家堅持 9 MB 跑得到——係真，但係 **raw TCP 雙 stream**，唔係 NC4。
 
@@ -17644,7 +17862,7 @@ ping 仍正常。恢復：清 NVS＋FAT 頭 64 KB → 重開機自動 format／s
 **現狀**：P4-ETH 已還原預設（4 line、無 rawbench、region 16,410、2×8,205），
 tests image、NC4 5.6–5.8 MB/s、lost=0。
 
-### 7.561 2026-12-04（A/B/A 緩衝矩陣：需求是 ~32 KB 總容量，不是 8K slot）
+### 7.569 2026-12-04（A/B/A 緩衝矩陣：需求是 ~32 KB 總容量，不是 8K slot）
 
 方法：A/B/A（每個變數前後各量預設，用前後平均做基準），payload 8,000、300–500 幀、
 3 reps 中位，抵銷同日網絡漂移（可達 25%）。
@@ -17672,7 +17890,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 
 **現狀**：P4 已還原預設（4 line、region 16,410、2×8,205）、NC4 4.6–5.8 MB/s、lost=0。
 
-### 7.562 2026-12-04（單雙核：core1 +38%；雙核 aggregate 7.1，只 +14%）
+### 7.570 2026-12-04（單雙核：core1 +38%；雙核 aggregate 7.1，只 +14%）
 
 - **單 stream 換核**（只改 `routes[].out`，A/B/A）：core0 4,551 kbps → **core1 6,272
   （+37.8%）**；再單獨量 core1 6.24 MB/s、core0 5.03（+24%）。core0 要跑 lwIP／ETH／tcpip。
@@ -17682,7 +17900,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 建議：單 stream 放 core1（零記憶體代價，+24–38%）；唔好期望雙核加倍；
   buffer 同核心係兩個獨立軸。
 
-### 7.563 2026-12-04（core1 緩衝曲線：要 6 MB/s 就 32.8 KB；只要 5 MB/s 就 20.5 KB）
+### 7.571 2026-12-04（core1 緩衝曲線：要 6 MB/s 就 32.8 KB；只要 5 MB/s 就 20.5 KB）
 
 - core1、8K、A/B/A：32.8 KB=100%、24.6 KB=86.2%、20.5 KB=84.1%、14.3 KB=50.9%、
   49.2 KB=105.2%。4K：16.5 KB=75.5%、10.3 KB=50.7%。
@@ -17691,7 +17909,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 低過 16 KB 係懸崖（51%）；4K 冇額外好處 → 需求係總容量，不是每格大小。
 - 建議：目標 6+ → core1＋32.8 KB；目標 5 → core1＋20.5 KB；S3 多 line 先關 link。
 
-### 7.564 2026-12-04（NC4 上限 6.9 MB/s；49 KB 養起 97%、33 KB 91%）
+### 7.572 2026-12-04（NC4 上限 6.9 MB/s；49 KB 養起 97%、33 KB 91%）
 
 - core1、8K、10 reps 同一 session：2×8,205（32.8 KB）p50 6.27／max 6.46；
   3×8,205（49.2 KB）**6.66／6.77（97%）**；4×8,205（65.6 KB）**6.79／6.90（100%）**；
@@ -17703,7 +17921,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - **答案**：NC4 最高 ~6.9 MB/s；49.2 KB（3 格）養起 97%，效率膝點 32.8 KB（91%），
   5 MB/s 只需 24.6 KB。
 
-### 7.565 2026-12-04（PSRAM vs SRAM：±4% 內；rx 標籤修正）
+### 7.573 2026-12-04（PSRAM vs SRAM：±4% 內；rx 標籤修正）
 
 - A/B/A（core1、8K）：32.8 KB PSRAM 6,265 vs SRAM 6,294（+0.5%）；
   24.6 KB PSRAM 5,004 vs SRAM 4,807（−3.9%，噪音內）→ **放 PSRAM 冇速度代價**。
@@ -17714,7 +17932,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 結論：NC4 緩衝預設在 PSRAM，唔會食 internal 的 51 KB；要省 PSRAM 就用 20.5–24.6 KB
   （仍 ~5 MB/s）。
 
-### 7.566 2026-12-04（PSRAM 充裕：48 KB／line 已到頂 ~7 MB/s；再多反而慢）
+### 7.574 2026-12-04（PSRAM 充裕：48 KB／line 已到頂 ~7 MB/s；再多反而慢）
 
 - core1、8K、10 reps：2×12,288（ring 24,576、total **49,152**）p50 **6.71**／max 7.03；
   4×8,205（65,640）6.62／6.99；2×16,384（65,536）6.64／6.97；3×16,384（98,304）6.16 回落。
@@ -17723,7 +17941,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 結論：PSRAM 充裕就用 **48 KB／line（core1）** 跑滿 ~7 MB/s；唔好超過 ~65 KB
   （98 KB 反而 6.16）。5 MB/s 目標仍係 24.6 KB。
 
-### 7.567 2026-12-04（三協議最終：TCP 48KB/core1 ~7；WS 5、UDP 0.3 paced）
+### 7.575 2026-12-04（三協議最終：TCP 48KB/core1 ~7；WS 5、UDP 0.3 paced）
 
 | 協議 | 預設 | 實測 | 建議 |
 |---|---|---:|---|
@@ -17736,7 +17954,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - \* P4 的 8080 係 eth_tcp kind；`kind=ws` 預設會係 65,536（未單獨量）。
 - 最終配置：TCP core1＋48 KB、WS/UDP 保持預設。
 
-### 7.568 2026-12-04（最終實測＋PSRAM 位址驗證）
+### 7.576 2026-12-04（最終實測＋PSRAM 位址驗證）
 
 - `status mem` 加 `addr`：eth_tcp1.rx `0x48007034`、slots `0x4800d080`（PSRAM `0x48…`）；
   uart.rx `0x4ff6…`（internal）→ 三條網絡線緩衝真係 PSRAM。
@@ -17745,7 +17963,7 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - WS 預設 3.86／3.87／5.00（3×200，0 掉）；UDP 1 KB 2 ms 1,000/1,000（0.32 MB/s）、
   1 ms 掉 62–80/1,000。
 
-### 7.569 2026-12-04（ETH／WiFi 分開？＋修 legacy tcp.rx 重複佔用）
+### 7.577 2026-12-04（ETH／WiFi 分開？＋修 legacy tcp.rx 重複佔用）
 
 - **Config／route**：逐條 link 分開（`eth_tcp*` vs `wifi_tcp*`），各自 `rx`／`mem`／route；
   P4 只有 eth、S3-Matrix 只有 wifi。`enable=0`／缺 route／缺 WiFi 編譯 → 該 line 跳過，

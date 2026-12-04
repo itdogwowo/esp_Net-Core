@@ -6,6 +6,7 @@
 
 #include <dirent.h>
 #include <stdarg.h>
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
@@ -128,10 +129,15 @@ struct nc_mod {
     nc_task_loop_t loop;                  // task 模組自己的 loop（固定 tick）
 #endif
     uint32_t seq;                         // 模組自己的 tick 序號
-    // params block（2026-12-03）：效果宣告的 IN region（name_id 0xFFFF、32 B）。
-    // NULL = 冇宣告（效果唔收參數）。host 喺 load 時寫預設，mode 再覆寫。
-    uint16_t *params;
-    uint32_t  params_bytes;
+    // params block v2（2026-12-04）：可變長度（+0 count u8、+1 version u8、+2 slots u16）。
+    // NULL = 冇宣告（效果唔收參數）。host 喺 load 時寫 header／預設，mode 再覆寫。
+    uint16_t *params;          // 指向 slot[0]（region + NC_MOD_PARAMS_HDR）
+    uint32_t  params_bytes;    // region 大小
+    uint8_t   n_slots;         // 總 slot 數（6 標準 + n_extra）
+    // extras 自述：load 時由 schema region copy 出嚟（動態 array；名只係 catalog／UI 用）。
+    nc_mod_param_t *pdef;
+    uint8_t   n_extra;
+    uint16_t pmask;            // bit i（只計 i<16）= slot i 有意義（首 6 bit 恆設）
     nc_meta_t     meta;                   // 自我描述（name / desc / requires / provides）
     uint16_t     cmds[NC_MOD_MAX_CMDS];
     uint8_t      ncmds;
@@ -242,6 +248,10 @@ static esp_err_t release_slot(nc_mod_t *m)
         m->attached = false;
     }
 #endif
+    if (m->pdef != NULL) {
+        free(m->pdef);
+        m->pdef = NULL;
+    }
     memset(m, 0, sizeof(*m));
     arena_compact();
     return ESP_OK;
@@ -681,18 +691,76 @@ esp_err_t nc_mod_load_ex(const char *path, int level)
             slot->bad = true;
             slot->ok = false;
         } else if (slot->decl.ver == NC_NCD_VERSION_V2) {
-            // 效果參數 block（可選）：有就即刻寫預設值（mode 之後再覆寫）。
-            uint16_t *blk = NULL;
+            // 效果參數 block v2（可變長度，可選）：有就寫 header＋預設值（mode 再覆寫）。
+            uint8_t *blk = NULL;
             uint32_t nbytes = 0;
             if (nc_plugin_params_block(slot->plugin, &blk, &nbytes) == ESP_OK) {
-                slot->params = blk;
-                slot->params_bytes = nbytes;
-                slot->params[NC_MOD_PARAMS_SPEED] = 1;
-                slot->params[NC_MOD_PARAMS_REVERSE] = 0;
-                slot->params[NC_MOD_PARAMS_STEP] = 1;
-                slot->params[NC_MOD_PARAMS_SPACING] = 0;
-                slot->params[NC_MOD_PARAMS_OFFSET] = 0;
-                slot->params[NC_MOD_PARAMS_PIXEL_N] = (uint16_t)slot->px;
+                // extras 自述：schema region → 先問數目 → 動態 array → 讀內容。
+                // 名→slot 完全由這張表（次序）決定；壞 schema = 模組標 bad（唔靜默）。
+                const uint8_t *sbuf = NULL;
+                uint32_t sbytes = 0;
+                uint8_t n_extra = 0;
+                bool schema_ok = true;
+                if (nc_plugin_params_schema(slot->plugin, &sbuf, &sbytes) == ESP_OK) {
+                    esp_err_t serr = nc_mod_params_parse(sbuf, sbytes, NULL, 0, &n_extra);
+                    if (serr == ESP_OK && n_extra > 0) {
+                        slot->pdef = (nc_mod_param_t *)malloc(
+                            (size_t)n_extra * sizeof(nc_mod_param_t));
+                        if (slot->pdef == NULL) {
+                            serr = ESP_ERR_NO_MEM;
+                        } else {
+                            uint8_t n2 = 0;
+                            serr = nc_mod_params_parse(sbuf, sbytes, slot->pdef,
+                                                       n_extra, &n2);
+                            n_extra = n2;      // 正常 = 同一個數
+                        }
+                    }
+                    schema_ok = (serr == ESP_OK);
+                    if (!schema_ok) {
+                        ESP_LOGE(TAG, "%s：extras schema 唔合法（%s）→ 模組標 bad",
+                                 name, esp_err_to_name(serr));
+                    }
+                }
+                const uint8_t n_slots = (uint8_t)(NC_MOD_PARAMS_STD + n_extra);
+                if (!schema_ok || nbytes < NC_MOD_PARAMS_HDR + 2u * n_slots) {
+                    if (schema_ok) {
+                        ESP_LOGE(TAG, "%s：params region %u B 太細（%u slots 要 %u B）",
+                                 name, (unsigned)nbytes, (unsigned)n_slots,
+                                 (unsigned)(NC_MOD_PARAMS_HDR + 2u * n_slots));
+                    }
+                    free(slot->pdef);
+                    slot->pdef = NULL;
+                    nc_plugin_close(slot->plugin);
+                    slot->plugin = NULL;
+                    slot->params = NULL;       // 指住已關的 guest 記憶體，唔可以留住
+                    slot->ok = false;
+                    slot->bad = true;
+                } else {
+                    blk[0] = n_slots;          // header：count u8、version u8
+                    blk[1] = 0;
+                    slot->params = (uint16_t *)(blk + NC_MOD_PARAMS_HDR);
+                    slot->params_bytes = nbytes;
+                    slot->n_slots = n_slots;
+                    slot->n_extra = n_extra;
+                    slot->params[NC_MOD_PARAMS_SPEED] = 1;
+                    slot->params[NC_MOD_PARAMS_REVERSE] = 0;
+                    slot->params[NC_MOD_PARAMS_STEP] = 1;
+                    slot->params[NC_MOD_PARAMS_SPACING] = 0;
+                    slot->params[NC_MOD_PARAMS_OFFSET] = 0;
+                    slot->params[NC_MOD_PARAMS_PIXEL_N] = (uint16_t)slot->px;
+                    slot->pmask = 0x003Fu;     // 標準 6 個 slot 恆設
+                    for (uint8_t i = 0; i < n_extra; i++) {
+                        const nc_mod_param_t *p = &slot->pdef[i];
+                        const unsigned sl = NC_MOD_PARAMS_EXTRA_FIRST + i;
+                        slot->params[sl] = p->def;
+                        if (sl < 16) {
+                            slot->pmask |= (uint16_t)(1u << sl);
+                        }
+                        ESP_LOGI(TAG, "%s：extra[%u] %s → slot %u（%u..%u，預設 %u）",
+                                 name, (unsigned)i, p->key, sl,
+                                 (unsigned)p->min, (unsigned)p->max, (unsigned)p->def);
+                    }
+                }
             }
         }
     }
@@ -1022,6 +1090,195 @@ int nc_mod_declare_res(const nc_mod_scan_t *scan)
     return n;
 }
 
+// ── extras 自述：解 schema region（純函式，host 測試直接叫）──
+// 格式見 nc_mod_abi.h（NC_MOD_PARAMS_SCHEMA_ID）。全部位移都係 region 相對，
+// 所以 host 只需要 copy 名出嚟；之後唔再信 guest 指標。
+static bool param_name_ok(const uint8_t *buf, uint32_t bytes, uint32_t off,
+                          char out[NC_MOD_PARAM_KEY_MAX])
+{
+    if (off >= bytes) {
+        return false;
+    }
+    uint32_t n = 0;
+    while (off + n < bytes && buf[off + n] != 0) {
+        const uint8_t c = buf[off + n];
+        if (c < 0x20 || c > 0x7E) {
+            return false;                  // 唔收控制字元／非 ASCII
+        }
+        n++;
+        if (n >= NC_MOD_PARAM_KEY_MAX) {
+            return false;                  // 太長（≥ 16）或者冇 NUL 收尾
+        }
+    }
+    if (n == 0 || off + n >= bytes) {
+        return false;                      // 空名／冇 NUL
+    }
+    memcpy(out, buf + off, n);
+    out[n] = '\0';
+    return true;
+}
+
+static uint16_t rd16(const uint8_t *p)
+{
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
+}
+
+static bool param_key_is_std(const char *k)
+{
+    static const char *std_names[] = {
+        "pixel_n", "speed", "reverse", "step", "spacing", "offset",
+    };
+    for (size_t i = 0; i < sizeof(std_names) / sizeof(std_names[0]); i++) {
+        if (strcmp(k, std_names[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 第 idx 個 entry 的名（region 相對 u16）；回 false = 名唔合法。
+static bool schema_name_at(const uint8_t *buf, uint32_t bytes, uint32_t table_end,
+                           uint32_t idx, char key[NC_MOD_PARAM_KEY_MAX])
+{
+    const uint8_t *e = buf + NC_MOD_PARAMS_SCHEMA_HDR
+                       + idx * NC_MOD_PARAMS_SCHEMA_ENTRY;
+    const uint32_t name_off = rd16(e);
+    if (name_off < table_end) {
+        return false;                      // 名唔可以指入表／header
+    }
+    return param_name_ok(buf, bytes, name_off, key);
+}
+
+esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes,
+                              nc_mod_param_t *out, uint8_t cap, uint8_t *n)
+{
+    if (buf == NULL || n == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *n = 0;
+    if (bytes < NC_MOD_PARAMS_SCHEMA_HDR) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    const uint32_t count = (uint32_t)buf[0] | ((uint32_t)buf[1] << 8);
+    const uint32_t ver = (uint32_t)buf[2] | ((uint32_t)buf[3] << 8);
+    if (ver != NC_MOD_PARAMS_SCHEMA_VER) {
+        return ESP_ERR_NOT_SUPPORTED;      // 只認今日的 version
+    }
+    if (count > NC_MOD_PARAMS_MAX_EXTRAS || (out != NULL && cap < count)) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    const uint32_t table_end = NC_MOD_PARAMS_SCHEMA_HDR
+                               + count * NC_MOD_PARAMS_SCHEMA_ENTRY;
+    if (table_end > bytes) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *e = buf + NC_MOD_PARAMS_SCHEMA_HDR
+                           + i * NC_MOD_PARAMS_SCHEMA_ENTRY;
+        const uint16_t min = rd16(e + 2);
+        const uint16_t max = rd16(e + 4);
+        const uint16_t def = rd16(e + 6);
+        const uint8_t  type = e[8];
+        if ((type & 0xF0u) != 0) {
+            return ESP_ERR_INVALID_ARG;    // type high bits 保留，必須 0
+        }
+        if (type != NC_MOD_PARAM_TYPE_U16 && type != NC_MOD_PARAM_TYPE_I16 &&
+            type != NC_MOD_PARAM_TYPE_BOOL && type != NC_MOD_PARAM_TYPE_COLOR) {
+            return ESP_ERR_NOT_SUPPORTED;  // U32 未支援（要佔兩個 slot）
+        }
+        char key[NC_MOD_PARAM_KEY_MAX];
+        if (!schema_name_at(buf, bytes, table_end, i, key)) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (param_key_is_std(key)) {
+            return ESP_ERR_INVALID_ARG;    // 標準名由 firmware 管，唔可以重複宣告
+        }
+        for (uint32_t k = 0; k < i; k++) {
+            char prev[NC_MOD_PARAM_KEY_MAX];
+            if (!schema_name_at(buf, bytes, table_end, k, prev)) {
+                return ESP_ERR_INVALID_ARG;
+            }
+            if (strcmp(prev, key) == 0) {
+                return ESP_ERR_INVALID_ARG;
+            }
+        }
+        if (type == NC_MOD_PARAM_TYPE_BOOL && max > 1) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (min > max || def < min || def > max) {
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (out != NULL) {
+            memcpy(out[i].key, key, sizeof(key));
+            out[i].type = type;
+            out[i].def = def;
+            out[i].min = min;
+            out[i].max = max;
+        }
+    }
+    *n = (uint8_t)count;
+    return ESP_OK;
+}
+
+bool nc_mod_param_head(const char *name, uint32_t *px, bool *ok, uint8_t *nparam)
+{
+    if (name == NULL || nparam == NULL) {
+        return false;
+    }
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used || m->params == NULL) {
+        return false;                      // 唔存在／唔係外置效果（冇 params block）
+    }
+    *nparam = m->n_slots;
+    if (px != NULL) {
+        *px = m->px;
+    }
+    if (ok != NULL) {
+        *ok = m->ok && !m->bad;
+    }
+    return true;
+}
+
+bool nc_mod_param_at(const char *name, uint8_t i, nc_mod_param_t *out)
+{
+    static const struct {
+        const char *key;
+        uint16_t max;
+        uint16_t def;
+    } std_desc[NC_MOD_PARAMS_STD] = {
+        { "pixel_n", 65535, 0 },
+        { "speed",   4095,  1 },
+        { "reverse", 1,     0 },
+        { "step",    4095,  1 },
+        { "spacing", 4095,  0 },
+        { "offset",  4095,  0 },
+    };
+    if (name == NULL || out == NULL) {
+        return false;
+    }
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used || m->params == NULL || i >= m->n_slots) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (i < NC_MOD_PARAMS_STD) {
+        (void)snprintf(out->key, sizeof(out->key), "%s", std_desc[i].key);
+        out->type = NC_MOD_PARAM_TYPE_U16;
+        out->min = 0;
+        out->max = std_desc[i].max;
+        out->def = (i == 0)
+                       ? (uint16_t)((m->px > 0xFFFFu) ? 0xFFFFu : m->px)
+                       : std_desc[i].def;
+        return true;
+    }
+    const uint8_t k = (uint8_t)(i - NC_MOD_PARAMS_STD);
+    if (k >= m->n_extra) {
+        return false;
+    }
+    *out = m->pdef[k];
+    return true;
+}
+
 esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value)
 {
     static const struct {
@@ -1045,21 +1302,39 @@ esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value)
             break;
         }
     }
-    if (slot < 0) {
-        return ESP_ERR_INVALID_ARG;       // extras：等 nc_params() schema 做完先
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used) {
+        return ESP_ERR_NOT_FOUND;
     }
-    for (int i = 0; i < NC_MOD_MAX_MODULES; i++) {
-        nc_mod_t *m = &s_mods[i];
-        if (!m->used || strcmp(m->name, name) != 0) {
-            continue;
-        }
-        if (m->params == NULL) {
-            return ESP_ERR_NOT_FOUND;     // 效果冇宣告 params block
-        }
+    if (m->params == NULL) {
+        return ESP_ERR_NOT_FOUND;         // 效果冇宣告 params block
+    }
+    if (slot >= 0) {
         m->params[slot] = (uint16_t)((value > 0xFFFFu) ? 0xFFFFu : value);
         return ESP_OK;
     }
-    return ESP_ERR_NOT_FOUND;
+    // extras：按模組自述的名搵 slot（6 + entry 次序），clamp 入 schema 範圍。
+    for (uint8_t i = 0; i < m->n_extra; i++) {
+        const nc_mod_param_t *p = &m->pdef[i];
+        if (strcmp(p->key, key) != 0) {
+            continue;
+        }
+        uint32_t x = value;
+        if (x < p->min) {
+            x = p->min;
+        }
+        if (x > p->max) {
+            x = p->max;
+        }
+        if (x != value) {
+            ESP_LOGW(TAG, "%s.%s=%u → clamp 入 %u..%u → %u", name, key,
+                     (unsigned)value, (unsigned)p->min, (unsigned)p->max,
+                     (unsigned)x);
+        }
+        m->params[NC_MOD_PARAMS_EXTRA_FIRST + i] = (uint16_t)x;
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;           // 未知 key（唔係標準、亦唔係自述的 extra）
 }
 
 esp_err_t nc_mod_select(const char *name)
@@ -1343,6 +1618,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         "\"state\":%u,\"stack\":%u,\"cmds\":%u,"
                         "\"us\":%u,\"max_us\":%u,\"cyc\":%u,\"max_cyc\":%u,"
                         "\"p\":[%u,%u,%u,%u,%u,%u],"
+                        "\"np\":%u,\"mask\":%u,"
                         "\"attached\":%d}",
                         first ? "" : ",", m->name,
                         m->fmt == NC_MOD_FMT_AOT ? "aot" : "wasm",
@@ -1362,6 +1638,7 @@ size_t nc_mod_info_json(char *buf, size_t cap)
                         (unsigned)(m->params ? m->params[NC_MOD_PARAMS_STEP] : 0),
                         (unsigned)(m->params ? m->params[NC_MOD_PARAMS_SPACING] : 0),
                         (unsigned)(m->params ? m->params[NC_MOD_PARAMS_OFFSET] : 0),
+                        (unsigned)m->n_extra, (unsigned)m->pmask,
                         m->attached ? 1 : 0);
         first = false;
     }

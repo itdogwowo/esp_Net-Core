@@ -58,6 +58,12 @@
 
 ### 2.2 參數由**效果自己宣告**（唔係全局固定）
 
+> **2026-12-04 更新**：自述唔再用 `nc_params()` export，改成**一個 OUT region**
+> （`name_id = 0xFFFE`）：guest 喺 `nc_init()` 寫入、host 喺 open 之後讀一次。
+> 原因：guest 靜態資料要固定位址，會同 host 排 region 的區間撞；region 由 host
+> 分配就冇呢個問題。格式同實作見
+> [nce-plugin-kinds.md](nce-plugin-kinds.md) §14.2。下面保留最初提案。
+
 - **冇固定 global 參數集**。每個效果宣告 0..N 個參數，每個：
   `{name, type, min, max, def}`；type 先收四種：
   `u16`（0..4095，本系統值域）、`i16`、`bool`、`color`（u32 packed 0x00RRGGBB）。
@@ -100,6 +106,9 @@
 - 同一個效果喺多個 map entry 出現 → 共用同一組 params（同一個 instance）。
 
 ### 2.4 API：`STATUS_GET` 新 key `fx`
+
+> 最終形狀見 §9.1（2026-12-04：加 `mask` slot 遮罩、compact／單項兩種、
+> 開機重建唔落 flash）。下面係最初的提案版本。
 
 ```
 → {"fx":{"effects":[
@@ -286,3 +295,61 @@ mode JSON（亮度／白色喺 mode 一次過）：
 - 好處：JSON 效果（`l_max` 仍然係 segment 波形）同 `.nce` 都用同一個 master 亮度；
   `.nce` 唔使再宣告 `bright`，UI 只需要一個「亮度」slider（mode 級）。
 - 預設 100；0 = 全黑（等同 mute）。
+
+---
+
+## 9. 名字 vs ID：邊一層記名（2026-12-04 用家問）
+
+**問題**：slot 表得個位置，要唔要另外把名字記錄下來，定只記 ID 就夠？
+
+**答案：runtime 只記 ID（位置）；名由模組自述、開機重建，唔入 config／flash。**
+
+| 層 | 用咩 | 幾時 | 為什麼 |
+|---|---|---|---|
+| 模組（`.nce` 二進位） | 名＋type＋min/max/def（`nc_params()`） | build 時 baked | 唯一權威；同 region 表同一個自描述機制 |
+| 開機掃描 | `名 → slot` 表 ＋ 目錄 | 開機一次 | 名只在這裡出現；RAM，**唔落 flash** |
+| 每幀 tick | `params[slot]` | 50 Hz | 32 B block、零字串、O(1) |
+| 設定／UI | 名 | 換場／編輯 | 人同 UI 睇得明 |
+
+- **唔使**喺 wiring／mode／`build.json` 重複寫名：名只有一個來源（模組自述）。
+- 標準 6 個 slot 的名由 firmware 內建；extras 的名→slot = **宣告次序**。
+- 模組改名／改版 → 重 build、開機重建目錄；舊 mode 的未知名 = W＋忽略（§2.3）。
+- 呢個係「名只係 UI 概念，位置才係 runtime 概念」的貫徹：名永遠唔會入
+  wasm 熱路徑，亦冇需要持久化的映射表。
+
+### 9.1 開機目錄：寫入 `effects.json` 的 `"catalog"`（2026-12-04 落地）
+
+**取消「RAM 目錄＋`status fx`」**：目錄直接寫返 `effects.json`（同一個檔），
+主機／WebMaster／人讀一份檔就知。實作見
+[nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1；程式在
+`firmware/components/sw/pixel/asset/nc_px_catalog.c`（生成＋文字併入＋寫檔）
+＋ `modules/lab/components/test_ncm_action/nc_ncm_boot.c`（時機／ncm 自述接線）。
+
+- **建立**：paint asset scan（`effects.json`→`*.json`→`*.nce`）＋ ncm 載入後的自述。
+- **寫入**：只換 `"catalog"` 一個 top-level member；其餘內容（`effects`、`_comment`、
+  排版）原封不動。內容冇變 → 唔寫檔（零 flash 磨損）；`.tmp` → rename。
+- **時機**：效果器第一次 tick（paint 掃完資產表＋ncm 載入完）；未就緒每 250 ms 重試。
+- **安全**：`effects.json` 不存在／壞 JSON → 唔建立、唔覆蓋；paint 對未知 top-level
+  member 係 skip，所以加 catalog 唔影響載入。
+- **格式**：每個效果一條 `{name, kind, ok?, keys[], params[]}`；
+  `params` = `{slot,key,type,min,max,def}`（標準 6 個由 firmware 內建，之後接 extras）。
+  完整的實際樣本（真機 9 個效果）見 nce-plugin-kinds §4.1。
+- **示範（`examples`）**：catalog 內附兩個模板（唔會被載入）：
+  `generator` = program 段落（`type` = 產生器名＋`exKey*` extras），
+  `effect` = 效果 entry（`exKey*` extras、`color` 用 ID）。`exKey*` 係佔位名。
+- **字典表**：`keys` 陣列就係「名 → slot」的字典（次序 = slot 次序）。用戶 JSON
+  用名、runtime 只存 slot（ID）——名本身冇次序，所以目錄要保存這份次序表。
+- **成員意義**：`_comment` = 純說明（parser 忽略）；`version` = catalog **格式**版本
+  （同 ABI／params schema 無關）；`n` = 效果總數（= `effects` 長度）；詳見
+  [nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1。
+- **slot 數可變**：params block 係 `count u8` ＋ slots（最多 255），唔再固定 16；
+  catalog 會列出全部（host 動態配置，冇上限截斷）。
+- **顏色用 ID**：`type: "color"` 的值 = **顏色表 ID（u16）**，唔係 packed RGB；
+  顏色表格式將來再定（DATA，一個檔多色，同 effects 一樣係可編輯資產）。
+  設計的 slot／type 已經存得落，唔使改 params block。
+- **示範效果**：`pulse_effects`（extras `freq`／`width`）＋ `rainbow_effects`（`hue`）——
+  兩個 `.nce` 的 keys 都會出現在目錄。
+
+**真機要注意（已踩）**：FatFS 的 `f_rename` 唔會覆蓋既有檔，直接
+`rename(tmp, effects.json)` 會回 `FR_EXIST` → 寫入失敗。解法：收到 `EEXIST` 時
+先 `remove(path)` 再 rename（窗口幾 ms，比寫半截檔好）。

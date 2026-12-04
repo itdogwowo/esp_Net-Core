@@ -29,6 +29,8 @@
 // .nce 只喺 pixel 開啟時有意義（consumer = pixel effect 任務）；pixel 關就唔 link。
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
 #include "nc_px_nce.h"
+#include "nc_px_catalog.h"
+#include "nc_px_asset.h"
 #endif
 #if CONFIG_NETCORE_CONTENT
 #include "nc_px_effect_hook.h"   // 效果器每圈叫：插件 tick（ncm 只做載入）
@@ -36,6 +38,7 @@
 #include "nc_res.h"
 #include "nc_status.h"
 #include "nc_task.h"
+#include "nc_store.h"
 
 static const char *TAG = "ncm";
 
@@ -355,6 +358,72 @@ static void ncm_load_tasks(void)
     heap_caps_free(sc);
 }
 
+#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
+// ── 開機目錄（effects.json 的 "catalog"）──
+// 目錄 = 「有咩效果、各自食咩 key」：paint 的資產表（掃描結果）＋ ncm 載入後的
+// `.nce` 自述。寫返 effects.json 讓主機讀一份檔就知（見 nc_px_catalog.h）。
+// 呢度只做接線：ncm 的 nc_mod_param_t → pixel 層的 nc_px_cat_param_t
+// （避免 sw/pixel 依賴 ncm）。slot 數可變（最多 255），所以逐個問。
+static bool cat_lookup(const char *name, nc_px_cat_head_t *head,
+                       nc_px_cat_param_t *param, uint8_t cap)
+{
+    uint32_t px = 0;
+    bool ok = false;
+    uint8_t n = 0;
+    if (!nc_mod_param_head(name, &px, &ok, &n)) {
+        return false;
+    }
+    if (head != NULL) {
+        head->ok = ok;
+        head->px = (uint16_t)((px > 0xFFFFu) ? 0xFFFFu : px);
+        head->nparam = n;
+    }
+    if (param == NULL || cap == 0) {
+        return true;                    // 只問數目
+    }
+    for (uint8_t i = 0; i < n && i < cap; i++) {
+        nc_mod_param_t p;
+        if (!nc_mod_param_at(name, i, &p)) {
+            break;
+        }
+        param[i].slot = i;
+        param[i].type = (p.type == NC_PX_CAT_TYPE_COLOR || p.type <= NC_PX_CAT_TYPE_BOOL)
+                            ? p.type
+                            : NC_PX_CAT_TYPE_U16;
+        param[i].min = p.min;
+        param[i].max = p.max;
+        param[i].def = p.def;
+        memcpy(param[i].key, p.key, sizeof(param[i].key));
+    }
+    return true;
+}
+
+// 回 true = 已處理（唔使再試）；false = 資產表未就緒（下次 tick 再試）。
+static bool catalog_update(void)
+{
+    if (nc_px_asset_count() <= 0) {
+        return false;               // paint 未掃完：下次再試，唔好寫空目錄
+    }
+    const char *base = nc_store_fs_base();
+    if (base == NULL || base[0] == '\0') {
+        ESP_LOGI(TAG, "目錄：/data 未掛載 → 跳過");
+        return true;
+    }
+    if (!nc_store_app_ready()) {
+        ESP_LOGI(TAG, "目錄：FAT 唔喺 APP（%s）→ 跳過", nc_store_mode_name());
+        return true;
+    }
+    char dir[96];
+    const int k = snprintf(dir, sizeof(dir), "%s/pixel/effects", base);
+    if (k < 0 || (size_t)k >= sizeof(dir)) {
+        return true;
+    }
+    const esp_err_t e = nc_px_catalog_write(dir, cat_lookup);
+    ESP_LOGI(TAG, "目錄：assets=%d → %s", nc_px_asset_count(), esp_err_to_name(e));
+    return true;
+}
+#endif
+
 // 效果器 loop 開始前叫一次：掃描＋載入效果插件（.nce），揀第一個做 live。
 // 之後效果器每圈叫 ncm_effect_tick()；ncm 唔再做常駐 host。
 static void ncm_effect_load(void)
@@ -383,6 +452,16 @@ static void ncm_effect_load(void)
 static void ncm_effect_tick(void)
 {
     const int64_t now = esp_timer_get_time();
+    // 目錄要等 paint 掃完資產表＋ncm 載入完才寫；兩者都可能喺 start_all 內完成，
+    // 所以第一次 tick 之後才做。資產表未就緒（paint on_start 較遲）就每 250 ms 再試。
+#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
+    static bool cat_done;
+    static int64_t cat_retry_us;
+    if (!cat_done && now >= cat_retry_us) {
+        cat_retry_us = now + 250 * 1000;
+        cat_done = catalog_update();
+    }
+#endif
     static int64_t next_us;
     if (now < next_us) {
         return;

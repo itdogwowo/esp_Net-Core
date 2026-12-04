@@ -159,7 +159,7 @@ python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 sweep --payload 8
 
 ---
 
-## 7. 量測路上撞到的三件事（已修，見 status §7.557）
+## 7. 量測路上撞到的三件事（已修，見 status §7.565）
 
 1. **P4 的 `--tests` 建置根本 build 唔到**：plugin 無條件 `REQUIRES
    espressif__wasm-micro-runtime`，但依賴只喺 S3 fetch。加非 S3 stub 之後

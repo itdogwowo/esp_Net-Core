@@ -22,6 +22,7 @@
 
 #include "esp_err.h"
 #include "nc_meta.h"
+#include "nc_mod_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -164,8 +165,41 @@ uint32_t nc_mod_frame_id(void);
 size_t nc_mod_info_json(char *buf, size_t cap);
 size_t nc_mod_status_json(char *buf, size_t cap);
 
+// ── 效果參數（2026-12-03／12-04 v2：可變長度）──
+// 標準 slot 0..5 由 firmware 內建；extras（slot 6..count-1）由模組**自述**：
+// 模組喺一個 OUT region（name_id = NC_MOD_PARAMS_SCHEMA_ID）寫入名／type／範圍，
+// host 喺 load 時讀一次、copy 入 host RAM（動態 array）。名永遠唔入熱路徑
+// （runtime 只讀 slot）；JSON 用名 → 靠這份「字典表」的次序映射 slot。
+// slot 數上限 255（params block 的 u8 count），唔再固定 16。
+#define NC_MOD_PARAM_KEY_MAX 16
+
+typedef struct {
+    char     key[NC_MOD_PARAM_KEY_MAX];
+    uint8_t  type;      // NC_MOD_PARAM_TYPE_*
+    uint16_t def;
+    uint16_t min;
+    uint16_t max;
+} nc_mod_param_t;
+
+// 解 extras schema region（純函式；host 測試直接叫）。
+//   buf／bytes = schema region
+//   out／cap   = 呼叫者的陣列（cap ≤ NC_MOD_PARAMS_MAX_EXTRAS）；out=NULL、cap=0
+//                → 只驗證＋數目（唔 copy 名）
+//   *n         = extras 個數（0..NC_MOD_PARAMS_MAX_EXTRAS）
+// 回 ESP_OK；count／名／type／範圍有問題 → INVALID_ARG／INVALID_SIZE；
+// U32 今日未支援 → NOT_SUPPORTED；COLOR 收（值 = 顏色表 ID）。
+esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes,
+                              nc_mod_param_t *out, uint8_t cap, uint8_t *n);
+
+// 目錄（catalog）用：已載入模組的自述（唔存在／冇 params block → false）。
+//   head：ok／px／nparam（總 slot 數，含標準 6 個）
+//   at(i)：第 i 個 slot 自述（i 0..nparam-1；標準 6 個由 firmware 內建）
+bool nc_mod_param_head(const char *name, uint32_t *px, bool *ok, uint8_t *nparam);
+bool nc_mod_param_at(const char *name, uint8_t i, nc_mod_param_t *out);
+
 // 效果參數（2026-12-03）：mode JSON 的 params 經 hook 入嚟。
-// key = "pixel_n"／"speed"／"reverse"／"step"／"spacing"／"offset"（標準 slot）。
+// key = 標準名（pixel_n／speed／reverse／step／spacing／offset）
+//       或模組自述的 extra 名（次序 = slot 6..）；值 clamp 入 schema 範圍（W log）。
 // 回 ESP_OK；模組唔存在／冇 params block → NOT_FOUND；未知 key → INVALID_ARG。
 esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value);
 

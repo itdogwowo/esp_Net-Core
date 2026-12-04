@@ -38,7 +38,7 @@ python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 sweep \
 ## 結果（2026-12-04）
 
 完整表格、設計推導、建議：[`docs/03_notes/net-rx-buffer-2026-12-04.md`](../../../docs/03_notes/net-rx-buffer-2026-12-04.md)；
-現況摘要：`docs/00_pm/status.md` §7.557。
+現況摘要：`docs/00_pm/status.md` §7.565。
 
 一句話：每條 TCP line 實際是 **ring ＋ slots 兩份**（預設 32,820 B，不是 16,410）；
 ring 最少要 `max_frame + slot`；20.5 KB 版本慢 13%，再細急速變慢。

@@ -63,14 +63,70 @@
 
 ## 4. 宿主點用
 
-### 4.1 catalog
+### 4.1 catalog（開機掃描後寫入 effects.json）
 
-`status fx` 分兩組（或者同一個 list 帶 `kind`）：
+**落地（2026-12-04）**：paint 的 asset scan（`effects.json`→`*.json`→`*.nce`）＋ ncm 載入
+後的 `.nce` 自述 → 生成目錄，**寫入 `/data/pixel/effects/effects.json` 的 `"catalog"` member**。
+主機／WebMaster／人讀一份檔就知「有咩效果、各自食咩 key」，唔使另開 API。
+
+- 寫入紀律：**只換 `"catalog"` 一個 member**（文字拼接；其餘內容／排版原封不動）；
+  內容冇變 → **唔寫檔**（開機零 flash 磨損）；`.tmp` → rename。FatFS 的 `f_rename`
+  唔會覆蓋既有檔（`FR_EXIST`）→ 收到 `EEXIST` 時先 `remove` 再 rename（真機實測）。
+- **預設係空**：每個 project 的 seed `effects.json` 帶一個
+  `"catalog": {"version":1,"n":0,"effects":[]}` 空殼（= 未掃描）。
+  裝置開機掃描後**按掃描次序**填充（`effects.json` 的 `"effects"` 陣列次序 →
+  `*.json` 檔名排序 → `*.nce` 檔名排序）；用戶自己寫的效果放 `"effects"` 陣列，
+  catalog 係生成物、唔使手改。
+- 生成時機：效果器第一次 tick（paint 掃完資產表＋ncm 載入完才做）；未就緒每 250 ms 重試。
+- paint 的 asset parser 對未知 top-level member 係 skip，所以加 catalog 唔影響載入。
 
 ```json
-{"effects":[{"name":"rainbow_effects","kind":"effect","ok":1,"px":600,"params":[…]},
-            {"name":"my_wave","kind":"generator","period":256,"params":[…]}]}
+"catalog": {
+  "_comment": "開機掃描後自動生成；手改會被下次開機覆蓋",
+  "version": 1,
+  "n": 9,
+  "effects": [
+    {"name": "breath_r", "kind": "json", "keys": [], "params": []},
+    {"name": "pulse_effects", "kind": "nce", "ok": 1,
+     "keys": ["pixel_n", "speed", "reverse", "step", "spacing", "offset", "freq", "width"],
+     "params": [
+       {"slot": 6, "key": "freq", "type": "u16", "min": 1, "max": 16, "def": 4},
+       {"slot": 7, "key": "width", "type": "u16", "min": 1, "max": 2048, "def": 1024}]}
+  ],
+  "examples": {
+    "generator": {"type": "my_gen", "F": 10, "l_max": 384, "l_lim": 0, "phi": 0,
+                  "end_Time": 160, "exKey1": 123, "exKey2": 123, "exKey3": 123},
+    "effect": {"id": 1, "name": "e_EXAMPLE", "pixel_n": 64,
+               "program": [{"type": "math_now", "F": 10, "l_max": 384, "l_lim": 0,
+                            "phi": 0, "end_Time": 160}],
+               "color": 3, "exKey1": 123, "exKey2": 123, "exKey3": 123,
+               "step": 1, "spacing": 0, "offset": 0, "speed": 1, "reverse": false}
+  }
+}
 ```
+
+- `keys` = 扁平 key 清單（人／UI 快速睇）；`params` = 完整 `{slot,key,type,min,max,def}`。
+
+**成員意思**
+
+| member | 意思 | 邊個維護 |
+|---|---|---|
+| `_comment` | **純說明字串**（專案慣例：所有 JSON 的 `_comment` 都只係俾人睇，parser／載入器一律忽略）。內容講明係生成物、手改會被下次開機覆蓋 | 生成器 |
+| `version` | **catalog 格式版本**（今日 1）。catalog 結構改動（新增／改名 member）才 +1；同模組 ABI（`abi:2`）／params schema 版本（`NC_MOD_PARAMS_SCHEMA_VER`）**無關** | 生成器 |
+| `n` | 今次掃到的**效果總數**（= `effects` 陣列長度）。現時 9 = 7 個 JSON program（`breath_r/g/b`、`rainbow_r/g/b`、`breathe`）＋ 2 個 `.nce`（`pulse_effects`、`rainbow_effects`）。係摘要，唔使數 array | 生成器 |
+| `effects[]` | 逐個效果一條：`name`、`kind`（`json`／`nce`）、`ok`（可執行？）、`px`（輸出值數，未知 = 唔出）、`keys`（字典表，次序 = slot）、`params[]`（完整範圍） | 生成器 |
+| `examples` | 示範模板（generator 段落／effect entry），**唔會被載入** | 生成器（固定文字） |
+
+- **`examples` = 示範（唔會被載入）**：`generator` 係 program 段落（`type` = 產生器名，
+  `exKey*` = 該產生器自述的 extras）；`effect` 係效果 entry（`exKey*` = 效果自述的
+  extras）。`exKey*` 係佔位名，唔係真 key。
+- **color 用 ID**：`color` 型別的值 = **顏色表 ID（u16）**，唔係 packed RGB；
+  顏色表格式將來再定（DATA，一個檔多色），效果／catalog 只存 ID。
+- 標準 6 個 slot（pixel_n／speed／reverse／step／spacing／offset）由 firmware 內建，
+  extras 由 `nc_params()` 自述、接喺 slot 6..。
+- JSON program 效果：`keys`／`params` 空（今日冇 runtime 參數）。
+- **`status fx` 唔再需要**：檔案本身就是目錄。
+- 示範效果：`pulse_effects`（extras：`freq`／`width`）＋ `rainbow_effects`（`hue`）。
 
 ### 4.2 值流效果引用 generator
 
@@ -337,7 +393,8 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 #### 13.2.1 已實作（E1，2026-12-03）
 
 - **params block**：效果喺 `nc_declare()` 宣告一個 IN region
-  （`name_id = 0xFFFF`、`bytes = 32`）；host 喺 bind 後寫入 16 × u16。
+  （`name_id = 0xFFFF`、bytes = 2 + 2×count）；host 喺 bind 後寫 header＋預設值
+  （slot 由 0 起，count 由 host 按 schema 寫；2026-12-04 改可變長度，見 §14.1）。
   - slot 0 `pixel_n`、1 `speed`、2 `reverse`、3 `step`、4 `spacing`、5 `offset`。
   - 預設值（load 時）：`speed=1`、`reverse=0`、`step=1`、`spacing=0`、`offset=0`、
     `pixel_n` = manifest px（v2 暫時 0）。
@@ -388,45 +445,99 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 | **設定／UI**（mode JSON、`status fx`） | **KEY**（名） | 換場、改參數、UI 顯示 | 人睇得明；唔使記位置 |
 | **Runtime**（效果 tick 內） | **位置**（slot） | 每幀讀 | wasm 內冇 string parse；最快、最簡單 |
 
-### 14.1 固定 params block（16 × u16 = 32 B）
+### 14.1 params block v2：可變長度（u8 count ＋ slots）
 
-用家指正：u32 太浪費——大部分值 12-bit、`pixel_n` 16-bit、`reverse` 1 bit。
-改成 **每個 slot 2 B，總共 32 B**。
+**2026-12-04 用家定案**：slot 數唔再固定 16（32 B）；用一個 **8-bit 記錄**
+（255 個 slot 非常充足）。同時分開「儲存方法」同「理解方法」：
+
+- **runtime／壓縮**：只存 **slot（位置 = 次序）**，效果 tick 內 O(1)；
+- **用戶看的 JSON**：係 key（名），本身**冇次序** → 所以另存一份**字典表**
+  記錄次序（catalog 的 `keys` 陣列，次序 = slot 次序）；載入時用名 → slot。
+
+block 佈局（效果宣告一個 IN region、name_id = 0xFFFF）：
 
 ```
-slot 0  pixel_n      u16（0..65535；輸出值的長度）
-slot 1  speed        u16（12-bit 值域）
-slot 2  reverse      u16（0 = 正向、1 = 反向）
-slot 3  step         u16（12-bit）
-slot 4  spacing      u16（12-bit）
-slot 5  offset       u16（12-bit）
-slot 6..15  effect extras（u16；最多 10 個）
++0  count u8       總 slot 數（≥ 6；通常 = 6 + extras 數，最多 255）
++1  version u8     = 0
++2  slot[count]    u16 × count
+region bytes = 2 + 2 × count（效果自己宣告；count 由 host 按 schema 寫）
 ```
+
+| slot | 用途 |
+|---|---|
+| 0 | pixel_n（0..65535；輸出值的長度） |
+| 1 | speed（12-bit 值域） |
+| 2 | reverse（0 = 正向、1 = 反向） |
+| 3 | step（12-bit） |
+| 4 | spacing（12-bit） |
+| 5 | offset（12-bit） |
+| 6..count-1 | extras：**次序 = 效果自述的 schema 次序**（效果自己註冊） |
 
 - **標準 slot 固定**：每個效果都有，唔使自己宣告；host 直接填。
-- **extras（6..15）**：效果用 `nc_params()` 宣告
-  `{name, type, min, max, def}`；host 按宣告次序放入 slot 6、7、…
+- **extras**：效果用 `nc_params()` 宣告 `{name, type, min, max, def}`；
+  host 按宣告次序放入 slot 6、7、…
 - 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[6]` = 第一個 extra。
-- 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
-- **將來要大過 16-bit 的 extra**（`color`／`seed`）：schema 的 `type` 話俾 host 知，
+- 冇用到的 slot = 0／default；`count` 由 host 寫入 header（效果自己知 layout）。
+- **上限 255**（u8 極限）；demo 現在只用 7／8 個 slot（region 16／18 B）。
+- **將來要大過 16-bit 的 extra**（`u32`／`seed`）：schema 的 `type` 話俾 host 知，
   host 俾佢**兩個連續 slot**（u32 = 2 × u16），block 唔使加大。
-- 為什麼唔 pack 12-bit：只省 8 B，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
+  `color` 唔行這條：顏色用**ID（u16）**，指向將來的顏色表格式（DATA，一個檔多色）。
+- 為什麼唔 pack 12-bit：省唔到幾多，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
+- 2026-12-03 的固定 32 B（16 slot）版本已淘汰；demo `.nce` 已重 build。
 - **冇「保留位」**：原本 6–7 想留給將來標準欄位，但冇具體用途；
   真係要加標準欄位就開 params block v2（或者由 module 自己宣告），
   唔用投機保留位（用家 2026-12-03 指正）。
 
-### 14.2 自述 KEY：`nc_params()`
+### 14.2 自述 KEY：schema region（`0xFFFE`）
+
+**2026-12-04 改成「region 自述」**（原本想用 `nc_params()` export）：
+
+| 方案 | 問題 |
+|---|---|
+| `nc_params()` export 回 guest 指標 | 表同字串要有**固定 guest 位址**；但 v2 的 data region 由 host 喺 `[160, data_end)` 排，guest bind 之前唔知 `data_end`——硬編位址會同 host 排位撞 |
+| **OUT region（定案）** | host 當普通 region 分配 offset；guest 喺 `nc_init()`（bind 之後）用 offset 寫入；host 喺 open（init 之後）讀一次 |
+
+模組喺 `nc_declare()` 宣告一個 **OUT region**：`name_id = 0xFFFE`、`bytes ≥ 4`；
+喺 `nc_init()` 寫入（**2026-12-04 精簡 v1**：entry 16 → 9 B）：
 
 ```
-nc_params() -> i32   回 guest 記憶體指標：
-  +0  count u16, +2 reserved u16
-  +4  entry[count] × 16 B：{ name_off u32, type u8, flags u8, def u16,
-                              min u32, max u32 }
++0  count u16        0..249
++2  version u16      = 1（舊 16 B 格式係 0，已淘汰 → 明示拒絕）
++4  entry[count] × 9 B：{ name_off u16（region 相對）、min u16、max u16、
+                          def u16、type u8 }
+... NUL-terminated ASCII 名（1..15 字）
 ```
 
-- `name_off` → guest 內 NUL-terminated 名（≤15 字）。
-- 只在 **load 時讀一次**；host 建 `name → slot` 表，之後寫值唔使再 parse。
-- `status fx` 用這個表出 UI（slider／toggle／color picker）。
+- 次序 = slot 次序：entry i → slot `6+i`。
+- host 喺 load 時讀一次：驗名／type／範圍、建 `name → slot` 表、寫 defaults；
+  **之後唔再信 guest 指標**（copy 入 host 的動態 `pdef` array）。
+- 壞 schema（名太長／重複／用標準名／def 越界／type high bits 非 0／version 錯）
+  → **模組標 bad**，唔係靜默半套。
+- 標準名（pixel_n／speed／reverse／step／spacing／offset）唔可以重複宣告。
+- 點解唔放容器 manifest：manifest 冇版本位；schema 係「模組行為」的一部分，
+  放 wasm 內同 region 表同一個自描述機制，重 build 就一致。
+- 今日只支援 `u16`／`i16`／`bool`／`color`（單 slot）；`color` 的值 = **顏色表 ID**
+  （u16，唔係 packed RGB；顏色表格式將來再定）。`u32` 要佔兩個 slot、`def` 要 u32
+  → 留 schema v2。
+- 精簡效果（真機實測）：schema region rainbow 24 → **17 B**、pulse 47 → **33 B**；
+  `.nce` 檔案 677 → **659 B**、756 → **728 B**（wasm code 佔多數，省的主要係自述資料）。
+
+**名唔會入 runtime，亦唔會寫入 config／flash**（2026-12-04 定案）：
+
+| 層 | 記咩 | 存喺邊 |
+|---|---|---|
+| 模組二進位 | 名＋type＋min/max/def（自述） | guest 記憶體，編譯時 baked（唯一權威） |
+| 開機／load | `名 → slot` 表＋目錄 | host RAM，掃描時建一次，**唔落 flash** |
+| 每幀 tick | 只有 slot（`u16` 位置） | params block（`2 + 2×count` B） |
+| 設定／UI | 名 | mode JSON／`status fx`，即時查表 |
+
+- 標準 slot 0..5 的名由 firmware 內建（`nc_mod_set_param()` 的 `k_std[]`）；
+  模組唔可以重複宣告這 6 個名。
+- extras 的名→slot 映射 = **宣告次序**（第 1 個 extra = slot 6、第 2 個 = 7…），
+  所以 host 只需要記 slot；名只係俾人同 UI 睇。
+- **JSON 儲存 → 字典表**：用戶寫嘅係 key（名），JSON object 本身冇次序 →
+  catalog 的 `keys` 陣列就係**字典表**（次序 = slot 次序）；載入時用名查 slot。
+- 咁就冇「名 ↔ 位置」的持久設定要維護：模組改版／改名，重 build 就係新真相。
 
 ### 14.3 為什麼唔全部用 KEY？
 
@@ -447,11 +558,13 @@ nc_params() -> i32   回 guest 記憶體指標：
 | Host 逐個 `nc_param(i, value)` call | 每個 ≈2 µs；3–8 個參數都可以，但多參數就慢，而且仍然係位置 |
 | JSON blob（名＋值）入 guest | 最靈活但最慢、最複雜；唔建議 |
 
-**建議**：用 §14.1 固定 block（最簡單、最快），region 方式留做備選。
+**建議**：用 §14.1 的 slot block（可變長度、最簡單、最快），region 方式留做備選。
 
-### 14.6 未決
+### 14.6 未決 → 已定案（2026-12-04）
 
-1. extras 8 個夠唔夠？（16 個 slot，扣 6 標準＋2 保留 = 8）
-2. `pixel_n` 放 slot 0 定係效果自己宣告？（我建議固定 slot 0，因為所有效果都要）
-3. 標準 slot 要唔要加 `white`／`bright`？（我建議唔要：mode 做）
-4. 效果冇宣告 `nc_params()` = 只用標準 slot（唔使宣告）——接受？
+1. slot 數**唔固定 16**：`count u8` ＋ slots（最多 255）；2026-12-04 用家定案。
+2. `pixel_n` 固定 slot 0（所有效果都要）。
+3. 標準 slot **唔加** `white`／`bright`：`white` 已係 mode 級；`bright` 建議做
+   mode 級（0..100，未實作）。
+4. 冇宣告 schema region = 只用標準 slot，接受。
+5. 名唔持久化：只喺模組自述表 ＋ 開機目錄；runtime 只有 slot（§14.2）。

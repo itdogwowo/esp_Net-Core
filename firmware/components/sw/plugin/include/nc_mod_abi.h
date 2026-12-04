@@ -161,14 +161,29 @@ typedef struct {
 #define NC_MOD_V2_EXPORT_TICK    "nc_tick"      // (seq:i32, time_us:i32) -> i32
 #define NC_MOD_V2_EXPORT_PARAM   "nc_param"     // (i:i32) -> i32（可選）
 
-// ── params block（2026-12-03）：效果參數，16 × u16 = 32 B ──
-// 效果宣告一個 IN region（name_id = 0xFFFF、bytes = 32）；host 喺 bind 後寫入：
-//   slot 0 pixel_n、1 speed、2 reverse、3 step、4 spacing、5 offset、
-//   6..15 extras（效果用 nc_params() 自述）。
-// 值域：大部分 12-bit；pixel_n 用盡 u16；reverse 0/1。
+// ── params block（2026-12-04 v2）：**可變長度**，最多 255 個 slot ──
+//
+// 用家定案：slot 數唔再固定 16（32 B），用一個 8-bit 記錄就夠（255 非常充足）。
+// 效果宣告一個 IN region（name_id = NC_MOD_PARAMS_REGION_ID）；host 喺 bind 後寫入：
+//
+//   +0  count u8      總 slot 數（≥ 6；通常 = 6 + extras 數）
+//   +1  version u8    = 0
+//   +2  slot[count] × u16
+//
+// region bytes = 2 + 2 × count。count 由 host 按 schema 寫（module 只宣告大小）；
+// slot 0..5 = 標準（pixel_n／speed／reverse／step／spacing／offset），
+// slot 6..count-1 = extras（**次序 = schema entry 次序**，效果自己註冊）。
+// 值域：大部分 12-bit；pixel_n／count 用盡 u16／u8；reverse 0/1。
+//
+// 儲存分工（用家 2026-12-04）：
+//   · **runtime／壓縮**：只存 slot（ID = 次序）——效果自己記住次序；
+//   · **用戶看的 JSON**：key（名）本身無次序，所以另存一份**字典表**記錄次序
+//     （catalog 的 `keys` 陣列，次序 = slot 次序）→ 載入時名 → slot。
 #define NC_MOD_PARAMS_REGION_ID    0xFFFFu
-#define NC_MOD_PARAMS_SLOTS        16
-#define NC_MOD_PARAMS_BYTES        (NC_MOD_PARAMS_SLOTS * 2)
+#define NC_MOD_PARAMS_HDR          2u      // count u8 + version u8
+#define NC_MOD_PARAMS_STD          6u      // 標準 slot 數（永遠喺最前）
+#define NC_MOD_PARAMS_MAX_SLOTS    255u
+#define NC_MOD_PARAMS_MAX_EXTRAS   (NC_MOD_PARAMS_MAX_SLOTS - NC_MOD_PARAMS_STD)
 
 #define NC_MOD_PARAMS_PIXEL_N      0u
 #define NC_MOD_PARAMS_SPEED        1u
@@ -176,26 +191,46 @@ typedef struct {
 #define NC_MOD_PARAMS_STEP         3u
 #define NC_MOD_PARAMS_SPACING      4u
 #define NC_MOD_PARAMS_OFFSET       5u
-#define NC_MOD_PARAMS_EXTRA_FIRST  6u
+#define NC_MOD_PARAMS_EXTRA_FIRST  NC_MOD_PARAMS_STD
 
-// extras schema（nc_params()，可選）：guest 記憶體
-//   +0 count u16、+2 reserved u16、+4 entry × 16 B
-// entry：name_off u32、type u8、flags u8、def u16、min u32、max u32
-#define NC_MOD_PARAMS_EXPORT      "nc_params"
+// ── extras schema（2026-12-04 v1：精簡格式）：模組**自述**，住喺自己宣告的 OUT region ──
+//
+// 模組喺 nc_declare() 宣告一個 OUT region：name_id = NC_MOD_PARAMS_SCHEMA_ID、
+// bytes ≥ 4；喺 nc_init()（bind 之後，offset 已知）寫入：
+//
+//   +0   count u16        0..NC_MOD_PARAMS_MAX_EXTRAS（249）
+//   +2   version u16      = NC_MOD_PARAMS_SCHEMA_VER（今日 1）
+//   +4   entry[count] × 9 B
+//        +0 name_off u16  region 相對（表後面 NUL-terminated ASCII 名；region < 64 KB）
+//        +2 min u16
+//        +4 max u16
+//        +6 def u16
+//        +8 type u8       NC_MOD_PARAM_TYPE_*（high bits 保留 = 0）
+//
+// 舊版（16 B：u32 name_off／min/max＋flags）已淘汰 → version 0 會明示拒絕。
+// 次序 = slot 次序：entry i → slot NC_MOD_PARAMS_EXTRA_FIRST + i。
+// 名只喺 load 時讀一次、copy 入 host RAM（catalog／UI 用）；runtime 永遠只讀 slot。
+// 標準 6 個 slot 唔可以重複宣告（用標準名 = 載入失敗，唔係靜默覆蓋）。
+#define NC_MOD_PARAMS_SCHEMA_ID    0xFFFEu
+#define NC_MOD_PARAMS_SCHEMA_VER   1u
+#define NC_MOD_PARAMS_SCHEMA_HDR   4u    // count u16 + version u16
+#define NC_MOD_PARAMS_SCHEMA_ENTRY 9u    // name_off／min／max／def / type
+
 #define NC_MOD_PARAM_TYPE_U16     0
 #define NC_MOD_PARAM_TYPE_I16     1
 #define NC_MOD_PARAM_TYPE_BOOL    2
-#define NC_MOD_PARAM_TYPE_U32     3
-#define NC_MOD_PARAM_TYPE_COLOR   4
+#define NC_MOD_PARAM_TYPE_U32     3   // 未支援：值要佔兩個 slot、def 要 u32（schema v2）
+#define NC_MOD_PARAM_TYPE_COLOR   4   // 顏色表 ID（u16）；顏色表格式將來再定（DATA，一個檔多色）
+                                      // 唔用 packed RGB：ID 穩定、換色板唔使改效果
 
+// guest 寫 schema 時可以用這個 struct 排 entry（邏輯 layout 9 B；WAT 直接 store8/16）。
 typedef struct {
-    uint32_t name_off;   // guest 內 NUL-terminated 名（≤15 字）
-    uint8_t  type;       // NC_MOD_PARAM_TYPE_*
-    uint8_t  flags;      // 0
+    uint16_t name_off;
+    uint16_t min;
+    uint16_t max;
     uint16_t def;
-    uint32_t min;
-    uint32_t max;
-} nc_mod_param_desc_t;   // 16 B
+    uint8_t  type;       // NC_MOD_PARAM_TYPE_*（high bits 0）
+} nc_mod_param_desc_t;
 
 // ── 每幀預算（host 量測；連續超支就降級）──
 #define NC_MOD_FRAME_BUDGET_US   16000   // 33 ms 幀的一半
