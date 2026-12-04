@@ -165,10 +165,12 @@ uint32_t nc_mod_frame_id(void);
 size_t nc_mod_info_json(char *buf, size_t cap);
 size_t nc_mod_status_json(char *buf, size_t cap);
 
-// ── 效果參數（2026-12-03／12-04）──
-// 標準 slot 0..5 由 firmware 內建；extras（slot 6..15）由模組**自述**：
+// ── 效果參數（2026-12-03／12-04 v2：可變長度）──
+// 標準 slot 0..5 由 firmware 內建；extras（slot 6..count-1）由模組**自述**：
 // 模組喺一個 OUT region（name_id = NC_MOD_PARAMS_SCHEMA_ID）寫入名／type／範圍，
-// host 喺 load 時讀一次、copy 入 nc_mod_params_t。名永遠唔入熱路徑（runtime 只讀 slot）。
+// host 喺 load 時讀一次、copy 入 host RAM（動態 array）。名永遠唔入熱路徑
+// （runtime 只讀 slot）；JSON 用名 → 靠這份「字典表」的次序映射 slot。
+// slot 數上限 255（params block 的 u8 count），唔再固定 16。
 #define NC_MOD_PARAM_KEY_MAX 16
 
 typedef struct {
@@ -179,20 +181,21 @@ typedef struct {
     uint16_t max;
 } nc_mod_param_t;
 
-typedef struct {
-    uint8_t        n;                        // 0..NC_MOD_PARAMS_EXTRAS
-    nc_mod_param_t p[NC_MOD_PARAMS_EXTRAS];
-} nc_mod_params_t;
-
 // 解 extras schema region（純函式；host 測試直接叫）。
-// 回 ESP_OK；count／名／type／範圍有問題 → INVALID_ARG／INVALID_SIZE
-// （U32 今日未支援 → NOT_SUPPORTED；COLOR 收，值 = 顏色表 ID）。
-esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_t *out);
+//   buf／bytes = schema region
+//   out／cap   = 呼叫者的陣列（cap ≤ NC_MOD_PARAMS_MAX_EXTRAS）；out=NULL、cap=0
+//                → 只驗證＋數目（唔 copy 名）
+//   *n         = extras 個數（0..NC_MOD_PARAMS_MAX_EXTRAS）
+// 回 ESP_OK；count／名／type／範圍有問題 → INVALID_ARG／INVALID_SIZE；
+// U32 今日未支援 → NOT_SUPPORTED；COLOR 收（值 = 顏色表 ID）。
+esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes,
+                              nc_mod_param_t *out, uint8_t cap, uint8_t *n);
 
-// 目錄（catalog）用：已載入模組的參數自述（標準 6 個 ＋ extras，按 slot 次序）。
-// 回 false = 唔存在／冇 params block（唔係外置效果）。out 最多 max 個；*n = 實際。
-bool nc_mod_param_schema(const char *name, uint32_t *px, bool *ok,
-                         nc_mod_param_t *out, uint8_t max, uint8_t *n);
+// 目錄（catalog）用：已載入模組的自述（唔存在／冇 params block → false）。
+//   head：ok／px／nparam（總 slot 數，含標準 6 個）
+//   at(i)：第 i 個 slot 自述（i 0..nparam-1；標準 6 個由 firmware 內建）
+bool nc_mod_param_head(const char *name, uint32_t *px, bool *ok, uint8_t *nparam);
+bool nc_mod_param_at(const char *name, uint8_t i, nc_mod_param_t *out);
 
 // 效果參數（2026-12-03）：mode JSON 的 params 經 hook 入嚟。
 // key = 標準名（pixel_n／speed／reverse／step／spacing／offset）

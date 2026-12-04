@@ -377,7 +377,8 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 #### 13.2.1 已實作（E1，2026-12-03）
 
 - **params block**：效果喺 `nc_declare()` 宣告一個 IN region
-  （`name_id = 0xFFFF`、`bytes = 32`）；host 喺 bind 後寫入 16 × u16。
+  （`name_id = 0xFFFF`、bytes = 2 + 2×count）；host 喺 bind 後寫 header＋預設值
+  （slot 由 0 起，count 由 host 按 schema 寫；2026-12-04 改可變長度，見 §14.1）。
   - slot 0 `pixel_n`、1 `speed`、2 `reverse`、3 `step`、4 `spacing`、5 `offset`。
   - 預設值（load 時）：`speed=1`、`reverse=0`、`step=1`、`spacing=0`、`offset=0`、
     `pixel_n` = manifest px（v2 暫時 0）。
@@ -428,30 +429,45 @@ manifest entry（每個 name／kind／entry export），loader 逐個 instantiat
 | **設定／UI**（mode JSON、`status fx`） | **KEY**（名） | 換場、改參數、UI 顯示 | 人睇得明；唔使記位置 |
 | **Runtime**（效果 tick 內） | **位置**（slot） | 每幀讀 | wasm 內冇 string parse；最快、最簡單 |
 
-### 14.1 固定 params block（16 × u16 = 32 B）
+### 14.1 params block v2：可變長度（u8 count ＋ slots）
 
-用家指正：u32 太浪費——大部分值 12-bit、`pixel_n` 16-bit、`reverse` 1 bit。
-改成 **每個 slot 2 B，總共 32 B**。
+**2026-12-04 用家定案**：slot 數唔再固定 16（32 B）；用一個 **8-bit 記錄**
+（255 個 slot 非常充足）。同時分開「儲存方法」同「理解方法」：
+
+- **runtime／壓縮**：只存 **slot（位置 = 次序）**，效果 tick 內 O(1)；
+- **用戶看的 JSON**：係 key（名），本身**冇次序** → 所以另存一份**字典表**
+  記錄次序（catalog 的 `keys` 陣列，次序 = slot 次序）；載入時用名 → slot。
+
+block 佈局（效果宣告一個 IN region、name_id = 0xFFFF）：
 
 ```
-slot 0  pixel_n      u16（0..65535；輸出值的長度）
-slot 1  speed        u16（12-bit 值域）
-slot 2  reverse      u16（0 = 正向、1 = 反向）
-slot 3  step         u16（12-bit）
-slot 4  spacing      u16（12-bit）
-slot 5  offset       u16（12-bit）
-slot 6..15  effect extras（u16；最多 10 個）
++0  count u8       總 slot 數（≥ 6；通常 = 6 + extras 數，最多 255）
++1  version u8     = 0
++2  slot[count]    u16 × count
+region bytes = 2 + 2 × count（效果自己宣告；count 由 host 按 schema 寫）
 ```
+
+| slot | 用途 |
+|---|---|
+| 0 | pixel_n（0..65535；輸出值的長度） |
+| 1 | speed（12-bit 值域） |
+| 2 | reverse（0 = 正向、1 = 反向） |
+| 3 | step（12-bit） |
+| 4 | spacing（12-bit） |
+| 5 | offset（12-bit） |
+| 6..count-1 | extras：**次序 = 效果自述的 schema 次序**（效果自己註冊） |
 
 - **標準 slot 固定**：每個效果都有，唔使自己宣告；host 直接填。
-- **extras（6..15）**：效果用 `nc_params()` 宣告
-  `{name, type, min, max, def}`；host 按宣告次序放入 slot 6、7、…
+- **extras**：效果用 `nc_params()` 宣告 `{name, type, min, max, def}`；
+  host 按宣告次序放入 slot 6、7、…
 - 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[6]` = 第一個 extra。
-- 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
+- 冇用到的 slot = 0／default；`count` 由 host 寫入 header（效果自己知 layout）。
+- **上限 255**（u8 極限）；demo 現在只用 7／8 個 slot（region 16／18 B）。
 - **將來要大過 16-bit 的 extra**（`u32`／`seed`）：schema 的 `type` 話俾 host 知，
   host 俾佢**兩個連續 slot**（u32 = 2 × u16），block 唔使加大。
   `color` 唔行這條：顏色用**ID（u16）**，指向將來的顏色表格式（DATA，一個檔多色）。
-- 為什麼唔 pack 12-bit：只省 8 B，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
+- 為什麼唔 pack 12-bit：省唔到幾多，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
+- 2026-12-03 的固定 32 B（16 slot）版本已淘汰；demo `.nce` 已重 build。
 - **冇「保留位」**：原本 6–7 想留給將來標準欄位，但冇具體用途；
   真係要加標準欄位就開 params block v2（或者由 module 自己宣告），
   唔用投機保留位（用家 2026-12-03 指正）。
@@ -494,13 +510,15 @@ slot 6..15  effect extras（u16；最多 10 個）
 |---|---|---|
 | 模組二進位 | 名＋type＋min/max/def（自述） | guest 記憶體，編譯時 baked（唯一權威） |
 | 開機／load | `名 → slot` 表＋目錄 | host RAM，掃描時建一次，**唔落 flash** |
-| 每幀 tick | 只有 slot（`u16` 位置） | params block 32 B |
+| 每幀 tick | 只有 slot（`u16` 位置） | params block（`2 + 2×count` B） |
 | 設定／UI | 名 | mode JSON／`status fx`，即時查表 |
 
 - 標準 slot 0..5 的名由 firmware 內建（`nc_mod_set_param()` 的 `k_std[]`）；
   模組唔可以重複宣告這 6 個名。
 - extras 的名→slot 映射 = **宣告次序**（第 1 個 extra = slot 6、第 2 個 = 7…），
   所以 host 只需要記 slot；名只係俾人同 UI 睇。
+- **JSON 儲存 → 字典表**：用戶寫嘅係 key（名），JSON object 本身冇次序 →
+  catalog 的 `keys` 陣列就係**字典表**（次序 = slot 次序）；載入時用名查 slot。
 - 咁就冇「名 ↔ 位置」的持久設定要維護：模組改版／改名，重 build 就係新真相。
 
 ### 14.3 為什麼唔全部用 KEY？
@@ -522,11 +540,11 @@ slot 6..15  effect extras（u16；最多 10 個）
 | Host 逐個 `nc_param(i, value)` call | 每個 ≈2 µs；3–8 個參數都可以，但多參數就慢，而且仍然係位置 |
 | JSON blob（名＋值）入 guest | 最靈活但最慢、最複雜；唔建議 |
 
-**建議**：用 §14.1 固定 block（最簡單、最快），region 方式留做備選。
+**建議**：用 §14.1 的 slot block（可變長度、最簡單、最快），region 方式留做備選。
 
 ### 14.6 未決 → 已定案（2026-12-04）
 
-1. extras = **10 個**（slot 6..15）：16 × u16 = 32 B 定案（用家：12-bit 值域夠用）。
+1. slot 數**唔固定 16**：`count u8` ＋ slots（最多 255）；2026-12-04 用家定案。
 2. `pixel_n` 固定 slot 0（所有效果都要）。
 3. 標準 slot **唔加** `white`／`bright`：`white` 已係 mode 級；`bright` 建議做
    mode 級（0..100，未實作）。

@@ -164,18 +164,20 @@ static esp_err_t region_by_id(nc_plugin_t p, uint8_t dir, uint16_t name_id,
 }
 
 // ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAMS_REGION_ID）。
-esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *bytes)
+// 新版可變長度：region 起點 +0 count u8、+1 version u8、+2 slots u16。
+esp_err_t nc_plugin_params_block(nc_plugin_t p, uint8_t **blk, uint32_t *bytes)
 {
-    if (slots == NULL || bytes == NULL) {
+    if (blk == NULL || bytes == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     const uint8_t *ptr = NULL;
     const esp_err_t err = region_by_id(p, NC_MOD_REGION_IN, NC_MOD_PARAMS_REGION_ID,
-                                       &ptr, bytes, NC_MOD_PARAMS_BYTES);
+                                       &ptr, bytes,
+                                       NC_MOD_PARAMS_HDR + 2u * NC_MOD_PARAMS_STD);
     if (err != ESP_OK) {
         return err;
     }
-    *slots = (uint16_t *)ptr;
+    *blk = (uint8_t *)ptr;
     return ESP_OK;
 }
 

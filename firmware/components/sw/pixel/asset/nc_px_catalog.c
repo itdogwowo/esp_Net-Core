@@ -114,24 +114,34 @@ static char *cat_build(nc_px_cat_lookup_t get)
             continue;
         }
         if (a->kind == NC_PX_ASSET_NCE) {
-            nc_px_cat_mod_t m;
-            memset(&m, 0, sizeof(m));
-            const bool known = (get != NULL) && get(name, &m);
+            nc_px_cat_head_t h;
+            memset(&h, 0, sizeof(h));
+            const bool known = (get != NULL) && get(name, &h, NULL, 0);
+            nc_px_cat_param_t *pp = NULL;
+            if (known && h.nparam > 0) {
+                pp = (nc_px_cat_param_t *)malloc(
+                    (size_t)h.nparam * sizeof(nc_px_cat_param_t));
+                if (pp != NULL && !get(name, &h, pp, h.nparam)) {
+                    free(pp);
+                    pp = NULL;
+                }
+            }
             if (emitted > 0) {
                 sb_addf(&b, ",");
             }
             sb_addf(&b, "\n      {\"name\": \"%s\", \"kind\": \"nce\", \"ok\": %d",
-                    name, (known && m.ok) ? 1 : 0);
-            if (known && m.px != 0) {
-                sb_addf(&b, ", \"px\": %u", (unsigned)m.px);
+                    name, (known && h.ok) ? 1 : 0);
+            if (known && h.px != 0) {
+                sb_addf(&b, ", \"px\": %u", (unsigned)h.px);
             }
             sb_addf(&b, ",\n       \"keys\": [");
-            for (uint8_t k = 0; k < (known ? m.nparam : 0); k++) {
-                sb_addf(&b, "%s\"%s\"", (k != 0) ? ", " : "", m.param[k].key);
+            for (uint8_t k = 0; k < (known ? h.nparam : 0); k++) {
+                sb_addf(&b, "%s\"%s\"", (k != 0) ? ", " : "",
+                        (pp != NULL) ? pp[k].key : "");
             }
             sb_addf(&b, "],\n       \"params\": [");
-            for (uint8_t k = 0; k < (known ? m.nparam : 0); k++) {
-                const nc_px_cat_param_t *p = &m.param[k];
+            for (uint8_t k = 0; k < (known ? h.nparam : 0); k++) {
+                const nc_px_cat_param_t *p = &pp[k];
                 sb_addf(&b, "%s\n         {\"slot\": %u, \"key\": \"%s\", \"type\": \"%s\","
                             " \"min\": %u, \"max\": %u, \"def\": %u}",
                         (k != 0) ? "," : "", (unsigned)p->slot, p->key,
@@ -139,6 +149,7 @@ static char *cat_build(nc_px_cat_lookup_t get)
                         (unsigned)p->def);
             }
             sb_addf(&b, "]}");
+            free(pp);
             emitted++;
         } else {
             if (emitted > 0) {

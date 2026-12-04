@@ -151,10 +151,11 @@ esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes);
 // 冇咁多個 OUT region／未綁定／唔係 v2 → ESP_ERR_NOT_SUPPORTED。
 esp_err_t nc_plugin_region_ptr(nc_plugin_t p, int n, const uint8_t **ptr, uint32_t *bytes);
 
-// ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAM_REGION_ID）。
-// 有就回 ESP_OK（ptr = guest 記憶體內 32 B 的 u16 slots，可寫）；冇／未綁定 → NOT_FOUND。
-// host 喺 bind 之後寫入；效果 tick 內自己讀。ptrdiff 指標生命週期 = 插件 instance。
-esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *bytes);
+// ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAMS_REGION_ID）。
+// 有就回 ESP_OK（*blk = guest 記憶體內 region 起點：+0 count u8、+1 version u8、
+// +2 slots u16；bytes = region 大小）。冇／未綁定 → NOT_FOUND。
+// host 喺 bind 之後寫入 header＋預設值；效果 tick 內自己讀。指標生命週期 = 插件 instance。
+esp_err_t nc_plugin_params_block(nc_plugin_t p, uint8_t **blk, uint32_t *bytes);
 
 // ABI v2：模組自述的 extras schema（OUT region、name_id = NC_MOD_PARAMS_SCHEMA_ID）。
 // 有就回 ESP_OK（ptr = region 起點、bytes = region 大小）；冇宣告 → NOT_FOUND。

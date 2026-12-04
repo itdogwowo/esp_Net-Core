@@ -362,28 +362,38 @@ static void ncm_load_tasks(void)
 // ── 開機目錄（effects.json 的 "catalog"）──
 // 目錄 = 「有咩效果、各自食咩 key」：paint 的資產表（掃描結果）＋ ncm 載入後的
 // `.nce` 自述。寫返 effects.json 讓主機讀一份檔就知（見 nc_px_catalog.h）。
-// 呢度只做接線：ncm 的 nc_mod_param_t → pixel 層的 nc_px_cat_mod_t（避免 sw/pixel 依賴 ncm）。
-static bool cat_lookup(const char *name, nc_px_cat_mod_t *out)
+// 呢度只做接線：ncm 的 nc_mod_param_t → pixel 層的 nc_px_cat_param_t
+// （避免 sw/pixel 依賴 ncm）。slot 數可變（最多 255），所以逐個問。
+static bool cat_lookup(const char *name, nc_px_cat_head_t *head,
+                       nc_px_cat_param_t *param, uint8_t cap)
 {
-    nc_mod_param_t p[NC_MOD_PARAMS_SLOTS];
-    uint8_t n = 0;
     uint32_t px = 0;
     bool ok = false;
-    if (!nc_mod_param_schema(name, &px, &ok, p, NC_MOD_PARAMS_SLOTS, &n)) {
+    uint8_t n = 0;
+    if (!nc_mod_param_head(name, &px, &ok, &n)) {
         return false;
     }
-    memset(out, 0, sizeof(*out));
-    out->ok = ok;
-    out->px = (uint16_t)((px > 0xFFFFu) ? 0xFFFFu : px);
-    out->nparam = n;
-    for (uint8_t i = 0; i < n; i++) {
-        out->param[i].slot = i;
-        out->param[i].type = (p[i].type <= NC_PX_CAT_TYPE_BOOL) ? p[i].type
-                                                                : NC_PX_CAT_TYPE_U16;
-        out->param[i].min = p[i].min;
-        out->param[i].max = p[i].max;
-        out->param[i].def = p[i].def;
-        memcpy(out->param[i].key, p[i].key, sizeof(out->param[i].key));
+    if (head != NULL) {
+        head->ok = ok;
+        head->px = (uint16_t)((px > 0xFFFFu) ? 0xFFFFu : px);
+        head->nparam = n;
+    }
+    if (param == NULL || cap == 0) {
+        return true;                    // 只問數目
+    }
+    for (uint8_t i = 0; i < n && i < cap; i++) {
+        nc_mod_param_t p;
+        if (!nc_mod_param_at(name, i, &p)) {
+            break;
+        }
+        param[i].slot = i;
+        param[i].type = (p.type == NC_PX_CAT_TYPE_COLOR || p.type <= NC_PX_CAT_TYPE_BOOL)
+                            ? p.type
+                            : NC_PX_CAT_TYPE_U16;
+        param[i].min = p.min;
+        param[i].max = p.max;
+        param[i].def = p.def;
+        memcpy(param[i].key, p.key, sizeof(param[i].key));
     }
     return true;
 }

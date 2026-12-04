@@ -25,7 +25,6 @@
 extern "C" {
 #endif
 
-#define NC_PX_CAT_SLOTS   16       // 同 params block 一樣（0..5 標準、6.. extras）
 #define NC_PX_CAT_KEY_MAX 16
 
 // type 值同 nc_mod_abi.h 的 NC_MOD_PARAM_TYPE_*（呢層唔 include ncm header）
@@ -35,7 +34,7 @@ extern "C" {
 #define NC_PX_CAT_TYPE_COLOR 4      // 顏色表 ID（u16；唔係 packed RGB）
 
 typedef struct {
-    uint8_t  slot;      // 0..15
+    uint8_t  slot;      // 0..254
     uint8_t  type;      // NC_PX_CAT_TYPE_*
     uint16_t min;
     uint16_t max;
@@ -43,16 +42,19 @@ typedef struct {
     char     key[NC_PX_CAT_KEY_MAX];
 } nc_px_cat_param_t;
 
-// 一個效果的自述（`.nce` 才有；JSON program 效果冇 runtime params）
+// 效果自述的「頭」：總 slot 數 = 6 標準 + extras（可變長度，最多 255）。
 typedef struct {
     bool     ok;         // 已載入且可執行
     uint16_t px;         // 輸出值數（0 = 未知）
-    uint8_t  nparam;     // 0..NC_PX_CAT_SLOTS
-    nc_px_cat_param_t param[NC_PX_CAT_SLOTS];
-} nc_px_cat_mod_t;
+    uint8_t  nparam;     // 總 slot 數（含標準 6 個）
+} nc_px_cat_head_t;
 
-// 按效果名查 `.nce` 自述；回 false = 唔係外置效果／未載入。
-typedef bool (*nc_px_cat_lookup_t)(const char *name, nc_px_cat_mod_t *out);
+// 按效果名查 `.nce` 自述：
+//   · *head 一定填（name 存在）；
+//   · param != NULL 時填第 0..cap-1 個 slot（cap 通常 = head->nparam）。
+// 回 false = 唔係外置效果／未載入。
+typedef bool (*nc_px_cat_lookup_t)(const char *name, nc_px_cat_head_t *head,
+                                   nc_px_cat_param_t *param, uint8_t cap);
 
 // 生成目錄並更新 <dir>/effects.json。
 //   dir = 用 nc_store_fs_base() 砌的效果目錄（例如 "/data/pixel/effects"）

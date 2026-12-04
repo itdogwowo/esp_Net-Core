@@ -7,7 +7,7 @@
 ;;
 ;; region 表（+32，每項 16 B）：+0 dir、+1 align、+2 name_id、+4 bytes、+8 offset
 ;;   0: OUT  1800 B（600 px × RGB）
-;;   1: IN   NC_MOD_PARAMS_REGION_ID = 0xFFFF、32 B
+;;   1: IN   NC_MOD_PARAMS_REGION_ID = 0xFFFF、18 B（+0 count u8、+1 ver、+2 slots）
 ;;   2: OUT  NC_MOD_PARAMS_SCHEMA_ID = 0xFFFE、47 B（2 個 extras）
 (module
   (memory (export "memory") 1)
@@ -26,7 +26,7 @@
     (i32.store8 (i32.const 48) (i32.const 0))       ;; dir = IN
     (i32.store8 (i32.const 49) (i32.const 0))
     (i32.store16 (i32.const 50) (i32.const 0xFFFF))
-    (i32.store (i32.const 52) (i32.const 32))
+    (i32.store (i32.const 52) (i32.const 18))
     ;; region 2：OUT extras schema（47 B、name_id = 0xFFFE）
     (i32.store8 (i32.const 64) (i32.const 1))       ;; dir = OUT
     (i32.store8 (i32.const 65) (i32.const 0))
@@ -76,12 +76,12 @@
     (local $i i32) (local $idx i32) (local $o i32) (local $ph i32)
     (local $spd i32) (local $rev i32) (local $freq i32) (local $wid i32)
     (local $d i32) (local $v i32)
-    (local.set $spd (i32.load16_u (i32.add (global.get $par) (i32.const 2))))
+    (local.set $spd (i32.load16_u (i32.add (global.get $par) (i32.const 4))))
     (if (i32.eqz (local.get $spd)) (then (local.set $spd (i32.const 1))))
-    (local.set $rev (i32.load16_u (i32.add (global.get $par) (i32.const 4))))
-    (local.set $freq (i32.load16_u (i32.add (global.get $par) (i32.const 12))))
+    (local.set $rev (i32.load16_u (i32.add (global.get $par) (i32.const 6))))
+    (local.set $freq (i32.load16_u (i32.add (global.get $par) (i32.const 14))))
     (if (i32.eqz (local.get $freq)) (then (local.set $freq (i32.const 1))))
-    (local.set $wid (i32.load16_u (i32.add (global.get $par) (i32.const 14))))
+    (local.set $wid (i32.load16_u (i32.add (global.get $par) (i32.const 16))))
     (if (i32.eqz (local.get $wid)) (then (local.set $wid (i32.const 1))))
     (local.set $i (i32.const 0))
     (block $done

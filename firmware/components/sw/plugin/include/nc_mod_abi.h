@@ -161,14 +161,29 @@ typedef struct {
 #define NC_MOD_V2_EXPORT_TICK    "nc_tick"      // (seq:i32, time_us:i32) -> i32
 #define NC_MOD_V2_EXPORT_PARAM   "nc_param"     // (i:i32) -> i32（可選）
 
-// ── params block（2026-12-03）：效果參數，16 × u16 = 32 B ──
-// 效果宣告一個 IN region（name_id = 0xFFFF、bytes = 32）；host 喺 bind 後寫入：
-//   slot 0 pixel_n、1 speed、2 reverse、3 step、4 spacing、5 offset、
-//   6..15 extras（效果用下面 schema region 自述）。
-// 值域：大部分 12-bit；pixel_n 用盡 u16；reverse 0/1。
+// ── params block（2026-12-04 v2）：**可變長度**，最多 255 個 slot ──
+//
+// 用家定案：slot 數唔再固定 16（32 B），用一個 8-bit 記錄就夠（255 非常充足）。
+// 效果宣告一個 IN region（name_id = NC_MOD_PARAMS_REGION_ID）；host 喺 bind 後寫入：
+//
+//   +0  count u8      總 slot 數（≥ 6；通常 = 6 + extras 數）
+//   +1  version u8    = 0
+//   +2  slot[count] × u16
+//
+// region bytes = 2 + 2 × count。count 由 host 按 schema 寫（module 只宣告大小）；
+// slot 0..5 = 標準（pixel_n／speed／reverse／step／spacing／offset），
+// slot 6..count-1 = extras（**次序 = schema entry 次序**，效果自己註冊）。
+// 值域：大部分 12-bit；pixel_n／count 用盡 u16／u8；reverse 0/1。
+//
+// 儲存分工（用家 2026-12-04）：
+//   · **runtime／壓縮**：只存 slot（ID = 次序）——效果自己記住次序；
+//   · **用戶看的 JSON**：key（名）本身無次序，所以另存一份**字典表**記錄次序
+//     （catalog 的 `keys` 陣列，次序 = slot 次序）→ 載入時名 → slot。
 #define NC_MOD_PARAMS_REGION_ID    0xFFFFu
-#define NC_MOD_PARAMS_SLOTS        16
-#define NC_MOD_PARAMS_BYTES        (NC_MOD_PARAMS_SLOTS * 2)
+#define NC_MOD_PARAMS_HDR          2u      // count u8 + version u8
+#define NC_MOD_PARAMS_STD          6u      // 標準 slot 數（永遠喺最前）
+#define NC_MOD_PARAMS_MAX_SLOTS    255u
+#define NC_MOD_PARAMS_MAX_EXTRAS   (NC_MOD_PARAMS_MAX_SLOTS - NC_MOD_PARAMS_STD)
 
 #define NC_MOD_PARAMS_PIXEL_N      0u
 #define NC_MOD_PARAMS_SPEED        1u
@@ -176,14 +191,14 @@ typedef struct {
 #define NC_MOD_PARAMS_STEP         3u
 #define NC_MOD_PARAMS_SPACING      4u
 #define NC_MOD_PARAMS_OFFSET       5u
-#define NC_MOD_PARAMS_EXTRA_FIRST  6u
+#define NC_MOD_PARAMS_EXTRA_FIRST  NC_MOD_PARAMS_STD
 
 // ── extras schema（2026-12-04）：模組**自述**，住喺自己宣告的 OUT region ──
 //
 // 模組喺 nc_declare() 宣告一個 OUT region：name_id = NC_MOD_PARAMS_SCHEMA_ID、
 // bytes ≥ 4；喺 nc_init()（bind 之後，offset 已知）寫入：
 //
-//   +0   count u16        0..NC_MOD_PARAMS_EXTRAS
+//   +0   count u16        0..NC_MOD_PARAMS_MAX_EXTRAS（249）
 //   +2   version u16      = NC_MOD_PARAMS_SCHEMA_VER（今日 0）
 //   +4   entry[count] × 16 B
 //        +0 name_off u32  相對 region 起點（表後面 NUL-terminated ASCII 名）
@@ -200,7 +215,6 @@ typedef struct {
 #define NC_MOD_PARAMS_SCHEMA_VER   0u
 #define NC_MOD_PARAMS_SCHEMA_HDR   4u    // count u16 + version u16
 #define NC_MOD_PARAMS_SCHEMA_ENTRY 16u   // 一個 nc_mod_param_desc_t
-#define NC_MOD_PARAMS_EXTRAS       (NC_MOD_PARAMS_SLOTS - NC_MOD_PARAMS_EXTRA_FIRST)
 
 #define NC_MOD_PARAM_TYPE_U16     0
 #define NC_MOD_PARAM_TYPE_I16     1

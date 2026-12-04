@@ -17636,3 +17636,35 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
   加示範檢查、mod_test 加 color 收取檢查。
 
 **未做**：顏色表格式（DATA，一個檔多色）＋ UI 顏色選擇器；效果 tick 用 ID 查色。
+
+### 7.561 2026-12-04（params block v2：slot 數可變（u8 count，最多 255）＋字典表）
+
+**用家補充**（原本混合了兩件事）：① 儲存方法 = slot（位置／次序）；② 用戶看的
+JSON 係 key（名）、本身**冇次序** → 所以另存一份**字典表記錄次序**（catalog 的
+`keys` 陣列，次序 = slot 次序；載入時名 → slot）；③ slot 長度「加一個 8-bit
+記錄就夠」——255 非常充足（固定長度若更簡單就固定；實作揀可變＋u8 count）。
+
+**實作（params block v2 佈局）**
+
+- `+0 count u8、+1 version u8、+2 slot[count] u16`；region bytes = 2 + 2×count
+  （module 宣告；count 由 host 按 schema 寫）。標準 slot 0..5 照舊；
+  extras 由 slot 6 起、次序 = schema 次序。
+- host：`nc_plugin_params_block()` 回 region 起點；`nc_mod_params_parse()` 改成
+  caller 緩衝（`out/cap/n`；out=NULL 只數數目）；`pdef` 由固定 10 個改成
+  **動態 array**（malloc／unload free）；新增 `nc_mod_param_head()`／
+  `nc_mod_param_at()` 逐個問（catalog 唔再受 16 上限）。
+- catalog：`nc_px_cat_lookup_t` 改成 head＋param/cap；`cat_build` 動態配置
+  參數 array，列出全部 slot（`keys` = 字典表）。
+- demo `.nce` 重 build：rainbow params region 32 → 16 B（7 slots）、
+  pulse 32 → 18 B（8 slots）；tick offsets +2（header）。
+- host test：mod_test 改新 API（out=NULL 數目、cap 太細、count 250 超限、
+  count=0）；catalog_test 加 26 個 slot 的效果，驗證目錄冇 16 上限。
+
+**真機（S3 SuperMini、tests 映像 959.9 KB、app `c78df979`）**
+
+- 兩個 `.nce` 上傳＋開機：`rainbow_effects` np=1 mask=127、`pulse_effects`
+  np=2 mask=255、`p=[0,1,0,1,0,0]`、live=rainbow；nce pub 遞增。
+- effects.json catalog 照舊列出 6 標準＋extras（freq／width、hue）；
+  檔案內容不變（冇變唔重寫）。
+
+**未做**：>16 個 key 的真機 demo（host 已測 26 個）；顏色表格式（ID → 顏色）。

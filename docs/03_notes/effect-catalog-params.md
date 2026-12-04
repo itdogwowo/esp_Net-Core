@@ -337,6 +337,10 @@ mode JSON（亮度／白色喺 mode 一次過）：
 - **示範（`examples`）**：catalog 內附兩個模板（唔會被載入）：
   `generator` = program 段落（`type` = 產生器名＋`exKey*` extras），
   `effect` = 效果 entry（`exKey*` extras、`color` 用 ID）。`exKey*` 係佔位名。
+- **字典表**：`keys` 陣列就係「名 → slot」的字典（次序 = slot 次序）。用戶 JSON
+  用名、runtime 只存 slot（ID）——名本身冇次序，所以目錄要保存這份次序表。
+- **slot 數可變**：params block 係 `count u8` ＋ slots（最多 255），唔再固定 16；
+  catalog 會列出全部（host 動態配置，冇上限截斷）。
 - **顏色用 ID**：`type: "color"` 的值 = **顏色表 ID（u16）**，唔係 packed RGB；
   顏色表格式將來再定（DATA，一個檔多色，同 effects 一樣係可編輯資產）。
   設計的 slot／type 已經存得落，唔使改 params block。

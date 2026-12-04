@@ -34,29 +34,50 @@ static const char k_json[] =
     "  ]\n"
     "}\n";
 
-// 假 ncm 自述：只有 rainbow_effects 有 params（speed slot 1、hue slot 6）。
-static bool lookup(const char *name, nc_px_cat_mod_t *out)
+// 假 ncm 自述：rainbow_effects（2 個示範 slot）、many_effects（26 個 slot，
+// 驗證目錄唔再受 16 上限限制）。
+static void fill_param(nc_px_cat_param_t *p, uint8_t slot, const char *key, uint16_t def)
 {
-    if (strcmp(name, "rainbow_effects") != 0) {
-        return false;
+    memset(p, 0, sizeof(*p));
+    p->slot = slot;
+    p->type = NC_PX_CAT_TYPE_U16;
+    p->min = 0;
+    p->max = 4095;
+    p->def = def;
+    snprintf(p->key, sizeof(p->key), "%s", key);
+}
+
+static bool lookup(const char *name, nc_px_cat_head_t *head,
+                   nc_px_cat_param_t *param, uint8_t cap)
+{
+    if (head != NULL) {
+        head->ok = true;
+        head->px = 600;
+        head->nparam = (strcmp(name, "many_effects") == 0) ? 26 : 2;
     }
-    memset(out, 0, sizeof(*out));
-    out->ok = true;
-    out->px = 600;
-    out->nparam = 2;
-    out->param[0].slot = 1;
-    out->param[0].type = NC_PX_CAT_TYPE_U16;
-    out->param[0].min = 0;
-    out->param[0].max = 4095;
-    out->param[0].def = 1;
-    snprintf(out->param[0].key, sizeof(out->param[0].key), "speed");
-    out->param[1].slot = 6;
-    out->param[1].type = NC_PX_CAT_TYPE_U16;
-    out->param[1].min = 0;
-    out->param[1].max = 4095;
-    out->param[1].def = 0;
-    snprintf(out->param[1].key, sizeof(out->param[1].key), "hue");
-    return true;
+    if (param == NULL || cap == 0) {
+        return true;
+    }
+    if (strcmp(name, "rainbow_effects") == 0) {
+        if (cap < 2) {
+            return false;
+        }
+        fill_param(&param[0], 1, "speed", 1);
+        fill_param(&param[1], 6, "hue", 0);
+        return true;
+    }
+    if (strcmp(name, "many_effects") == 0) {
+        if (cap < 26) {
+            return false;
+        }
+        char k[8];
+        for (int i = 0; i < 26; i++) {
+            snprintf(k, sizeof(k), "k%d", i);
+            fill_param(&param[i], (uint8_t)i, k, (uint16_t)i);
+        }
+        return true;
+    }
+    return false;
 }
 
 static char *read_all(const char *path)
@@ -108,16 +129,22 @@ static int count_str(const char *hay, const char *needle)
     return n;
 }
 
+static void add_nce(const char *name)
+{
+    nc_px_asset_t a;
+    memset(&a, 0, sizeof(a));
+    a.kind = NC_PX_ASSET_NCE;
+    a.name_id = nc_px_name_dict_global_intern(name, strlen(name));
+    a.name = nc_px_name_dict_global_str(a.name_id);
+    (void)nc_px_asset_add(&a);
+}
+
 static void add_assets(void)
 {
     nc_px_asset_clear();
     (void)nc_px_asset_add_json(k_json, strlen(k_json), NULL);
-    nc_px_asset_t a;
-    memset(&a, 0, sizeof(a));
-    a.kind = NC_PX_ASSET_NCE;
-    a.name_id = nc_px_name_dict_global_intern("rainbow_effects", strlen("rainbow_effects"));
-    a.name = nc_px_name_dict_global_str(a.name_id);
-    (void)nc_px_asset_add(&a);
+    add_nce("rainbow_effects");
+    add_nce("many_effects");        // 26 個 slot：驗證目錄冇 16 上限
 }
 
 int main(void)
@@ -127,7 +154,7 @@ int main(void)
         printf("  （建目錄失敗，仍繼續）\n");
     }
     add_assets();
-    check(nc_px_asset_count() == 2, "2 個效果（1 JSON ＋ 1 .nce）");
+    check(nc_px_asset_count() == 3, "3 個效果（1 JSON ＋ 2 .nce）");
 
     write_all(DIR "/effects.json", k_json);
     check(nc_px_catalog_write(DIR, lookup) == ESP_OK, "catalog_write 成功");
@@ -135,6 +162,7 @@ int main(void)
     check(t1 != NULL && strstr(t1, "\"catalog\"") != NULL, "寫入 catalog member");
     check(t1 != NULL && strstr(t1, "\"rainbow_effects\"") != NULL, "列出 .nce 效果");
     check(t1 != NULL && strstr(t1, "\"hue\"") != NULL, "列出 extra key（hue）");
+    check(t1 != NULL && strstr(t1, "\"k25\"") != NULL, "26 個 slot 全部列出（冇 16 上限）");
     check(t1 != NULL && strstr(t1, "\"_comment\"") != NULL, "原有 _comment 保留");
     check(t1 != NULL && strstr(t1, "\"breath_r\"") != NULL, "原有 JSON 效果保留");
     check(t1 != NULL && count_str(t1, "\"catalog\"") == 1, "catalog 只有一份");
@@ -157,10 +185,6 @@ int main(void)
     // ③ 目錄內容改變 → 換掉舊的，唔會重複
     add_assets();
     write_all(DIR "/effects.json", k_json);
-    nc_px_cat_mod_t saved;
-    memset(&saved, 0, sizeof(saved));
-    (void)lookup("rainbow_effects", &saved);
-    saved.param[1].def = 512;                 // 自述改變（預設值）
     check(nc_px_catalog_write(DIR, NULL) == ESP_OK, "冇 lookup → 仍然出目錄（params 空）");
     char *t3 = read_all(DIR "/effects.json");
     check(t3 != NULL && count_str(t3, "\"catalog\"") == 1, "重寫後 catalog 仍只有一份");
