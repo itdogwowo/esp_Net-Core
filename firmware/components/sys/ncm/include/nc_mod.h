@@ -189,6 +189,11 @@ typedef struct {
 // （U32／COLOR 今日未支援 → NOT_SUPPORTED）。
 esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_t *out);
 
+// 目錄（catalog）用：已載入模組的參數自述（標準 6 個 ＋ extras，按 slot 次序）。
+// 回 false = 唔存在／冇 params block（唔係外置效果）。out 最多 max 個；*n = 實際。
+bool nc_mod_param_schema(const char *name, uint32_t *px, bool *ok,
+                         nc_mod_param_t *out, uint8_t max, uint8_t *n);
+
 // 效果參數（2026-12-03）：mode JSON 的 params 經 hook 入嚟。
 // key = 標準名（pixel_n／speed／reverse／step／spacing／offset）
 //       或模組自述的 extra 名（次序 = slot 6..）；值 clamp 入 schema 範圍（W log）。

@@ -1170,6 +1170,52 @@ esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_
     return ESP_OK;
 }
 
+bool nc_mod_param_schema(const char *name, uint32_t *px, bool *ok,
+                         nc_mod_param_t *out, uint8_t max, uint8_t *n)
+{
+    static const struct {
+        const char *key;
+        uint16_t max;
+        uint16_t def;
+    } std_desc[6] = {
+        { "pixel_n", 65535, 0 },
+        { "speed",   4095,  1 },
+        { "reverse", 1,     0 },
+        { "step",    4095,  1 },
+        { "spacing", 4095,  0 },
+        { "offset",  4095,  0 },
+    };
+    if (name == NULL || out == NULL || n == NULL) {
+        return false;
+    }
+    nc_mod_t *m = find_mod(name);
+    if (m == NULL || !m->used || m->params == NULL) {
+        return false;                  // 唔存在／唔係外置效果（冇 params block）
+    }
+    uint8_t k = 0;
+    for (uint8_t i = 0; i < 6 && k < max; i++, k++) {
+        memset(&out[k], 0, sizeof(out[k]));
+        (void)snprintf(out[k].key, sizeof(out[k].key), "%s", std_desc[i].key);
+        out[k].type = NC_MOD_PARAM_TYPE_U16;
+        out[k].min = 0;
+        out[k].max = std_desc[i].max;
+        out[k].def = (i == 0)
+                         ? (uint16_t)((m->px > 0xFFFFu) ? 0xFFFFu : m->px)
+                         : std_desc[i].def;
+    }
+    for (uint8_t i = 0; i < m->pdef.n && k < max; i++, k++) {
+        out[k] = m->pdef.p[i];
+    }
+    *n = k;
+    if (px != NULL) {
+        *px = m->px;
+    }
+    if (ok != NULL) {
+        *ok = m->ok && !m->bad;
+    }
+    return true;
+}
+
 esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value)
 {
     static const struct {

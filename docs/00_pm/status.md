@@ -17576,3 +17576,43 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 - 真機 log 有「payload 597 B」；boot 的 extras 摘要行被 USB log 亂碼／超支 flood
   蓋掉未截到原文——next：等 nclog 起來後補印（或 `status fx` 直接出）。
 - 台面：板子跑 tests 映像＋新 `.nce`，`rainbow_ext`（speed=3、hue=1024）live。
+
+### 7.559 2026-12-04（開機目錄寫入 effects.json 的 `catalog`；示範效果 `pulse_effects`）
+
+**用家想法**：唔另外開 API——掃描後直接改 `effects.json`，建立示範效果，順便把 key 列出來。
+
+**做法（定案＋實作）**
+
+- 效果器第一次 tick（paint 資產表掃完＋ncm 載入完）：目錄寫入
+  `/data/pixel/effects/effects.json` 的 `"catalog"` member。
+  - 只換一個 member（文字拼接）；`effects`／`_comment`／排版原封不動。
+  - 內容冇變 → 唔寫檔（零 flash 磨損）；`.tmp` → rename；FatFS `f_rename`
+    唔覆蓋既有檔（`FR_EXIST`）→ 收到 `EEXIST` 先 remove 再 rename（真機踩到）。
+  - 資產表未就緒（0 個）每 250 ms 重試；paint 對未知 top-level member 係 skip。
+- 目錄格式：`{version, n, effects:[{name, kind, ok?, keys[], params[{slot,key,type,min,max,def}]}]}`；
+  標準 6 slot 由 firmware 內建，extras 接 6..。
+- **示範效果**：新增 `modules/effects/pulse_effects`（`.nce`，600 px 白色脈衝帶；
+  extras `freq` 1..16、`width` 1..2048），同 `rainbow_effects`（`hue`）一齊列 keys。
+- `status fx` 取消（檔案就係目錄）。
+
+**改動**
+
+- `nc_px_catalog.{h,c}`（pixel）：`cat_build`（資產表＋自述 → JSON）＋
+  `nc_px_catalog_merge`（文字掃描併入，唔用 cJSON）＋讀／寫檔（`.tmp`+rename）。
+- `nc_mod.{h,c}`：`nc_mod_param_schema()`（標準 6 ＋ extras 的自述，slot 次序）。
+- lab boot 接線：`cat_lookup()`／`catalog_update()`（第一次 tick 觸發）；
+  test_ncm_action 加 `store` 依賴。
+- `modules/effects/pulse_effects/`：WAT＋build.json；`.nce` 756 B。
+- host test：新增 `catalog_test`（生成／保留原內容／冇變唔寫／換目錄／空 effects／
+  壞 JSON 唔覆蓋）。
+
+**真機（S3 SuperMini、tests 映像 958.8 KB、app `eccc97f6`）**
+
+- `.nce` 2 個：`rainbow_effects`（np=1 mask=127）、`pulse_effects`（np=2 mask=255）；
+  frames 2.3k、nce pub 2.8k、live=rainbow_effects。
+- 目錄寫入成功：log `px_cat: 目錄已更新 …（5579 B）`；下載 effects.json 見到
+  `"catalog"`（n=9：7 JSON＋2 .nce），每個 .nce 列 keys／params（type／min／max／def），
+  原 `effects`／`_comment` 保留。
+- 再開機後檔案大小／內容不變（冇變唔重寫）；paint 照跑（nce pub 遞增）。
+- 已知：`.nce` 的 `px`／`pixel_n def` 暫時 0（v2 manifest 冇 px；真值由 OUT region
+  大小決定）——之後可以由 OUT bytes 補。

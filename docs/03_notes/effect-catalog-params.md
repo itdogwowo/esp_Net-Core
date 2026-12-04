@@ -317,52 +317,26 @@ mode JSON（亮度／白色喺 mode 一次過）：
 - 呢個係「名只係 UI 概念，位置才係 runtime 概念」的貫徹：名永遠唔會入
   wasm 熱路徑，亦冇需要持久化的映射表。
 
-### 9.1 開機目錄（slot 遮罩）JSON
+### 9.1 開機目錄：寫入 `effects.json` 的 `"catalog"`（2026-12-04 落地）
 
-- **建立**：boot 時 paint asset scan（`effects.json`→`*.json`→`*.nce`）＋
-  ncm load 回填 `ok/bad/px` → 合併成一份 **RAM 目錄**；唔寫檔、唔落 flash。
-- **目錄（compact）**——`status fx`：
+**取消「RAM 目錄＋`status fx`」**：目錄直接寫返 `effects.json`（同一個檔），
+主機／WebMaster／人讀一份檔就知。實作見
+[nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1；程式在
+`firmware/components/sw/pixel/asset/nc_px_catalog.c`（生成＋文字併入＋寫檔）
+＋ `modules/lab/components/test_ncm_action/nc_ncm_boot.c`（時機／ncm 自述接線）。
 
-```json
-{"n":2,"ok":2,
- "effects":[{"name":"rainbow_effects","src":"nce","ok":1,"px":600,
-             "mask":"0x003f","np":0}],
- "generators":[{"name":"my_wave","src":"nce","ok":1,"period":256,
-                "mask":"0x000e","np":3}]}
-```
+- **建立**：paint asset scan（`effects.json`→`*.json`→`*.nce`）＋ ncm 載入後的自述。
+- **寫入**：只換 `"catalog"` 一個 top-level member；其餘內容（`effects`、`_comment`、
+  排版）原封不動。內容冇變 → 唔寫檔（零 flash 磨損）；`.tmp` → rename。
+- **時機**：效果器第一次 tick（paint 掃完資產表＋ncm 載入完）；未就緒每 250 ms 重試。
+- **安全**：`effects.json` 不存在／壞 JSON → 唔建立、唔覆蓋；paint 對未知 top-level
+  member 係 skip，所以加 catalog 唔影響載入。
+- **格式**：每個效果一條 `{name, kind, ok?, keys[], params[]}`；
+  `params` = `{slot,key,type,min,max,def}`（標準 6 個由 firmware 內建，之後接 extras）。
+  完整的實際樣本（真機 9 個效果）見 nce-plugin-kinds §4.1。
+- **示範效果**：`pulse_effects`（extras `freq`／`width`）＋ `rainbow_effects`（`hue`）——
+  兩個 `.nce` 的 keys 都會出現在目錄。
 
-- **單項完整**（`status fx <name>`，UI 編輯器用）：
-
-```json
-{"name":"rainbow_effects","kind":"effect","src":"nce","ok":1,"px":600,
- "mask":"0x003f","np":0,
- "params":[
-   {"slot":0,"key":"pixel_n","type":"u16","min":0,"max":65535,"def":600},
-   {"slot":1,"key":"speed",  "type":"u16","min":0,"max":4095, "def":1},
-   {"slot":2,"key":"reverse","type":"u16","min":0,"max":1,    "def":0},
-   {"slot":3,"key":"step",   "type":"u16","min":0,"max":4095, "def":1},
-   {"slot":4,"key":"spacing","type":"u16","min":0,"max":4095, "def":0},
-   {"slot":5,"key":"offset", "type":"u16","min":0,"max":4095, "def":0}
- ]}
-```
-
-```json
-{"name":"fire_effects","kind":"effect","src":"nce","ok":1,"px":600,
- "mask":"0x007f","np":1,
- "params":[ … 同上 6 個標準 …,
-   {"slot":6,"key":"arms","type":"u16","min":1,"max":8,"def":3}]}
-```
-
-- 完整 params = **標準 6 個（firmware 內建的範圍）＋ `np` 個 extras**
-  （模組 `nc_params()` 宣告的，按次序 slot 6、7…）。
-- `mask` = **slot 遮罩**（16-bit）：bit i = slot i 有意義；效果的標準 6 個恆設。
-  呢個就係「有幾多個參數、邊幾個位有值」的機器可讀答案。
-- **兩個 kind 共用同一份自述**：效果同數值產生器都用 `nc_params()`。
-  產生器亦可以有 extras：E3 用同一個 16-slot block，host 喺 `nc_gen_fill()`
-  之前寫入（generator 唔擁有輸出，所以唔會喺 tick 熱路徑讀）。
-- 大細：compact ≈ 90 B／項，16 項 ≈ 1.4 KB，status 2.6 KB 上限夠；
-  超出 = `truncated` 旗標（唔交半截 JSON）。
-- `np` = extras 個數（0..10）；標準 6 個唔計（`status fx <name>` 時一齊列，
-  範圍由 firmware 內建表提供）。
-- 目錄就係「有咩可以用、各自食咩參數」的唯一答案——取代現時要讀檔／睇 log；
-  同時係 §3 開機次序的 px 來源。
+**真機要注意（已踩）**：FatFS 的 `f_rename` 唔會覆蓋既有檔，直接
+`rename(tmp, effects.json)` 會回 `FR_EXIST` → 寫入失敗。解法：收到 `EEXIST` 時
+先 `remove(path)` 再 rename（窗口幾 ms，比寫半截檔好）。

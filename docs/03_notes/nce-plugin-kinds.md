@@ -63,25 +63,40 @@
 
 ## 4. 宿主點用
 
-### 4.1 catalog（開機掃描後建立，唔落 flash）
+### 4.1 catalog（開機掃描後寫入 effects.json）
 
-一份 **RAM 內的目錄**：paint 的 asset scan（`effects.json`→`*.json`→`*.nce`）
-＋ ncm load 回填的 `ok/bad/px` 合併出來；**每次開機重建**，唔寫檔
-（模組改名／改版本 = 重建，冇 stale 名）。`status fx` 直接輸出這份目錄。
+**落地（2026-12-04）**：paint 的 asset scan（`effects.json`→`*.json`→`*.nce`）＋ ncm 載入
+後的 `.nce` 自述 → 生成目錄，**寫入 `/data/pixel/effects/effects.json` 的 `"catalog"` member**。
+主機／WebMaster／人讀一份檔就知「有咩效果、各自食咩 key」，唔使另開 API。
+
+- 寫入紀律：**只換 `"catalog"` 一個 member**（文字拼接；其餘內容／排版原封不動）；
+  內容冇變 → **唔寫檔**（開機零 flash 磨損）；`.tmp` → rename。FatFS 的 `f_rename`
+  唔會覆蓋既有檔（`FR_EXIST`）→ 收到 `EEXIST` 時先 `remove` 再 rename（真機實測）。
+- 生成時機：效果器第一次 tick（paint 掃完資產表＋ncm 載入完才做）；未就緒每 250 ms 重試。
+- paint 的 asset parser 對未知 top-level member 係 skip，所以加 catalog 唔影響載入。
 
 ```json
-{"n":2,"ok":2,
- "effects":[{"name":"rainbow_effects","src":"nce","ok":1,"px":600,
-             "mask":"0x003f","np":0}],
- "generators":[{"name":"my_wave","src":"nce","ok":1,"period":256,
-                "mask":"0x000e","np":3}]}
+"catalog": {
+  "_comment": "開機掃描後自動生成；手改會被下次開機覆蓋",
+  "version": 1,
+  "n": 9,
+  "effects": [
+    {"name": "breath_r", "kind": "json", "keys": [], "params": []},
+    {"name": "pulse_effects", "kind": "nce", "ok": 1,
+     "keys": ["pixel_n", "speed", "reverse", "step", "spacing", "offset", "freq", "width"],
+     "params": [
+       {"slot": 6, "key": "freq", "type": "u16", "min": 1, "max": 16, "def": 4},
+       {"slot": 7, "key": "width", "type": "u16", "min": 1, "max": 2048, "def": 1024}]}
+  ]
+}
 ```
 
-- `mask`：**slot 遮罩**（16-bit）——bit i = slot i 有意義；效果的標準 6 個恆設。
-- `np`：extras 個數（0..10）；完整 `{slot,key,type,min,max,def}` 用 `status fx <name>` 取
-  （標準 6 個由 firmware 內建，extras 由 `nc_params()` 宣告），唔一次過塞爆 status 緩衝。
-- 兩個 kind 共用同一份自述（`nc_params()`）；細節見
-  [effect-catalog-params.md](effect-catalog-params.md) §9。
+- `keys` = 扁平 key 清單（人／UI 快速睇）；`params` = 完整 `{slot,key,type,min,max,def}`。
+- 標準 6 個 slot（pixel_n／speed／reverse／step／spacing／offset）由 firmware 內建，
+  extras 由 `nc_params()` 自述、接喺 slot 6..。
+- JSON program 效果：`keys`／`params` 空（今日冇 runtime 參數）。
+- **`status fx` 唔再需要**：檔案本身就是目錄。
+- 示範效果：`pulse_effects`（extras：`freq`／`width`）＋ `rainbow_effects`（`hue`）。
 
 ### 4.2 值流效果引用 generator
 

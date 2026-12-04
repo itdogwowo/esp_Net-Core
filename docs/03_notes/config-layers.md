@@ -615,6 +615,10 @@ DMA 大小（1600）與環數（16/16）**不在 config**——那是 build-time
 規則：
 
 - **檔案系統就是註冊表**：`ls pixel/effects/` 就知道有哪些效果，沒有另一張總表。
+- **`effects.json` 的 `"catalog"` 係生成物**（2026-12-04）：開機掃描＋ncm 載入後，
+  裝置把「有咩效果、各自食咩 key」寫入 `effects.json` 的 `"catalog"` member
+  （只換這一個 member，其餘原封不動；內容冇變唔寫檔）。手改會被下次開機覆蓋；
+  詳見 [nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1。
 - **三種載體掃入同一張資產表**（`nc_px_asset_tbl_t`／`nc_px_asset_t`）；掃描順序：
   `effects.json` → `*.json`（檔名排序）→ `*.nce`；key = **`name`**；撞名 = 先到者勝 ＋
   `log` 警告（順序固定，所以結果確定）。`id` 只作 alias（MP 遺留），不作 key。
