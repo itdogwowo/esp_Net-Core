@@ -17735,3 +17735,12 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
   → UDP 冇反壓，係設計取捨；8 KB datagram 分片失敗（payload ≤ ~1,400 B）。
 - \* P4 的 8080 係 eth_tcp kind；`kind=ws` 預設會係 65,536（未單獨量）。
 - 最終配置：TCP core1＋48 KB、WS/UDP 保持預設。
+
+### 7.568 2026-12-04（最終實測＋PSRAM 位址驗證）
+
+- `status mem` 加 `addr`：eth_tcp1.rx `0x48007034`、slots `0x4800d080`（PSRAM `0x48…`）；
+  uart.rx `0x4ff6…`（internal）→ 三條網絡線緩衝真係 PSRAM。
+- 同一時段實測（10×500×8,000）：core0 32.8 KB **p50 4.52**（max 5.04、min 4.05）；
+  core1 48 KB（2×12,288）**p50 6.58**（max 6.66、min 5.70）；兩者 lost=0 → **+45.6%**。
+- WS 預設 3.86／3.87／5.00（3×200，0 掉）；UDP 1 KB 2 ms 1,000/1,000（0.32 MB/s）、
+  1 ms 掉 62–80/1,000。

@@ -890,13 +890,13 @@ size_t nc_buf_json(char *out, size_t cap)
         // 一半截斷會令整份 JSON 非法（2026-11-10 host 測試撞到）。
         // 零值欄位省略：steady state 下大部分計數都是 0，唔省略的話 12 條 buffer
         // 就把 keys=mem 撐爆（實測約 200 B／條 → 2.4 KB）。
-        char ent[320];
+        char ent[384];
         int n = ent_cat(ent, sizeof(ent), 0,
                         // 只留診斷用得著的：bytes = slot × n（可推導）、puts／gets 是虛榮指標，
                         // 13 條 buffer 就會把 keys=mem 撐爆（實測 162 B／條）。
-                        "%s{\"name\":\"%s\",\"where\":\"%s\",\"slot\":%u,\"n\":%u,"
-                        "\"fill\":%u,\"gen\":%u",
-                        first ? "" : ",", b->name, where_name(b->where),
+                        "%s{\"name\":\"%s\",\"where\":\"%s\",\"addr\":\"%p\","
+                        "\"slot\":%u,\"n\":%u,\"fill\":%u,\"gen\":%u",
+                        first ? "" : ",", b->name, where_name(b->where), (void *)b->data,
                         (unsigned)b->slot_bytes, (unsigned)b->n,
                         (b->flags & NC_BUF_F_STREAM) ? (unsigned)nc_buf_pending(b)
                                                      : (unsigned)nc_buf_fill(b),
