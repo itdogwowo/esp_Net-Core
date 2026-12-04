@@ -27,15 +27,18 @@
 "UART": {
   "enable": 1,
   "list": [{
-    "id": 1, "baudrate": 3000000, "rxbuf": 16384, "txbuf": 16384,
+    "id": 1, "baudrate": 115200, "rxbuf": 16384, "txbuf": 16384,
     "en_settle_ms": 1, "invert_tx": false, "invert_rx": false,
     "GPIO": { "tx": 10, "rx": 11, "en": 9 }
   }]
 }
 ```
 
-- UART1、8N1、**3 Mbps**（2026-12-04 四板 OTA 實測最佳：44.9 KB/s；
-  921600 33.2、4 Mbps 不穩、5 Mbps 崩——曲線見 §8。保底 115200）。
+- UART1、8N1、**baudrate 一律由 config 決定**（同協議無關）。慣例：
+  **真正預設 9600**（冇寫 baudrate 時）→ **一般部署 115200**（本 project 預設）→
+  **特殊情況（大批傳輸前）用戶手動調高**，做完改返 115200。
+- 手動提速實測（2026-12-04，OTA 712 KB）：3 Mbps **44.9 KB/s（穩定，建議上限）**、
+  921600 33.2、4 Mbps 邊緣（會卡）、5 Mbps 會掉幀（9.5 KB/s）。曲線見 §8。
 - `en_settle_ms=1`：DE 拉高後等 1 ms 才送（0 ms 會吃 start bit）。
 - EN 由 `nc_uart_drv_write()` 自動切：拉高 → settle → 寫 → `uart_wait_tx_done` → 放低。
 - `echo` 預設關：SP485 發送時 RE 一齊關，聽不到自己；量到 self-echo 才開 `links[].echo=1`。
@@ -133,7 +136,7 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
   同 `ESP32-S3-SuperMini-16lane` 的 dummy I80 lane 撞。
 - 同一塊板換 project／`fs_format` 之後，`/data/config` 會重 seed；角色改動要重新上傳。
 - 半雙工：同一時間只可以一邊發。Master 轉寄時會排隊等 UART TX 完成（`uart_wait_tx_done`），
-  唔會斷幀；但 3 Mbps 下一幀 4 KB 要 ~11 ms，連續大幀會拉高 USB 回覆延遲。
+  唔會斷幀；但 3 Mbps 下一幀 4 KB 要 ~11 ms、115200 要 ~360 ms，連續大幀會拉高 USB 回覆延遲。
 
 ## 8. 上板實測（2026-12-03，C firmware `app=ae40bfce`、fw `5368840`、IDF v6.1.1）
 

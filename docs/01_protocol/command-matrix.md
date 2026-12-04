@@ -13,7 +13,7 @@
 | sys | 23 | 5＋2 回覆 | SET_MASTER 語意未齊、SYS_TASK_SET／TIME_SYNC／WIFI/WEB_CTRL／NET_START／DISCOVER |
 | status | 4 | 2 | STATUS_ACK（回覆碼）；STATUS_SET 已喺 file 表 |
 | heartbeat／now | 5 | 0 | ESP-NOW 專用；四板 RS-485 測試台暫時唔需要 |
-| **hw（含臨時加速）** | **9** | **0** | **0x1403–0x1408 SPEED_*（臨時提速＋逾時回滾）——用戶指定要遷移** |
+| hw | 9 | 0 | 0x1403–0x1408 SPEED_* **唔遷移**（用戶定案：baud 由 config 決定，提速係手動技巧，唔關協議） |
 | bench | 4 | 0 | 舊 bench；esp 另有 0xF0xx lab 表 |
 | file | 16 | 10＋3 回覆 | MOVE／PROMOTE／PARTIAL_QUERY |
 | ota | 21 | 9＋4 回覆 | LAST／PARTITION_STATUS／VERIFY |
@@ -82,12 +82,12 @@
 |---|---|---|---|
 | `0x1401` | HW_CTL | ❌ |  |
 | `0x1402` | HW_QUERY | ❌ |  |
-| `0x1403` | SPEED_SET | ❌ |  |
-| `0x1404` | SPEED_ACK | ❌ |  |
-| `0x1405` | SPEED_COMMIT | ❌ |  |
-| `0x1406` | SPEED_REVERT | ❌ |  |
-| `0x1407` | SPEED_QUERY | ❌ |  |
-| `0x1408` | SPEED_STATUS | ❌ |  |
+| `0x1403` | SPEED_SET | ❌ | 唔遷移：baud 由 config 決定（手動技巧） |
+| `0x1404` | SPEED_ACK | ❌ | 同上 |
+| `0x1405` | SPEED_COMMIT | ❌ | 同上 |
+| `0x1406` | SPEED_REVERT | ❌ | 同上 |
+| `0x1407` | SPEED_QUERY | ❌ | 同上 |
+| `0x1408` | SPEED_STATUS | ❌ | 同上 |
 | `0x1409` | HW_QUERY_RSP | ❌ |  |
 
 ### waiting_to_trash
@@ -213,20 +213,13 @@
 **驗收**：bind 0x0001 → reboot → 仍 0x0001；送 0xFFFF → 解除；再 bind 要被拒（除非重啟）；
 掃描 3 塊板之後方向不變；`status` 見到 master。
 
-### P1 — 臨時加速 0x1403–0x1408（SPEED_*）　★ 用戶指定
-**現況**：esp 冇 hw 指令；UART 只在開機 install 一次（`nc_uart_drv_install`）。
+### P1 —（非協議，唔遷移）baud 提速係手動技巧
+**用戶定案（2026-12-05）**：baudrate 一律由 config 決定，同 NC4 協議無關。
+慣例：**冇寫 = 9600（真正預設）** → **一般部署 115200** → 特殊情況（大批傳輸前）用戶手動調高。
+mp 的 `0x1403–0x1408 SPEED_*` 係當時的實驗指令，**唔遷移落 esp**；提速用「改 config ＋ 重啟」
+或者將來 UI 做，唔新增協議指令。
 
-**設計（C）**：
-- `nc_uart_drv_set_baud(baud)`：`uart_wait_tx_done` → `uart_set_baudrate` → 更新 s_cfg.baud；
-  DE settle 不變；失敗明示（唔靜默）。
-- 新 component `action/hw_action`：`SPEED_SET/COMMIT/REVERT/QUERY/STATUS`，狀態機
-  IDLE→SYNCING（`timeout_ms` 保險，逾時回舊速）→COMMITTED（idle timeout 回舊速）。
-- 唯一同步點＝SPEED_ACK（回舊速）之後兩邊同時切；COMMIT 之後停回滾；REVERT 還原。
-- 只做 UART（bus_type 7）；SPI／I2C 留白（同 mp 一樣）。
-
-**驗收**：921600 → SPEED_SET 3 Mbps → 兩邊切 → IDENTIFY 敲門 OK → COMMIT →
-OTA（44.9 KB/s）→ REVERT 回 921600；**中間故意唔 COMMIT** → timeout 自動回滾、仍可通訊；
-SPEED_QUERY/STATUS 數值正確。
+**記錄**：3 Mbps 穩定（OTA 44.9 KB/s）；4 Mbps 邊緣；5 Mbps 掉幀。
 
 ### P2 — file／ota 補齊
 `FILE_MOVE 0x200D`、`FILE_PROMOTE 0x2011`、`FILE_PARTIAL_QUERY 0x200E/0x200F`；
@@ -247,7 +240,6 @@ WIFI_CTRL/WEB_CTRL/NET_START（要 network 層）。
 | `tools/nc4_file.py` | file 全系列 | ✅（缺 move/promote/partial） |
 | `tools/ota.py --addr` | 經橋接 OTA | ✅ |
 | `modules/lab/sp485_lab/setrole.py` | 角色／cID | ✅ |
-| **`modules/lab/sp485_lab/speed.py`** | SPEED_SET/COMMIT/REVERT 編排＋逾時驗證 | ❌ 要寫（P1） |
 | **`tools/nc4.py status node`** | 睇 master／role | ❌ 要加（P0） |
 
 ## 4. 風險／注意
@@ -261,8 +253,8 @@ WIFI_CTRL/WEB_CTRL/NET_START（要 network 層）。
 ## 5. 下一步
 
 1. P0：改 `SET_MASTER`（NVS：cid/mac/role/pair_claimed）＋加 `status node`，四板驗收。
-2. P1：`nc_uart_drv_set_baud()` ＋ `hw_action` SPEED_*，用 921600↔3 Mbps 做 A/B。
-3. 之後才做 P2（file/ota 補齊）。
+2. P2：file MOVE／PROMOTE／PARTIAL、ota LAST／PARTITION／VERIFY。
+3. baud 提速唔入協議（P1 已撤回）；需要時手動改 config。
 
 ## 6. 已知協議差異（唔止「有冇 handler」）
 

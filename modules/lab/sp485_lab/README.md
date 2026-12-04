@@ -30,7 +30,7 @@
 ## 1. 前置：板子要跑 C firmware（有 UART driver）
 
 任何近日的 `esp_Net-Core` image 都可以（UART driver 係 firmware 的一部份）；
-想連出廠預置都齊（UART 9/10/11、3 Mbps）就燒
+想連出廠預置都齊（UART 9/10/11、115200）就燒
 `ports/project/S3/ESP32-S3-SuperMini-SP485`：
 
 ```bash
@@ -118,11 +118,11 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 |---|---|
 | `setrole.py` | 角色設定（Master／Slave；USB 直連或經橋接） |
 | 角色設定來源 | `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`（工具會改 cID／routes，其餘照抄） |
-| 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、3 Mbps） |
+| 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、**115200**；baud 由 config 決定） |
 
 ## 6. 性能實測（2026-12-04，四板在線）
 
-設定：Master `0x0001`（USB）＋ Slave `0x0011/0012/0013`（RS-485）、UART1 3 Mbps、
+設定：Master `0x0001`（USB）＋ Slave `0x0011/0012/0013`（RS-485）、UART1（baud 由 config 決定）、
 `uart0 rx region 4128`。
 
 | 測試 | 結果 |
@@ -153,7 +153,7 @@ python3 tools/ota.py --port <MASTER_PORT> --addr 0x0011 \
 |---|---|---|---|
 | 921600 | 21.4 s | 33.2 KB/s | 穩定但慢 |
 | 2 Mbps | 17.1 s | 41.7 KB/s | |
-| **3 Mbps** | **15.9 s** | **44.9 KB/s** | 連做 3 次 44.8／44.8／41.8 → **定案** |
+| **3 Mbps** | **15.9 s** | **44.9 KB/s** | 連做 3 次 44.8／44.8／41.8 → **手動提速上限（建議）** |
 | 4 Mbps | 15.2 s | 46.9 KB/s | 另一次 95.6 s／7.4 KB/s，仲有一次 master 卡死（要 RTS 重置）|
 | 4.5 Mbps | 15.0 s | 47.3 KB/s | 一次成功，未重測 |
 | 5 Mbps | 75.1 s | 9.5 KB/s | FILE 在 @20480 冇回覆 |
@@ -164,3 +164,11 @@ python3 tools/ota.py --port <MASTER_PORT> --addr 0x0011 \
 - chunk 上限：OTA `caps max_chunk=4096`、FILE >4096 回 `err_write_fail`；加大 `rx.region`
   （8,256）冇用，已還原 4,128。想再快就要改 firmware（更大 chunk／少一次轉寄）。
 - 廣播掃描（4 塊同時回）：2 輪搵齊 4 個節點、4 個重複回覆去重、0 漏。
+
+## 8. baud 慣例（2026-12-05 用家定案）
+
+- **baudrate 一律由 config 決定**（`hardware.json` 的 `UART.list[].baudrate`），同 NC4 協議無關。
+- 慣例：**冇寫 = 9600（真正預設）** → **一般部署 115200** → 特殊情況手動調高。
+- 大批傳輸（OTA／大檔）之前，用戶可以手動把 `baudrate` 調到 3 Mbps（實測穩定、44.9 KB/s），
+  完成後改返 115200。**呢個係小技巧，唔係協議功能**，所以唔會加 SPEED_* 指令落 esp。
+- 4 Mbps 已踩邊界（一次 47 KB/s、一次 7.4 KB/s 仲卡死 master）；5 Mbps 會掉幀。上限建議 3 Mbps。

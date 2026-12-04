@@ -18114,3 +18114,27 @@ OTA 期間的 pixel 任務影響（本 project 冇 pixel）。
 
 **未做**：4 Mbps 的卡死根因（RX 路徑／轉寄鎖？）；更大 chunk 要改 firmware caps；
 並行 OTA（半雙工一定串行）。
+
+### 7.581 2026-12-05（baud 慣例定案：config 決定，預設 9600／一般 115200；提速係手動技巧）
+
+**用家定案**：波特率一律**由 config 決定**（`hardware.json` 的 `UART.list[].baudrate`），
+同 NC4 協議無關。慣例：**冇寫 = 9600（真正預設）** → **一般部署 115200** →
+特殊情況（大批傳輸前）**用戶手動調高**，完成後改返。mp 的 `0x1403–0x1408 SPEED_*`
+**唔遷移**（嗰個係實驗指令，唔係協議功能）。
+
+**改動**
+
+- `nc_cfg_load.c`：UART `baudrate` 缺席時的預設 **115200 → 9600**（警告文字同步更新）；
+  host test `cfgstruct_test` 對應改成 9600。
+- `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/hardware.json`：預設 baud
+  **3 Mbps → 115200**（註解寫明慣例＋手動提速）。
+- 四塊板（Master 0001＋Slave 0011/0012/0013）嘅 live `hardware.json` 全部改回
+  **115200** 並重開機；`status sys` 四塊都答（cid／up 正常）。
+- `docs/01_protocol/command-matrix.md`：P1 由「遷移 SPEED_*」改成「非協議，唔遷移」；
+  下一步改為 P0（配對）→ P2（file／ota 補齊）。
+- project README／lab README 的 baud 段落改成慣例＋提速技巧（3 Mbps 上限、4 Mbps 邊緣、5 Mbps 掉幀）。
+
+**影響**：115200 下 OTA 會慢（線速 11.5 KB/s，712 KB 約 80 s／塊）；要大批傳輸就
+先手動改 3 Mbps（44.9 KB/s，~20 s／塊），做完改返 115200。
+
+**未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。

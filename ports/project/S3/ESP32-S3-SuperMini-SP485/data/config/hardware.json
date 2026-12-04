@@ -56,12 +56,12 @@
     "list": []
   },
   "UART": {
-    "_comment": "SP485：UART1。預設 3 Mbps——2026-12-04 四板實測 OTA 44.9 KB/s；921600 只有 33.2、4 Mbps 不穩（47 同 7.4 KB/s 都出現過，一次 master 卡死）、5 Mbps 崩（9.5 KB/s、FILE 失敗）。115200 保底。",
+    "_comment": "SP485：UART1，baudrate 由 config 決定（跟協議無關）。慣例：真正預設 9600、一般部署 115200（本 project 預設）；大批資料傳輸前用戶可以手動調高（實測 3 Mbps 穩定、44.9 KB/s；4 Mbps 邊緣、5 Mbps 會掉幀），完成後改返 115200。",
     "enable": 1,
     "list": [
       {
         "id": 1,
-        "baudrate": 3000000,
+        "baudrate": 115200,
         "rxbuf": 16384,
         "txbuf": 16384,
         "en_settle_ms": 1,
