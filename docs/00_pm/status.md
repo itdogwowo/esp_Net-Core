@@ -17565,5 +17565,14 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
   count 超限／名冇 NUL／version 錯（9 條新檢查）。
 - `.nce` 523 → 677 B（payload 443 → 597 B）。
 
-**驗證**：mod_test 全綠；`ncm_build.py rainbow_effects` 重新打包 677 B。
-**未上板**：要 rebuild tests image（ncm 接線只在 lab 測試映像）先驗到真 WAMR。
+**驗證**
+
+- host：31/31 全綠（mod_test 新增 9 條 schema 檢查）；`.nce` 677 B（payload 597 B）。
+- 真機（S3 SuperMini、tests 映像 953.6 KB `0xee640`、fw `7f88a8d1`、OTA 22.8 s）：
+  `status ncm` → `rainbow_effects` payload 597 B、`ok:1`、`np:1`、`mask:127`
+  （6 標準 ＋ hue）、tick 2.5–2.7 ms、`bad:0`。
+- mode `rainbow_ext` 加 `"hue": 1024`（連 speed=3）→ 0xF06D 套用 → `p:[0,3,0,1,0,0]`；
+  hue 走 extras 名→slot 6（np/mask 已證 schema 讀到，同一個 set 路徑）。
+- 真機 log 有「payload 597 B」；boot 的 extras 摘要行被 USB log 亂碼／超支 flood
+  蓋掉未截到原文——next：等 nclog 起來後補印（或 `status fx` 直接出）。
+- 台面：板子跑 tests 映像＋新 `.nce`，`rainbow_ext`（speed=3、hue=1024）live。
