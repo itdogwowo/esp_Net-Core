@@ -636,3 +636,40 @@ P4 的 PSRAM 在 `0x48xxxxxx`、internal 在 `0x4ffxxxxx`。三條網絡線的 r
 - core1＋48 KB 相對 core0 預設：**+45.6%**（4.52 → 6.58 MB/s，同一時段）。
 - WS 三次 3.86／3.87／5.00，全部 0 掉幀；波動係網絡，唔係協定。
 - UDP 2 ms 穩定零掉；1 ms 掉 6–8%；8 KB datagram 0 幀（分片失敗）。
+
+---
+
+## 19. 有線（ETH）同無線（WiFi）係唔係完全分開？
+
+### 19.1 Config／route：係，逐條 link 分開註冊
+
+- `system.json` 每條 line 一個 entry：`kind`（`eth_tcp`／`wifi_tcp`）、`index`、`port`、
+  `enable`、`rx`、`mem`。名字由 kind+index 生成（`eth_tcp1`／`wifi_tcp1`）。
+- `routes[]` 逐條 line 名對應 `decodeN`；兩邊各自一列，互不影響。
+- 實際 project：
+  - P4-ETH：`eth_tcp0/1/2`、`eth_udp0`（冇 wifi line）。
+  - S3-Matrix：`wifi_tcp0/1/2`、`wifi_udp0`（冇 eth line）。
+
+### 19.2 緩衝：逐條 line 各自配，唔共享
+
+- `nc_net_lines_start()` 對每條 line 各自 `line_alloc()` 一份 rx region ＋
+  `nc_buf_create()` 一份 slots；`total = max(region, slot×slots) + slots`（§1）。
+- 冇「ETH 一份、WiFi 共享」這回事；每條線獨立。
+- 但**同一個 PSRAM heap**、**同一組 decoder（decode0/1）** 係共享的；
+  config 亦冇 per-interface 的總量上限。
+- `enable=0` 或 route 冇指向 → 該 line 直接跳過，唔配緩衝（`nc_net_lines.c:764`）。
+- `CONFIG_NETCORE_WIFI=n` 的 build：wifi line 直接跳過（否則 bind 會 assert）；
+  ETH 同理，`hardware.json` 的 `ETH.enable=0` 就跳過。
+
+### 19.3 Interface 的一個已知限制
+
+兩邊 socket 都 bind `INADDR_ANY`；**同一個 port 同時開在 ETH 同 WiFi 时，唔可以可靠分開**
+（見 `network-architecture-audit.md` §6）。唔同 port／唔同 line 名就冇問題。
+
+### 19.4 順手發現：legacy `tcp.rx` 同 net line 重複佔用
+
+- `task_net_declare()` 以前無條件宣告 `tcp.rx`（16,410 B **internal**），
+  但 net lines 接管之後，legacy TCP bus 根本冇建立 → 呢 16,410 B 係白佔。
+- 已改：`!nc_net_lines_enabled()` 才宣告（2026-12-04）。P4-ETH 應可省 16,410 B internal。
+- **未上板驗證**：修改時 P4 已經離線（USB 消失、ping 唔通），build 成功但未 flash。
+  下次接返要確認 `status mem` 冇 `tcp.rx`、`h_int` +16,410。

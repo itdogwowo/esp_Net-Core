@@ -17744,3 +17744,14 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
   core1 48 KB（2×12,288）**p50 6.58**（max 6.66、min 5.70）；兩者 lost=0 → **+45.6%**。
 - WS 預設 3.86／3.87／5.00（3×200，0 掉）；UDP 1 KB 2 ms 1,000/1,000（0.32 MB/s）、
   1 ms 掉 62–80/1,000。
+
+### 7.569 2026-12-04（ETH／WiFi 分開？＋修 legacy tcp.rx 重複佔用）
+
+- **Config／route**：逐條 link 分開（`eth_tcp*` vs `wifi_tcp*`），各自 `rx`／`mem`／route；
+  P4 只有 eth、S3-Matrix 只有 wifi。`enable=0`／缺 route／缺 WiFi 編譯 → 該 line 跳過，
+  唔配緩衝。
+- **緩衝**：每條 line 各自 region＋slots，唔共享；但同一個 PSRAM heap、同一組 decoder。
+  socket bind `INADDR_ANY`，同 port 同時開 ETH＋WiFi 未能可靠分離（已知限制）。
+- **修重複**：`task_net_declare()` 以前無條件宣告 legacy `tcp.rx`（16,410 B internal），
+  net lines 接管後根本冇用 → 已加 `!nc_net_lines_enabled()`；P4 build 成功，
+  **未 flash（板當時離線）**，下次接返要驗 `status mem` 冇 tcp.rx、h_int +16,410。

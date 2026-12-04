@@ -2833,9 +2833,11 @@ static int task_net_declare(nc_task_res_t *out, int max)
         };
     }
 #if NC_HAS_ETH
-    // 兩個條件都要：硬體真的起來（ETH）＋ config 有啟用（TCP）
-    if (n < max && s_eth_ok && s_tcp_name != NULL && link_enabled(s_tcp_name) &&
-        nc4_router_core(s_tcp_name) != NC4_ROUTE_NONE) {
+    // 三個條件：硬體真的起來（ETH）＋ config 有啟用（TCP）＋ **legacy TCP 路徑**
+    // （net lines 接管時，每條 line 已自己配 rx；這條 tcp.rx 是舊 bus 專用，
+    //  以前冇 check net_lines，令有線板白佔 16,410 B internal——2026-12-04 修）。
+    if (n < max && !nc_net_lines_enabled() && s_eth_ok && s_tcp_name != NULL &&
+        link_enabled(s_tcp_name) && nc4_router_core(s_tcp_name) != NC4_ROUTE_NONE) {
         link_rx_t rx = { .region = 16410 };   // 2 幀：跨讀時需要餘裕
         link_rx(s_tcp_name, &rx);
         out[n++] = (nc_task_res_t){
