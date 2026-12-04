@@ -18015,4 +18015,11 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 erase＋燒同一支 `5368840` image（cID 自動 `0x72F0`），`setrole.py --role slave --id 0012`
 → `0x0012`／routes 全 `[decode0]`／`uart0 rx 4128`，USB 直連驗證 OK。
 
-**未做**：第 4 塊 Slave（`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
+**第 4 塊（同日）**：MAC `FC:01:2C:C3:80:E8`，ROM mode 燒同一支 `5368840`（cID 自動 `0x80E8`）
+→ `setrole.py --role slave --id 0013`：cID `0x0013`、routes 全 `[decode0]`、config 下載 OK。
+
+**四塊現況**：`0x0001`（Master）＋`0x0011`／`0x0012`／`0x0013`（Slave），全部同一 image
+（`fw=5368840`／`app=ae40bfce`）。Master 拍完照已拔走；三個 Slave 的 RS-485 全鏈路
+（經 Master 橋接逐個 ping）尚未一起驗。
+
+**未做**：4 塊同時在線的總線壓力／碰撞測試；經 Master 對 3 個 Slave 的一輪掃描。

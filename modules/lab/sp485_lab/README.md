@@ -105,11 +105,12 @@ python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 | Master `0x0001`（USB） | `status sys` OK |
 | Slave `0x0011`（經 RS-485） | `status sys` OK、`status net` OK、`system.json`（1,256 B）下載 OK |
 | Slave `0x0012`（USB 直連設定） | cID 0x0012、routes 全 `[decode0]`、`uart0 frames` 有數、drops 0 |
+| Slave `0x0013`（USB 直連設定） | cID 0x0013、routes 全 `[decode0]`、config 下載 OK |
 | 10× `status sys` 到 `0x0011` | **10/10**，median RTT **9.3 ms** |
 | Master `uart0` | frames 12／1,538 B／**drops 0** |
 
-> 2026-12-04 現況：`0001`（Master）、`0011`、`0012` 已設定；`0013` 未接。
-> 驗 RS-485 那一程要 Master 插住 USB（佢係橋接）。
+> 2026-12-04 現況：**四塊都已設定** —— `0001`（Master）、`0011`／`0012`／`0013`（Slave）。
+> 驗 RS-485 全鏈路要 Master 插住 USB（佢係橋接）：`--addr 0x0011/0x0012/0x0013 status sys`。
 
 ## 5. 檔案
 
