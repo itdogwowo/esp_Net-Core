@@ -51,6 +51,8 @@ FILE_CHUNK = 0x2002
 FILE_END = 0x2003
 FILE_ACK = 0x2004
 FILE_QUERY_RSP = 0x2006
+FILE_READ = 0x2007
+FILE_CHUNK_RSP = 0x2002
 FILE_ERROR_RSP = 0x2010
 NETBENCH = 0xF040
 NETBENCH_RSP = 0xF004   # on_netbench 用 HUB_RSP 回（0xF041 只係指令表 alias）
@@ -150,6 +152,32 @@ def file_put(s: socket.socket, rd: Reader, remote: str, data: bytes, chunk: int 
     f = rd.wait_for({FILE_QUERY_RSP, FILE_ERROR_RSP}, 8.0)
     if f is None or f[0] == FILE_ERROR_RSP:
         raise RuntimeError(f"FILE_END 失敗（{remote}）")
+
+
+def file_get(s: socket.socket, rd: Reader, remote: str, chunk: int = 4096) -> bytes:
+    """FILE_READ（0x2007）→ 0x2002（off u32 + data），讀到 short read 為止。"""
+    rb = remote.encode()
+    base = struct.pack("<H", len(rb)) + rb
+    out = bytearray()
+    off = 0
+    while True:
+        s.sendall(pack(FILE_READ, base + struct.pack("<IH", off, chunk)))
+        f = rd.wait_for({FILE_CHUNK_RSP, FILE_ERROR_RSP}, 8.0)
+        if f is None:
+            raise RuntimeError(f"FILE_READ @{off} 冇回覆（{remote}）")
+        if f[0] == FILE_ERROR_RSP:
+            raise RuntimeError(f"FILE_READ 失敗（{remote}）")
+        roff = struct.unpack_from("<I", f[1], 2)[0]
+        part = f[1][6:]
+        if roff != off:
+            raise RuntimeError(f"FILE_READ offset {roff} != {off}")
+        if not part:
+            break
+        out += part
+        off += len(part)
+        if len(part) < chunk:
+            break
+    return bytes(out)
 
 
 def reboot(s: socket.socket) -> None:
@@ -338,6 +366,10 @@ def main() -> int:
     sr.add_argument("--slots", type=int)
     sr.add_argument("--chunk", type=int)
 
+    gt = sub.add_parser("get")
+    gt.add_argument("remote")
+    gt.add_argument("local")
+
     sub.add_parser("reboot")
     sw = sub.add_parser("sweep")
     sw.add_argument("--payload", type=int, default=8000)
@@ -357,6 +389,10 @@ def main() -> int:
         data = make_rx_variant(a.port, a.region, a.slot, a.slots, a.chunk)
         file_put(s, rd, "/config/system.json", data)
         print(f"OK 已寫 /config/system.json（{len(data)} B）；記得 reboot")
+    elif a.cmd == "get":
+        data = file_get(s, rd, a.remote)
+        open(a.local, "wb").write(data)
+        print(f"OK 下載 {a.remote} → {a.local}（{len(data)} B）")
     elif a.cmd == "reboot":
         reboot(s)
         print("→ REBOOT 已送出")

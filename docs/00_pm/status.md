@@ -17571,3 +17571,34 @@ P4-ETH 上板（`--tests --tests-ids=0,2`）用 `0xF040` 掃 `links[].rx`，先�
 
 **未做**：frame-aligned net line（真正的 4× 記憶體下降）；S3 實機（無 PSRAM）上用
 20.5 KB 配置跑一次；WS／UDP 的同樣掃描。
+
+### 7.558 2026-12-04（追查「為何不是 7 MB/s」：MPY 7.37 vs C 5.5，同核先係主因）
+
+**問題**：用家記得同樣測試以前有 7 MB/s，緩衝也是 8K。今次為什麼只有 4.5–5.1？
+
+**答案**：三個原因分開，唔好混。
+
+1. **7.37 是舊 MPY firmware 的數字**（net-test-matrix §3，NC4 fast pack 16K）；
+   C 版文件上限一直是 **5.55**（同文件 §4.2）。C 從來沒有 7。
+2. **C 的 net line 同核做 recv＋decode**：`tcp_task` 釘在 `ln->core`（= decode0），
+   一個 core 做 `recv → slot → copy ring → parse → dispatch`；bus 契約要求 producer
+   同 decode 同核（kick 係同核 notify）。MPY 是 RX core1 → hub（零複製）→ decode core0，
+   所以 8 KB 已夠、又可到 7.37。
+   - 實測 bus `us_per_frame ≈ 880 µs`（8 KB）、`kick_us ≈ 245 µs`、`slot_full` 持續增加；
+     parse 本身 ~9 MB/s，但同核 recv 後 end-to-end ~5.4。
+   - 4 slots（ring 32.8 KB＋slots 32.8 KB）只有 5.2–5.4 → 唔係 in-flight 不足。
+3. **今次主機走 Wi-Fi**：RTT p50 4.84／p90 38.9／p95 57.8 ms（200 包），
+   65,535 B window 在 p90 只剩 1.6 MB/s；4.5–5.1 有一部分係網絡限制。
+   有線主機（en7）會更清楚，但未接。
+
+**要追回 7 MB/s 的兩條路（都是架構，不是 config）**：frame-aligned 零複製
+（slot 一整幀、直接 parse、唔要 ring），或 RX／decode 分核（跨核 queue，回到 hub 模型）。
+
+**踩到的陷阱（rawbench）**：為隔離網絡把 `network.json` 開 `rawbench=1` →
+P4 4 條 net line ＋ 4 個 raw listener ＝ 8 個，撞 `CONFIG_LWIP_MAX_SOCKETS=10`；
+accept 一滿，**所有** TCP server（HTTP／NC4／WS）都變「accept 後即刻 reset」，
+ping 仍正常。恢復：清 NVS＋FAT 頭 64 KB → 重開機自動 format／seed（~10 s）。
+教訓：多 line 的板唔好開 rawbench，或先提高 MAX_SOCKETS（未改）。
+
+**現狀**：P4-ETH 已還原預設 rx（region 16,410、2×8,205），NC4 5 MB/s 級、lost=0；
+`/data` 已重新 seed；rawbench 已關。

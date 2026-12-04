@@ -47,3 +47,12 @@ ring 最少要 `max_frame + slot`；20.5 KB 版本慢 13%，再細急速變慢�
 
 - `net_rx_lab.py` — 工具（TCP NC4：status／FILE put／reboot／0xF040 bench／sweep）
 - `out/sweep-*.json` — 每次 sweep 的原始數據（payload、count、每格 result＋net before/after）
+
+## 陷阱（2026-12-04 實測）
+
+- **唔好開 `network.json` 的 `rawbench`**：P4-ETH 本身 4 條 net line ＋ rawbench 4 個 listener
+  ＝ 8 個，`CONFIG_LWIP_MAX_SOCKETS=10`；accept 一滿，**所有** TCP server（HTTP／NC4／WS）
+  都變「accept 後即刻 reset」，ping 仍然正常。要恢復：清 NVS（0x9000）＋FAT 頭 64 KB
+  （0x820000）再重開機，約 10 s 自動 format／seed。
+- 廣播查詢（ADDR `0xFFFF`）2026-12-01 起係 DROP，工具一定要 unicast `<cID>`。
+- `0xF004` 回覆有 **u16 長度前綴**（同 STATUS_RSP 一樣），唔可以直接 `json.loads` 整段。

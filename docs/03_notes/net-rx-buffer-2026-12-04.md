@@ -168,3 +168,53 @@ python3 modules/lab/net_rx_lab/net_rx_lab.py --host 10.10.1.33 sweep --payload 8
    已加 `--tests-ids`（build／flash 都帶）。
 3. **廣播查詢會被 DROP**（2026-12-01 政策）：`0xF040`／STATUS 要用 unicast
    `<cID>`；用 `0xFFFF` 會「冇回覆」但其實裝置正常。
+
+---
+
+## 8. 追加調查（2026-12-04 下午）：為何不是 7 MB/s？
+
+用家問：「同樣測試以前跑得到 7 MB/s，緩衝也是 8K，為什麼現在慢？」
+
+### 8.1 7 MB/s 是舊 MPY firmware 的數字，不是 C 版
+
+| firmware | 路徑 | 實測 |
+|---|---|---:|
+| mp_Net-Core（MicroPython，舊） | NC4 fast pack 上載 16K | **7.37 MB/s**（net-test-matrix §3） |
+| esp_Net-Core（C） | NC4 單向 8K | **5.55 MB/s**（net-test-matrix §4.2） |
+| esp_Net-Core（C，今次 Wi-Fi 主機） | 0xF040 8K | 4.5–5.1 MB/s |
+
+C 版的文件上限一直是 ~5.5，不是 7。今次 4.5–5.1 與 5.5 的差，主要是主機走 Wi-Fi：
+RTT p50 4.84 ms、p90 38.9 ms、p95 57.8 ms（200 包），65,535 B window 在 p90 只剩 1.6 MB/s。
+
+### 8.2 C 版為何天生比 MPY 慢：同一個 core 做 recv＋decode
+
+- **MPY**：RX task（core 1）只做 `recv → hub`；decode task（core 0）由 hub 取 →
+  兩粒核分擔，hub 係零複製（8 KB/線就夠）。
+- **C（net line）**：`tcp_task` 釘在 `ln->core`（= decode0 的 core 0），同一個 core
+  做 `recv → slot → copy 入 parser ring → parse → dispatch`。bus 契約要求 producer
+  同 decode 同核（kick 係同核 notify），所以唔係設定問題，係架構取捨。
+
+實測 bus 內部：`us_per_frame ≈ 880 µs`（8 KB slot）、`kick_us ≈ 245 µs`、
+`slot_full` 一直增加 → decode 係瓶頸；parse 本身 ~9 MB/s，但同核 recv 之後
+end-to-end 只有 ~5.4 MB/s。4 slots（32.8 KB ring＋32.8 KB slots）試過，只有
+5.2–5.4，證明唔係 in-flight 唔夠。
+
+**所以：8K 在 MPY 夠用，是因為零複製＋雙核；C 版要 32.8 KB 是同一件事的兩面。**
+真正要追回 7 MB/s，要嘛：
+1. frame-aligned 零複製（slot 一整幀、直接 parse、唔要 ring），或
+2. RX／decode 分核（跨核 queue，等於回到 hub 模型）。
+
+兩者都係架構改動，不是調 config。
+
+### 8.3 量測路上撞到的陷阱：rawbench 會令所有 TCP server 死
+
+為隔離網絡，我們把 `network.json` 加 `"rawbench": 1` 再 reboot。P4-ETH 本身有
+4 條 net line（HTTP:80、TCP:6000、WS:8080、UDP:6001），rawbench 再開 4 個
+listen socket（5000/5003/5001/5002）＝ 8 個 listener，而 `CONFIG_LWIP_MAX_SOCKETS=10`；
+accept 一滿，**所有** TCP server 都變成「accept 後即刻 reset」（HTTP／NC4 一樣），
+ping 仍然正常，極難察覺。
+
+- 恢復：清 NVS（0x9000）＋FAT header（0x820000 前 64 KB）→ 重開機自動重新
+  seed 預設 config（`provisioned` 清空 → format／seed），約 10 s 後恢復。
+- 教訓：P4 這種多 line 的板，**唔好開 rawbench**；要開就先減 line 或把
+  `MAX_SOCKETS` 提高（今次未改）。
