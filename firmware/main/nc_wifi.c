@@ -322,12 +322,14 @@ static void wifi_event_cb(void *arg, esp_event_base_t base, int32_t id, void *da
 {
     (void)arg;
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *d = (const wifi_event_sta_disconnected_t *)data;
         s_got_ip = false;
         s_connected = false;
         if (s_evt != NULL) {
             xEventGroupSetBits(s_evt, WIFI_BIT_FAIL);
         }
-        ESP_LOGW(TAG, "Wi-Fi 斷線（唔會自動重連；要重連請用 0xF02C）");
+        ESP_LOGW(TAG, "Wi-Fi 斷線 reason=%d（唔會自動重連；要重連請用 0xF02C）",
+                 d != NULL ? (int)d->reason : -1);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = (const ip_event_got_ip_t *)data;
         s_got_ip = true;
