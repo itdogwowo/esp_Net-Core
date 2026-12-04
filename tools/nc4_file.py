@@ -46,7 +46,7 @@ _ADDR = ADDR_BROADCAST
 # 開埠會把 DTR/RTS 一齊拉高；USB-Serial-JTAG 板（RTS→EN）跟住就會重設，
 # 要等 app 開完機（~0.8 s 起機 ＋ USB 重新列舉）才收得到指令。
 # 舊值 0.6 s 太短：指令正好掉進重設窗口，症狀係「冇回覆」但板其實冇壞。
-SETTLE_S = 2.5
+SETTLE_S = 2.5     # 開埠後等裝置 settle 的秒數；`--settle` 可以調低（批量工具）
 
 
 def _pack(cmd, payload=b""):
@@ -269,9 +269,12 @@ def parse_query(d: bytes) -> dict:
 
 
 def main() -> int:
+    global SETTLE_S
     ap = argparse.ArgumentParser()
     ap.add_argument("--port", required=True)
     ap.add_argument("--baud", type=int, default=115200)
+    ap.add_argument("--settle", type=float, default=2.5,
+                    help="開埠後等待秒數（預設 2.5；批量／自動化可調低到 0.2–0.5）")
     ap.add_argument("--addr", type=lambda v: int(v, 0), default=ADDR_BROADCAST,
                     help="目標 ADDR（經橋存取 Slave 用單播；預設 broadcast）")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -300,6 +303,7 @@ def main() -> int:
     u = sub.add_parser("undo", help="退回 .bak（FILE_UNDO）")
     u.add_argument("path")
     args = ap.parse_args()
+    SETTLE_S = max(0.0, float(args.settle))
     global _ADDR
     _ADDR = args.addr
 

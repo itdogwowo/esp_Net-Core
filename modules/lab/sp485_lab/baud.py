@@ -40,7 +40,8 @@ def run(args, timeout=60):
 
 
 def identify(port):
-    r = run([str(TOOLS / "nc4_identify.py"), "--port", port, "--json"], timeout=90)
+    # 廣播掃描有碰撞風險：1 輪可能漏節點（實測試過只見 master）。用 3 輪加固。
+    r = run([str(TOOLS / "nc4_identify.py"), "--port", port, "--rounds", "3", "--json"], timeout=120)
     if r.returncode != 0:
         print("identify 失敗：", r.stderr.strip()[:200])
         return []
@@ -50,12 +51,21 @@ def identify(port):
         return []
 
 
+def _file_get(port, addr, dest, settle="0.5", tries=3):
+    """FILE GET 帶重試（第一次開埠有時會漏一幀）。"""
+    for i in range(tries):
+        r = run([str(TOOLS / "nc4_file.py"), "--port", port, "--settle", settle,
+                 "--addr", "0x" + addr, "get", "/config/hardware.json", str(dest)])
+        if r.returncode == 0:
+            return True
+        time.sleep(0.8)
+    return False
+
+
 def read_baud(port, addr):
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "hw.json"
-        r = run([str(TOOLS / "nc4_file.py"), "--port", port, "--addr", "0x" + addr,
-                 "get", "/config/hardware.json", str(p)])
-        if r.returncode != 0:
+        if not _file_get(port, addr, p):
             return None
         try:
             d = json.loads(p.read_text())
@@ -68,17 +78,20 @@ def set_baud(port, addr, baud):
     """改一塊板的 hardware.json baudrate（上傳驗 sha）→ reboot。回 True/False。"""
     with tempfile.TemporaryDirectory() as td:
         p = Path(td) / "hw.json"
-        r = run([str(TOOLS / "nc4_file.py"), "--port", port, "--addr", "0x" + addr,
-                 "get", "/config/hardware.json", str(p)])
-        if r.returncode != 0:
-            print("  0x%s GET 失敗" % addr); return False
+        if not _file_get(port, addr, p):
+            print("  0x%s GET 失敗（重試 3 次都唔得）" % addr); return False
         d = json.loads(p.read_text())
         d["UART"]["list"][0]["baudrate"] = int(baud)
         p.write_text(json.dumps(d, ensure_ascii=False, indent=2))
-        r = run([str(TOOLS / "nc4_file.py"), "--port", port, "--addr", "0x" + addr,
-                 "put", "--chunk", "400", str(p), "/config/hardware.json"])
+        r = None
+        for _ in range(3):
+            r = run([str(TOOLS / "nc4_file.py"), "--port", port, "--settle", "0.5",
+                     "--addr", "0x" + addr, "put", "--chunk", "400", str(p), "/config/hardware.json"])
+            if r.returncode == 0:
+                break
+            time.sleep(0.8)
         if r.returncode != 0:
-            print("  0x%s PUT 失敗：%s" % (addr, (r.stdout + r.stderr).strip()[:120])); return False
+            print("  0x%s PUT 失敗（重試 3 次）：%s" % (addr, (r.stdout + r.stderr).strip()[:120])); return False
         if "sha256" not in r.stdout:
             print("  0x%s PUT 冇回 sha（唔敢 reboot）" % addr); return False
     r = run([str(TOOLS / "nc4.py"), "--port", port, "--addr", "0x" + addr, "reboot"])
@@ -125,6 +138,10 @@ def main() -> int:
         print("✘ master 0x%s 唔在線" % master)
         return 1
     slaves = [a for a in addrs if a != master]
+    if not slaves:
+        print("✘ 淨係見到 master 0x%s，冇 Slave（可能未起身／bus 有事）。"
+              "為免令總線斷開，唔會改任何 baud。" % master)
+        return 1
 
     print("→ 目標 baud = %d：先改 Slave（%s）" % (args.baud, ", ".join("0x" + s for s in slaves)))
     for a in slaves:

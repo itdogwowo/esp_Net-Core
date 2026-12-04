@@ -18146,13 +18146,44 @@ Slave 先、Master 最後，逐塊驗證）。流程：115200 → 3 Mbps → OTA
 
 | 步驟 | 數值 |
 |---|---|
-| 115200→3 Mbps（4 塊） | **41.7 s** |
-| 3 Mbps→115200 | **39.8 s** |
+| 115200→3 Mbps（4 塊） | **26.4 s**（初次 41.7 s 係工具 2.5 s settle 造成，已修） |
+| 3 Mbps→115200 | **24.8 s** |
 | OTA 712 KB @3 Mbps | **15.8 s WRITE／44.9 KB/s**（總 20.0 s） |
 | OTA 712 KB @115200 | **78.7 s WRITE／9.0 KB/s**（總 84.8 s） |
 | RTT @3 Mbps | Master 4.0 ms、Slave 7.8–8.3 ms |
 
-**成本效益**：切換雙程 ~80 s；1 塊唔值（84.8 vs 100），2 塊以上值，4 塊 339 s vs 160 s。
+**成本效益**：切換雙程 ~51 s；1 塊邊際（84.8 vs 71），2 塊以上值，4 塊 339 s vs 131 s。
 **結論**：baud 提速維持「手動技巧」，唔入協議；多塊／大批傳輸前用 `baud.py` 一次過切。
 
 **未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。
+
+### 7.583 2026-12-05（反省＋更正：切換時間、並行 OTA、USB 上限）
+
+**1）切換時間我之前量錯**：41.7 s／39.8 s 主要係 `nc4_file.py` 每次開埠硬睡 **2.5 s**
+（每次 get／put 各一次）。加 `--settle` 選項（預設不變 2.5 s，批量工具用 0.5 s）＋
+GET/PUT 各重試 3 次之後，四塊切換實測 **26.4 s（上）／24.8 s（落）** ≈ 每塊 6 s：
+get＋put 設定 ~1.5 s、reboot ~1 s、驗證 ~1 s，另加 identify ~4 s。
+要 1–2 s／塊，就要 **runtime 改 baud（唔 reboot、唔寫檔）**——呢個唔屬 NC4 協議，
+同「手動提速」同一定位（將來可以喺 firmware 用非協議入口做，例如 UI／console）。
+
+**2）並行 OTA 唔通（實測）**：3 塊 Slave 同時 OTA（3 Mbps）→ 1 塊成功（22 s）、
+另外 2 塊 0.6 s／2.6 s 失敗；單獨重跑即刻成功。原因唔係帶寬，係**分唔到 ACK**：
+- Slave 回覆的 ADDR 一律係 master `0x0001`（`master_cid`），而 Master 又將 uart0 所有幀
+  原樣轉 USB → 三個 OTA 工具都收到所有 ACK；
+- `OTA_ACK(0x2204)` payload 只有 `offset`＋`written`，**冇 sender cid／session id**，
+  主機無從分辨邊個 ACK 屬於邊塊；
+- 半雙工總線亦冇真正並行空間。
+  要並行就要改協議（ACK 帶 sender／session）或者 Master 做 hub 分揀——今日做唔到，
+  所以 **OTA 仍然係逐塊序列**。
+
+**3）真正上限係 Master 的 USB，唔係 UART，亦唔係 flash**：
+- OTA **直上 Master**（USB→flash，唔經 UART）：**12.2 s／58.4 KB/s**。
+- 經橋接：3 Mbps 44.9、4.5 Mbps 47.3 → 再加 baud 只會貼近 USB 上限。
+- 所以「實際速度限制在寫入」呢點要修正：**寫入（flash）≥58 KB/s，唔係瓶頸**；
+  瓶頸係 USJ 那條 USB（歷史量測 ~55 KB/s）＋轉寄的固定成本。
+- 推論：就算 UART 可以再快，OTA 最多 ~58 KB/s；3 Mbps 已經用到 77%。
+
+**4）成本效益（用實測重算）**：切換雙程 51 s；1 塊 84.8 vs 71 s（邊際）；
+4 塊 339 s vs 131 s（抵）。若將來有 1–2 s 的 runtime 切換，任何情況都值得。
+
+**未做**：P0 配對語意。
