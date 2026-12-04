@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "_comment": [
+    "System 層：身份、開機行為、NC4 通道與路由表。",
+    "",
+    "── 這份 project 的目的（2026-12-04）──",
+    "Wi-Fi（板載 C6，port 6001）同有線乙太網（IP101，port 6000）分開兩條 NC4 TCP line，",
+    "兩條都 route 去 decode1（量測顯示單 stream 在 core1 比 core0 快 ~38%），",
+    "UART0（CH343）留 decode0 做控制／log／無網絡時的救命通道。",
+    "同一個 port 在 ETH 同 WiFi 同時 bind 未可靠分離（見 docs/03_notes/net-lines.md §4），所以用 6000／6001。",
+    "",
+    "── nc4.links：收幀通道，只講怎麼收、不決定誰解碼 ──",
+    "enable：0 = 呢條線開機唔建立（唔宣告緩衝、唔建 bus、路由跳過）。",
+    "kind：composite（eth_tcp／wifi_tcp／eth_udp／wifi_udp）或 usb／uart。",
+    "rx 直接放 link 下面；唔寫就用 nc_cfg_rx_default() 的量測值。",
+    "ring = max(rx.region, slot_size×slots)；slots = slot_size×slots；total = 兩份相加。",
+    "預設 TCP 每條 total 32,820 B（16,410 ring＋16,410 slots，PSRAM）。",
+    "",
+    "── nc4.routes：一列一個來源；out 的 decodeN 是解碼核唯一真相 ──"
+  ],
+  "cID": "",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "usb": {
+    "cdc_log": 0
+  },
+  "nc4": {
+    "links": [
+      {
+        "name": "uart0",
+        "kind": "uart",
+        "index": 0
+      },
+      {
+        "name": "eth_tcp1",
+        "kind": "eth_tcp",
+        "index": 1,
+        "port": 6000
+      },
+      {
+        "name": "wifi_tcp1",
+        "kind": "wifi_tcp",
+        "index": 1,
+        "port": 6001
+      }
+    ],
+    "routes": [
+      {
+        "in": "nctx",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "outbound",
+        "out": []
+      },
+      {
+        "in": "uart0",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "eth_tcp1",
+        "out": [
+          "decode1"
+        ]
+      },
+      {
+        "in": "wifi_tcp1",
+        "out": [
+          "decode1"
+        ]
+      }
+    ]
+  },
+  "log_debug_mode": 0
+}

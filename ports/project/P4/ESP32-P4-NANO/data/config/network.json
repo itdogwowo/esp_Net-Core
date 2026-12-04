@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "_comment": [
+    "Network 層：lan / wifi / bt / espnow 四者並列，只放連線參數，不決定誰來解碼。",
+    "完整說明與怎麼選：docs/02_guides/connectivity.md",
+    "",
+    "── 這份出廠 seed 故意唔放憑證 ──",
+    "真實 SSID／密碼只在本機 .testenv 的臨時 network.json（唔入 git），量測時用",
+    "`python3 tools/nc4_file.py put /config/network.json <本機檔>` 上傳後 reboot。",
+    "成功連線後 nc_wifi 會把憑證寫入 NVS（namespace nccred），之後以 NVS 為準。",
+    "fs_format 會清 NVS 同 /data → 要重新上傳。",
+    "",
+    "── lan：有線（RMII + IP101），本板量測的基準線 ──",
+    "lan.enable：0/1；硬件 enable 在 hardware.json 的 ETH.enable（由 wiring.json 生成）。",
+    "lan.ip.mode：dhcp（預設）| static（static 時 addr / mask / gw 必填）。",
+    "",
+    "── wifi：板載 ESP32-C6（ESP-Hosted／SDIO）──",
+    "wifi.enable：0/1（build-time 要有 CONFIG_NETCORE_WIFI，本板 wifi-hosted-c6 碎片已開）。",
+    "wifi.mode：sta（連 AP）| ap | apsta。",
+    "wifi.ssid / ssid_pw：要連的 AP；空 = 掃描 credentials[] 清單。",
+    "wifi.credentials：初始憑證清單（最多 10；成功連線後寫 NVS，之後以 NVS 為準）。",
+    "wifi.timeout_s：連不上重試多久才放棄（量測時用 60，唔好等 5 分鐘）。",
+    "",
+    "呢份 seed 寫 wifi.enable=0：未上傳憑證前唔好開，否則開機會白等 timeout。",
+    "",
+    "ETH 的 GPIO／PHY（driver／phy_type／phy_addr）在 hardware.json（由 wiring.json 生成）；",
+    "network 只 claim／用，不重複硬件。"
+  ],
+  "hostname": "",
+  "priority": [
+    "lan",
+    "wifi"
+  ],
+  "lan": {
+    "enable": 1,
+    "ip": {
+      "mode": "dhcp",
+      "addr": "",
+      "mask": "",
+      "gw": ""
+    }
+  },
+  "wifi": {
+    "enable": 0,
+    "mode": "sta",
+    "ssid": "",
+    "ssid_pw": "",
+    "timeout_s": 60,
+    "ip": {
+      "mode": "dhcp",
+      "addr": "",
+      "mask": "",
+      "gw": ""
+    },
+    "credentials": []
+  },
+  "bt": {
+    "enable": 0,
+    "profile": "none",
+    "fast": 0,
+    "name": "",
+    "pin": "",
+    "bonding": 1
+  },
+  "espnow": {
+    "enable": 0,
+    "channel": 0,
+    "encrypt": 0,
+    "pmk": "",
+    "peers": []
+  }
+}

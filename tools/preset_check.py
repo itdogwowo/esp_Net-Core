@@ -334,7 +334,12 @@ def build_status(dirs: list[Path], all_docs: dict[str, dict[str, dict]], schema:
             doc = docs.get(fname)
             js = "✅" if doc is not None else "✘"
             ver = str(doc.get("version")) if doc is not None else "—"
-            size = str(f.stat().st_size) if f.is_file() else "—"
+            # 用 LF 正規化後的字節數：檔案表是生成物，Windows（CRLF）同 macOS／Linux
+            # 不可以因為 checkout 換行而令 STATUS.md 過期（2026-12-04 實測：
+            # 同一份 system.json 在 Windows 是 839 B、macOS 是 815 B，run_all 的
+            # --check-status 在 macOS 永遠 fail）。git blob 本身是 LF。
+            size = (str(len(f.read_bytes().replace(b"\r\n", b"\n")))
+                    if f.is_file() else "—")
             lines.append(f"| `{fname}.json` | {exists} | {js} | {ver} | {size} |")
         lines.append("")
 

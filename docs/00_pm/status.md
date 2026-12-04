@@ -18012,3 +18012,40 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
    會清走，要重跑 `setrole.py`。
 
 **未做**：另外 2 塊 Slave（`0x0012`／`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
+
+### 7.579 2026-12-04（新板 Waveshare ESP32-P4-NANO：有線 5.9／Wi-Fi 2.33 MB/s，C6 舊 firmware 要先 patch staging）
+
+**新板**：`ports/hardware/P4/ESP32-P4-NANO/` ＋同名 project。P4 **rev v1.3（pre-rev3）**、
+16 MB flash、32 MB HEX PSRAM、IP101 100M、板載 **ESP32-C6-MINI**（ESP-Hosted／SDIO）。
+腳位：ETH MDC 31／MDIO 52／REF_CLK 50／RST 51；C6 SDIO 18／19／14–17＋RESET 54
+（build-time `CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD`）；UART0 37/38（CH343）。
+`board.py check` 0 errors（1 warn：冇 driver.json，因為冇燈鏈）。
+
+**上板**：`--tests --tests-ids=0,2` 1,199,632 B、`--full` 首次燒錄（CH343 自動 reset）→
+B01–B11 全 ok、ETH 100M full／DHCP `.242`、C6 `Card init success`、Wi-Fi 連上 `.170`
+（AP RSSI −29）。NC4 over ETH（6000）／Wi-Fi（6001）都通。
+
+**Wi-Fi 卡死與 workaround**：出廠 C6 `coprocessor=0.0.0`（host 3.1.0、冇 SDIO SW_AGGR、
+冇 SDIO_MODE TLV）；第一次 8K×500 就 `SDIO RX read (2048/5120) exceeds staging target
+(1536)`，資料路徑停擺、連 ETH 控制都死（兩條 line 都在 decode1）。主機側把 legacy CP 的
+RX staging target 強制 16 KB（2 slots＝32 KB DMA；per-frame 仍 1536）後回復正常；
+代價 internal heap 274 KB→207 KB。可重現 patch：
+`modules/lab/p4_nano_net_lab/patch_hosted_staging.py`。**正式修法**：更新 C6 slave firmware。
+
+**實測**（主機 Mac 走 Wi-Fi，ETH 一個無線 hop、Wi-Fi 兩個 hop；絕對值受主機空口限制）：
+
+| | ETH | Wi-Fi |
+|---|---:|---:|
+| 裸 TCP 4 MB | 5.98 MB/s | 2.22 MB/s（3 reps） |
+| NC4 8 KB×500、32.8 KB | 5.72–5.86 MB/s | 2.33 MB/s（5 reps 中位） |
+| 跑滿所需 RX | 32–49 KB（49.2K＝5.90） | 14–20 KB（14.3K＝2.29、20.5K＝2.30） |
+| 開始崩 | 14.3K→3.57、10.3K→0.97 | 11.3K→1.81；ring 8,205（8K 幀）→0.076、掉 483/500 |
+
+**結論**：Wi-Fi 慢 ~2.5×，**不需要** 48 KB；14–20 KB 已到頂。P4 有 PSRAM，最簡單兩條都
+保留預設 32.8 KB；要省就 Wi-Fi 20.5 KB（region 12,320／4,115×2）、ETH 32–49 KB 分開設。
+S3 的 32.8 KB 是 S3 自己（native Wi-Fi／無 PSRAM）的取捨，不是 P4 Wi-Fi 的必須。
+完整數據／限制：[`p4-nano-net-2026-12-04.md`](../03_notes/p4-nano-net-2026-12-04.md)；
+板子：[`ports/hardware/P4/ESP32-P4-NANO/README.md`](../../ports/hardware/P4/ESP32-P4-NANO/README.md)。
+
+**未做**：主機改有線重測 ETH／Wi-Fi 真正上限；更新 C6 slave fw；USB OTG（HS 49/50 與
+ETH REF_CLK 50 衝突，FS 26/27 未核對）；TF 卡；雙向同時；>8K 幀。

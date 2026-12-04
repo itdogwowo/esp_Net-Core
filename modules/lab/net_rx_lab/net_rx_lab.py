@@ -461,11 +461,13 @@ def cmd_sweep(args) -> int:
 
 
 def main() -> int:
-    global ADDR
+    global ADDR, SYSTEM_JSON
     ap = argparse.ArgumentParser()
     ap.add_argument("--host", default="10.10.1.33")
     ap.add_argument("--port", type=int, default=6000)
     ap.add_argument("--addr", type=lambda v: int(v, 0), default=ADDR)
+    ap.add_argument("--system-json", default=SYSTEM_JSON,
+                    help="改 rx 時以哪份 system.json 為底（預設 P4-ETH；P4-NANO 要指去自己的 project）")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     st = sub.add_parser("status")
@@ -505,6 +507,7 @@ def main() -> int:
 
     a = ap.parse_args()
     ADDR = a.addr
+    SYSTEM_JSON = a.system_json
     s, rd = connect(a.host, a.port)
 
     if a.cmd == "status":

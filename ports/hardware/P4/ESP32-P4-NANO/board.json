@@ -1,0 +1,38 @@
+{
+  "_comment": "硬體事實（F.spec）。改這裡 = 要重新 build；runtime 可改的放 project 層的 data/config。能力 profiles 只放硬體能力（eth/wifi／晶片 rev），項目能力（ws/udp）在 project.json。",
+  "name": "ESP32-P4-NANO",
+  "chip": "esp32p4",
+  "flash": {
+    "size_mb": 16,
+    "freq_mhz": 40,
+    "mode": "dio"
+  },
+  "psram": {
+    "size_mb": 32,
+    "mode": "hex",
+    "speed_mhz": 200
+  },
+  "cpu_mhz": 360,
+  "console": "uart0",
+  "profiles": [
+    "eth-rmii",
+    "wifi-hosted-c6",
+    "p4-pre-rev3",
+    "nc4-ws",
+    "nc4-udp"
+  ],
+  "features": {
+    "eth": "rmii-ip101",
+    "wifi": "hosted-c6",
+    "usb": "otg-hs"
+  },
+  "verified": "2026-12-04",
+  "notes": "Waveshare ESP32-P4-NANO：P4 **chip rev v1.3（pre-rev3，ECO2）**、16 MB flash（40 MHz／DIO）、32 MB HEX PSRAM @200 MHz、CPU 360 MHz（pre-rev3 上限）。console 走板載 CH343 USB-UART（UART0），P4 自己的 USB 係 OTG 2.0 HS（UTMI，GPIO49／50）。板載 **ESP32-C6** 經 ESP-Hosted／SDIO 提供 Wi-Fi 6（CLK=18、CMD=19、D0..D3=14/15/16/17、RESET=54；由 sdkconfig 的 CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD 決定，腳位在 build-time，不在 wiring.json）。有 **RMII 乙太網 PHY（IP101，phy_addr=1）**：MDC=31、MDIO=52、REF_CLK=50、PHY_RST=51（腳位由 wiring.json 在 runtime 套）。**console 必須 UART0**（P4 的 USB-Serial/JTAG console 會令 bootloader 卡死；本板 CH343 只接 UART0）。**pre-rev3 一定要掛 p4-pre-rev3 碎片**（IDF 預設 rev3 映象會直接拒絕開機）。**esp_hosted + PSRAM 的 sleep-clock ICG 開機 abort** → sdkconfig 明寫 CONFIG_PM_SLEEP_CLK_ICG_ENABLE=n（同 FireBeetle2 rev1.0 的補丁）。",
+  "brand": "Waveshare",
+  "model": "ESP32-P4-NANO",
+  "rev": "chip rev v1.3（pre-rev3／ECO2）",
+  "aliases": [
+    "P4-NANO",
+    "ESP32-P4-Nano"
+  ]
+}
