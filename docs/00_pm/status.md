@@ -17622,3 +17622,24 @@ ping 仍正常。恢復：清 NVS＋FAT 頭 64 KB → 重開機自動 format／s
 - 所以：**MPY 3.13／4.00 < C 5.4–5.55**；7.37 是主機送速＋parse-only＋16K 的混合產物。
 
 **未做**：有線主機（Mac en7）A/B，用來一次過分清網絡與裝置。
+
+### 7.560 2026-12-04（重現 9 MB：raw 雙 stream 10.28／9.72；NC4 5.8）
+
+用家堅持 9 MB 跑得到——係真，但係 **raw TCP 雙 stream**，唔係 NC4。
+
+- 方法（同文件 §5）：raw-only config（只留 6000＋uart0，關 80／8080／6001）＋
+  `network.json rawbench=1`；`tools/raw_tcp_dual.py --total 8 MB --chunk 4096`。
+- 5 次：upload 10.294／10.312／10.275／10.043／9.974（**中位 10.28**）；
+  download 9.293／10.051／9.326／9.721／10.111（**中位 9.72**）。
+  比文件 9.221／9.545 更高。
+- 同一刻 NC4 8K：**5.73–5.80 MB/s**（文件 5.55）；default rx 5.82。
+- 之前同日量到 raw 8.0／NC4 4.5–5.1 係**網絡擁塞**：同一天不同時段差 25%。
+  任何 A/B 要同一時段交錯跑。
+- 網絡好時重跑緩衝：預設 32,820 **5.82**；24,615 4.78（−18%）；20,550 4.83（−17%）
+  → 排序不變，省記憶體要付 ~17%。
+- raw 繞過 NC4 緩衝，所以 9–10 MB 唔證明 rx 可以細；NC4 上限仍是 ~5.8（parser＋同核）。
+- 踩到：rawbench 一定要 raw-only config，否則 4 line＋4 raw listener 撞 MAX_SOCKETS=10
+  → 全部 TCP reset（清 NVS＋FAT 頭恢復）。
+
+**現狀**：P4-ETH 已還原預設（4 line、無 rawbench、region 16,410、2×8,205），
+tests image、NC4 5.6–5.8 MB/s、lost=0。
