@@ -1,11 +1,29 @@
 # P4-NANO：更新板載 ESP32-C6（ESP-Hosted slave）firmware
 
+> **2026-12-05 更新：C6 已用 host-performs-slave-OTA 經 SDIO 更新到 3.1.0，唔需要 UART／pin 30。**
+>
+> 官方 `esp_hosted` **2.9.1** 的 `host_performs_slave_ota` example 跑在 P4 上，經現有 SDIO
+> 把 CP image 寫入 C6 的 OTA partition，完成後 C6 boot 新 firmware。實測：
+> Host 2.9.0 → 舊 CP 0.0.0，OTA 完成（送 1,163,041 B）；`activate` RPC（0x10a）timeout，
+> 但 OTA end 已經 set 咗 boot partition，復位 C6 後 boot 3.1.0。Net-Core host 3.1.0 開機見到
+> `coprocessor=3.1.0 (match)`、`RPC version negotiated: V2`、`SDIO SW_AGGR (15872B)`。
+>
+> 工具／步驟：`modules/lab/p4_nano_cp_ota/README.md`。
+> 下面嘅 UART 方法保留作 **recovery**；一般更新唔需要再拆線／焊 module pin 30。
+
+> 歷史：舊 host 3.1.0 的 V2 host-performs-slave-OTA（msg_id=350）對舊 CP 0.0.0 會失敗，
+> 所以曾經以為一定要經 C6 UART；改用 esp_hosted 2.9.1 的 V1 OTA 就成功。
+
 > 為什麼要手動燒：Waveshare P4-NANO 出廠 C6 firmware 回報
 > `esp-hosted fw versions: host=3.1.0 coprocessor=0.0.0`、冇 SDIO SW_AGGR、冇 SDIO_MODE TLV。
 > Host 3.1.0 的 `host-performs-slave-OTA` 用 RPC V2（`msg_id=350`），舊 CP 唔識 →
 > `OTA failed with error: ERROR`。所以一定要經 **P2 header 的 C6 UART** 用 esptool 燒。
 
 ![C6 燒錄接線](../assets/p4-nano-c6-wiring.png)
+
+> **P2 pin 18 唔通點算**：量 P2 pin 18 ↔ C6-MINI-1 pin 30（RXD0）連續性；如果開路，
+> 直接焊 module pin 30（TXD0 pin 31 下面那隻）去 adapter TX。見
+> ![C6-MINI-1 RXD0](../assets/p4-nano-c6-rx-pin.png)
 
 ## 1. 接線（P2 2×13 header）
 
