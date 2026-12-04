@@ -618,23 +618,25 @@ int main(void)
     unload_all();
     CHECK(nc_mod_load(v2_badabi) == ESP_ERR_INVALID_ARG, "manifest abi=1 → 明示拒絕");
 
-    case_begin("extras schema：模組自述（名→slot、驗證規則）");
+    case_begin("extras schema：模組自述（精簡 v1，名→slot、驗證規則）");
     {
-        // 一個合法自述：count=1、entry = {name_off 20、u16、def 512、min 0、max 4095}、
-        // 名 "hue" 喺 +20（同 rainbow_effects.wat 寫法一致）。
+        // 合法自述（精簡 v1，9 B entry）：
+        //   count=1、version=1；entry @+4 = { name_off 13、min 0、max 4095、def 512、
+        //   type u16 }；名 "hue" 喺 +13（4 + 9×1 = 13 之後）。region 17 B。
         uint8_t sb[64];
         memset(sb, 0, sizeof(sb));
         sb[0] = 1;                        // count = 1
-        sb[4] = 20;                       // name_off = 20
-        sb[8] = NC_MOD_PARAM_TYPE_U16;
+        sb[2] = 1;                        // version = 1
+        sb[4] = 13;                       // name_off = 13
+        sb[8] = 0xFF;
+        sb[9] = 0x0F;                     // max = 4095
         sb[10] = 0x00;
         sb[11] = 0x02;                    // def = 512
-        sb[16] = 0xFF;
-        sb[17] = 0x0F;                    // max = 4095
-        memcpy(sb + 20, "hue", 4);
+        sb[12] = NC_MOD_PARAM_TYPE_U16;   // type
+        memcpy(sb + 13, "hue", 4);
         nc_mod_param_t ps[NC_MOD_PARAMS_MAX_EXTRAS];
         uint8_t pn = 0;
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn) == ESP_OK,
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn) == ESP_OK,
               "合法自述收");
         CHECK(pn == 1 && strcmp(ps[0].key, "hue") == 0, "entry0 = hue");
         CHECK(ps[0].def == 512 && ps[0].min == 0 && ps[0].max == 4095,
@@ -643,53 +645,60 @@ int main(void)
 
         // out=NULL、cap=0 → 只問數目（唔 copy）
         uint8_t only = 0;
-        CHECK(nc_mod_params_parse(sb, 24, NULL, 0, &only) == ESP_OK && only == 1,
+        CHECK(nc_mod_params_parse(sb, 17, NULL, 0, &only) == ESP_OK && only == 1,
               "out=NULL 只問數目");
 
         // 標準名唔可以重複宣告（firmware 內建 6 個）
-        memcpy(sb + 20, "speed", 6);
-        CHECK(nc_mod_params_parse(sb, 26, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        memcpy(sb + 13, "speed", 6);
+        CHECK(nc_mod_params_parse(sb, 19, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_INVALID_ARG,
               "標準名 speed → 明示拒絕");
-        memset(sb + 20, 0, 6);
-        memcpy(sb + 20, "hue", 4);
+        memset(sb + 13, 0, 6);
+        memcpy(sb + 13, "hue", 4);
 
         // def 越出 max
         sb[11] = 0x10;                    // def = 4096 > max 4095
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_INVALID_ARG,
               "def > max → 拒絕");
         sb[11] = 0x02;
 
         // type：u32 未支援（要佔兩個 slot）；color 收（值 = 顏色表 ID）
-        sb[8] = NC_MOD_PARAM_TYPE_U32;
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        sb[12] = NC_MOD_PARAM_TYPE_U32;
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_NOT_SUPPORTED,
               "u32 未支援 → 明示拒");
-        sb[8] = NC_MOD_PARAM_TYPE_COLOR;
+        sb[12] = NC_MOD_PARAM_TYPE_COLOR;
         sb[11] = 0x03;                    // def = 3（顏色表 ID）
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn) == ESP_OK &&
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn) == ESP_OK &&
                   ps[0].type == NC_MOD_PARAM_TYPE_COLOR,
               "color（ID）收");
-        sb[8] = NC_MOD_PARAM_TYPE_U16;
+        sb[12] = NC_MOD_PARAM_TYPE_U16;
         sb[11] = 0x02;
+
+        // type high bits 保留 → 非 0 一律拒絕
+        sb[12] = 0x10;
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+                  == ESP_ERR_INVALID_ARG,
+              "type high bits ≠ 0 → 拒絕");
+        sb[12] = NC_MOD_PARAM_TYPE_U16;
 
         // name_off 指入 header／entry 表
         sb[4] = 4;
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_INVALID_ARG,
               "name_off 指入表 → 拒絕");
-        sb[4] = 20;
+        sb[4] = 13;
 
         // count 超上限（249）→ 明示拒絕
         sb[0] = 250;
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_INVALID_SIZE,
               "count 250 > %u → 拒絕", (unsigned)NC_MOD_PARAMS_MAX_EXTRAS);
         sb[0] = 1;
 
         // 呼叫者緩衝太細（cap < count）→ 明示拒絕
-        CHECK(nc_mod_params_parse(sb, 24, ps, 0, &pn) == ESP_ERR_INVALID_SIZE,
+        CHECK(nc_mod_params_parse(sb, 17, ps, 0, &pn) == ESP_ERR_INVALID_SIZE,
               "cap=0 但 count=1 → 拒絕");
 
         // count = 0（冇 extras）都收
@@ -700,13 +709,17 @@ int main(void)
         sb[0] = 1;
 
         // 名冇 NUL 收尾（region 啱啱好被 3 個字食滿）
-        CHECK(nc_mod_params_parse(sb, 23, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        CHECK(nc_mod_params_parse(sb, 16, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_INVALID_ARG,
               "名冇 NUL → 拒絕");
 
-        // schema version 未支援
+        // 舊版 schema（version 0）已淘汰 → 明示拒絕
+        sb[2] = 0;
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+                  == ESP_ERR_NOT_SUPPORTED,
+              "version 0（舊 16 B 格式）→ 明示拒");
         sb[2] = 9;
-        CHECK(nc_mod_params_parse(sb, 24, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
+        CHECK(nc_mod_params_parse(sb, 17, ps, NC_MOD_PARAMS_MAX_EXTRAS, &pn)
                   == ESP_ERR_NOT_SUPPORTED,
               "version 9 → 明示拒");
     }

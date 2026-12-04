@@ -193,28 +193,28 @@ typedef struct {
 #define NC_MOD_PARAMS_OFFSET       5u
 #define NC_MOD_PARAMS_EXTRA_FIRST  NC_MOD_PARAMS_STD
 
-// ── extras schema（2026-12-04）：模組**自述**，住喺自己宣告的 OUT region ──
+// ── extras schema（2026-12-04 v1：精簡格式）：模組**自述**，住喺自己宣告的 OUT region ──
 //
 // 模組喺 nc_declare() 宣告一個 OUT region：name_id = NC_MOD_PARAMS_SCHEMA_ID、
 // bytes ≥ 4；喺 nc_init()（bind 之後，offset 已知）寫入：
 //
 //   +0   count u16        0..NC_MOD_PARAMS_MAX_EXTRAS（249）
-//   +2   version u16      = NC_MOD_PARAMS_SCHEMA_VER（今日 0）
-//   +4   entry[count] × 16 B
-//        +0 name_off u32  相對 region 起點（表後面 NUL-terminated ASCII 名）
-//        +4 type u8       NC_MOD_PARAM_TYPE_*
-//        +5 flags u8      0
+//   +2   version u16      = NC_MOD_PARAMS_SCHEMA_VER（今日 1）
+//   +4   entry[count] × 9 B
+//        +0 name_off u16  region 相對（表後面 NUL-terminated ASCII 名；region < 64 KB）
+//        +2 min u16
+//        +4 max u16
 //        +6 def u16
-//        +8 min u32
-//        +12 max u32
+//        +8 type u8       NC_MOD_PARAM_TYPE_*（high bits 保留 = 0）
 //
+// 舊版（16 B：u32 name_off／min/max＋flags）已淘汰 → version 0 會明示拒絕。
 // 次序 = slot 次序：entry i → slot NC_MOD_PARAMS_EXTRA_FIRST + i。
 // 名只喺 load 時讀一次、copy 入 host RAM（catalog／UI 用）；runtime 永遠只讀 slot。
 // 標準 6 個 slot 唔可以重複宣告（用標準名 = 載入失敗，唔係靜默覆蓋）。
 #define NC_MOD_PARAMS_SCHEMA_ID    0xFFFEu
-#define NC_MOD_PARAMS_SCHEMA_VER   0u
+#define NC_MOD_PARAMS_SCHEMA_VER   1u
 #define NC_MOD_PARAMS_SCHEMA_HDR   4u    // count u16 + version u16
-#define NC_MOD_PARAMS_SCHEMA_ENTRY 16u   // 一個 nc_mod_param_desc_t
+#define NC_MOD_PARAMS_SCHEMA_ENTRY 9u    // name_off／min／max／def / type
 
 #define NC_MOD_PARAM_TYPE_U16     0
 #define NC_MOD_PARAM_TYPE_I16     1
@@ -223,15 +223,14 @@ typedef struct {
 #define NC_MOD_PARAM_TYPE_COLOR   4   // 顏色表 ID（u16）；顏色表格式將來再定（DATA，一個檔多色）
                                       // 唔用 packed RGB：ID 穩定、換色板唔使改效果
 
-// guest 寫 schema 時可以用這個 struct 排 entry（16 B；name_off 係 region 相對位移）。
+// guest 寫 schema 時可以用這個 struct 排 entry（邏輯 layout 9 B；WAT 直接 store8/16）。
 typedef struct {
-    uint32_t name_off;
-    uint8_t  type;       // NC_MOD_PARAM_TYPE_*
-    uint8_t  flags;      // 0
+    uint16_t name_off;
+    uint16_t min;
+    uint16_t max;
     uint16_t def;
-    uint32_t min;
-    uint32_t max;
-} nc_mod_param_desc_t;   // 16 B
+    uint8_t  type;       // NC_MOD_PARAM_TYPE_*（high bits 0）
+} nc_mod_param_desc_t;
 
 // ── 每幀預算（host 量測；連續超支就降級）──
 #define NC_MOD_FRAME_BUDGET_US   16000   // 33 ms 幀的一半

@@ -1,19 +1,21 @@
 ;; rainbow_effects.wat — 真效果（`.nce`）：600 px 彩虹，ABI v2。
 ;;
-;; 2026-12-03：加 params block（IN region、name_id 0xFFFF、16 × u16 = 32 B）。
-;;   slot 0 pixel_n、1 speed、2 reverse、3 step、4 spacing、5 offset（標準）；
-;;   host 喺 load 時寫預設、mode 再覆寫。效果 tick 內自己讀。
-;;   呢支示範只用 speed（slot 1，8-bit hue step／幀）、reverse（slot 2，0/1）。
+;; 2026-12-03：加 params block（IN region、name_id 0xFFFF；2026-12-04 改可變長度：
+;;   +0 count u8、+1 version u8、+2 slots u16）。slot 0 pixel_n、1 speed、2 reverse、
+;;   3 step、4 spacing、5 offset（標準）；host 喺 load 時寫預設、mode 再覆寫。
+;;   呢支示範只用 speed（slot 1，8-bit hue step／幀）同 reverse（slot 2，0/1）。
 ;;
 ;; 2026-12-04：加 extras schema（OUT region、name_id 0xFFFE）——**模組自述**：
-;;   效果自己講「我有一個 extra 叫 hue（u16、0..4095、預設 0）」；
+;;   精簡格式（version 1）：+0 count u16、+2 version u16、+4 entry[count] × 9 B
+;;   { name_off u16（region 相對）、min u16、max u16、def u16、type u8 }；
+;;   名 = NUL-terminated ASCII，排喺表後面。呢支：1 個 extra「hue」（u16、0..4095、def 0）。
 ;;   host 喺 nc_init 之後讀一次、copy 入 RAM（名→slot 6），之後只寫數值。
 ;;   tick 內 hue 加落相位：4095 ≈ 一整圈（256 個 8-bit hue step）。
 ;;
 ;; region 表（+32，每項 16 B）：+0 dir、+1 align、+2 name_id、+4 bytes、+8 offset
 ;;   0: OUT  1800 B（600 px × RGB）
-;;   1: IN   NC_MOD_PARAMS_REGION_ID = 0xFFFF、16 B（+0 count u8、+1 ver、+2 slots）
-;;   2: OUT  NC_MOD_PARAMS_SCHEMA_ID = 0xFFFE、24 B
+;;   1: IN   NC_MOD_PARAMS_REGION_ID = 0xFFFF、16 B（2 + 2×7 slots）
+;;   2: OUT  NC_MOD_PARAMS_SCHEMA_ID = 0xFFFE、17 B（4 + 9 + "hue\0"）
 (module
   (memory (export "memory") 1)
 
@@ -27,16 +29,16 @@
     (i32.store8 (i32.const 33) (i32.const 0))       ;; align = 0 → 16
     (i32.store16 (i32.const 34) (i32.const 1))      ;; name_id = 1
     (i32.store (i32.const 36) (i32.const 1800))
-    ;; region 1：IN params（32 B、name_id = 0xFFFF）
+    ;; region 1：IN params（16 B、name_id = 0xFFFF）
     (i32.store8 (i32.const 48) (i32.const 0))       ;; dir = IN
     (i32.store8 (i32.const 49) (i32.const 0))
     (i32.store16 (i32.const 50) (i32.const 0xFFFF))
     (i32.store (i32.const 52) (i32.const 16))
-    ;; region 2：OUT extras schema（24 B、name_id = 0xFFFE）
+    ;; region 2：OUT extras schema（17 B、name_id = 0xFFFE）
     (i32.store8 (i32.const 64) (i32.const 1))       ;; dir = OUT
     (i32.store8 (i32.const 65) (i32.const 0))
     (i32.store16 (i32.const 66) (i32.const 0xFFFE))
-    (i32.store (i32.const 68) (i32.const 24))
+    (i32.store (i32.const 68) (i32.const 17))
     (i32.const 3))
 
   (func (export "nc_bind") (result i32)
@@ -45,19 +47,17 @@
     (global.set $sch (i32.load (i32.const 72)))     ;; region 2 offset
     (i32.const 0))
 
-  ;; 自述：count = 1、entry[0] = { name_off 20、u16、def 0、min 0、max 4095 }；
-  ;; 名 "hue" 喺 region +20（entry 表 4 + 16 = 20 之後）。
+  ;; 自述（精簡 v1）：count=1、version=1；
+  ;; entry[0] @+4 = { name_off 13、min 0、max 4095、def 0、type u16 }；名 "hue\0" @+13。
   (func (export "nc_init") (result i32)
-    (i32.store16 (global.get $sch) (i32.const 1))                          ;; count
-    (i32.store16 (i32.add (global.get $sch) (i32.const 2)) (i32.const 0))  ;; version
-    (i32.store (i32.add (global.get $sch) (i32.const 4)) (i32.const 20))   ;; name_off
-    (i32.store8 (i32.add (global.get $sch) (i32.const 8)) (i32.const 0))   ;; type = u16
-    (i32.store8 (i32.add (global.get $sch) (i32.const 9)) (i32.const 0))   ;; flags = 0
-    (i32.store16 (i32.add (global.get $sch) (i32.const 10)) (i32.const 0)) ;; def = 0
-    (i32.store (i32.add (global.get $sch) (i32.const 12)) (i32.const 0))   ;; min = 0
-    (i32.store (i32.add (global.get $sch) (i32.const 16)) (i32.const 4095));; max = 4095
-    (i32.store (i32.add (global.get $sch) (i32.const 20))
-               (i32.const 0x00657568))                                     ;; "hue\0"
+    (i32.store (global.get $sch) (i32.const 0x00010001))                       ;; count=1, ver=1
+    (i32.store16 (i32.add (global.get $sch) (i32.const 4)) (i32.const 13))    ;; name_off
+    (i32.store16 (i32.add (global.get $sch) (i32.const 6)) (i32.const 0))     ;; min
+    (i32.store16 (i32.add (global.get $sch) (i32.const 8)) (i32.const 4095))  ;; max
+    (i32.store16 (i32.add (global.get $sch) (i32.const 10)) (i32.const 0))    ;; def
+    (i32.store8 (i32.add (global.get $sch) (i32.const 12)) (i32.const 0))     ;; type = u16
+    (i32.store (i32.add (global.get $sch) (i32.const 13))
+               (i32.const 0x00657568))                                         ;; "hue\0"
     (i32.const 0))
 
   ;; 每 tick：hue = seq × speed（8-bit）+ 每 px 0.4267 hue + extra hue；reverse 反轉空間次序。

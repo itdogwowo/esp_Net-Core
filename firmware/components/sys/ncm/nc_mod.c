@@ -94,7 +94,6 @@ __attribute__((packed))
 
 _Static_assert(sizeof(nc_ncm_hdr_t) == NCM_HDR_SIZE, "ncm header must stay 48 B");
 _Static_assert(sizeof(nc_mod_desc_t) == 28, "ncm descriptor must stay 28 B");
-_Static_assert(sizeof(nc_mod_param_desc_t) == 16, "param desc must stay 16 B");
 _Static_assert(NC_MOD_PARAM_OFF == 32 && NC_MOD_DATA_OFF == 96, "ncm layout is pinned by abi v0");
 
 #define MOD_DEFAULT_PERIOD_MS 10
@@ -1119,10 +1118,9 @@ static bool param_name_ok(const uint8_t *buf, uint32_t bytes, uint32_t off,
     return true;
 }
 
-static uint32_t rd32(const uint8_t *p)
+static uint16_t rd16(const uint8_t *p)
 {
-    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+    return (uint16_t)((uint16_t)p[0] | ((uint16_t)p[1] << 8));
 }
 
 static bool param_key_is_std(const char *k)
@@ -1138,13 +1136,13 @@ static bool param_key_is_std(const char *k)
     return false;
 }
 
-// 第 idx 個 entry 的名（相對位移）；回 false = 名唔合法。
+// 第 idx 個 entry 的名（region 相對 u16）；回 false = 名唔合法。
 static bool schema_name_at(const uint8_t *buf, uint32_t bytes, uint32_t table_end,
                            uint32_t idx, char key[NC_MOD_PARAM_KEY_MAX])
 {
     const uint8_t *e = buf + NC_MOD_PARAMS_SCHEMA_HDR
                        + idx * NC_MOD_PARAMS_SCHEMA_ENTRY;
-    const uint32_t name_off = rd32(e);
+    const uint32_t name_off = rd16(e);
     if (name_off < table_end) {
         return false;                      // 名唔可以指入表／header
     }
@@ -1177,12 +1175,12 @@ esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes,
     for (uint32_t i = 0; i < count; i++) {
         const uint8_t *e = buf + NC_MOD_PARAMS_SCHEMA_HDR
                            + i * NC_MOD_PARAMS_SCHEMA_ENTRY;
-        const uint8_t  type = e[4];
-        const uint32_t def = (uint32_t)e[6] | ((uint32_t)e[7] << 8);
-        const uint32_t min = rd32(e + 8);
-        const uint32_t max = rd32(e + 12);
-        if (e[5] != 0) {
-            return ESP_ERR_INVALID_ARG;    // flags 保留，必須 0
+        const uint16_t min = rd16(e + 2);
+        const uint16_t max = rd16(e + 4);
+        const uint16_t def = rd16(e + 6);
+        const uint8_t  type = e[8];
+        if ((type & 0xF0u) != 0) {
+            return ESP_ERR_INVALID_ARG;    // type high bits 保留，必須 0
         }
         if (type != NC_MOD_PARAM_TYPE_U16 && type != NC_MOD_PARAM_TYPE_I16 &&
             type != NC_MOD_PARAM_TYPE_BOOL && type != NC_MOD_PARAM_TYPE_COLOR) {
@@ -1210,15 +1208,12 @@ esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes,
         if (min > max || def < min || def > max) {
             return ESP_ERR_INVALID_ARG;
         }
-        if (min > 0xFFFFu || max > 0xFFFFu) {
-            return ESP_ERR_INVALID_ARG;    // 今日只支援 u16 slot 值域
-        }
         if (out != NULL) {
             memcpy(out[i].key, key, sizeof(key));
             out[i].type = type;
-            out[i].def = (uint16_t)def;
-            out[i].min = (uint16_t)min;
-            out[i].max = (uint16_t)max;
+            out[i].def = def;
+            out[i].min = min;
+            out[i].max = max;
         }
     }
     *n = (uint8_t)count;

@@ -482,27 +482,29 @@ region bytes = 2 + 2 × count（效果自己宣告；count 由 host 按 schema �
 | **OUT region（定案）** | host 當普通 region 分配 offset；guest 喺 `nc_init()`（bind 之後）用 offset 寫入；host 喺 open（init 之後）讀一次 |
 
 模組喺 `nc_declare()` 宣告一個 **OUT region**：`name_id = 0xFFFE`、`bytes ≥ 4`；
-喺 `nc_init()` 寫入：
+喺 `nc_init()` 寫入（**2026-12-04 精簡 v1**：entry 16 → 9 B）：
 
 ```
-+0  count u16        0..10
-+2  version u16      = 0（今日）
-+4  entry[count] × 16 B：{ name_off u32, type u8, flags u8, def u16,
-                            min u32, max u32 }
-... NUL-terminated ASCII 名（1..15 字；name_off 係 region 相對位移）
++0  count u16        0..249
++2  version u16      = 1（舊 16 B 格式係 0，已淘汰 → 明示拒絕）
++4  entry[count] × 9 B：{ name_off u16（region 相對）、min u16、max u16、
+                          def u16、type u8 }
+... NUL-terminated ASCII 名（1..15 字）
 ```
 
 - 次序 = slot 次序：entry i → slot `6+i`。
 - host 喺 load 時讀一次：驗名／type／範圍、建 `name → slot` 表、寫 defaults；
-  **之後唔再信 guest 指標**（copy 入 `nc_mod_t::pdef`）。
-- 壞 schema（名太長／重複／用標準名／def 越界／未支援 type）→ **模組標 bad**，
-  唔係靜默半套。
+  **之後唔再信 guest 指標**（copy 入 host 的動態 `pdef` array）。
+- 壞 schema（名太長／重複／用標準名／def 越界／type high bits 非 0／version 錯）
+  → **模組標 bad**，唔係靜默半套。
 - 標準名（pixel_n／speed／reverse／step／spacing／offset）唔可以重複宣告。
 - 點解唔放容器 manifest：manifest 冇版本位；schema 係「模組行為」的一部分，
   放 wasm 內同 region 表同一個自描述機制，重 build 就一致。
 - 今日只支援 `u16`／`i16`／`bool`／`color`（單 slot）；`color` 的值 = **顏色表 ID**
   （u16，唔係 packed RGB；顏色表格式將來再定）。`u32` 要佔兩個 slot、`def` 要 u32
   → 留 schema v2。
+- 精簡效果（真機實測）：schema region rainbow 24 → **17 B**、pulse 47 → **33 B**；
+  `.nce` 檔案 677 → **659 B**、756 → **728 B**（wasm code 佔多數，省的主要係自述資料）。
 
 **名唔會入 runtime，亦唔會寫入 config／flash**（2026-12-04 定案）：
 

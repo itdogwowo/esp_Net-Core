@@ -17668,3 +17668,27 @@ JSON 係 key（名）、本身**冇次序** → 所以另存一份**字典表記
   檔案內容不變（冇變唔重寫）。
 
 **未做**：>16 個 key 的真機 demo（host 已測 26 個）；顏色表格式（ID → 顏色）。
+
+### 7.562 2026-12-04（schema 精簡 v1：entry 16 → 9 B；`.nce` 細 18–28 B）
+
+**用家問**：可變 length 之後仲可唔可以再壓（「用幾多寫幾多」已經做咗，再壓 schema）。
+
+**改動**
+
+- extras schema region 佈局 v1（`NC_MOD_PARAMS_SCHEMA_VER 1`）：
+  `+0 count u16、+2 version u16、+4 entry[count] × 9 B`
+  = `{ name_off u16（region 相對，region < 64 KB）、min u16、max u16、def u16、type u8 }`；
+  移除 flags（type high bits 保留，必須 0）。舊 16 B 佈局（u32 name_off／min／max）
+  淘汰，version 0 → 明示拒絕。
+- 兩個 demo `.nce` 重寫 `nc_init`（count+version 合成一個 i32.store）：
+  schema region rainbow 24 → **17 B**、pulse 47 → **33 B**；
+  `.nce` 檔案 677 → **659 B**、756 → **728 B**（payload 597 → 579、676 → 648）。
+- mod_test：新佈局（17 B 自述、type high bits 檢查、version 0 拒絕）。
+
+**真機（app `b26dd85e`）**
+
+- rainbow payload 579 B、pulse 648 B；兩者 `ok:1`、np=1／2、mask=127／255；
+  effects.json catalog 內容一樣（冇變唔重寫）；nce pub 遞增。
+
+**之後可以再壓**：名字放跨模組共用字典、min/max 12-bit packing；
+今次先做 entry 16 → 9 B。
