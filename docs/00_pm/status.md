@@ -17712,3 +17712,19 @@ JSON 係 key（名）、本身**冇次序** → 所以另存一份**字典表記
 **真機驗證**：上傳空殼 seed（3497 B）→ 重開機 → catalog 變成 n=9、按掃描次序
 （breath_r…breathe、pulse_effects、rainbow_effects），檔案 6011 B；paint 照跑
 （nce pub 遞增）。
+
+### 7.564 2026-12-04（catalog 成員語義寫清楚：`_comment`／`version`／`n`）
+
+用家問 `"catalog": {"_comment": …, "version": 1, "n": 9}` 係咩意思。已喺
+nce-plugin-kinds §4.1 加「成員意思」表：
+
+- `_comment`：**純說明字串**（專案慣例：所有 JSON 的 `_comment` 只俾人睇，
+  parser／載入器一律忽略）——講明係生成物、手改會被下次開機覆蓋。
+- `version`：**catalog 格式版本**（今日 1）；catalog 結構改動才 +1，
+  同模組 ABI（`abi:2`）／params schema 版本（`NC_MOD_PARAMS_SCHEMA_VER`）無關。
+- `n`：今次掃到的**效果總數**（= `effects` 陣列長度）；現時 9 = 7 JSON program
+  （breath_r/g/b、rainbow_r/g/b、breathe）＋ 2 `.nce`（pulse_effects、rainbow_effects）。
+- `effects[]`：`name`／`kind`／`ok`／`px`／`keys`（字典表）／`params[]`。
+- `examples`：示範模板（唔會被載入）。
+
+effect-catalog-params §9.1 補一句成員分工。

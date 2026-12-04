@@ -106,6 +106,17 @@
 ```
 
 - `keys` = 扁平 key 清單（人／UI 快速睇）；`params` = 完整 `{slot,key,type,min,max,def}`。
+
+**成員意思**
+
+| member | 意思 | 邊個維護 |
+|---|---|---|
+| `_comment` | **純說明字串**（專案慣例：所有 JSON 的 `_comment` 都只係俾人睇，parser／載入器一律忽略）。內容講明係生成物、手改會被下次開機覆蓋 | 生成器 |
+| `version` | **catalog 格式版本**（今日 1）。catalog 結構改動（新增／改名 member）才 +1；同模組 ABI（`abi:2`）／params schema 版本（`NC_MOD_PARAMS_SCHEMA_VER`）**無關** | 生成器 |
+| `n` | 今次掃到的**效果總數**（= `effects` 陣列長度）。現時 9 = 7 個 JSON program（`breath_r/g/b`、`rainbow_r/g/b`、`breathe`）＋ 2 個 `.nce`（`pulse_effects`、`rainbow_effects`）。係摘要，唔使數 array | 生成器 |
+| `effects[]` | 逐個效果一條：`name`、`kind`（`json`／`nce`）、`ok`（可執行？）、`px`（輸出值數，未知 = 唔出）、`keys`（字典表，次序 = slot）、`params[]`（完整範圍） | 生成器 |
+| `examples` | 示範模板（generator 段落／effect entry），**唔會被載入** | 生成器（固定文字） |
+
 - **`examples` = 示範（唔會被載入）**：`generator` 係 program 段落（`type` = 產生器名，
   `exKey*` = 該產生器自述的 extras）；`effect` 係效果 entry（`exKey*` = 效果自述的
   extras）。`exKey*` 係佔位名，唔係真 key。

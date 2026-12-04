@@ -339,6 +339,9 @@ mode JSON（亮度／白色喺 mode 一次過）：
   `effect` = 效果 entry（`exKey*` extras、`color` 用 ID）。`exKey*` 係佔位名。
 - **字典表**：`keys` 陣列就係「名 → slot」的字典（次序 = slot 次序）。用戶 JSON
   用名、runtime 只存 slot（ID）——名本身冇次序，所以目錄要保存這份次序表。
+- **成員意義**：`_comment` = 純說明（parser 忽略）；`version` = catalog **格式**版本
+  （同 ABI／params schema 無關）；`n` = 效果總數（= `effects` 長度）；詳見
+  [nce-plugin-kinds.md](nce-plugin-kinds.md) §4.1。
 - **slot 數可變**：params block 係 `count u8` ＋ slots（最多 255），唔再固定 16；
   catalog 會列出全部（host 動態配置，冇上限截斷）。
 - **顏色用 ID**：`type: "color"` 的值 = **顏色表 ID（u16）**，唔係 packed RGB；
