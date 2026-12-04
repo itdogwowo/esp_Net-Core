@@ -18041,11 +18041,17 @@ RX staging target 強制 16 KB（2 slots＝32 KB DMA；per-frame 仍 1536）後�
 | 跑滿所需 RX | 32–49 KB（49.2K＝5.90） | 14–20 KB（14.3K＝2.29、20.5K＝2.30） |
 | 開始崩 | 14.3K→3.57、10.3K→0.97 | 11.3K→1.81；ring 8,205（8K 幀）→0.076、掉 483/500 |
 
+**追加（Mac 切到 5 GHz／80 MHz／1200 Mbps）**：raw ETH **7.2–7.8**、Wi-Fi **2.7–3.2**；
+Wi-Fi 關閉時 ETH NC4 **7.3–7.5**（32.8K）、49.2K 7.85、65.6K 7.95。→ **Mac 唔係瓶頸**；
+NANO 係 **100M** IP101，而且 esp_hosted／Wi-Fi stack 食 ~1.5 MB/s ETH 吞吐。
+C6 更新（舊 CP 唔支援 V2 OTA，要經 P2 UART 燒）教學：
+[`docs/02_guides/p4-nano-c6-flash.md`](../02_guides/p4-nano-c6-flash.md)。
+
 **結論**：Wi-Fi 慢 ~2.5×，**不需要** 48 KB；14–20 KB 已到頂。P4 有 PSRAM，最簡單兩條都
 保留預設 32.8 KB；要省就 Wi-Fi 20.5 KB（region 12,320／4,115×2）、ETH 32–49 KB 分開設。
 S3 的 32.8 KB 是 S3 自己（native Wi-Fi／無 PSRAM）的取捨，不是 P4 Wi-Fi 的必須。
 完整數據／限制：[`p4-nano-net-2026-12-04.md`](../03_notes/p4-nano-net-2026-12-04.md)；
 板子：[`ports/hardware/P4/ESP32-P4-NANO/README.md`](../../ports/hardware/P4/ESP32-P4-NANO/README.md)。
 
-**未做**：主機改有線重測 ETH／Wi-Fi 真正上限；更新 C6 slave fw；USB OTG（HS 49/50 與
-ETH REF_CLK 50 衝突，FS 26/27 未核對）；TF 卡；雙向同時；>8K 幀。
+**未做**：主機改有線重測 ETH 真正上限；更新 C6 slave fw（教學已寫）；
+USB OTG（HS 49/50 與 ETH REF_CLK 50 衝突，FS 26/27 未核對）；TF 卡；雙向同時；>8K 幀。

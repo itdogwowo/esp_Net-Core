@@ -64,6 +64,12 @@ Wi-Fi 一定要經 C6；C6 的 SDIO 腳位由 `CONFIG_ESP_HOSTED_P4_DEV_BOARD_FU
 | 跑滿所需 RX | 32–49 KB（49.2K＝5.90） | 14–20 KB（14.3K＝2.29） |
 | 開始崩 | 14.3K→3.57、10.3K→0.97 | 11.3K→1.81；ring 8,205→0.076／掉 483 |
 
+> 上表係 **Mac 2.4 GHz** 主機的數字；之後切到 **5 GHz（1200 Mbps）** 重測：
+> raw ETH **7.2–7.8**、raw Wi-Fi **2.7–3.2**；Wi-Fi 關閉時 ETH NC4 **7.3–7.5**
+>（32.8K）、49.2K 7.85、65.6K 7.95。Mac 唔係瓶頸；NANO 係 **100M** Ethernet，
+> 而且 esp_hosted／Wi-Fi stack 會食 ~1.5 MB/s ETH 吞吐。詳見 note §7。
+
+
 - 主機自己走 Wi-Fi：ETH 一個無線 hop、Wi-Fi 兩個 hop，絕對值受主機空口限制。
 - Wi-Fi 慢 ~2.5×，**不需要** 48 KB；14–20 KB 已到頂。P4 有 32 MB PSRAM，
   最簡單兩條都保留預設 32.8 KB；要省就 Wi-Fi 20.5 KB、ETH 32–49 KB 分開設。
