@@ -17722,3 +17722,16 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 12,288 slot 一個 push 平均 9,759 B（~1.2 幀），max_read 12,288。
 - 結論：PSRAM 充裕就用 **48 KB／line（core1）** 跑滿 ~7 MB/s；唔好超過 ~65 KB
   （98 KB 反而 6.16）。5 MB/s 目標仍係 24.6 KB。
+
+### 7.567 2026-12-04（三協議最終：TCP 48KB/core1 ~7；WS 5、UDP 0.3 paced）
+
+| 協議 | 預設 | 實測 | 建議 |
+|---|---|---:|---|
+| TCP | 32,820 | core0 4.4–5.0；core1 6.2–7.0（48 KB） | core1＋48 KB（2×12,288 r24,576）→ ~7 |
+| WS | 32,820* | 預設 4.94–5.07；core1/48 KB 4.71–4.79 | 保持預設（加大冇用） |
+| UDP | 16,410 | 1 KB/2 ms 零掉（0.31 MB/s）；1 ms 掉 6–9%；8 KB datagram 0 幀 | 保持預設；只做細命令 |
+
+- WS 加大／搬核都冇幫助（fixed cost）；UDP 8 slots（131 KB）1 ms 仍掉 66/1000
+  → UDP 冇反壓，係設計取捨；8 KB datagram 分片失敗（payload ≤ ~1,400 B）。
+- \* P4 的 8080 係 eth_tcp kind；`kind=ws` 預設會係 65,536（未單獨量）。
+- 最終配置：TCP core1＋48 KB、WS/UDP 保持預設。

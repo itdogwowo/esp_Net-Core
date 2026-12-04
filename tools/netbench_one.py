@@ -2,9 +2,10 @@ import argparse,json,socket,struct,time,sys
 sys.path.insert(0,'tools')
 from nc4_demux import pack
 CMD=0xF040
-def start(): return pack(CMD,b'\x00',0xffff)
-def data(seq,p): return pack(CMD,b'\x03'+struct.pack('<I',seq)+p,0xffff)
-def result(): return pack(CMD,b'\x02',0xffff)
+ADDR=0xB8BD  # unicast：2026-12-01 起廣播查詢（含 0xF040）會被 bcast 政策 DROP
+def start(): return pack(CMD,b'\x00',ADDR)
+def data(seq,p): return pack(CMD,b'\x03'+struct.pack('<I',seq)+p,ADDR)
+def result(): return pack(CMD,b'\x02',ADDR)
 def parse(buf):
  out=[]
  while len(buf)>=9:
@@ -21,7 +22,10 @@ def parse(buf):
   except: pass
  return out,buf
 def main():
- ap=argparse.ArgumentParser(); ap.add_argument('--ip',required=True); ap.add_argument('--mode',choices=['tcp','udp','ws'],default='tcp'); ap.add_argument('--port',type=int,default=0); ap.add_argument('--count',type=int,default=1000); ap.add_argument('--payload',type=int,default=8192); ap.add_argument('--batch',type=int,default=1); ap.add_argument('--timeout',type=float,default=10); a=ap.parse_args()
+ ap=argparse.ArgumentParser(); ap.add_argument('--ip',required=True); ap.add_argument('--mode',choices=['tcp','udp','ws'],default='tcp'); ap.add_argument('--port',type=int,default=0); ap.add_argument('--count',type=int,default=1000); ap.add_argument('--payload',type=int,default=8192); ap.add_argument('--batch',type=int,default=1); ap.add_argument('--timeout',type=float,default=10)
+ ap.add_argument('--addr',type=lambda v:int(v,0),default=0xB8BD)
+ a=ap.parse_args()
+ global ADDR; ADDR=a.addr
  port=a.port or {'tcp':6000,'udp':6001,'ws':8080}[a.mode]
  p=b'X'*a.payload; frames=[data(i,p) for i in range(a.count)]
  if a.mode=='tcp':
