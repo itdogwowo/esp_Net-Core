@@ -218,3 +218,54 @@ ping 仍然正常，極難察覺。
   seed 預設 config（`provisioned` 清空 → format／seed），約 10 s 後恢復。
 - 教訓：P4 這種多 line 的板，**唔好開 rawbench**；要開就先減 line 或把
   `MAX_SOCKETS` 提高（今次未改）。
+
+---
+
+## 9. 查回原始測試方法：7.37 MB/s 唔係裝置解碼數字
+
+用家問「當初測試怎樣做，沒有差那麼多」。查 `mp_Net-Core` 原始碼與文件後，7.37 的來源如下：
+
+| 項目 | 7.37 那次 | 今次 C 版 |
+|---|---|---|
+| 工具 | `test/protocol/bench_net.py`（PC 端） | `0xF040`（裝置端） |
+| 計時位置 | **PC**：`time.ticks_ms()` 包住 pack＋send loop | **裝置**：第一幀到最後一幀 `esp_timer` |
+| MB/s 定義 | payload bytes ÷ **主機**時間 | 裝置收到的 payload bytes ÷ 裝置時間 |
+| 封裝 | 「快版 pack」＝主機 `pack_into_fast`（預分配 buffer、免拼接） | 主機 Python `pack()`（每次拼接） |
+| 指令 | 虛擬 `0x18F0`，**冇註冊 handler**（裝置 parse 完即丟） | `0xF040` 真 handler（記 seq／bytes） |
+| Frame payload | 7.37 在 **16K**（超過生產 `MAX_PAYLOAD=8192`；文件自標 64 幀不可信） | 8,000（生產上限內） |
+| 幀數 | 16K 只 64 幀 | 500 幀 × 3–5 reps |
+
+三個關鍵事實（都寫在 MPY 文件裡）：
+
+1. 文件自己寫「**慢版 pack 的 74.7% 瓶頸在主機 packing**」——即係呢個測試量的是
+   PC 送得幾快，唔係裝置收得幾快。
+2. `0x18F0` **不註冊到任何 dispatcher**（`bench_net.py` 註解原文），裝置只 parse、丟棄；
+   生產 decode 路徑不是這樣。
+3. 同一份文件的**權威裝置解碼數字**是 `bench_decode`：**3.13 MB/s @8K**（單線程
+   StreamParser）；changelog 的 `pop_frame` 零拷貝優化後 **4.00 MB/s**。
+
+**所以比較應該係：**
+
+| | 裝置解碼（8K） |
+|---|---:|
+| MPY 生產（2026-08） | 3.13 MB/s |
+| MPY `pop_frame` 後 | 4.00 MB/s |
+| **C 版 0xF040（今次）** | **5.4–5.55 MB/s** |
+
+C 版其實**快過** MPY 的生產解碼 30–70%。7.37 是主機送速＋parse-only＋16K 的混合產物，
+唔可以當成「裝置曾經有 7」。
+
+### 9.1 今日再驗：同一種「主機計時」方法
+
+用 C 版、主機 `sendall` 迴圈、payload 8,000、500 幀：
+
+| 路徑 | 主機送速 |
+|---|---:|
+| 未註冊 cmd（parse-only，最接近 0x18F0） | 4.63 MB/s |
+| `0xF040` 真 handler | 4.96 MB/s |
+
+即係即使照 MPY 的方法量，今日都只有 ~5——因為 RTT/window 限制（見 §8），
+唔係 C 版比 MPY 慢。
+
+**要拿到乾淨的「有線」上限**，主機要插 Ethernet（Mac 的 en7）去同一個 switch；
+到時再跑同一組測試，就可以一次過分清「網絡」同「裝置」。
