@@ -250,7 +250,7 @@ def load_system_json() -> dict:
 
 def make_rx_variant(port: int, region: int | None, slot: int | None,
                     slots: int | None, chunk: int | None,
-                    core: str | None = None) -> bytes:
+                    core: str | None = None, mem: str | None = None) -> bytes:
     doc = load_system_json()
     links = doc.setdefault("nc4", {}).setdefault("links", [])
     hit = None
@@ -273,6 +273,10 @@ def make_rx_variant(port: int, region: int | None, slot: int | None,
         hit["rx"] = rx
     else:
         hit.pop("rx", None)
+    if mem:
+        hit["mem"] = mem
+    elif mem is None and (region is not None or slot is not None):
+        hit.pop("mem", None)
     if core:
         # 同一個 A/B/A 基準都要同一個核，否則 baseline 同變數唔可比
         for r in doc.get("nc4", {}).get("routes", []):
@@ -342,7 +346,8 @@ def _run_matrix(args, variants) -> int:
     if getattr(args, "core", ""):
         s.close()
         s, rd = _apply_and_reboot(args.host, args.port,
-                                  make_rx_variant(args.port, None, None, None, None, args.core))
+                                  make_rx_variant(args.port, None, None, None, None, args.core,
+                                                  getattr(args, "mem", "") or None))
     a_prev, a_prev_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
     s.close()
     print(f"[base] {a_prev['kbps']:.0f} kbps", flush=True)
@@ -352,12 +357,14 @@ def _run_matrix(args, variants) -> int:
         total = ring + slot * slots
         s, rd = _apply_and_reboot(args.host, args.port,
                                   make_rx_variant(args.port, region, slot, slots, slot,
-                                                  getattr(args, "core", "") or None))
+                                                  getattr(args, "core", "") or None,
+                                                  getattr(args, "mem", "") or None))
         b, b_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
         s.close()
         s, rd = _apply_and_reboot(args.host, args.port,
                                   make_rx_variant(args.port, None, None, None, None,
-                                                  getattr(args, "core", "") or None))
+                                                  getattr(args, "core", "") or None,
+                                                  getattr(args, "mem", "") or None))
         a_next, a_next_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
         s.close()
         base = (a_prev["kbps"] + a_next["kbps"]) / 2.0
@@ -493,6 +500,8 @@ def main() -> int:
     mx.add_argument("--only", default="")
     mx.add_argument("--set", choices=["8k", "4k"], default="8k")
     mx.add_argument("--core", default="", help="例 decode1；空白 = 跟 project 預設")
+    mx.add_argument("--mem", default="", choices=["", "auto", "sram", "psram"],
+                    help="rx 緩衝放邊：空白 = 跟 project；sram / psram 強制")
 
     a = ap.parse_args()
     ADDR = a.addr

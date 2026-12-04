@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_memory_utils.h"
 #include "esp_rom_crc.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -321,7 +322,11 @@ nc4_parser_t *nc4_parser_create_in(void *region, size_t region_bytes,
     // 同一塊 region 可能已經由 plan／管理器包裝過（usb.rx）：重用，唔重複登記。
     p->ring = nc_buf_find_region(region, region_bytes);
     if (p->ring == NULL) {
-        p->ring = nc_buf_at(name, region, region_bytes, NC_BUF_SRAM,
+        // where 要講真話：region 由 line_alloc 決定（mem=auto 通常係 PSRAM），
+        // 但以前這裡硬寫 NC_BUF_SRAM → status mem 顯示 S，令人以為緩衝佔 internal。
+        // 用指標本身判斷（P4/S3 的 PSRAM 在 external RAM 範圍）。
+        const nc_buf_where_t where = esp_ptr_external_ram(region) ? NC_BUF_PSRAM : NC_BUF_SRAM;
+        p->ring = nc_buf_at(name, region, region_bytes, where,
                             (uint32_t)region_bytes, 1, NC_BUF_F_STREAM | NC_BUF_F_RUNTIME);
     }
     if (p->ring == NULL) {

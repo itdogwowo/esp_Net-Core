@@ -17702,3 +17702,14 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - 對照 raw：單 7.5／6.9、雙 10.28／9.72 → NC4 上限約 raw 的 67%（parser＋同核）。
 - **答案**：NC4 最高 ~6.9 MB/s；49.2 KB（3 格）養起 97%，效率膝點 32.8 KB（91%），
   5 MB/s 只需 24.6 KB。
+
+### 7.565 2026-12-04（PSRAM vs SRAM：±4% 內；rx 標籤修正）
+
+- A/B/A（core1、8K）：32.8 KB PSRAM 6,265 vs SRAM 6,294（+0.5%）；
+  24.6 KB PSRAM 5,004 vs SRAM 4,807（−3.9%，噪音內）→ **放 PSRAM 冇速度代價**。
+- heap 差額：4×8,205 `mem=sram` vs `psram` → h_int −66,636、h_ps +66,620（65.6 KB 真搬）。
+  `mem=auto` 預設已經 PSRAM。
+- **修標籤**：`nc4_parser_create_in` 以前硬寫 `NC_BUF_SRAM`，status 顯示 `eth_tcp1.rx where=S`
+  （其實在 PSRAM）；改用 `esp_ptr_external_ram()` 判斷，現在顯示 `where=P`。
+- 結論：NC4 緩衝預設在 PSRAM，唔會食 internal 的 51 KB；要省 PSRAM 就用 20.5–24.6 KB
+  （仍 ~5 MB/s）。

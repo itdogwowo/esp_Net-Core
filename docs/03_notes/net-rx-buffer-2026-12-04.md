@@ -499,3 +499,47 @@ raw 可以到 10+，所以 NC4 的 parser＋同核 pipeline 仍然係主限制�
   再加 1 倍記憶體只多 9%。
 - **只要 5 MB/s：24.6 KB（2×4,115）＝ 5.10**；20.5 KB ≈ 5.2（84%）。
 - 低過 16 KB 懸崖（14.3 KB＝51%）；5 格以上回落。
+
+---
+
+## 15. PSRAM vs SRAM 放哪？（2026-12-04 晚）
+
+用家問：內部 RAM 只剩 ~51 KB，32 KB 的緩衝會不會太多？放 PSRAM 會掉多少？
+
+方法：同一 rx 設定，A/B/A 比 `mem=psram` vs `mem=sram`（core1、8K、5 reps 中位）：
+
+| 設定 | PSRAM | SRAM | SRAM 相對 |
+|---|---:|---:|---:|
+| 預設 32.8 KB | 6,265 kbps | 6,294 kbps | **+0.5%** |
+| 24.6 KB（2×4,115） | 5,004 kbps | 4,807 kbps | **−3.9%**（噪音內） |
+
+**結論：放 PSRAM 冇速度代價（±4% 內）。** 同 2026-11-15 的 PSRAM vs SRAM 結果一致。
+
+### 15.1 實際擺位（heap 差額驗證）
+
+| 設定 | h_int | h_ps |
+|---|---:|---:|
+| 基準（預設 32.8 KB） | 236,991 | 33,446,788 |
+| 4×8,205 `mem=psram` | 221,503 | 33,405,504 |
+| 4×8,205 `mem=sram` | 154,867 | 33,472,124 |
+
+`mem=sram` 相對 `psram`：**h_int −66,636、h_ps +66,620** → 成 65.6 KB 真係搬去 internal。
+`mem=psram` 就留在 PSRAM（`mem=auto` 預設已經係 PSRAM）。
+
+### 15.2 順手修好一個誤導性標籤
+
+`nc4_parser_create_in()` 以前無論 region 實際在哪，都用 `nc_buf_at(..., NC_BUF_SRAM, ...)`
+登記 → `status mem` 顯示 `eth_tcp1.rx where=S`，令人以為 32 KB 佔 internal。
+2026-12-04 改為用 `esp_ptr_external_ram(region)` 判斷：
+
+```
+before: eth_tcp1.rx where=S（其實在 PSRAM）
+after : eth_tcp1.rx where=P（真話）
+```
+
+### 15.3 對「只剩 51 KB」的建議
+
+- NC4 的 rx region＋slots **預設已經在 PSRAM**（`mem=auto`）；32.8 KB 唔會食 internal。
+- 想再省 PSRAM：20.5–24.6 KB 仍有 ~5.0–5.2 MB/s（core1）。
+- internal 只留 chunk／descriptor 等細項；大塊全部 PSRAM。51 KB 的 internal 留給
+  WiFi／lwIP／任務 stack 更實際。
