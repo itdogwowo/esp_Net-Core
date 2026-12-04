@@ -652,11 +652,17 @@ int main(void)
               "def > max → 拒絕");
         sb[11] = 0x02;
 
-        // type 未支援（u32／color 要佔兩個 slot，schema v2 再講）
+        // type：u32 未支援（要佔兩個 slot）；color 收（值 = 顏色表 ID）
         sb[8] = NC_MOD_PARAM_TYPE_U32;
         CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_NOT_SUPPORTED,
               "u32 未支援 → 明示拒");
+        sb[8] = NC_MOD_PARAM_TYPE_COLOR;
+        sb[11] = 0x03;                    // def = 3（顏色表 ID）
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_OK &&
+                  ps.p[0].type == NC_MOD_PARAM_TYPE_COLOR,
+              "color（ID）收");
         sb[8] = NC_MOD_PARAM_TYPE_U16;
+        sb[11] = 0x02;
 
         // name_off 指入 header／entry 表
         sb[4] = 4;

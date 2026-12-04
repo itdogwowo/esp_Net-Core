@@ -29,9 +29,10 @@ extern "C" {
 #define NC_PX_CAT_KEY_MAX 16
 
 // type 值同 nc_mod_abi.h 的 NC_MOD_PARAM_TYPE_*（呢層唔 include ncm header）
-#define NC_PX_CAT_TYPE_U16  0
-#define NC_PX_CAT_TYPE_I16  1
-#define NC_PX_CAT_TYPE_BOOL 2
+#define NC_PX_CAT_TYPE_U16   0
+#define NC_PX_CAT_TYPE_I16   1
+#define NC_PX_CAT_TYPE_BOOL  2
+#define NC_PX_CAT_TYPE_COLOR 4      // 顏色表 ID（u16；唔係 packed RGB）
 
 typedef struct {
     uint8_t  slot;      // 0..15

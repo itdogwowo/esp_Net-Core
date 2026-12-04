@@ -87,11 +87,25 @@
      "params": [
        {"slot": 6, "key": "freq", "type": "u16", "min": 1, "max": 16, "def": 4},
        {"slot": 7, "key": "width", "type": "u16", "min": 1, "max": 2048, "def": 1024}]}
-  ]
+  ],
+  "examples": {
+    "generator": {"type": "my_gen", "F": 10, "l_max": 384, "l_lim": 0, "phi": 0,
+                  "end_Time": 160, "exKey1": 123, "exKey2": 123, "exKey3": 123},
+    "effect": {"id": 1, "name": "e_EXAMPLE", "pixel_n": 64,
+               "program": [{"type": "math_now", "F": 10, "l_max": 384, "l_lim": 0,
+                            "phi": 0, "end_Time": 160}],
+               "color": 3, "exKey1": 123, "exKey2": 123, "exKey3": 123,
+               "step": 1, "spacing": 0, "offset": 0, "speed": 1, "reverse": false}
+  }
 }
 ```
 
 - `keys` = 扁平 key 清單（人／UI 快速睇）；`params` = 完整 `{slot,key,type,min,max,def}`。
+- **`examples` = 示範（唔會被載入）**：`generator` 係 program 段落（`type` = 產生器名，
+  `exKey*` = 該產生器自述的 extras）；`effect` 係效果 entry（`exKey*` = 效果自述的
+  extras）。`exKey*` 係佔位名，唔係真 key。
+- **color 用 ID**：`color` 型別的值 = **顏色表 ID（u16）**，唔係 packed RGB；
+  顏色表格式將來再定（DATA，一個檔多色），效果／catalog 只存 ID。
 - 標準 6 個 slot（pixel_n／speed／reverse／step／spacing／offset）由 firmware 內建，
   extras 由 `nc_params()` 自述、接喺 slot 6..。
 - JSON program 效果：`keys`／`params` 空（今日冇 runtime 參數）。
@@ -434,8 +448,9 @@ slot 6..15  effect extras（u16；最多 10 個）
   `{name, type, min, max, def}`；host 按宣告次序放入 slot 6、7、…
 - 效果 tick 內用固定 offset 讀：`params[1]` = speed、`params[6]` = 第一個 extra。
 - 冇用到的 slot = 0／default；`count` 由 host 記住（唔使效果自己數）。
-- **將來要大過 16-bit 的 extra**（`color`／`seed`）：schema 的 `type` 話俾 host 知，
+- **將來要大過 16-bit 的 extra**（`u32`／`seed`）：schema 的 `type` 話俾 host 知，
   host 俾佢**兩個連續 slot**（u32 = 2 × u16），block 唔使加大。
+  `color` 唔行這條：顏色用**ID（u16）**，指向將來的顏色表格式（DATA，一個檔多色）。
 - 為什麼唔 pack 12-bit：只省 8 B，但 wasm 讀取／對齊更煩；u16 對齊最簡單。
 - **冇「保留位」**：原本 6–7 想留給將來標準欄位，但冇具體用途；
   真係要加標準欄位就開 params block v2（或者由 module 自己宣告），
@@ -469,8 +484,9 @@ slot 6..15  effect extras（u16；最多 10 個）
 - 標準名（pixel_n／speed／reverse／step／spacing／offset）唔可以重複宣告。
 - 點解唔放容器 manifest：manifest 冇版本位；schema 係「模組行為」的一部分，
   放 wasm 內同 region 表同一個自描述機制，重 build 就一致。
-- 今日只支援 `u16`／`i16`／`bool`（單 slot）；`u32`／`color` 要佔兩個 slot、
-  `def` 要 u32 → 留 schema v2。
+- 今日只支援 `u16`／`i16`／`bool`／`color`（單 slot）；`color` 的值 = **顏色表 ID**
+  （u16，唔係 packed RGB；顏色表格式將來再定）。`u32` 要佔兩個 slot、`def` 要 u32
+  → 留 schema v2。
 
 **名唔會入 runtime，亦唔會寫入 config／flash**（2026-12-04 定案）：
 

@@ -1133,8 +1133,8 @@ esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_
             return ESP_ERR_INVALID_ARG;    // flags 保留，必須 0
         }
         if (type != NC_MOD_PARAM_TYPE_U16 && type != NC_MOD_PARAM_TYPE_I16 &&
-            type != NC_MOD_PARAM_TYPE_BOOL) {
-            return ESP_ERR_NOT_SUPPORTED;  // U32／COLOR 未支援（要佔兩個 slot）
+            type != NC_MOD_PARAM_TYPE_BOOL && type != NC_MOD_PARAM_TYPE_COLOR) {
+            return ESP_ERR_NOT_SUPPORTED;  // U32 未支援（要佔兩個 slot）
         }
         if (name_off < table_end) {
             return ESP_ERR_INVALID_ARG;    // 名唔可以指入表／header

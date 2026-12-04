@@ -138,6 +138,9 @@ int main(void)
     check(t1 != NULL && strstr(t1, "\"_comment\"") != NULL, "原有 _comment 保留");
     check(t1 != NULL && strstr(t1, "\"breath_r\"") != NULL, "原有 JSON 效果保留");
     check(t1 != NULL && count_str(t1, "\"catalog\"") == 1, "catalog 只有一份");
+    check(t1 != NULL && strstr(t1, "\"examples\"") != NULL, "catalog 附示範");
+    check(t1 != NULL && strstr(t1, "\"e_EXAMPLE\"") != NULL, "示範：effect entry");
+    check(t1 != NULL && strstr(t1, "\"my_gen\"") != NULL, "示範：generator 段落");
 
     // ② 冇變 → 唔寫（比較位元組）
     char *before = (t1 != NULL) ? dup_str(t1) : NULL;

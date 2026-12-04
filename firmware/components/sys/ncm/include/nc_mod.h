@@ -186,7 +186,7 @@ typedef struct {
 
 // 解 extras schema region（純函式；host 測試直接叫）。
 // 回 ESP_OK；count／名／type／範圍有問題 → INVALID_ARG／INVALID_SIZE
-// （U32／COLOR 今日未支援 → NOT_SUPPORTED）。
+// （U32 今日未支援 → NOT_SUPPORTED；COLOR 收，值 = 顏色表 ID）。
 esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_t *out);
 
 // 目錄（catalog）用：已載入模組的參數自述（標準 6 個 ＋ extras，按 slot 次序）。

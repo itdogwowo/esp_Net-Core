@@ -334,6 +334,12 @@ mode JSON（亮度／白色喺 mode 一次過）：
 - **格式**：每個效果一條 `{name, kind, ok?, keys[], params[]}`；
   `params` = `{slot,key,type,min,max,def}`（標準 6 個由 firmware 內建，之後接 extras）。
   完整的實際樣本（真機 9 個效果）見 nce-plugin-kinds §4.1。
+- **示範（`examples`）**：catalog 內附兩個模板（唔會被載入）：
+  `generator` = program 段落（`type` = 產生器名＋`exKey*` extras），
+  `effect` = 效果 entry（`exKey*` extras、`color` 用 ID）。`exKey*` 係佔位名。
+- **顏色用 ID**：`type: "color"` 的值 = **顏色表 ID（u16）**，唔係 packed RGB；
+  顏色表格式將來再定（DATA，一個檔多色，同 effects 一樣係可編輯資產）。
+  設計的 slot／type 已經存得落，唔使改 params block。
 - **示範效果**：`pulse_effects`（extras `freq`／`width`）＋ `rainbow_effects`（`hue`）——
   兩個 `.nce` 的 keys 都會出現在目錄。
 

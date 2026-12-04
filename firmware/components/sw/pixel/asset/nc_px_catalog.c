@@ -58,7 +58,7 @@ static void sb_need(sb_t *b, size_t extra)
 
 static void sb_addf(sb_t *b, const char *fmt, ...)
 {
-    char tmp[256];
+    char tmp[1024];                 // 最長一段 = examples 區塊（~700 B）
     va_list ap;
     va_start(ap, fmt);
     const int k = vsnprintf(tmp, sizeof(tmp), fmt, ap);
@@ -79,9 +79,10 @@ static void sb_addf(sb_t *b, const char *fmt, ...)
 static const char *type_name(uint8_t type)
 {
     switch (type) {
-    case NC_PX_CAT_TYPE_I16:  return "i16";
-    case NC_PX_CAT_TYPE_BOOL: return "bool";
-    default:                  return "u16";
+    case NC_PX_CAT_TYPE_I16:   return "i16";
+    case NC_PX_CAT_TYPE_BOOL:  return "bool";
+    case NC_PX_CAT_TYPE_COLOR: return "color";       // 值 = 顏色表 ID（唔係 packed RGB）
+    default:                   return "u16";
     }
 }
 
@@ -149,7 +150,32 @@ static char *cat_build(nc_px_cat_lookup_t get)
         }
     }
 
-    sb_addf(&b, "\n    ]\n  }");
+    // 示範（純文件；唔會被 paint 載入）：段落（產生器）同效果 entry 的 extras 擺位；
+    // color 一律用顏色表 ID（唔係 packed RGB）。名稱用 exKey* 表示係佔位。
+    sb_addf(&b,
+            "\n    ],\n"
+            "    \"examples\": {\n"
+            "      \"_comment\": \"示範用，唔會被載入。generator：program 的 type = 產生器名，"
+            "exKey* = 該產生器自述的 extras；effect：exKey* = 效果自述的 extras；"
+            "color 一律用顏色表 ID（u16，顏色表格式將來再定）。\",\n"
+            "      \"generator\": {\n"
+            "        \"type\": \"my_gen\", \"F\": 10, \"l_max\": 384, \"l_lim\": 0,\n"
+            "        \"phi\": 0, \"end_Time\": 160,\n"
+            "        \"exKey1\": 123, \"exKey2\": 123, \"exKey3\": 123\n"
+            "      },\n"
+            "      \"effect\": {\n"
+            "        \"id\": 1, \"name\": \"e_EXAMPLE\", \"pixel_n\": 64,\n"
+            "        \"program\": [\n"
+            "          { \"type\": \"math_now\", \"F\": 10, \"l_max\": 384,\n"
+            "            \"l_lim\": 0, \"phi\": 0, \"end_Time\": 160 }\n"
+            "        ],\n"
+            "        \"color\": 3,\n"
+            "        \"exKey1\": 123, \"exKey2\": 123, \"exKey3\": 123,\n"
+            "        \"step\": 1, \"spacing\": 0, \"offset\": 0, \"speed\": 1, "
+            "\"reverse\": false\n"
+            "      }\n"
+            "    }\n"
+            "  }");
     if (b.oom) {
         free(b.p);
         return NULL;

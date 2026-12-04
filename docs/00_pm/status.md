@@ -17616,3 +17616,23 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 - 再開機後檔案大小／內容不變（冇變唔重寫）；paint 照跑（nce pub 遞增）。
 - 已知：`.nce` 的 `px`／`pixel_n def` 暫時 0（v2 manifest 冇 px；真值由 OUT region
   大小決定）——之後可以由 OUT bytes 補。
+
+### 7.560 2026-12-04（catalog 附示範：generator 段落／效果 entry；color 改用顏色表 ID）
+
+**用家指正**：示範要兩個——一個「產生器」範例（program 段落帶 extras）、一個「效果」
+範例（效果 entry 帶 extras）；`exKey*` 係描述用的假名。顏色應該用 **ID** 表示，
+將來專門做一個顏色表格式（同 effects 一樣係 DATA）儲存，效果只存 ID；
+問設計的 `{slot,key,type,min,max,def}` 夠唔夠存 → **夠**（u16 slot 存 ID）。
+
+**改動**
+
+- `catalog` 加 `"examples"`（純文件，唔會被載入）：
+  - `generator`：`{"type":"my_gen","F":10,"l_max":384,"l_lim":0,"phi":0,
+    "end_Time":160,"exKey1":123,"exKey2":123,"exKey3":123}`（段落 type = 產生器名）；
+  - `effect`：`e_EXAMPLE`（id／name／pixel_n／program／color／exKey*／step…reverse）。
+- `NC_MOD_PARAM_TYPE_COLOR` 由「未支援」改成 **支援**：值 = 顏色表 ID（u16）、單 slot；
+  `nc_mod_params_parse` 收、catalog `type` 字串 = `"color"`；`u32` 仍未支援（兩個 slot）。
+- 文件：nce-plugin-kinds §4.1／§14、effect-catalog-params §9.1；host test catalog_test
+  加示範檢查、mod_test 加 color 收取檢查。
+
+**未做**：顏色表格式（DATA，一個檔多色）＋ UI 顏色選擇器；效果 tick 用 ID 查色。

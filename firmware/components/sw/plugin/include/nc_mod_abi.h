@@ -206,7 +206,8 @@ typedef struct {
 #define NC_MOD_PARAM_TYPE_I16     1
 #define NC_MOD_PARAM_TYPE_BOOL    2
 #define NC_MOD_PARAM_TYPE_U32     3   // 未支援：值要佔兩個 slot、def 要 u32（schema v2）
-#define NC_MOD_PARAM_TYPE_COLOR   4   // 未支援（同上）
+#define NC_MOD_PARAM_TYPE_COLOR   4   // 顏色表 ID（u16）；顏色表格式將來再定（DATA，一個檔多色）
+                                      // 唔用 packed RGB：ID 穩定、換色板唔使改效果
 
 // guest 寫 schema 時可以用這個 struct 排 entry（16 B；name_off 係 region 相對位移）。
 typedef struct {
