@@ -17671,3 +17671,13 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 令 bus/parser 卡住，或 decode 卡在阻塞 send；未定位。
 
 **現狀**：P4 已還原預設（4 line、region 16,410、2×8,205）、NC4 4.6–5.8 MB/s、lost=0。
+
+### 7.562 2026-12-04（單雙核：core1 +38%；雙核 aggregate 7.1，只 +14%）
+
+- **單 stream 換核**（只改 `routes[].out`，A/B/A）：core0 4,551 kbps → **core1 6,272
+  （+37.8%）**；再單獨量 core1 6.24 MB/s、core0 5.03（+24%）。core0 要跑 lwIP／ETH／tcpip。
+- **buffer 需求不變**：core1 之下 20.5 KB 版本仍只有 74.4%（6.4 → 4.76 MB/s）。
+- **雙核雙 stream**（6000→core1、6002→core0 同時）：aggregate **7.08–7.14 MB/s**，
+  比單 core1 只 +14%；raw 雙 stream 係 10.28／9.72 → NC4 的 parser＋同核 pipeline 仍係主限。
+- 建議：單 stream 放 core1（零記憶體代價，+24–38%）；唔好期望雙核加倍；
+  buffer 同核心係兩個獨立軸。

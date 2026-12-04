@@ -360,3 +360,45 @@ hard reset 才恢復。共同點都係「1 slot config → 中途斷線 → 切�
 懷疑方向：1 slot 時 client 中途斷線，`nc4_bus_reset`／parser 狀態令 decode 卡住；
 或者 decode 在 `nl_send()` 的阻塞 `send()` 上等一個唔再讀的 socket。
 未定位，下一步用「1 slot＋中途斷線」重現，並考慮 `nl_send` 改有界非阻塞。
+
+---
+
+## 12. 單核 vs 雙核（2026-12-04 晚）
+
+### 12.1 單 stream：core1 比 core0 快 24–38%
+
+同一條 eth_tcp1，只改 `routes[].out`（`decode0` ↔ `decode1`；tcp_task 會跟 decode 核）。
+A/B/A、payload 8,000、500 幀、3 reps：
+
+| 核心 | kbps（中位） | 相對 core0 |
+|---|---:|---:|
+| core0（預設，decode0） | 4,551 | 100% |
+| **core1（decode1）** | **6,272** | **137.8%** |
+
+之後再單獨量：core1 **6.24 MB/s**、core0 **5.03 MB/s**（+24%）。
+原因：core0 同時跑 lwIP／ETH／tcpip 及其他任務；core1 幾乎閒置。
+
+**buffer 需求唔會因為多 CPU 而下降**：core1 之下 20.5 KB 版本仍然只有 **74.4%**
+（default 6.4 MB/s → 4.76 MB/s）。
+
+### 12.2 雙 stream（兩核同時）：aggregate 7.1 MB/s，只 +14%
+
+兩條 NC4 link：6000→decode1（core1）、6002→decode0（core0）；兩條 stream 同時
+各送 500×8,000（合共 8 MB），`0xF040` 的 global 計數器給 aggregate：
+
+| 模式 | 吞吐 |
+|---|---:|
+| 單 stream core1 | 6.24 MB/s |
+| 單 stream core0 | 5.03 MB/s |
+| **雙 stream（core0＋core1）** | **7.08–7.14 MB/s** |
+| raw 雙 stream（對照） | 10.28／9.72 MB/s |
+
+雙核 NC4 **唔會線性加倍**（+14%），shared 瓶頸係 lwIP／ETH／parse；
+raw 可以到 10+，所以 NC4 的 parser＋同核 pipeline 仍然係主限制。
+
+### 12.3 建議
+
+1. **單 stream 放 core1**（最少載入的核）：P4 實測 +24–38%，零記憶體代價。
+   S3 同樣可以（core0 跑 WiFi/lwIP、core1 跑 pixel，要睇實際負載）。
+2. 唔好期望「雙核 = 雙倍」；多 stream 的 aggregate 只 +14%。
+3. buffer 仍然要 ~32 KB／line；核心選擇同 buffer 需求係兩個獨立軸。
