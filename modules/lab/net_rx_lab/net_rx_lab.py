@@ -275,6 +275,100 @@ def make_rx_variant(port: int, region: int | None, slot: int | None,
     return (json.dumps(doc, ensure_ascii=False, indent=2) + "\n").encode()
 
 
+def _bench_med(s, rd, payload, count, reps):
+    vals = []
+    for _ in range(max(1, reps)):
+        vals.append(netbench(s, rd, payload, count, verbose=False))
+    vals.sort(key=lambda r: r.get("kbps", 0))
+    return vals[len(vals) // 2], [round(v.get("kbps", 0), 1) for v in vals]
+
+
+def _apply_and_reboot(host, port, data):
+    s, rd = wait_up(host, port)
+    file_put(s, rd, "/config/system.json", data)
+    reboot(s)
+    s.close()
+    s, rd = wait_up(host, port, timeout=60)
+    return s, rd
+
+
+def cmd_matrix(args) -> int:
+    """A/B/A 交錯：預設 → 變數 → 預設 → 變數…，用前後兩次預設平均做基準。
+
+    為什麼：同一天 raw 可以由 8.0 跳到 10.3（網絡擁塞），單獨一個 config 量一次
+    好容易把網絡漂移當成緩衝效應。A/B/A 只比較相鄰的兩次預設，漂移被夾在中間。
+    """
+    if args.set == "4k":
+        variants = [
+            # 4K 幀（payload 4,000、frame 4,013）：ring >= 4,109 + slot
+            ("1x4115 r8224", 8224, 4115, 1),
+            ("2x4115 r8224", 8224, 4115, 2),
+            ("4x4115 r8224", 8224, 4115, 4),
+            ("2x2048 r6157", 6157, 2048, 2),
+            ("1x2048 r6157", 6157, 2048, 1),
+            ("2x1024 r5133", 5133, 1024, 2),
+        ]
+        return _run_matrix(args, variants)
+    variants = [
+        # (name, region, slot, slots)
+        ("1x8205 r16410", 16410, 8205, 1),
+        ("2x4115 r12320", 12320, 4115, 2),
+        ("2x4115 r16410", 16410, 4115, 2),
+        ("4x4115 r16440", 16440, 4115, 4),
+        ("2x2048 r10253", 10253, 2048, 2),
+        ("1x2048 r10253", 10253, 2048, 1),
+        ("2x1024 r9229", 9229, 1024, 2),
+        ("3x8205 r24615", 24615, 8205, 3),
+    ]
+    return _run_matrix(args, variants)
+
+
+def _run_matrix(args, variants) -> int:
+    if args.only:
+        want = set(args.only.split(","))
+        variants = [v for v in variants if v[0] in want]
+
+    out = []
+    s, rd = wait_up(args.host, args.port)
+    a_prev, a_prev_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
+    s.close()
+    print(f"[base] {a_prev['kbps']:.0f} kbps", flush=True)
+
+    for name, region, slot, slots in variants:
+        ring = max(region, slot * slots)
+        total = ring + slot * slots
+        s, rd = _apply_and_reboot(args.host, args.port,
+                                  make_rx_variant(args.port, region, slot, slots, slot))
+        b, b_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
+        s.close()
+        s, rd = _apply_and_reboot(args.host, args.port,
+                                  make_rx_variant(args.port, None, None, None, None))
+        a_next, a_next_reps = _bench_med(s, rd, args.payload, args.count, args.reps)
+        s.close()
+        base = (a_prev["kbps"] + a_next["kbps"]) / 2.0
+        ratio = b["kbps"] / base if base else 0
+        row = {"variant": name, "region": region, "slot": slot, "slots": slots,
+               "ring": ring, "total_bytes": total,
+               "kbps": b["kbps"], "base_kbps": base, "ratio": ratio,
+               "lost": b.get("lost"), "missing": b.get("missing"),
+               "reps": b_reps, "base_reps": a_prev_reps + a_next_reps,
+               "base_prev": a_prev["kbps"], "base_next": a_next["kbps"]}
+        out.append(row)
+        print(f"[{name}] total={total} kbps={b['kbps']:.0f} base={base:.0f} "
+              f"ratio={ratio*100:.1f}% lost={b.get('lost')}", flush=True)
+        a_prev = a_next
+        a_prev_reps = a_next_reps
+
+    os.makedirs(os.path.join(os.path.dirname(__file__), "out"), exist_ok=True)
+    path = os.path.join(os.path.dirname(__file__), "out",
+                        f"matrix-{time.strftime('%Y%m%d-%H%M%S')}.json")
+    with open(path, "w", encoding="utf-8") as fp:
+        json.dump({"payload": args.payload, "count": args.count, "rows": out},
+                  fp, ensure_ascii=False, indent=1)
+    print("saved", path)
+    return 0
+
+
 def cmd_sweep(args) -> int:
     """一次過掃預先講好的組合；每格：上 config → reboot → 等 → 量 → 讀 net 統計。"""
     variants = [
@@ -377,6 +471,13 @@ def main() -> int:
     sw.add_argument("--only", default="")
     sw.add_argument("--reps", type=int, default=1)
 
+    mx = sub.add_parser("matrix")
+    mx.add_argument("--payload", type=int, default=8000)
+    mx.add_argument("--count", type=int, default=500)
+    mx.add_argument("--reps", type=int, default=3)
+    mx.add_argument("--only", default="")
+    mx.add_argument("--set", choices=["8k", "4k"], default="8k")
+
     a = ap.parse_args()
     ADDR = a.addr
     s, rd = connect(a.host, a.port)
@@ -399,6 +500,9 @@ def main() -> int:
     elif a.cmd == "sweep":
         s.close()
         return cmd_sweep(a)
+    elif a.cmd == "matrix":
+        s.close()
+        return cmd_matrix(a)
     s.close()
     return 0
 
