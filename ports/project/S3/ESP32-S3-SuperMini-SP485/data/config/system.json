@@ -19,7 +19,8 @@
     "echo（回音抑制）預設關：RS-485 收發器在發送時 RE 一齊關，聽不到自己；",
     "如果量到 self-echo（例如 RE 冇併埋）先好開 links[].echo=1。",
     "",
-    "rx 唔使寫：預設 NC_CFG_USB_RX_REGION = 4,128，放得落 4 KB 的檔案幀（4,115 B）。"
+    "rx 唔使寫：預設 NC_CFG_USB_RX_REGION = 4,128，放得落 4 KB 的檔案幀（4,115 B）。",
+    "uart0 的 rx.region=4,128／slots=16：預設 1,024 B 只夠 status sys；status net／cfg、FILE 讀要 4 KB（2026-12-04 加）。"
   ],
   "cID": "",
   "frame_interval_ms": 20,
@@ -38,7 +39,13 @@
       {
         "name": "uart0",
         "kind": "uart",
-        "index": 0
+        "index": 0,
+        "rx": {
+          "region": 4128,
+          "chunk": 256,
+          "slots": 16,
+          "budget": 8
+        }
       }
     ],
     "routes": [

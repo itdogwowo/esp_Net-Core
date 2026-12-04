@@ -66,37 +66,48 @@ python3 tools/nc4.py --port <PORT> reboot
 
 > 兩塊板燒**同一支 image**，角色只用 `/data/config/` 分。
 
-## 4. 角色
+## 4. 角色（1 Master ＋ 3 Slave）
 
-### Master（出廠預設）
+四塊板燒**同一支 image**，角色只係 `/data/config/system.json` 的 cID＋routes；
+用 `modules/lab/sp485_lab/setrole.py` 一次過改（唔使重 build、唔使重燒）：
 
-不用改。`status sys` 記下它的 cID（PC 經它的 USB 進來）。
+```bash
+# 接住 USB 那塊做 Master（cID 0001、橋接）
+python3 modules/lab/sp485_lab/setrole.py --port /dev/cu.usbmodemXXXX --role master
 
-### Slave（runtime 改，唔使重 build）
+# 其餘三塊 Slave（cID 0011／0012／0013；插住 USB 做）
+python3 modules/lab/sp485_lab/setrole.py --port /dev/cu.usbmodemXXXX --role slave --id 0012
 
-在 Slave 自己的 USB 上改 `/data/config/system.json`（`nc4_file.py put`；路徑是 store-relative
-`/config/system.json`）：
+# Slave 冇 USB、只接住 RS-485：經 Master 橋接改
+python3 modules/lab/sp485_lab/setrole.py --port <MASTER_PORT> --addr 0x0013 \
+    --role slave --id 0013
+```
 
-- `cID` 改成自己（例如 `"0011"`）
-- `routes` 改成：`usb0 → [decode0]`、`uart0 → [decode0]`（唔轉寄）
-- 可以同時把 `hardware.json` 的 `baudrate` 改成跟 Master 一樣
+| 角色 | cID | usb0 | uart0 |
+|---|---|---|---|
+| Master | `0001` | `[decode0, uart0]` | `[decode0, usb0]` |
+| Slave | `0011`… | `[decode0]` | `[decode0]` |
 
-Slave 的 handler 回覆由「收到幀的那條 bus 的 send」出去＝ UART TX，Master 收到再轉 USB。
+- Slave 的 `master_cid` 由 SET_MASTER（`0x1016`）寫 NVS = `0x0001`，回覆單播返 Master。
+- Master 出廠預設**已經**係橋接版；`setrole.py --role master` 會順手把 cID 固定成 `0001`。
+- 詳細教學、四板實測數字：`modules/lab/sp485_lab/README.md`。
+- `fs_format`／換 project 會清走 `/data/config` → 角色要重設。
 
 ## 5. 測試
 
 ```bash
 # Master 自己
-python3 tools/nc4.py --port <MASTER_PORT> status sys
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status sys
 
 # 經 Master 打 Slave（ADDR = Slave 的 cID）
 python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0011 status sys
 
 # 看兩條線的計數（frames／drops／err）
-python3 tools/nc4.py --port <MASTER_PORT> status net
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
 ```
 
 預期：`status net` 見到 `uart0.frames` 上升、`drops=0`；`--addr` 的 `status sys` 回的是 Slave 的 cID／fw。
+**查詢一定要帶 `--addr`**：廣播（`0xFFFF`）的查詢類指令係 DROP，唔會回。
 
 ## 6. 速度（2026-12-03 同接線實測，MicroPython 側、byte-perfect）
 

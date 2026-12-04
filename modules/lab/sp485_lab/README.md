@@ -1,0 +1,116 @@
+# sp485_lab — 四板 RS-485 測試台（1 Master ＋ 3 Slave）
+
+> 目的：四塊 ESP32-S3-SuperMini ＋ SP485 模組掛同一條 RS-485 總線；
+> PC 經 **Master** 的 USB 進場，用 `ADDR` 決定邊塊 Slave 執行（唔使逐塊插 USB）。
+> 角色係 **runtime `/data/config`**，唔使為 Slave 另建 project／另燒 image。
+
+```
+        PC（tools/nc4.py／ota.py）
+         │ USB（USB-Serial-JTAG，NC4）
+         ▼
+   ┌──────────┐  A/B 雙絞線（＋共用 GND）
+   │  Master  │──────┬──────────┬──────────┐
+   │ cID 0001 │      │          │          │
+   └──────────┘  ┌───────┐  ┌───────┐  ┌───────┐
+                 │Slave  │  │Slave  │  │Slave  │
+                 │ 0011  │  │ 0012  │  │ 0013  │
+                 └───────┘  └───────┘  └───────┘
+```
+
+| 角色 | cID | usb0 route | uart0 route | 說明 |
+|---|---|---|---|---|
+| Master | `0001` | `[decode0, uart0]` | `[decode0, usb0]` | 橋接：USB 入的幀轉去 RS-485，Slave 回覆轉返 USB |
+| Slave | `0011`… | `[decode0]` | `[decode0]` | 只本地執行；回覆由 uart0 出去 |
+
+**總線規則**：同一時間只可以一個 Master；所有 Slave 的 `master_cid` 設 `0x0001`
+（SET_MASTER 寫 NVS，重開機仍在），回覆就只會單播返 Master。
+
+---
+
+## 1. 前置：板子要跑 C firmware（有 UART driver）
+
+任何近日的 `esp_Net-Core` image 都可以（UART driver 係 firmware 的一部份）；
+想連出廠預置都齊（UART 9/10/11、921600）就燒
+`ports/project/S3/ESP32-S3-SuperMini-SP485`：
+
+```bash
+# 建置（出 artifacts/ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485.bin）
+IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-SuperMini \
+    --project ESP32-S3-SuperMini-SP485
+```
+
+如果塊板仲係 MicroPython／白板，要入 download mode 再燒：
+
+```bash
+# 1) 拔電 → 按住 BOOT（IO0）→ 插電 → 2–3 秒後放開
+# 2) 找 ROM 埠（product = "USB JTAG_serial debug unit"）
+ls /dev/cu.usbmodem*
+
+# 3) erase ＋ 寫（用 IDF 的 python，esptool 5.x）
+PY=/Users/user/.espressif/python_env/idf6.1_py3.12_env/bin/python
+B=artifacts/build/S3_ESP32-S3-SuperMini__ESP32-S3-SuperMini-SP485
+$PY -m esptool --chip esp32s3 -p <ROM_PORT> -b 460800 \
+    --before no-reset --after no-reset erase-flash
+(cd $B && $PY -m esptool --chip esp32s3 -p <ROM_PORT> -b 460800 \
+    --before no-reset --after watchdog-reset write-flash @flash_args)
+```
+
+> ⚠ S3 由軟件入 download mode（MicroPython `machine.bootloader()`）會卡住：
+> USB 仍掛住舊裝置、esptool 連不到 → **一定要拔電＋按住 BOOT 插電**。
+
+## 2. 設定角色（每塊板做一次）
+
+```bash
+# Master（插住 USB 那塊）
+python3 modules/lab/sp485_lab/setrole.py --port /dev/cu.usbmodemXXXX --role master
+
+# Slave（插住 USB；--id 自己揀，唔好撞）
+python3 modules/lab/sp485_lab/setrole.py --port /dev/cu.usbmodemXXXX --role slave --id 0012
+
+# Slave 冇 USB、只接住 RS-485：經 Master 的橋接改（Master 要行住）
+python3 modules/lab/sp485_lab/setrole.py --port <MASTER_PORT> --addr 0x0013 \
+    --role slave --id 0013
+```
+
+工具做齊：找目前 cID（`--addr` 或 identify）→ 生成 `system.json` → FILE 上傳
+（`--chunk 400`，過 UART 幀上限）→ reboot → 驗新 cID →（Slave）SET_MASTER `0x0001`。
+
+- `--dry-run`：只印會寫的設定，唔上傳。
+- 換角色就跑同一支工具；**唔使重 build、唔使重燒**。
+- `fs_format`／換 project 會清走 `/data/config` → 角色要重設。
+
+## 3. 驗證
+
+```bash
+# Master 自己
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status sys
+
+# 逐個 Slave（經 RS-485）
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0011 status sys
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0012 status sys
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0013 status sys
+
+# 總線計數（Master 的 uart0 drops 應為 0）
+python3 tools/nc4.py --port <MASTER_PORT> --addr 0x0001 status net
+```
+
+- **一定要帶 `--addr`**：廣播（`0xFFFF`）的查詢類指令係 DROP（唔執行、唔回）。
+- 2026-12-04 起 `system.json` 的 uart0 加 `cfg.rx.region=4128／slots=16`：
+  預設 1,024 B 只夠 `status sys`，`status net`／`status cfg`／FILE 讀（>1 KB）會 timeout。
+
+## 4. 四板實測（2026-12-04）
+
+| 項目 | 結果 |
+|---|---|
+| Master `0x0001`（USB） | `status sys` OK |
+| Slave `0x0011`（經 RS-485） | `status sys` OK、`status net` OK、`system.json`（1,256 B）下載 OK |
+| 10× `status sys` 到 `0x0011` | **10/10**，median RTT **9.3 ms** |
+| Master `uart0` | frames 12／1,538 B／**drops 0** |
+
+## 5. 檔案
+
+| 檔案 | 作用 |
+|---|---|
+| `setrole.py` | 角色設定（Master／Slave；USB 直連或經橋接） |
+| 角色設定來源 | `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`（工具會改 cID／routes，其餘照抄） |
+| 硬件層 | 同 project 的 `data/config/hardware.json`（UART1、TX10／RX11／EN9、921600） |

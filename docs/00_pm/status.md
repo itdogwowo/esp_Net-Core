@@ -17973,3 +17973,42 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 - **修重複**：`task_net_declare()` 以前無條件宣告 legacy `tcp.rx`（16,410 B internal），
   net lines 接管後根本冇用 → 已加 `!nc_net_lines_enabled()`；P4 build 成功，
   **未 flash（板當時離線）**，下次接返要驗 `status mem` 冇 tcp.rx、h_int +16,410。
+
+### 7.578 2026-12-04（SP485 四板：Master `0x0001` ＋ Slave `0x0011` 就位；角色一鍵設定）
+
+**範圍**：四塊 SuperMini 掛同一條 RS-485；1 Master（PC 由它的 USB 進場）＋3 Slave，
+角色用 runtime `/data/config/system.json` 分（同一支 image，唔使重 build）。
+
+**改動**
+
+- 新增 `modules/lab/sp485_lab/`：`setrole.py`（找 cID → 生成 system.json → FILE 上傳
+  `--chunk 400` → reboot → 驗新 cID → Slave 自動 SET_MASTER `0x0001`）＋ README
+  （四板拓撲、前置燒錄、驗證指令）。
+- `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/system.json`：uart0 link 加
+  `cfg.rx.region=4128／slots=16`。預設 1,024 B 只夠 `status sys`；`status net`
+  （~1.2 KB）、`status cfg`（666 B）、FILE 讀（1.2 KB）全部 timeout。
+- project README §4／§5 改成四板角色教學。
+
+**角色表**
+
+| 角色 | cID | usb0 route | uart0 route |
+|---|---|---|---|
+| Master | `0001` | `[decode0, uart0]` | `[decode0, usb0]` |
+| Slave | `0011`… | `[decode0]` | `[decode0]` |
+
+**實測（兩塊板在線：Master USB／Slave 只接 RS-485）**
+
+- `setrole.py` 經 Master 橋接把 Slave 由 `0x6410` 改成 `0x0011`（另外 2 塊未接）。
+- `status sys` 到 `0x0011` **10/10**、median RTT **9.3 ms**；`status net` OK；
+  Slave 的 `system.json`（1,256 B）經 RS-485 下載 OK（大幀上限修好後）。
+- Master `uart0 frames 12／1,538 B／drops 0`；Slave `uart0 frames 2／227 B／drops 0`。
+
+**踩到**
+
+1. 廣播查詢（`0xFFFF`）係 DROP；`nc4.py` 一定要 `--addr <cID>`。
+2. UART link 的 parser 緩衝預設 1,024 B → 大回覆（`status net`／FILE）靜靜 timeout；
+   要 `cfg.rx.region` 加大（今次 4,128）。FILE 上傳就靠 `--chunk 400` 拆細。
+3. SET_MASTER 存 NVS（`node/master_cid`），reboot 仍在；但 `erase-flash`／`fs_format`
+   會清走，要重跑 `setrole.py`。
+
+**未做**：另外 2 塊 Slave（`0x0012`／`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
