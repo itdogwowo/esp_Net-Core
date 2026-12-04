@@ -426,18 +426,36 @@ slot 6..15  effect extras（u16；最多 10 個）
   真係要加標準欄位就開 params block v2（或者由 module 自己宣告），
   唔用投機保留位（用家 2026-12-03 指正）。
 
-### 14.2 自述 KEY：`nc_params()`
+### 14.2 自述 KEY：schema region（`0xFFFE`）
+
+**2026-12-04 改成「region 自述」**（原本想用 `nc_params()` export）：
+
+| 方案 | 問題 |
+|---|---|
+| `nc_params()` export 回 guest 指標 | 表同字串要有**固定 guest 位址**；但 v2 的 data region 由 host 喺 `[160, data_end)` 排，guest bind 之前唔知 `data_end`——硬編位址會同 host 排位撞 |
+| **OUT region（定案）** | host 當普通 region 分配 offset；guest 喺 `nc_init()`（bind 之後）用 offset 寫入；host 喺 open（init 之後）讀一次 |
+
+模組喺 `nc_declare()` 宣告一個 **OUT region**：`name_id = 0xFFFE`、`bytes ≥ 4`；
+喺 `nc_init()` 寫入：
 
 ```
-nc_params() -> i32   回 guest 記憶體指標：
-  +0  count u16, +2 reserved u16
-  +4  entry[count] × 16 B：{ name_off u32, type u8, flags u8, def u16,
-                              min u32, max u32 }
++0  count u16        0..10
++2  version u16      = 0（今日）
++4  entry[count] × 16 B：{ name_off u32, type u8, flags u8, def u16,
+                            min u32, max u32 }
+... NUL-terminated ASCII 名（1..15 字；name_off 係 region 相對位移）
 ```
 
-- `name_off` → guest 內 NUL-terminated 名（≤15 字）。
-- 只在 **load 時讀一次**；host 建 `name → slot` 表，之後寫值唔使再 parse。
-- `status fx` 用這個表出 UI（slider／toggle／color picker）。
+- 次序 = slot 次序：entry i → slot `6+i`。
+- host 喺 load 時讀一次：驗名／type／範圍、建 `name → slot` 表、寫 defaults；
+  **之後唔再信 guest 指標**（copy 入 `nc_mod_t::pdef`）。
+- 壞 schema（名太長／重複／用標準名／def 越界／未支援 type）→ **模組標 bad**，
+  唔係靜默半套。
+- 標準名（pixel_n／speed／reverse／step／spacing／offset）唔可以重複宣告。
+- 點解唔放容器 manifest：manifest 冇版本位；schema 係「模組行為」的一部分，
+  放 wasm 內同 region 表同一個自描述機制，重 build 就一致。
+- 今日只支援 `u16`／`i16`／`bool`（單 slot）；`u32`／`color` 要佔兩個 slot、
+  `def` 要 u32 → 留 schema v2。
 
 **名唔會入 runtime，亦唔會寫入 config／flash**（2026-12-04 定案）：
 
@@ -481,5 +499,5 @@ nc_params() -> i32   回 guest 記憶體指標：
 2. `pixel_n` 固定 slot 0（所有效果都要）。
 3. 標準 slot **唔加** `white`／`bright`：`white` 已係 mode 級；`bright` 建議做
    mode 級（0..100，未實作）。
-4. 冇宣告 `nc_params()` = 只用標準 slot，接受。
+4. 冇宣告 schema region = 只用標準 slot，接受。
 5. 名唔持久化：只喺模組自述表 ＋ 開機目錄；runtime 只有 slot（§14.2）。

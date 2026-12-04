@@ -618,6 +618,68 @@ int main(void)
     unload_all();
     CHECK(nc_mod_load(v2_badabi) == ESP_ERR_INVALID_ARG, "manifest abi=1 → 明示拒絕");
 
+    case_begin("extras schema：模組自述（名→slot、驗證規則）");
+    {
+        // 一個合法自述：count=1、entry = {name_off 20、u16、def 512、min 0、max 4095}、
+        // 名 "hue" 喺 +20（同 rainbow_effects.wat 寫法一致）。
+        uint8_t sb[64];
+        memset(sb, 0, sizeof(sb));
+        sb[0] = 1;                        // count = 1
+        sb[4] = 20;                       // name_off = 20
+        sb[8] = NC_MOD_PARAM_TYPE_U16;
+        sb[10] = 0x00;
+        sb[11] = 0x02;                    // def = 512
+        sb[16] = 0xFF;
+        sb[17] = 0x0F;                    // max = 4095
+        memcpy(sb + 20, "hue", 4);
+        nc_mod_params_t ps;
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_OK, "合法自述收");
+        CHECK(ps.n == 1 && strcmp(ps.p[0].key, "hue") == 0, "entry0 = hue");
+        CHECK(ps.p[0].def == 512 && ps.p[0].min == 0 && ps.p[0].max == 4095,
+              "def／範圍正確（%u、%u..%u）", (unsigned)ps.p[0].def,
+              (unsigned)ps.p[0].min, (unsigned)ps.p[0].max);
+
+        // 標準名唔可以重複宣告（firmware 內建 6 個）
+        memcpy(sb + 20, "speed", 6);
+        CHECK(nc_mod_params_parse(sb, 26, &ps) == ESP_ERR_INVALID_ARG,
+              "標準名 speed → 明示拒絕");
+        memset(sb + 20, 0, 6);
+        memcpy(sb + 20, "hue", 4);
+
+        // def 越出 max
+        sb[11] = 0x10;                    // def = 4096 > max 4095
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_INVALID_ARG,
+              "def > max → 拒絕");
+        sb[11] = 0x02;
+
+        // type 未支援（u32／color 要佔兩個 slot，schema v2 再講）
+        sb[8] = NC_MOD_PARAM_TYPE_U32;
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_NOT_SUPPORTED,
+              "u32 未支援 → 明示拒");
+        sb[8] = NC_MOD_PARAM_TYPE_U16;
+
+        // name_off 指入 header／entry 表
+        sb[4] = 4;
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_INVALID_ARG,
+              "name_off 指入表 → 拒絕");
+        sb[4] = 20;
+
+        // count 超上限（10）
+        sb[0] = NC_MOD_PARAMS_EXTRAS + 1;
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_INVALID_SIZE,
+              "count > %u → 拒絕", (unsigned)NC_MOD_PARAMS_EXTRAS);
+        sb[0] = 1;
+
+        // 名冇 NUL 收尾（region 啱啱好被 3 個字食滿）
+        CHECK(nc_mod_params_parse(sb, 23, &ps) == ESP_ERR_INVALID_ARG,
+              "名冇 NUL → 拒絕");
+
+        // schema version 未支援
+        sb[2] = 9;
+        CHECK(nc_mod_params_parse(sb, 24, &ps) == ESP_ERR_NOT_SUPPORTED,
+              "version 9 → 明示拒");
+    }
+
     printf("\n%s（%d 個失敗）\n", s_fail ? "FAILED" : "ALL PASS", s_fail);
     return s_fail ? 1 : 0;
 }

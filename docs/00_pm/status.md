@@ -17533,3 +17533,37 @@ app 層（每幀切 DE、1 KB 幀）反而受固定開銷限制：115200 → 10.
 
 **未做（E1b）**：`nc_params()` extras 讀取器（host 名表、宣告次序配 slot）、
 目錄建立＋`status fx`、`nc_param(i)` 通知。
+
+### 7.558 2026-12-04（extras 自述落地：模組用 schema region 講「我食咩參數」；rainbow 加 `hue`）
+
+**用家方向**：唔使 host 另外記名——名由 `.nce` 自己描述（效果一樣）。
+今次把設計變成實作（E1b 前半）。
+
+**機制（定案）**
+
+- 模組喺 `nc_declare()` 宣告一個 **OUT region**：`name_id = 0xFFFE`
+  （`NC_MOD_PARAMS_SCHEMA_ID`），bytes = 4 + 16 × count + 名字；
+- 喺 `nc_init()`（bind 之後）寫入 `{count u16, version u16, entry[count] × 16 B}`；
+  entry = `{name_off u32（region 相對）、type u8、flags u8、def u16、min u32、max u32}`；
+  名 = NUL-terminated ASCII（1..15 字），entry i → slot 6+i；
+- host 喺 open（init 之後）讀一次、驗證（名長／重複／標準名／def 範圍／type），
+  copy 入 `nc_mod_t::pdef`（RAM）、寫 defaults；壞 schema → 模組標 bad（唔靜默）；
+- runtime 仍然只讀 32 B params block 的 slot；名只喺 catalog／UI 出現。
+
+**改動**
+
+- `nc_mod_abi.h`：`NC_MOD_PARAMS_SCHEMA_ID 0xFFFE`、`_VER`／`_HDR`／`_ENTRY`、
+  `NC_MOD_PARAMS_EXTRAS 10`；`nc_mod_param_desc_t` 改成 region 佈局
+  （`name_off` = region 相對）；移除未用的 `NC_MOD_PARAMS_EXPORT "nc_params"`。
+- `nc_plugin.c`：`region_by_id()` 共用查表；新增 `nc_plugin_params_schema()`。
+- `nc_mod.c`：純函式 `nc_mod_params_parse()`（host 可測）＋ load 時讀 schema；
+  `nc_mod_set_param()` 支援 extras（名→slot、clamp 入 min/max、W log）；
+  `status ncm` 每模組加 `np`（extras 數）／`mask`（slot 遮罩）。
+- `rainbow_effects.wat`：加 schema region（24 B）＋ extra `hue`（u16、0..4095、
+  預設 0）；tick 內 `hue << 12` 加入 16.16 相位 → 4095 ≈ 一整圈。
+- host test（mod_test）：合法自述／標準名／def 越界／u32 未支援／name_off 指入表／
+  count 超限／名冇 NUL／version 錯（9 條新檢查）。
+- `.nce` 523 → 677 B（payload 443 → 597 B）。
+
+**驗證**：mod_test 全綠；`ncm_build.py rainbow_effects` 重新打包 677 B。
+**未上板**：要 rebuild tests image（ncm 接線只在 lab 測試映像）先驗到真 WAMR。

@@ -124,12 +124,12 @@ esp_err_t nc_plugin_region_ptr(nc_plugin_t p, int n, const uint8_t **ptr, uint32
     return ESP_ERR_NOT_SUPPORTED;
 }
 
-// ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAMS_REGION_ID）。
-esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *bytes)
+// ABI v2：搵一個指定 dir／name_id 的 region，交 guest 記憶體起點＋大小。
+// 唔檢查內容語意（params block／schema 各自驗）；只保證指標在線性記憶體內。
+static esp_err_t region_by_id(nc_plugin_t p, uint8_t dir, uint16_t name_id,
+                              const uint8_t **ptr, uint32_t *bytes,
+                              uint32_t min_bytes)
 {
-    if (slots == NULL || bytes == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
     if (!nc_plugin_ready() || p == NULL || s_be->linear == NULL || !v2_is_tracked(p)) {
         return ESP_ERR_NOT_SUPPORTED;
     }
@@ -147,20 +147,46 @@ esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *byte
     for (uint32_t i = 0; i < d.n_regions; i++) {
         nc_mod_region_t r;
         memcpy(&r, base + NC_MOD_V2_TABLE_OFF + i * NC_MOD_V2_REGION_BYTES, sizeof(r));
-        if (r.dir != NC_MOD_REGION_IN || r.name_id != NC_MOD_PARAMS_REGION_ID) {
+        if (r.dir != dir || r.name_id != name_id) {
             continue;
         }
         if (r.offset > lin || r.bytes > lin - r.offset) {
             return ESP_ERR_INVALID_SIZE;
         }
-        if (r.bytes < NC_MOD_PARAMS_BYTES) {
-            return ESP_ERR_INVALID_SIZE;     // 太細：唔夠 16 個 u16 slot
+        if (r.bytes < min_bytes) {
+            return ESP_ERR_INVALID_SIZE;
         }
-        *slots = (uint16_t *)(base + r.offset);
+        *ptr = base + r.offset;
         *bytes = r.bytes;
         return ESP_OK;
     }
     return ESP_ERR_NOT_FOUND;
+}
+
+// ABI v2：效果參數 block（IN region、name_id = NC_MOD_PARAMS_REGION_ID）。
+esp_err_t nc_plugin_params_block(nc_plugin_t p, uint16_t **slots, uint32_t *bytes)
+{
+    if (slots == NULL || bytes == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const uint8_t *ptr = NULL;
+    const esp_err_t err = region_by_id(p, NC_MOD_REGION_IN, NC_MOD_PARAMS_REGION_ID,
+                                       &ptr, bytes, NC_MOD_PARAMS_BYTES);
+    if (err != ESP_OK) {
+        return err;
+    }
+    *slots = (uint16_t *)ptr;
+    return ESP_OK;
+}
+
+// ABI v2：extras schema（OUT region、name_id = NC_MOD_PARAMS_SCHEMA_ID）。
+esp_err_t nc_plugin_params_schema(nc_plugin_t p, const uint8_t **ptr, uint32_t *bytes)
+{
+    if (ptr == NULL || bytes == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return region_by_id(p, NC_MOD_REGION_OUT, NC_MOD_PARAMS_SCHEMA_ID,
+                        ptr, bytes, 4 /* count + version */);
 }
 
 esp_err_t nc_plugin_frame(nc_plugin_t p, const uint8_t **fb, uint32_t *bytes)

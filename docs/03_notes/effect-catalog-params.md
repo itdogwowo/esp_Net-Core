@@ -58,6 +58,12 @@
 
 ### 2.2 參數由**效果自己宣告**（唔係全局固定）
 
+> **2026-12-04 更新**：自述唔再用 `nc_params()` export，改成**一個 OUT region**
+> （`name_id = 0xFFFE`）：guest 喺 `nc_init()` 寫入、host 喺 open 之後讀一次。
+> 原因：guest 靜態資料要固定位址，會同 host 排 region 的區間撞；region 由 host
+> 分配就冇呢個問題。格式同實作見
+> [nce-plugin-kinds.md](nce-plugin-kinds.md) §14.2。下面保留最初提案。
+
 - **冇固定 global 參數集**。每個效果宣告 0..N 個參數，每個：
   `{name, type, min, max, def}`；type 先收四種：
   `u16`（0..4095，本系統值域）、`i16`、`bool`、`color`（u32 packed 0x00RRGGBB）。

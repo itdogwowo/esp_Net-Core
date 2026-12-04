@@ -22,6 +22,7 @@
 
 #include "esp_err.h"
 #include "nc_meta.h"
+#include "nc_mod_abi.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -164,8 +165,33 @@ uint32_t nc_mod_frame_id(void);
 size_t nc_mod_info_json(char *buf, size_t cap);
 size_t nc_mod_status_json(char *buf, size_t cap);
 
+// ── 效果參數（2026-12-03／12-04）──
+// 標準 slot 0..5 由 firmware 內建；extras（slot 6..15）由模組**自述**：
+// 模組喺一個 OUT region（name_id = NC_MOD_PARAMS_SCHEMA_ID）寫入名／type／範圍，
+// host 喺 load 時讀一次、copy 入 nc_mod_params_t。名永遠唔入熱路徑（runtime 只讀 slot）。
+#define NC_MOD_PARAM_KEY_MAX 16
+
+typedef struct {
+    char     key[NC_MOD_PARAM_KEY_MAX];
+    uint8_t  type;      // NC_MOD_PARAM_TYPE_*
+    uint16_t def;
+    uint16_t min;
+    uint16_t max;
+} nc_mod_param_t;
+
+typedef struct {
+    uint8_t        n;                        // 0..NC_MOD_PARAMS_EXTRAS
+    nc_mod_param_t p[NC_MOD_PARAMS_EXTRAS];
+} nc_mod_params_t;
+
+// 解 extras schema region（純函式；host 測試直接叫）。
+// 回 ESP_OK；count／名／type／範圍有問題 → INVALID_ARG／INVALID_SIZE
+// （U32／COLOR 今日未支援 → NOT_SUPPORTED）。
+esp_err_t nc_mod_params_parse(const uint8_t *buf, uint32_t bytes, nc_mod_params_t *out);
+
 // 效果參數（2026-12-03）：mode JSON 的 params 經 hook 入嚟。
-// key = "pixel_n"／"speed"／"reverse"／"step"／"spacing"／"offset"（標準 slot）。
+// key = 標準名（pixel_n／speed／reverse／step／spacing／offset）
+//       或模組自述的 extra 名（次序 = slot 6..）；值 clamp 入 schema 範圍（W log）。
 // 回 ESP_OK；模組唔存在／冇 params block → NOT_FOUND；未知 key → INVALID_ARG。
 esp_err_t nc_mod_set_param(const char *name, const char *key, uint32_t value);
 
