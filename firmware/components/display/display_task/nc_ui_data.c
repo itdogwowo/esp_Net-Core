@@ -416,6 +416,17 @@ static void act_test_fonts(const char *arg)
     ESP_LOGI(TAG, "action test.fonts %d → 已排程（非阻塞）", n);
 }
 
+static void act_test_input(const char *arg)
+{
+    s_events++;
+    int n = (arg != NULL) ? atoi(arg) : 10;
+    if (n <= 0) {
+        n = 10;
+    }
+    nc_ui_input_soak_start(n);
+    ESP_LOGI(TAG, "action test.input %d → 已排程（非阻塞）", n);
+}
+
 static void act_test_pages(const char *arg)
 {
     s_events++;
@@ -498,6 +509,7 @@ static const ui_action_t k_actions[] = {
     { "test.pages",   act_test_pages },
     { "test.themes",  act_test_themes },
     { "test.fonts",   act_test_fonts },
+    { "test.input",   act_test_input },
     { "theme.toggle", act_theme_toggle },
     { "theme.set",    act_theme_set },
     { "osd.toggle",  act_osd_toggle },

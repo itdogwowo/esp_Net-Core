@@ -221,4 +221,7 @@ python3 tools/ui_spec.py check-baseline
   - `test.fonts N`：重建 binfont（內嵌或 FAT）＋rebuild，status `selftest_fonts/selftest_font_left`。
 - 兩者都係每 tick 做一次：同步版 `test.fonts 30` 實測 **task watchdog reboot（rst=6）**；
   改非阻塞後 50 次完成、0 fail、PSRAM 完全回到 baseline（8,242,544 B，冇漏）。
-- `tools/ui_soak.py --kind pages|themes|fonts --cycles N` 會自動比對 heap／PSRAM／errors／drops／rst。
+- `test.input N`：輸入路徑 soak——每 tick 一個 step（home→rotate→confirm→back），
+  逐頁經 list nav 入頁再返回；status `selftest_inputs/selftest_input_fails/selftest_input_left`。
+- `tools/ui_soak.py --kind pages|themes|fonts|input --cycles N` 會自動比對
+  heap／PSRAM／errors／drops／rst。

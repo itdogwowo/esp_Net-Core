@@ -38,21 +38,23 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default="/dev/cu.usbmodem11201")
     ap.add_argument("--addr", default="0x9830")
-    ap.add_argument("--kind", choices=["pages", "themes", "fonts"], default="pages",
+    ap.add_argument("--kind", choices=["pages", "themes", "fonts", "input"], default="pages",
                     help="pages=rebuild 全部頁；themes=換 theme；fonts=重建字型（全部非阻塞）")
     ap.add_argument("--cycles", type=int, default=20)
     ap.add_argument("--timeout", type=float, default=0, help="秒；0 = cycles×10s")
     args = ap.parse_args()
 
     left_key = {"pages": "selftest_left", "themes": "selftest_theme_left",
-                "fonts": "selftest_font_left"}[args.kind]
+                "fonts": "selftest_font_left", "input": "selftest_input_left"}[args.kind]
     count_key = {"pages": "selftest_pages", "themes": "selftest_themes",
-                 "fonts": "selftest_fonts"}[args.kind]
+                 "fonts": "selftest_fonts", "input": "selftest_inputs"}[args.kind]
+    fail_key = {"pages": "selftest_fails", "themes": "selftest_fails",
+                "fonts": "selftest_fails", "input": "selftest_input_fails"}[args.kind]
 
     disp0 = status_json(args.port, args.addr, "display")["display"]
     sys0 = status_json(args.port, args.addr, "sys")["sys"]
     if disp0["ui"]["selftest_left"] != 0 or disp0["ui"]["selftest_theme_left"] != 0 or \
-            disp0["ui"]["selftest_font_left"] != 0:
+            disp0["ui"]["selftest_font_left"] != 0 or disp0["ui"]["selftest_input_left"] != 0:
         print("裝置已有自測／soak 進行中；等佢完成先再跑")
         return 1
     print(f"baseline：heap={sys0['heap']} psram={sys0['h_ps']} "
@@ -80,12 +82,12 @@ def main() -> int:
         time.sleep(2)
 
     sys1 = status_json(args.port, args.addr, "sys")["sys"]
-    print(f"完成：{args.kind}={disp['ui'][count_key]} fails={disp['ui']['selftest_fails']} "
+    print(f"完成：{args.kind}={disp['ui'][count_key]} fails={disp['ui'][fail_key]} "
           f"left={left} errors={disp['ui']['errors']} drops={disp['pipe']['drops']}")
     print(f"heap：{sys0['heap']} → {sys1['heap']}（Δ{sys1['heap'] - sys0['heap']} B）、"
           f"psram：{sys0['h_ps']} → {sys1['h_ps']}（Δ{sys1['h_ps'] - sys0['h_ps']} B）、"
           f"rst {sys0['rst']} → {sys1['rst']}")
-    ok = (disp["ui"]["selftest_fails"] == 0 and disp["ui"]["errors"] == 0 and
+    ok = (disp["ui"][fail_key] == 0 and disp["ui"]["errors"] == 0 and
           disp["pipe"]["drops"] == 0 and sys0["rst"] == sys1["rst"])
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

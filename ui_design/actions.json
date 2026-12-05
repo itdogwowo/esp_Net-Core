@@ -75,6 +75,12 @@
       "args": [
         "times"
       ]
+    },
+    "test.input": {
+      "desc": "輸入路徑 soak：每 tick home/rotate/confirm/back 一 step（status ui.selftest_input*）",
+      "args": [
+        "cycles"
+      ]
     }
   }
 }

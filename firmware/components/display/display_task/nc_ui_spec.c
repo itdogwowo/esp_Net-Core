@@ -152,6 +152,11 @@ static uint32_t  s_selftest_fonts;
 static int       s_theme_soak_left;
 static int       s_font_soak_left;
 static uint32_t  s_font_soak_fails;
+static int       s_input_soak_left;
+static int       s_input_soak_step;
+static int       s_input_soak_cycle;
+static uint32_t  s_selftest_inputs;
+static uint32_t  s_selftest_input_fails;
 static char      s_theme_id[24];
 static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
 static uint8_t   s_theme_dark_saved;    // NVS 持久值
@@ -1488,6 +1493,52 @@ void nc_ui_font_soak_start(int times)
     ESP_LOGI(TAG, "font soak 開始：%d 次（非阻塞）", times);
 }
 
+void nc_ui_input_soak_start(int cycles)
+{
+    if (cycles <= 0) {
+        return;
+    }
+    s_input_soak_left = cycles;
+    s_input_soak_step = 0;
+    s_input_soak_cycle = 0;
+    ESP_LOGI(TAG, "輸入 soak 開始：%d 輪（home→rotate→confirm→back；非阻塞）", cycles);
+}
+
+static void input_soak_step(void)
+{
+    if (s_input_soak_left <= 0) {
+        return;
+    }
+    switch (s_input_soak_step) {
+    case 0:
+        (void)nc_ui_home();
+        break;
+    case 1:
+        nc_ui_adjust(1 + (s_input_soak_cycle % 9));   // launcher list 焦點
+        break;
+    case 2:
+        nc_ui_confirm();                              // 入頁
+        break;
+    default:
+        (void)nc_ui_exit();                           // 回 launcher
+        if (strcmp(nc_ui_page_current(), "launcher") != 0) {
+            s_selftest_input_fails++;
+        }
+        break;
+    }
+    s_input_soak_step++;
+    if (s_input_soak_step >= 4) {
+        s_input_soak_step = 0;
+        s_input_soak_cycle++;
+        s_input_soak_left--;
+        s_selftest_inputs++;
+        if (s_input_soak_left == 0) {
+            ESP_LOGI(TAG, "輸入 soak 完成：%u 輪、失敗 %u", (unsigned)s_selftest_inputs,
+                     (unsigned)s_selftest_input_fails);
+        }
+    }
+}
+
 static void soak_step(void)
 {
     if (s_theme_soak_left > 0) {
@@ -1848,6 +1899,7 @@ void nc_ui_tick(uint32_t now_ms)
     s_tick++;
     selftest_step();
     soak_step();
+    input_soak_step();
     if (s_reload_req) {
         s_reload_req = false;
         (void)reload_theme_and_page("ui.reload action");
@@ -2063,6 +2115,9 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->selftest_fonts = s_selftest_fonts;
     out->selftest_theme_left = (uint32_t)((s_theme_soak_left > 0) ? s_theme_soak_left : 0);
     out->selftest_font_left = (uint32_t)((s_font_soak_left > 0) ? s_font_soak_left : 0);
+    out->selftest_inputs = s_selftest_inputs;
+    out->selftest_input_fails = s_selftest_input_fails;
+    out->selftest_input_left = (uint32_t)((s_input_soak_left > 0) ? s_input_soak_left : 0);
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

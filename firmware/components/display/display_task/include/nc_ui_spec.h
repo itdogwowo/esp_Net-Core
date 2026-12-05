@@ -37,6 +37,9 @@ typedef struct {
     uint32_t selftest_fonts;   // font reload 次數
     uint32_t selftest_theme_left;
     uint32_t selftest_font_left;
+    uint32_t selftest_inputs;       // 模擬輸入 cycle 數
+    uint32_t selftest_input_left;
+    uint32_t selftest_input_fails;
     int      bindings;
     int      nav;
     int      pages;         // 內嵌 pack 有幾多頁
@@ -93,6 +96,8 @@ bool nc_ui_theme_set(const char *mode);     // "light"／"dark"
 // soak（dev／自動化；非阻塞，每 tick 做一次，原因同 selftest：同步會 TWDT）
 void nc_ui_theme_soak_start(int times);
 void nc_ui_font_soak_start(int times);
+// 輸入路徑 soak：每 tick 一個 step（home→rotate→confirm→back），完成 cycles 輪。
+void nc_ui_input_soak_start(int cycles);
 const char *nc_ui_theme_mode(void);
 const char *nc_ui_page_current(void);
 int  nc_ui_page_count(void);

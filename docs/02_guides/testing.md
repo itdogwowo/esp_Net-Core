@@ -1058,7 +1058,7 @@ tools/nc4.py --port /dev/cu.usbmodem* raw 0x1801 40006400   # 64 x 100
 - 結論：**要更快只有加 endpoint（線性）或者改 driver**；加大封包／buffer 這條路已經走到盡頭。
 ## UI rebuild soak（2026-12-06）
 
-- `python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages|themes|fonts --cycles 20`
+- `python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages|themes|fonts|input --cycles 20`
 - `themes`／`fonts` 用非阻塞 soak（唔寫 NVS）；fonts 會印 PSRAM 前後（睇 binfont 重建有冇漏）。
 - 經 dev `/ui/action` 排程固件非阻塞自測（每 tick rebuild 一頁），完成後自動比對
   heap／errors／drops／rst；PASS 要求 fails=0、errors=0、drops=0、rst 不變。

@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：10 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋設計驅動 OSD＋非阻塞 pages/theme/fonts soak，見 §7.595–§7.608）
+> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：10 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋設計驅動 OSD＋非阻塞 pages/theme/fonts/input soak，見 §7.595–§7.609）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1256,6 +1256,7 @@ commit message 說明。
 | 2026-12-06 | **list 動態 provider＋第 10 頁（真機驗）**：items providers 加 `nc4.links`／`nc4.routes`（直接讀 system.json name/kind/enable／in→out）；新頁 `ports`（線路／路由）由兩個 list 組成、project.json 加頁即自動入 launcher（launcher 改滾動 h190）；list widget 加 `scroll`＋focus `lv_obj_scroll_to_view`。真機：pages 10、launcher nav=9；rotate8+confirm→ports（nav=5、widgets=3、history=1）；back→launcher；errors=0。status §7.606 | lead（AI） |
 | 2026-12-06 | **UI rebuild 自測／soak（真機驗＋修 watchdog）**：`nc_ui_selftest_start`非阻塞（每 tick 1 頁）＋ `test.pages N` action＋status `ui.selftest_*`；`tools/ui_soak.py`自動上傳／poll／比對 heap/errors/drops/rst。教訓：同步 200 次 rebuild 塞 UI loop >5s → task watchdog reboot（rst=6），改非阻塞後 50 輪／700 頁 0 fail 0 error、heap 98,471 B、rst 不變。status §7.607 | lead（AI） |
 | 2026-12-06 | **theme／fonts 熱載入 soak（真機驗＋再修 TWDT）**：`test.themes`／`test.fonts`非阻塞狀態機（每 tick 一次；同步版 fonts30 實測 rst=6 task watchdog）；status `selftest_themes/fonts/*_left`；`ui_soak.py --kind pages|themes|fonts` 比對 heap/PSRAM/rst。真機：fonts50／themes50 0 fail、errors0、PSRAM 8,242,544 完全回到 baseline（冇漏）、rst 不變。status §7.608 | lead（AI） |
+| 2026-12-06 | **輸入路徑 soak（真機驗）**：`test.input N` 非阻塞狀態機（每 tick home→rotate→confirm→back），經 launcher list nav 逐頁入頁／返回；status `selftest_inputs/fails/left`；`ui_soak.py --kind input` 加比對。真機 40 輪：fails0 errors0 drops0、PSRAM Δ0、rst 不變、heap Δ−348 B、約25s。status §7.609 | lead（AI） |
 
 
 ---

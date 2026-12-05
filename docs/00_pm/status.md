@@ -19013,3 +19013,24 @@ async DMA。
 - 清 /ui/action；ui_spec 10 頁 0 error。
 
 **未做**：OSD 開關 soak（NVS 寫入）、list runtime refresh、async DMA。
+
+### 7.609 2026-12-06（輸入路徑 soak：rotate／confirm／back 逐頁進出；真機驗）
+
+**背景**：page／theme／font soak 已覆蓋 rebuild，但未覆蓋「經輸入入頁／返回」嘅完整路徑
+（launcher list nav → page.enter → history → page.back）。今輪加輸入 soak。
+
+**實作**
+- `nc_ui_input_soak_start(N)`＋tick 狀態機：每 tick 一 step，
+  `home → rotate(1+cycle%9) → confirm → back`；完成後檢查返到 launcher（否則 fails++）。
+- action `test.input N`；status `selftest_inputs/selftest_input_fails/selftest_input_left`。
+- 非阻塞（同 §7.607／§7.608 同一原因：同步會塞 UI loop → TWDT）。
+- `tools/ui_soak.py` 加 `--kind input`（poll left counter、比對 fails/errors/drops/rst/heap/PSRAM）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- `test.input 40`（40 輪 = 160 steps）：fails=0、errors=0、drops=0、rst 1→1、
+  heap 98,859→98,511（Δ−348 B）、PSRAM Δ0、約 25 s；完成後 page=launcher。
+- `ui_soak.py --kind input --cycles 40` PASS。
+- 清 /ui/action；ui_spec 10 頁 0 error。
+
+**未做**：slider edit／brightness 路徑 soak（會寫 NVS，要另做 volatile）、OSD 開關 soak、
+async DMA。
