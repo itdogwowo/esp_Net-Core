@@ -18367,7 +18367,7 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
   FAT `/data/ui/page.json` 有就用（**每秒 stat mtime 自動熱載入**），否則內嵌版（新板一定有畫面）。
 - status：`status display` 加 `ui{spec,src,page,widgets,bind,reloads,errors,events}`。
 
-**驗證（Control-Panel-F、IDF v6.1.1、macOS；fw `993bb5e-dirty`、app `58ca7406`）**
+**驗證（Control-Panel-F、IDF v6.1.1、macOS；fw `f5418c3`、app `98a405e3`）**
 
 | 閘門 | 結果 |
 |---|---|
