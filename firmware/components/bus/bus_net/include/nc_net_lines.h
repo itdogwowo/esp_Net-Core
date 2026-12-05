@@ -24,6 +24,12 @@ esp_err_t nc_net_lines_declare(nc_net_decoder_fn get_decoder);
 // B11：開 listener／httpd；idempotent。
 esp_err_t nc_net_lines_start(void);
 
+// B08（nc_wifi_boot() 之後）由 main 設定：Wi-Fi 係唔係真的起咗。
+// 編譯期 CONFIG_NETCORE_WIFI=y 只代表「驅動在映像裡」；wifi.enable=0／init 失敗
+// 一樣冇 esp_netif／lwIP → iface=wifi 的線照 bind 會 assert（tcpip_send_msg_wait_sem:
+// Invalid mbox）→ 開機 boot loop。false = start 時跳過所有 wifi 線（大聲 log）。
+void nc_net_lines_wifi_ready(bool ready);
+
 #ifdef __cplusplus
 }
 #endif

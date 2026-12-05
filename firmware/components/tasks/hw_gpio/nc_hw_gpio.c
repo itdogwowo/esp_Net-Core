@@ -107,7 +107,8 @@ static esp_err_t on_start(const nc_task_res_view_t *res, int nres)
     (void)nres;
     memset(&s_snap, 0, sizeof(s_snap));
     memset(s_snap.mode, 0xFF, sizeof(s_snap.mode));
-    const esp_err_t e = nc_hw_register(NC_HW_GPIO_NAME);
+    // snapshot 容量＝自己真正 publish 嘅 bytes（唔再靠每格 256 B 的固定 buffer）。
+    const esp_err_t e = nc_hw_register(NC_HW_GPIO_NAME, sizeof(s_snap));
     if (e != ESP_OK) {
         return e;
     }

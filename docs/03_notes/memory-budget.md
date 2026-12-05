@@ -139,6 +139,13 @@ linker 唔拉）。呢個同 §4.5 WiFi blobs 的「build 咗但唔 link」係�
 > 也就是說：**「Wi-Fi 0 B」只對 flash 之外的行為成立，不對 flash／靜態 RAM 成立**。
 > 要真的 0 B，只能在 IDF 那一層處理（自訂 component 清單或 patch IDF），不是本專案的 config 能決定。
 
+> **2026-12-05 更正**：上面「無引用都照樣 link 入」在 IDF **v6.1.1**、現行 sdkconfig 下**量不到**——
+> `NETCORE_WIFI=n` 的映像 map 裡 `libesp_wifi.a(`／`libnet80211.a(` 成員數＝**0**（`nm` 只剩 ROM
+> 絕對符號），即 WiFi code 冇入映像。`CONFIG_ESP_WIFI_ENABLED=y` 仍然存在，但已不再等於「一定 link」。
+> 真正要付的成本係 **`CONFIG_NETCORE_WIFI=y` 之後的 +54 KB 靜態**（`.iram0.text +27,228`、
+> `.bss +18,976`、`.data +7,792`）。完整實測見
+> [`s3-wifi-budget-2026-12-05.md`](s3-wifi-budget-2026-12-05.md) §3。
+
 ## 5. 「不可避免」的是幾多
 
 | 分類 | 大小 | 可不可以減 |

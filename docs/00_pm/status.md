@@ -18055,3 +18055,36 @@ S3 的 32.8 KB 是 S3 自己（native Wi-Fi／無 PSRAM）的取捨，不是 P4 
 
 **未做**：主機改有線重測 ETH 真正上限；更新 C6 slave fw（教學已寫）；
 USB OTG（HS 49/50 與 ETH REF_CLK 50 衝突，FS 26/27 未核對）；TF 卡；雙向同時；>8K 幀。
+
+### 7.584 2026-12-05（S3：nc_hw 有幾多用幾多＋Wi-Fi runtime 閘；Wi-Fi 成本與 PSRAM 頻寬實測）
+
+**改動**
+
+1. **`nc_hw` 動態化**（`components/sys/hw/nc_hw.c`）：`s_res[32]`（552 B/格）→ 一個 owner 一個
+   node（32 B＋`2×snap_max`）；`s_claim[64]`（56 B/條）→ 開機倍增、B08 `nc_hw_freeze()` 收縮並關閘；
+   名字只存指標。API：`nc_hw_init(claim_cap)`／`nc_hw_register(name, snap_max)`／`nc_hw_freeze()`。
+2. **net-lines Wi-Fi runtime 閘**（`components/bus/bus_net/nc_net_lines.*`）：`nc_net_lines_wifi_ready()`；
+   編譯咗 Wi-Fi 但 `enable=0`／init 失敗 → `start` 跳過 wifi 線（以前會喺冇 lwIP 時 bind → assert → boot loop）。
+
+**量測（N16R8 16 MB／8 MB octal、IDF v6.1.1）**
+
+| 項目 | 數字 |
+|---|---|
+| `.bss`（N16R8／SuperMini Textkit） | 95,344→**74,112**／110,176→**88,944**（**−21,232**） |
+| 上板 `h_int`（改前→改後，up 4 s） | 227,907 → **248,903**（**+20,996**）；runtime 實付 ~236 B |
+| Wi-Fi 靜態（編入、`enable=0`） | 190,091（−58,812） |
+| Wi-Fi 連線、閒置 | **101,415–101,687**（runtime −88,676） |
+| Wi-Fi 連線 | `MT3600BE` ch6 40 MHz、`192.168.8.194`、RSSI −7～−29 |
+| NC4 over Wi-Fi TCP RTT ×100 | p50 **7.54**／p95 19.28／max 26.91 ms；pipelined 500 條 195.8 req/s |
+| 命令路徑 bulk | 1 KB 158–207 fps（0.16–0.21 MB/s）／4 KB 86 fps／8 KB 0.30–0.35 MB/s |
+| `status mem` 放置 | Wi-Fi 三線＋回覆幀 **全 PSRAM**（82,050＋5,230）；internal 只 usb 4,128／uart 1,024／nctx 1,280 |
+| 細 buffer 實驗（4 KB region＋2×2 KB） | buf total 94,736→**32,206**（全 PSRAM）；RTT 7.16 ms、bulk 207 fps（唔變差） |
+| SRAM vs PSRAM（`mem:"sram"` tcp1） | RTT 7.23 ms（≈）；bulk **245 fps（+18%）**；代價 8,484 B internal |
+| PSRAM 頻寬（0xF01C／0xF01D） | memset **34**／read **40**／copy **22** MB/s；整幀 13、8 KB 分塊 17；raw 上限 160 |
+
+**限制**：今日全部係命令路徑（decode 綁死），純流量要 `0xF040`；tests＋Wi-Fi 會撞死（lab ESP-NOW boot
+hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi-Fi 有 170,263）。`make.py flash`
+唔帶 `--tests` 會靜靜重編 release（builder 已註明）。一次 8 KB flood 卡住連線後 `h_int` 跌到 44.2 KB
+並維持、重啟回復，重跑冇重現（疑 lwIP pbuf／`TCP_WND=65,535`）。
+
+完整數據／推導／預算：[`s3-wifi-budget-2026-12-05.md`](../03_notes/s3-wifi-budget-2026-12-05.md)。
