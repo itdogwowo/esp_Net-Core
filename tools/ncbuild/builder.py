@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import re
 import shlex
 import shutil
@@ -77,6 +78,16 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
         args.append("-DNC_TEST_IDS=" + shlex.quote(tests_ids))
     if wifi is not None:
         args.append("-DNC_EXTRA_DEFAULTS=" + shlex.quote(str(_wifi_defaults(build, wifi))))
+    # 顯示（TFT＋LVGL）：project.json 的 "display": true → CMake gate NC_DISPLAY。
+    # 一定要每次明確傳：CMake cache 會記住上一次的值（同 NC_ENABLE_TESTS 同一個坑）。
+    display = False
+    if port.pj is not None:
+        try:
+            meta = json.loads((port.pj / "project.json").read_text(encoding="utf-8"))
+            display = bool(meta.get("display"))
+        except (OSError, json.JSONDecodeError):
+            display = False
+    args.append("-DNC_DISPLAY=" + ("ON" if display else "OFF"))
     return args
 
 

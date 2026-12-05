@@ -120,6 +120,7 @@
 | [buffer-tightening.md](03_notes/buffer-tightening.md) | **緩衝區貼身化（2026-11-08 實測）**：每條 link／任務的緩衝逐一量測再收斂（UART 4×256、RX/TX 1 KB、棧 1.5 KB；decode/main 3 KB）；抓到 UART「等收滿才返回」、測試回覆幀 2.6 KB 上棧兩個真問題；雙核隔離與前後吞吐對照 |
 | [buffer-manager.md](03_notes/buffer-manager.md) | **（設計已被 [buffers.md](03_notes/buffers.md) 取代，保留作歷史）** 三階段 declare→commit→take、四種機制、三層 tier、撇除規則、S3 記憶體圖、P0–P4 分期 |
 | [memory.md](03_notes/memory.md) | **記憶體原語**：pool / arena 兩種壽命、三種 heap class、為什麼熱路徑不 malloc、緩衝能不能靠 config 改 |
+| [tft-display.md](03_notes/tft-display.md) | **TFT 顯示（2026-12-05 上板）**：通用 SPI／QSPI 匯流排（1/2/4/8 線自動、cmd／frame 多相位）→ `drv_tft`（ST7789 profile）→ `display_task`（LVGL 9.6、partial flush、`NC_DISPLAY` gate）；配置三處、上板實測（1.1 MB、flush_fail=0、45 s soak 零 panic）、未做（QSPI 硬件／async／輸入） |
 | [extension-architecture.md](03_notes/extension-architecture.md) | **擴充架構（兩個插槽、一個帳本、三個仲裁）**：為什麼 TFT 吃 config、LVGL 必須是 code；把 gpio_claim / hw=("lcd") / nc_plan 收斂成一個 ledger；接線 / 排程 / 畫面三個仲裁；六個現在就存在的衝突；P0–P5 計劃 |
 | [ncm-contract.md](03_notes/ncm-contract.md) | **NCM 模組契約**：安全邊界（模組只能碰自己的線性記憶體）、交接緩衝區佈局與時序、ABI 表、失敗模型、狀態機、P0–P4 計劃 |
 | [ncm-format.md](03_notes/ncm-format.md) | **NCM 格式標準（`.nct` / `.nce`）**：48 B 檔頭、40 B manifest、**meta 區塊（name / desc / usage / requires / provides）**、指令表、wasm/aot、kind 規則、驗證順序與錯誤碼、版本規則 |

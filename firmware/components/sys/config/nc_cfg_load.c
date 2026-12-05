@@ -1053,19 +1053,113 @@ static void apply_spi(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
         }
         nc_spi_cfg_t e;
         memset(&e, 0, sizeof(e));
+        for (int i = 0; i < NC_CFG_SPI_DATA_MAX; i++) {
+            e.data[i] = -1;
+        }
         e.sck = get_pin_opt(g, "sck", st);
-        e.mosi = get_pin_opt(g, "mosi", st);
         e.miso = get_pin_opt(g, "miso", st);
-        if (e.sck < 0 || e.mosi < 0) {
+        e.mosi = get_pin_opt(g, "mosi", st);
+
+        // 2026-12-05：GPIO.data[] 長度＝線寬（1/2/4/8）。舊 writing 只有 mosi → 1 條。
+        uint8_t n_data = 0;
+        const cJSON *data = item(g, "data");
+        if (cJSON_IsArray(data)) {
+            const cJSON *v = NULL;
+            cJSON_ArrayForEach(v, data) {
+                if (n_data >= NC_CFG_SPI_DATA_MAX) {
+                    st->invalid++;
+                    break;
+                }
+                if (!cJSON_IsNumber(v) || v->valueint < 0 || v->valueint > NC_CFG_GPIO_MAX) {
+                    st->invalid++;
+                    continue;
+                }
+                e.data[n_data++] = (int8_t)v->valueint;
+            }
+        }
+        if (n_data == 0 && e.mosi >= 0) {
+            e.data[0] = e.mosi;
+            n_data = 1;
+        }
+        if (n_data > 0) {
+            e.mosi = e.data[0];   // mosi 係 data[0] 的別名
+        }
+        if (e.sck < 0 || e.mosi < 0 ||
+            (n_data != 1 && n_data != 2 && n_data != 4 && n_data != 8)) {
             st->defaulted++;
             continue;
         }
+        e.n_data = n_data;
+        e.host = (int8_t)get_int(it, "host", -1, -1, 2, st);
         e.enable = true;
         e.baud = (uint32_t)get_int(it, "baudrate", 80000000, 100000, 80000000, st);
         e.phase = (uint8_t)get_int(it, "phase", 0, 0, 1, st);
         e.polarity = (uint8_t)get_int(it, "polarity", 0, 0, 1, st);
         out->spi[out->n_spi++] = e;
     }
+}
+
+// TFT 硬體段（wiring.json）：面板掛喺邊條 SPI bus、CS／DC／RST／BL 腳。
+// 腳位只在 hardware 層；driver.json 的 TFT 段只放 profile／尺寸／rotation。
+static void apply_tft_hw(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
+{
+    memset(&out->tft, 0, sizeof(out->tft));
+    out->tft.bus = -1;
+    out->tft.cs = -1;
+    out->tft.dc = -1;
+    out->tft.rst = -1;
+    out->tft.bl = -1;
+
+    const cJSON *t = item(root, "TFT");
+    if (t == NULL) {
+        st->defaulted++;
+        return;
+    }
+    if (!cJSON_IsObject(t)) {
+        st->invalid++;
+        return;
+    }
+    if (!get_bool(t, "enable", false, st)) {
+        return;
+    }
+
+    int8_t bus = -1;
+    const cJSON *b = item(t, "bus");
+    if (cJSON_IsObject(b)) {
+        const cJSON *ty = item(b, "type");
+        const cJSON *ix = item(b, "index");
+        if (!(cJSON_IsString(ty) && strcmp(ty->valuestring, "spi") == 0) ||
+            !cJSON_IsNumber(ix)) {
+            st->invalid++;
+            return;
+        }
+        bus = (int8_t)ix->valueint;
+    } else {
+        st->defaulted++;
+        return;
+    }
+
+    const cJSON *g = item(t, "GPIO");
+    if (!cJSON_IsObject(g)) {
+        st->invalid++;
+        return;
+    }
+    const int8_t cs = get_pin_opt(g, "cs", st);
+    const int8_t dc = get_pin_opt(g, "dc", st);
+    const int8_t rst = get_pin_opt(g, "rst", st);
+    const int8_t bl = get_pin_opt(g, "bl", st);
+    if (cs < 0 || bus < 0 || bus >= out->n_spi) {
+        st->invalid++;
+        ESP_LOGW(TAG, "hardware.json TFT：bus=%d／cs=%d 無效（bus 要指向已 enable 的 SPI.list）",
+                 bus, cs);
+        return;
+    }
+    out->tft.enable = true;
+    out->tft.bus = bus;
+    out->tft.cs = cs;
+    out->tft.dc = dc;
+    out->tft.rst = rst;
+    out->tft.bl = bl;
 }
 
 // RMT：單線歸零碼（WS2812 家族）／遙控／IR。腳位只在 hardware 層；
@@ -1159,8 +1253,8 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     }
     static const char *const root_keys[] = {
         "version", "_comment", "_gpio_convention",
-        "ETH", "USB", "PIN", "SPI", "I2C", "I80", "UART", "I2S", "PWM", "SDIO", "ENC", "XL9555",
-        "RMT",
+        "ETH", "USB", "PIN", "SPI", "TFT", "I2C", "I80", "UART", "I2S", "PWM", "SDIO",
+        "ENC", "XL9555", "RMT",
     };
     note_unknown(root, root_keys, sizeof(root_keys) / sizeof(root_keys[0]), st);
 
@@ -1171,6 +1265,7 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     apply_uart(root, out, st);   // UART / RS485
     apply_i80(root, out, st);    // I80（LCD／燈鏈）：2026-11-24 起真的生效
     apply_spi(root, out, st);    // SPI（時脈式燈鏈／面板）
+    apply_tft_hw(root, out, st);  // TFT 面板硬體（bus ref＋CS/DC/RST/BL）
     apply_rmt(root, out, st);    // RMT（歸零碼燈鏈／IR）：2026-12-03 起真的生效
     // 未型別化的段（I2C／I2S／ENC／XL9555／USB）雖然喺 root_keys 內（唔計 unknown），
     // 但 firmware 冇對應 struct／driver：用家寫 enable=1 會**靜靜失效**。
@@ -1628,9 +1723,44 @@ static void apply_dev_led(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *
     }
 }
 
+// driver.json 的 TFT 段 → device 參數（冇腳位；腳位在 hardware.json 的 TFT 段）。
+static void apply_dev_tft(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *st)
+{
+    nc_tft_dev_cfg_t *t = &out->tft;
+    memset(t, 0, sizeof(*t));
+    t->present = true;
+    t->enable = dev_enabled(o);
+
+    get_str(o, "profile", t->profile, sizeof(t->profile), "ST7789", st);
+    t->width = (uint16_t)get_int(o, "width", 240, 16, 1024, st);
+    t->height = (uint16_t)get_int(o, "height", 320, 16, 1024, st);
+    const int rot = get_int(o, "rotation", 0, 0, 270, st);
+    if (rot != 0 && rot != 90 && rot != 180 && rot != 270) {
+        st->invalid++;
+        t->rotation = 0;
+    } else {
+        t->rotation = (uint8_t)rot;
+    }
+    const cJSON *co = item(o, "color_order");
+    if (co != NULL && cJSON_IsString(co) && strcmp(co->valuestring, "BGR") == 0) {
+        t->color_order = 1;
+    } else if (co != NULL && cJSON_IsString(co) &&
+               strcmp(co->valuestring, "RGB") != 0) {
+        st->invalid++;
+    }
+    t->invert = get_bool(o, "invert", false, st) ? 1 : 0;
+    t->init_variant = (uint8_t)get_int(o, "init_variant", 0, 0, 3, st);
+    if (t->enable) {
+        ESP_LOGI(TAG, "driver.json TFT：%s %ux%u rotation %u %s%s variant %u",
+                 t->profile, (unsigned)t->width, (unsigned)t->height,
+                 (unsigned)t->rotation, t->color_order ? "BGR" : "RGB",
+                 t->invert ? " inverted" : "", (unsigned)t->init_variant);
+    }
+}
+
 // 已知但未有 driver 的 device（enable=1 要 warn，唔好靜默）。
 static const char *const k_unimpl[] = {
-    "TFT", "APA102", "PCA9685", "Audio", "PCM5102",
+    "APA102", "PCA9685", "Audio", "PCM5102",
     "GT1151Q", "HUSB238", "uartMotor", "XL9555", "SDcard",
 };
 
@@ -1638,7 +1768,7 @@ static bool is_known_device(const char *k)
 {
     static const char *const k_known[] = {
         "LED", "WS2812", "led", "version", "_comment", "SD",
-        "LED_PWM", "LED_WS2812", "LED_PCA9685", "LED_APA102",
+        "LED_PWM", "LED_WS2812", "LED_PCA9685", "LED_APA102", "TFT",
     };
     for (size_t i = 0; i < sizeof(k_known) / sizeof(k_known[0]); i++) {
         if (strcmp(k, k_known[i]) == 0) {
@@ -1824,6 +1954,11 @@ static void apply_devices(const cJSON *root, nc_devices_cfg_t *out, nc_cfg_stat_
         }
     }
 
+    const cJSON *tft = item(root, "TFT");
+    if (cJSON_IsObject(tft)) {
+        apply_dev_tft(tft, out, st);
+    }
+
     for (size_t i = 0; i < sizeof(k_unimpl) / sizeof(k_unimpl[0]); i++) {
         const cJSON *d = item(root, k_unimpl[i]);
         if (!cJSON_IsObject(d)) {
@@ -1843,6 +1978,17 @@ static void apply_devices(const cJSON *root, nc_devices_cfg_t *out, nc_cfg_stat_
             st->unknown++;
         }
     }
+}
+
+// 純解析（host test 用；同 nc_cfg_apply_hardware 對稱）。
+esp_err_t nc_cfg_apply_devices(const cJSON *root, nc_devices_cfg_t *out, nc_cfg_stat_t *st)
+{
+    if (out == NULL || st == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    memset(st, 0, sizeof(*st));
+    apply_devices(root, out, st);
+    return ESP_OK;
 }
 
 // ───────────────────────── 存取 ─────────────────────────

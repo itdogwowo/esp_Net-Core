@@ -18300,3 +18300,50 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
 **環境注意**：另一條線改過 IDF 本體 `components/esp_wifi/remote/Kconfig.remote`
 （`ESP_WIFI_REMOTE_IN_IDF` default y→n）。repo 層已用 `CONFIG_ESP_WIFI_REMOTE_ENABLED=n` 擋住，
 建議還原 IDF 那個改動，避免影響同一部機的其他 IDF 專案。
+
+### 7.587 2026-12-05（Display M1：通用 SPI／QSPI 驅動＋ST7789＋LVGL 首次上板；Control-Panel-F）
+
+**背景**：用家正式建立 Control-Panel-F 項目，兩件未跑通的事：LVGL UI 同 SPI 顯示。今輪完成 **M1**：
+驅動＋面板＋LVGL＋上板；UI 設計系統 v1 已在前一步落地（`ui_design/`，commit `45d2b3c`）。
+
+**架構（四層，driver 唔綁 LCD）**
+- `driver/drv_spi`：通用 bus（1/2/4/8 data 由 `wiring.SPI.list[].GPIO.data[]` 自動）＋device（CS／DC）；
+  `nc_spi_dev_cmd()`（cmd＋params）／`nc_spi_dev_frame()`（RAMWR＋像素，自動分 chunk≤32 KB）；
+  線寬協議自動：1-lane＋DC＝4-wire；2/4/8-lane 冇 DC＝QSPI（`0x02`／`0x32`＋24-bit addr）。
+  舊 `nc_spi_drv_*` 留作 LED 後端相容層。
+- `driver/drv_tft`：panel-agnostic；`nc_tft_drv_*`（install／init／window／draw_bitmap）＋
+  `nc_tft_panel.c` 的 ST7789 variant 0–3 表（照舊專案真機值）。
+- `components/display/display_task`：LVGL 9.6.0（managed component，只有 `display:true` 的 project
+  才 fetch／編）；partial 40 行 ×2 internal DMA buffer；RGB565 BE swap；5 ms 節拍；`NC_TASK_AUTO_REG`。
+- 配置：`wiring.TFT`（腳位）／`driver.json:TFT`（profile／尺寸／rotation）／`project.json display:true`
+  （CMake gate `NC_DISPLAY`）／`ports/_panels/ST7789.json`（硬體事實，board.py 驗證）。
+  TFT 四支腳由 `PIN.list` 搬去 `TFT.GPIO`，B04 claim owner=`display`。
+
+**驗證（Control-Panel-F、IDF v6.1.1、macOS）**
+
+| 閘門 | 結果 |
+|---|---|
+| build | ✔ **1.1 MB**（0x110010，+380 KB vs 716 KB 純 NC4）、0 warning |
+| host test | ✔ 全綠（33 支；新增 `panel_test` 15 項＋`cfgstruct_test` TFT 7 組） |
+| 面板 init | `drv_tft: init 完成：variant 0、invert 0、UI 320x240` |
+| 顯示就緒 | `display: 顯示就緒：ST7789 320x240、LVGL partial 40 行、double buffer 25600 B` |
+| `status display` | `en=1 profile=ST7789 320x240 rot=90 madctl=0x60 qspi=0 draws=363 px=1,096,488 fail=0 flush_fail=0` |
+| `status cfg.act` | `run_en=5 run="pin,sdio,spi,tft,usb"`、`match=1` |
+| 45 s soak（console） | 0 panic／0 WDT；`ui: fps 197 draws 300 px 913,104 flush_fail 0` 連續 |
+| 資源 | static bss 173,760 B（含 LVGL pool 96 KB＋draw buffer 2×25.6 KB）、data 39,691 B；
+  display task stack 6,144 B（HWM 1,740 B）、core1、prio 5；開機 internal heap 89,403 B |
+| 未驗 | 畫面顏色／方向（要人眼）、QSPI 面板（冇硬件）、async flush（M1b）、旋鈕輸入（M2） |
+
+**今輪踩過／修正的坑**
+1. `display_task` 要 `WHOLE_ARCHIVE`：任務 constructor 自我登記，冇 WHOLE_ARCHIVE 會被 linker 丟掉
+   （image size 唔變，第一次就中）。
+2. `drv_tft` 公開標頭用 `nc_spi_bus_cfg_t` → CMake 要 `REQUIRES drv_spi`（PRIV 唔 propagate）。
+3. S3 `uint8_t rotation` 同 270 比較／switch case 270 → `-Werror` type-limits；先轉 int。
+4. `lv_obj_remove_flag`／`lv_obj_set_flag` 在 LVGL 9.6 deprecated → 用 `lv_obj_set_scrollable()`。
+5. 上板流程：esptool flash 完 USJ 會停 download mode（`boot:0x3 DOWNLOAD`）→ 一定要
+   `--after watchdog-reset`；`NC4` 廣播 STATUS 預設 DROP → 要 `--addr 0x9830` 單播。
+6. `fs_format` 重 seed（換 project／舊 `/data`）後 display 任務才由 tasks.json 以 level=4 起。
+
+**文件**：[`tft-display.md`](../03_notes/tft-display.md)（設計全文）、
+[`driver-config.md`](driver-config.md) §2.5（設定章）、
+[`display-lvgl-plan.md`](display-lvgl-plan.md)（M1b／M2／M3 分期）。

@@ -1,0 +1,167 @@
+# TFT 顯示：通用 SPI／QSPI 匯流排＋面板驅動＋LVGL（2026-12-05 落地）
+
+> **用途**：解釋顯示子系統的分層、契約、配置形狀、量測與未做事項。
+> **狀態**：M1（驅動＋LVGL＋示波器外可驗的部分）已上板；**QSPI 面板未有硬件**、
+> async DMA 與 JSON UI runtime 屬 M1b／M2。
+> **相關**：[`driver-config.md`](../02_guides/driver-config.md)（TFT 設定章）、
+> [`display-lvgl-plan.md`](../00_pm/display-lvgl-plan.md)（分期）、`ui_design/README.md`（UI 設計層）。
+
+---
+
+## 0. TL;DR
+
+- **四層**：`drv_spi`（匯流排）→ `drv_tft`（面板協議）→ `display_task`（LVGL／任務）→ `ui_app`（M2）。
+- **線寬／協議自動**：由「bus 有幾條 data 線＋device 有冇 DC」決定；config 唔使揀 mode：
+  | bus data 線 | DC | 行為 |
+  |---|---|---|
+  | 1 | 有 | 傳統 4-wire SPI：cmd 時 DC=0、param/data DC=1 |
+  | 1 | 冇 | 純串流（燈鏈／sensor） |
+  | 2/4/8 | 冇 | QSPI/OPI 面板協議：`0x02`+addr（cmd）、`0x32`+addr（RAMWR）、data 多線 |
+- **driver 唔綁 LCD**：`drv_spi` 只識 bus／device／相位；`drv_tft` 只識面板 profile 表
+  （ST7789 先行）；LVGL 在 `display_task`。
+- **面板命令序列係資料**：`nc_tft_panel.c` 的 `nc_tft_cmd_t` 表（ST7789 variant 0–3 照舊專案真機值），
+  換型號＝加表，唔使改驅動邏輯。
+- **上板實測**（Control-Panel-F、ST7789 240×320 橫屏）：`panel ST7789 320×240 rot90 MADCTL 0x60`、
+  `draws` 持續增加、`fail/flush_fail=0`、45 s soak 0 panic／0 WDT。
+
+---
+
+## 1. 檔案與責任
+
+| 檔案 | 責任 | 唔應該做 |
+|---|---|---|
+| `firmware/components/driver/drv_spi/nc_spi_bus.c` `.h` | host install（1/2/4/8 data 自動）＋device（CS／DC）＋`cmd`／`frame` 多相位 transaction | 唔識面板／像素／LVGL |
+| `drv_spi/nc_spi_drv.c` `.h` | 舊「同步送位元流」介面（LED 後端）＝新 bus 的相容層 | 唔好再加新功能（新代碼用 `nc_spi_bus.h`） |
+| `firmware/components/driver/drv_tft/` | `nc_tft_drv_*`（install／init／window／draw_bitmap）＋`nc_tft_panel.c` profile 表 | 唔識 LVGL／UI／任務 |
+| `firmware/components/display/display_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
+| `firmware/main/main.c` | B04 claim TFT 四支腳；status `cfg.act` 的 `tft` unit；status `display` weak block | 唔直接碰面板 |
+
+**腳位 claim**：TFT 四支腳由 `wiring.json` 的 `TFT.GPIO` 提供，B04 用 owner `display` claim；
+唔再放 `PIN.list`（2026-12-05 之前的形狀會撞 `hw_gpio` 的 `gpio` owner——第一次 enable PIN 時踩過）。
+
+---
+
+## 2. 契約
+
+### 2.1 `nc_spi_bus_*`（面板與非面板共用）
+
+```c
+nc_spi_bus_install(&(nc_spi_bus_cfg_t){ .sck=21, .data={14,-1,...}, .n_data=1,
+                                        .clock_hz=80000000, .mode=0 }, &bus);
+nc_spi_dev_add(bus, &(nc_spi_dev_cfg_t){ .cs=11, .dc=12 }, &dev);
+nc_spi_dev_cmd(dev, 0x2A, caset, 4);            // 命令＋參數（1-lane 用 DC 分相位；QSPI 用 0x02）
+nc_spi_dev_frame(dev, 0x2C, rgb565_be, bytes);  // RAMWR＋像素（QSPI 用 0x32 前導＋多線）
+nc_spi_dev_raw_tx(dev, bits, nbits);            // 燈鏈用：純位元流
+```
+
+- **同步語義**（M1）：`cmd`／`frame` 回來＝整筆送完、CS 已放。非同步 DMA（flush 與 render 重疊）
+  係 M1b，契約會另加，唔會偷偷改語義。
+- **CS 時序**：同一筆 command 的 cmd／params 用 `SPI_TRANS_CS_KEEP_ACTIVE` 夾住；最後一段放開；
+  frame 前導＋分 chunk 資料一樣（單筆上限 32,768 B，會自動分 chunk）。
+- **PSRAM buffer**：v6.1.1 的 `spi_master` 對 PSRAM tx buffer 會自動 `heap_caps` 搬內部 + memcpy；
+  大幀（LVGL partial 25.6 KB）放 internal DMA，避免每次 copy。
+
+### 2.2 `nc_tft_drv_*`
+
+```c
+nc_tft_drv_install(&(nc_tft_drv_cfg_t){ .spi=..., .cs=..., .dc=..., .rst=..., .bl=...,
+                                        .width=240, .height=320, .rotation=90,
+                                        .color_order=NC_TFT_COLOR_RGB, .invert=0,
+                                        .profile="ST7789", .init_variant=0 });
+nc_tft_init();                       // BL 先開 → RST 序列 → SLPOUT/…/DISPON → 全屏 window
+nc_tft_draw_bitmap(x,y,w,h,rgb565_be);
+nc_tft_set_window(x0,y0,x1,y1);      // CASET/RASET（唔送 RAMWR）
+nc_tft_write_pixels(buf, bytes);     // RAMWR＋資料（partial flush 用）
+```
+
+- **MADCTL 只准一邊送**：driver 按 `rotation`／`color_order` 算一次；UI 層唔准再送
+  （舊專案 `TFT.rotation` 必須 0＋LVGL 送 0x60 的 double-rotate 教訓）。
+- **顏色**：輸入一律 RGB565 **big-endian**；LVGL native 小端在 `display_task` flush 前 swap。
+- **profile**：`nc_tft_profile_t`＝raw w/h、COLMOD、MADCTL 四向、BGR bit、variant 表。
+  現時只有 ST7789（variant 0 係本板預設）；ST7735／ST7796／GC9A01／ILI9341 等有硬件再搬。
+
+---
+
+## 3. 配置（三處，各司其職）
+
+```jsonc
+// ports/hardware/.../wiring.json（腳位唯一出處）
+"SPI": { "enable": 1, "list": [
+  { "baudrate": 80000000, "phase": 0, "polarity": 0,
+    "GPIO": { "sck": 21, "miso": -1, "data": [14] }, "host": -1 } ] },
+"TFT": { "enable": 1, "bus": { "type": "spi", "index": 0 },
+         "GPIO": { "cs": 11, "dc": 12, "rst": 13, "bl": 10 } }
+
+// ports/hardware/.../driver.json（裝置參數，唔准寫腳位）
+"TFT": { "enable": 1, "bus": { "type": "spi", "index": 0 }, "profile": "ST7789",
+         "width": 240, "height": 320, "rotation": 90, "color_order": "RGB",
+         "invert": 0, "init_variant": 0 }
+
+// ports/project/.../project.json + sdkconfig.defaults（build gate）
+"display": true                          // → make.py 傳 -DNC_DISPLAY=ON
+CONFIG_LV_MEM_SIZE=98304                 // LVGL 內建 pool；RGB565 partial 由 task 自己配置
+CONFIG_LV_DEF_REFR_PERIOD=16
+```
+
+- `SPI.GPIO.data[]` 長度＝線寬；QSPI 寫 4 條就自動切協議（`mosi` 係 `data[0]` 的別名）。
+- `NC_DISPLAY` 係 **CMake option** 而唔係 Kconfig：LVGL 係 managed component，
+  component manager 喺 `project()` 內先 resolve 依賴，top-level 讀唔到 `CONFIG_*`。
+  只有 `display:true` 的 project 會 fetch／編 LVGL（其他板零成本）。
+- profile 的硬體事實另有一份 `ports/_panels/ST7789.json`（board.py 驗證用）。
+
+---
+
+## 4. 記憶體與成本（實測）
+
+| 項目 | 數值 |
+|---|---:|
+| app image（LVGL＋display task） | **1.1 MB**（0x110010；+380 KB vs 純 NC4 716 KB） |
+| static bss | 173,760 B（含 LVGL pool 96 KB） |
+| data | 39,691 B |
+| LVGL draw buffer | 2 × 25,600 B internal DMA（320×40×2） |
+| display task stack | 6,144 B（HWM 1,740 B） |
+| 開機剩餘 internal heap | 89,403 B（display 已起） |
+| boot B08（含面板 init＋LVGL＋UI build） | 400 ms（首次／之後同級） |
+| flush／draw | partial flush；45 s soak draws 300、px 913,104、`fail=0`、`fill_fail=0` |
+
+> LVGL 刷新率睇 UI 改動量：靜態 demo 的 `status display.fps` 係 **flush 次數／秒（5）**，
+> 唔係 60 Hz 上限；loop 節拍 197 次／秒（5 ms）。
+
+---
+
+## 5. 驗證清單（2026-12-05）
+
+| 閘門 | 結果 |
+|---|---|
+| `make.py build ESP32-S3-Control-Panel-F --project ESP32-S3-Control-Panel-F` | ✔ 1.1 MB、0 warning |
+| `bash tools/hosttest/run_all.sh`（33 支＋新 `panel_test`＋TFT cfg 測試） | ✔ 全綠 |
+| 上板 boot | B01–B11 ok；`drv_tft: init 完成 variant 0`；`顯示就緒 ST7789 320×240` |
+| `status display`（單播 `--addr 0x9830`） | `en=1 profile=ST7789 320×240 rot=90 madctl=0x60 qspi=0 draws↑ fail=0` |
+| `status cfg.act.run` | `pin,sdio,spi,tft,usb`（`tft` 已計入） |
+| 45 s soak console | 0 panic／0 WDT；UI log 連續；`flush_fail=0` |
+| 畫面顏色／方向／可讀性 | **未由 AI 目視確認**（見 §6） |
+| QSPI 面板 | **未上板**（冇硬件；架構／host test 已覆蓋） |
+
+**關鍵陷阱（真機踩過／查證）**
+1. esptool 直接 flash 完，USJ 板會停 download mode（`boot:0x3 DOWNLOAD`）→ 一定要
+   `--after watchdog-reset` 或拔插電；唔係 firmware 死。
+2. `NC4` 廣播（addr `0xFFFF`）STATUS 預設 **DROP**（2026-12 的 FF 廣播政策）→ 要
+   `tools/nc4.py --addr 0x9830` 單播；廣播查詢「冇回覆」唔等於板死。
+3. `display_task` 一定要 `WHOLE_ARCHIVE`：任務用 constructor 自我登記，冇 WHOLE_ARCHIVE
+   會被 linker 丟掉——image size 唔會變（好易漏，第一次就中）。
+4. `drv_tft` 的公開標頭用 `nc_spi_bus_cfg_t`，所以 CMake 要 `REQUIRES drv_spi`（唔係 PRIV）。
+5. TFT 腳唔可以同時放 `PIN.list`（兩個 owner claim 同一支腳）。
+
+---
+
+## 6. 未做／下一步
+
+- **M1b**：非同步 DMA flush（`lv_display_flush_ready` 等 DMA 完成，render 同 SPI 重疊），
+  量 flush／render 重疊前後的 FPS 與 CPU。
+- **輸入**：旋轉編碼器（ENC 段未型別化）＋兩鍵未接；M2 的 UI 要能操作就要補 `drv_enc`／
+  GPIO 輪詢 decoder ＋ LVGL indev。
+- **M2**：`ui_design/` JSON spec runtime＋FAT 熱載入（設計／代碼分離正式落地），
+  中文 binfont 由 `ui_design/fonts/*.bin` 嵌入或用 FAT 載入。
+- **面板目視驗證**：顏色次序、方向（rotation 90／MADCTL 0x60）、背光、文字清晰度要人眼確認；
+  如果方向相反改 `driver.json TFT.rotation`（0/180/270）即可，唔使改 code。
+- **QSPI**：等 RM67162／SH8601 類硬件到手，照 §2.1 協議上板驗（host test 只驗 profile 表）。

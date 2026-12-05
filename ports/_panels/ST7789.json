@@ -1,0 +1,11 @@
+{
+  "id": "ST7789",
+  "desc": "240×320 SPI 面板（本板 Control-Panel-F；舊專案 ST7789 同一組初始化）",
+  "raw": { "width": 240, "height": 320 },
+  "colmod": { "rgb565": "0x55", "rgb888": "0x66" },
+  "madctl_rot": { "0": "0x00", "90": "0x60", "180": "0xC0", "270": "0xA0" },
+  "bgr_bit": "0x08",
+  "init_variants": [0, 1, 2, 3],
+  "default_variant": 0,
+  "source": "mp_Net-Core/slave/lib/hw/TFT.py（variant 0 真機驗證）"
+}

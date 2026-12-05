@@ -355,7 +355,7 @@ python3 tools/gen_state_keys.py --doc
 |---|---|---|---|
 | **入 schema・`value`** | 開機由 cfg 造 record 入 store；可回寫；`apply_to_cfg()` 後消費者讀 cfg | `system.json` 4（cID／frame_interval_ms／num_pixels／log_debug_mode）、`hardware.json` 12（I80 5＋SPI 7）、`driver.json` 10（LED）＝**26 個** | ✅（只改 RAM；永久改仍要改 JSON） |
 | **入 schema・`struct`** | 只登記 path／型別／範圍；由 cfg 直接消費，**唔入 store**（唔佔 RAM） | `system.json` 72（links 64＋routes 8）、`network.json` 3（wifi）、`hardware.json` 185（RMT／PCNT／ADC／TWAI／MCPWM／PARLIO／LCD／touch／cam…未有 driver 消費） | ⚠ 唔喺 store；現時 set 意義有限 |
-| **未入 schema** | `nc_cfg_load.c` 有 parse，但 registry 冇呢個 key | `tasks.json`（level／affinity／prio，**刻意移除**：任務熱插拔，改走動態 key `0xF0` 域＋name hash）、`resources.json`（provide／need）、`hardware.json` 未 typed 段（I2C／I2S／ENC／XL9555）、`driver.json` 其他 device（TFT／PCA9685／SDcard…） | ❌ 改 JSON＋reboot |
+| **未入 schema** | `nc_cfg_load.c` 有 parse，但 registry 冇呢個 key | `tasks.json`（level／affinity／prio，**刻意移除**：任務熱插拔，改走動態 key `0xF0` 域＋name hash）、`resources.json`（provide／need）、`hardware.json` 未 typed 段（I2C／I2S／ENC／XL9555）、`driver.json` 其他 device（PCA9685／SDcard…；TFT 2026-12-05 已有 typed parse，仍未入 state schema） | ❌ 改 JSON＋reboot |
 
 - **判斷法則**：`schema/state-keys.json` 搵到 → 有「名分」；再睇 `class`：
   `value` 會入 store／blob，`struct` 只登記。

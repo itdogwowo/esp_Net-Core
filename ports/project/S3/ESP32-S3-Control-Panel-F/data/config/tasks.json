@@ -1,10 +1,19 @@
 {
   "version": 1,
   "_comment": [
-    "Tasks 層（Control-Panel-F）：只有 USB-NC4，冇本地燈效 driver（WS2812 要 RMT 後端，未實作），",
-    "所以 pixel 四任務唔開。缺席的租戶會自動補 [0,0]（on_start 照跑、loop 唔開）。",
-    "level=-1 = 完全唔啟動；affinity=[core0,core1]，只可以一個 1。",
-    "將來如果要驅動 WS2812／APA102：先在 hardware/driver 層接好，再把 render / pixel_* 開到 level 4。"
+    "Tasks 層（Control-Panel-F）：USB-NC4＋display（TFT/LVGL）。",
+    "display 係 NORMAL 任務：level=4 先會跑；affinity=[0,1] = 放 core1（避開 core0 的 decode）。",
+    "缺席的租戶會自動補 [0,0]（on_start 照跑、loop 唔開）。level=-1 = 完全唔啟動。"
   ],
-  "tasks": []
+  "tasks": [
+    {
+      "name": "display",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5
+    }
+  ]
 }

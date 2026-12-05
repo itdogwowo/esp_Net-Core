@@ -1615,6 +1615,7 @@ static size_t status_put_cfg(char *buf, size_t cap)
         const nc_hardware_cfg_t *hw = nc_cfg_hardware();
         const nc_devices_cfg_t *dev = nc_cfg_devices();
         bool rt_eth = false, rt_spi = false, rt_uart = false, rt_led = false;
+        bool rt_tft = false;
         size_t rt_pin = 0, rt_sdio = 0, rt_pwm = 0, rt_i80 = 0;
         if (hw != NULL) {
             rt_eth = hw->eth.enable;
@@ -1627,6 +1628,9 @@ static size_t status_put_cfg(char *buf, size_t cap)
         }
         if (dev != NULL && dev->present && dev->led_decl) {
             rt_led = dev->led.enable;
+        }
+        if (dev != NULL && hw != NULL) {
+            rt_tft = hw->tft.enable && dev->tft.present && dev->tft.enable;
         }
         char run_units[80] = {0};
         size_t rl = 0, run_en = 0;
@@ -1649,6 +1653,7 @@ static size_t status_put_cfg(char *buf, size_t cap)
         RT_UNIT(rt_pwm > 0, "pwm");
         RT_UNIT(rt_i80 > 0, "i80");
         RT_UNIT(rt_led, "led");
+        RT_UNIT(rt_tft, "tft");
         RT_UNIT(true, "usb");
 #undef RT_UNIT
         jappend(buf, cap, &off,
@@ -1980,6 +1985,19 @@ static const char *status_hint(const char *key)
     return NULL;
 }
 
+// 顯示（TFT＋LVGL）：NC_DISPLAY 建置才有；main.c 唔 include UI/driver 標頭，
+// 用 weak symbol 由 component 自己填 JSON（冇就回 en=0）。
+__attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
+
+static size_t status_put_display(char *buf, size_t cap)
+{
+    if (nc_display_status_json != NULL) {
+        return nc_display_status_json(buf, cap);
+    }
+    const int n = snprintf(buf, cap, "\"display\":{\"en\":0}");
+    return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
+}
+
 static const status_block_t k_status_blocks[] = {
     { "sys", status_put_sys, 0 },
     { "storage", status_put_storage, 0 },
@@ -1994,6 +2012,7 @@ static const status_block_t k_status_blocks[] = {
     { "wifi", status_put_wifi, 0 },
     { "cmds", status_put_cmds, 5000 },
     { "net", status_put_net, 0 },
+    { "display", status_put_display, 0 },
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
     { "nce", status_put_nce, 0 },      // .nce 值流信箱：pub 次數＋bytes
 #endif
@@ -4101,6 +4120,20 @@ static esp_err_t ph_hwcheck(void)
                 (void)nc_hw_claim(hw->eth.mdc, "eth", "mdc", NC_HW_CLAIM_WRITE);
                 (void)nc_hw_claim(hw->eth.mdio, "eth", "mdio", NC_HW_CLAIM_WRITE);
                 (void)nc_hw_claim(hw->eth.ref_clk, "eth", "ref_clk", NC_HW_CLAIM_WRITE);
+            }
+        }
+        // TFT 面板（2026-12-05）：控制腳 claim 入帳本，將來同其他 driver 撞腳查得到。
+        // QSPI 冇 DC、冇背光都合法（>=0 才 claim）。
+        if (hw->tft.enable) {
+            (void)nc_hw_claim(hw->tft.cs, "display", "tft_cs", NC_HW_CLAIM_WRITE);
+            if (hw->tft.dc >= 0) {
+                (void)nc_hw_claim(hw->tft.dc, "display", "tft_dc", NC_HW_CLAIM_WRITE);
+            }
+            if (hw->tft.rst >= 0) {
+                (void)nc_hw_claim(hw->tft.rst, "display", "tft_rst", NC_HW_CLAIM_WRITE);
+            }
+            if (hw->tft.bl >= 0) {
+                (void)nc_hw_claim(hw->tft.bl, "display", "tft_bl", NC_HW_CLAIM_WRITE);
             }
         }
         for (uint8_t i = 0; i < hw->n_pin; i++) {

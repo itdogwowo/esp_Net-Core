@@ -1,28 +1,32 @@
-// nc_spi_drv.c — SPI 主機驅動：只管 SPI 硬體與 DMA 槽。
+// nc_spi_drv.c — 舊版「同步送位元流」介面的相容層（LED 後端用）。
 //
-// 一位一個時脈，資料由呼叫端打包成 MSB-first 的 byte 流；driver 唔知
-// 「這串位元是 WS2801 的 RGB 抑或面板的一行像素」。
-// 送法是同步的（spi_device_transmit 回來就代表送完），所以完成＝submit 回 true。
+// 2026-12-05：通用 SPI／QSPI 匯流排搬去 `nc_spi_bus.c`（bus＋device＋多相位）。
+// 這個檔只剩：
+//   · 由舊 cfg 建一條 1-lane bus＋一個 device＋幾個 DMA 槽；
+//   · submit() = 同步送槽內的位元流（CS 每筆自動拉低／放開）；
+//   · 帳面數字（submit／fail／clock）保持原契約，LED 後端零改動。
+//
+// 新代碼（面板、第二個裝置）請用 `nc_spi_bus.h`；唔好再擴充呢個舊介面。
 #include "nc_spi_drv.h"
 
-#include <stdio.h>
 #include <string.h>
 
-#include "driver/spi_master.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "nc_spi_bus.h"
 
 static const char *TAG = "drv_spi";
 
 typedef struct {
-    bool    ready;
-    uint8_t slots;
-    uint32_t slot_bytes;
-    uint32_t clock_hz;
-    uint8_t *tx[NC_SPI_DRV_SLOTS_MAX];
-    uint32_t submitted;
-    uint32_t fail;
-    spi_device_handle_t dev;
+    bool           ready;
+    uint8_t        slots;
+    uint32_t       slot_bytes;
+    uint32_t       clock_hz;
+    uint8_t       *tx[NC_SPI_DRV_SLOTS_MAX];
+    uint32_t       submitted;
+    uint32_t       fail;
+    nc_spi_bus_t  *bus;
+    nc_spi_dev_t  *dev;
 } spi_drv_t;
 
 static spi_drv_t s_spi;
@@ -35,11 +39,13 @@ static void spi_free(spi_drv_t *d)
             d->tx[i] = NULL;
         }
     }
-    // 2026-12-03：舊版冇拆 device／bus。driver 的 uninstall 要還返硬體，
-    // 否則第二次 install（換 project／換腳）會撞「bus 已初始化」。
     if (d->dev != NULL) {
-        (void)spi_bus_remove_device(d->dev);
+        nc_spi_dev_remove(d->dev);
         d->dev = NULL;
+    }
+    if (d->bus != NULL) {
+        nc_spi_bus_uninstall(d->bus);
+        d->bus = NULL;
     }
     d->ready = false;
 }
@@ -64,30 +70,43 @@ esp_err_t nc_spi_drv_install(const nc_spi_drv_cfg_t *cfg)
     d->slot_bytes = cfg->slot_bytes;
     d->clock_hz = (cfg->clock_hz == 0) ? 8000000u : cfg->clock_hz;
 
-    const spi_host_device_t host = (cfg->host < 0) ? SPI2_HOST : (spi_host_device_t)cfg->host;
-    spi_bus_config_t bus = {
-        .mosi_io_num = cfg->pin_mosi,
-        .miso_io_num = -1,
-        .sclk_io_num = cfg->pin_sclk,
-        .quadwp_io_num = -1,
-        .quadhd_io_num = -1,
-        .max_transfer_sz = (int)d->slot_bytes,
-    };
-    if (spi_bus_initialize(host, &bus, SPI_DMA_CH_AUTO) != ESP_OK) {
-        // 同一條 bus 已經有其他 device（例如面板＋燈鏈共用一條 SPI）是合法用法；
-        // 沿用既有 bus。真正的錯（腳位衝突）會在 add_device 爆，唔會靜默。
-        ESP_LOGW(TAG, "spi_bus_initialize 失敗（可能已初始化），嘗試沿用");
+    nc_spi_bus_cfg_t bus_cfg;
+    memset(&bus_cfg, 0, sizeof(bus_cfg));
+    for (int i = 0; i < NC_SPI_LANES_MAX; i++) {
+        bus_cfg.data[i] = -1;
     }
-    spi_device_interface_config_t dev = {
-        .clock_speed_hz = (int)d->clock_hz,
-        .mode = (uint8_t)cfg->mode,
-        .spics_io_num = (cfg->pin_cs >= 0) ? cfg->pin_cs : -1,
-        .queue_size = (int)d->slots,
-    };
-    if (spi_bus_add_device(host, &dev, &d->dev) != ESP_OK) {
-        ESP_LOGE(TAG, "spi_bus_add_device 失敗");
-        return ESP_FAIL;
+    bus_cfg.host = cfg->host;
+    bus_cfg.sck = cfg->pin_sclk;
+    bus_cfg.data[0] = cfg->pin_mosi;
+    bus_cfg.n_data = 1;
+    bus_cfg.miso = -1;
+    bus_cfg.quadwp = -1;
+    bus_cfg.quadhd = -1;
+    bus_cfg.clock_hz = d->clock_hz;
+    bus_cfg.mode = cfg->mode;
+    bus_cfg.max_transfer = d->slot_bytes;
+    if (bus_cfg.max_transfer > 32768u) {
+        bus_cfg.max_transfer = 32768u;
     }
+    esp_err_t e = nc_spi_bus_install(&bus_cfg, &d->bus);
+    if (e != ESP_OK) {
+        return e;
+    }
+
+    nc_spi_dev_cfg_t dev_cfg;
+    memset(&dev_cfg, 0, sizeof(dev_cfg));
+    dev_cfg.cs = cfg->pin_cs;
+    dev_cfg.dc = -1;      // 燈鏈冇 DC（純位元流）
+    dev_cfg.clock_hz = d->clock_hz;
+    dev_cfg.mode = cfg->mode;
+    dev_cfg.queue_depth = d->slots;
+    e = nc_spi_dev_add(d->bus, &dev_cfg, &d->dev);
+    if (e != ESP_OK) {
+        nc_spi_bus_uninstall(d->bus);
+        d->bus = NULL;
+        return e;
+    }
+
     for (uint32_t i = 0; i < d->slots; i++) {
         d->tx[i] = heap_caps_calloc(1, d->slot_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
         if (d->tx[i] == NULL) {
@@ -97,7 +116,7 @@ esp_err_t nc_spi_drv_install(const nc_spi_drv_cfg_t *cfg)
         }
     }
     d->ready = true;
-    ESP_LOGI(TAG, "SPI 就緒：clk %u Hz、mode %u、CS %d、一槽 %u B、%u 槽",
+    ESP_LOGI(TAG, "SPI 就緒：%u Hz、mode %u、CS %d、一槽 %u B、%u 槽",
              (unsigned)d->clock_hz, (unsigned)cfg->mode,
              (cfg->pin_cs >= 0) ? cfg->pin_cs : -1,
              (unsigned)d->slot_bytes, (unsigned)d->slots);
@@ -138,11 +157,7 @@ bool nc_spi_drv_submit(int slot, uint32_t bits)
     if (!d->ready || slot < 0 || slot >= (int)d->slots || d->tx[slot] == NULL || bits == 0) {
         return false;
     }
-    spi_transaction_t t = {
-        .length = bits,
-        .tx_buffer = d->tx[slot],
-    };
-    if (spi_device_transmit(d->dev, &t) != ESP_OK) {
+    if (nc_spi_dev_raw_tx(d->dev, d->tx[slot], bits) != ESP_OK) {
         d->fail++;
         return false;
     }

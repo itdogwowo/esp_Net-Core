@@ -27,30 +27,6 @@
     "enable": 1,
     "list": [
       {
-        "GPIO": 11,
-        "label": "tft_cs",
-        "mode": "OUT",
-        "initial": 1
-      },
-      {
-        "GPIO": 12,
-        "label": "tft_dc",
-        "mode": "OUT",
-        "initial": 0
-      },
-      {
-        "GPIO": 13,
-        "label": "tft_rst",
-        "mode": "OUT",
-        "initial": 1
-      },
-      {
-        "GPIO": 10,
-        "label": "tft_bl",
-        "mode": "OUT",
-        "initial": 0
-      },
-      {
         "GPIO": 2,
         "label": "encC",
         "mode": "IN",
@@ -75,9 +51,12 @@
         "polarity": 0,
         "GPIO": {
           "sck": 21,
-          "mosi": 14,
-          "miso": -1
-        }
+          "miso": -1,
+          "data": [
+            14
+          ]
+        },
+        "host": -1
       },
       {
         "baudrate": 40000000,
@@ -222,5 +201,19 @@
         }
       }
     ]
+  },
+  "TFT": {
+    "_comment": "ST7789 SPI 面板：bus 引用 SPI.list[0]；四支控制腳。driver.json 的 TFT 段只放 profile／尺寸，唔准寫腳位。",
+    "enable": 1,
+    "bus": {
+      "type": "spi",
+      "index": 0
+    },
+    "GPIO": {
+      "cs": 11,
+      "dc": 12,
+      "rst": 13,
+      "bl": 10
+    }
   }
 }

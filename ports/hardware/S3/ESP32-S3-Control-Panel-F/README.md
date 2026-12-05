@@ -25,6 +25,9 @@ S3 控制面板：**ST7789 TFT（SPI，240×320）＋旋轉編碼器＋按鍵＋
 後來（2026-10-22~25）擴充成「面板＋本地燈」測試機（PixelLab：WS2812／APA102／
 PCA9685 輸出）。
 
+> ⚠️ 2026-12-05 更新：TFT 已接通（見上表）；TFT 四支腳由 `PIN.list` 搬去 `wiring.json` 的
+> `TFT.GPIO`（唔可以兩邊都有——claim 會撞）。`driver.json:TFT` 只放 profile／尺寸／rotation。
+>
 > ⚠️ 舊 README 說「沒有本地燈效」，但 2026-10-25 的 config 已把
 > `WS2812`（GPIO3，Q=2000）／`APA102`（SPI）／`PCA9685`（I2C）開成 `enable: 1`，
 > 舊 boot log 是 `WS2812: 1 channel(s)`、`APA102: 0 channel(s)`、
@@ -58,10 +61,10 @@ PCA9685 輸出）。
 |---|---|---|
 | **microSD（SDIO 4-bit）** | ✅ **接得起** | `sd_boot()` 掛 `/sd`；`status storage` 看得到 `mb`／`err`；SD bench `0xF012–0xF019` 可直接量（見 status §7.460） |
 | USB-Serial/JTAG（NC4） | ✅ | `usb.phy = usj-fs` → link kind `usb_jtag`；`tools/nc4.py` 照常使用 |
-| PIN（TFT／按鍵腳） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 本身冇 driver |
-| SPI 匯流排 | ✅ cfg 有 parse | 但**冇 SPI 顯示 driver**；只有 LED `spi` 後端會用 |
-| ST7789 TFT | ❌ 未有 driver | 新 firmware 冇 TFT／LVGL；`driver.json` 的 TFT 保持 `enable=0` |
-| 旋轉編碼器 / I2C | ❌ 未 parse | `ENC`／`I2C` 段在 wiring 是「鏡子」，`nc_cfg_load` 仍標未支援 |
+| PIN（按鍵／編碼器 push） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 四支腳**已搬去 `TFT.GPIO`**（唔再放 PIN，否則 claim 撞） |
+| SPI 匯流排 | ✅ 已接通 | `SPI.GPIO.data[]` 長度＝線寬（1/2/4/8 自動）；LED `spi` 後端同 TFT 共用同一個通用 driver |
+| **ST7789 TFT** | ✅ **已接通（2026-12-05）** | `drv_tft`＋LVGL 9.6（`display:true` project）；320×240 橫屏、`status display` 有 draws／px／fail；畫面目視待用家確認 |
+| 旋轉編碼器 / I2C | ❌ 未 parse | `ENC`／`I2C` 段在 wiring 是「鏡子」，`nc_cfg_load` 仍標未支援；LVGL 要輸入就要先加 ENC typed＋decoder（M2） |
 | WS2812（GPIO3，單線） | ❌ 後端未實作 | 需要 `rmt` 後端（[pixel-output-backends.md §4](../../../../docs/03_notes/pixel-output-backends.md)）；`driver.json` 寫 rmt 會大聲 warn 並停用 lane |
 | APA102（SPI 8/9） | ⏸ 可接但未啟用 | `spi` 後端已實作；要啟用需在 driver.json 開 `LED` 段＋project 開 pixel 設定。**未確認實機有無接燈** |
 
@@ -217,7 +220,9 @@ boot[B01] 7.89 | B02 148.00 | B03 0.58 | B04 1.73 | B05 0.88 | B06 15.19
 
 ### 未驗
 
-- TFT（ST7789 SPI 面板）／旋轉編碼器／I2C／WS2812：新 firmware 未有 driver（見上表）。
+- **TFT 畫面目視**（顏色次序／方向／可讀性）：驅動同 flush 已上板量到（draws↑、fail=0），
+  但 AI 睇唔到實體畫面；用家要目視確認。方向／紅藍可改 `driver.json:TFT.rotation`／`color_order`。
+- 旋轉編碼器／I2C／WS2812：新 firmware 未有 driver（見上表）。
 - SD 32K／64K staging（內部 DMA 已被 64 KB bench 緩衝佔用；要測就要減 tests 映像 BSS）。
 - 4 KB chunk 寫入要換一張基準卡做 A/B 才能確認「卡嘅 4 KB 寫上限」歸因
   （現有證據：同卡 raw 4 KB 寫 2,131 KB/s < 基準 FAT 4 KB 2,317）。

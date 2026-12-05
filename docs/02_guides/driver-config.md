@@ -194,6 +194,70 @@ CONFIG_NETCORE_CONTENT=y
 
 ---
 
+## 2.5 TFT 面板（2026-12-05 起支援）
+
+> 分層規矩同 LED 一樣：**腳位在 `hardware.json`，參數在 `driver.json`**。
+> 唔係「揀 mode」——SPI／QSPI 線寬由 `wiring.json` 的 `SPI.list[].GPIO.data[]` 長度自動決定。
+
+### 位置一：`wiring.json`（腳位，唯一出處）
+
+```json
+"SPI": { "enable": 1, "list": [
+  { "baudrate": 80000000, "phase": 0, "polarity": 0,
+    "GPIO": { "sck": 21, "miso": -1, "data": [14] } }
+] },
+"TFT": { "enable": 1, "bus": { "type": "spi", "index": 0 },
+         "GPIO": { "cs": 11, "dc": 12, "rst": 13, "bl": 10 } }
+```
+
+- `SPI.list[i].GPIO.data[]`：1／2／4／8 條 → 線寬自動（`mosi` 係 `data[0]` 的別名）。
+- `TFT.GPIO`：`cs` 必填；`dc` 可 -1（QSPI）；`rst`／`bl` 可 -1（冇硬體控制）。
+- **TFT 四支腳唔可以再放 `PIN.list`**（兩個 owner claim 同一支腳＝開機 hwcheck 衝突）。
+
+### 位置二：`driver.json`（裝置參數，唔准寫腳位）
+
+```json
+"TFT": { "enable": 1, "bus": { "type": "spi", "index": 0 },
+         "profile": "ST7789", "width": 240, "height": 320,
+         "rotation": 90, "color_order": "RGB", "invert": 0, "init_variant": 0 }
+```
+
+| 欄位 | 意思 | 合法值 |
+|---|---|---|
+| `profile` | 面板 profile（硬體事實表） | `ports/_panels/<PROFILE>.json` 要有（目前 ST7789） |
+| `width`／`height` | raw（直向）解析度 | 同 profile 一致；例外／窗口版先好改 |
+| `rotation` | UI 方向 | 0／90／180／270（本板橫屏＝90；MADCTL 由 driver 算，UI 唔准再送） |
+| `color_order` | RGB／BGR | 顏色紅藍互換時改 |
+| `invert` | inversion | 0／1 |
+| `init_variant` | 初始化深度（ST7789 0–3） | variant 0＝本板（舊專案真機驗證） |
+
+### build gate：`project.json "display": true`
+
+只有 `display:true` 的 project 會 fetch／編 LVGL（`-DNC_DISPLAY=ON`）；其他 project 完全唔見。
+project `sdkconfig.defaults` 有 LVGL pool／refresh 兩個選項（見 project 檔註解）。
+
+### 驗證
+
+```bash
+python3 tools/nc4.py --port <PORT> --addr 0x<CID> status display
+# {"display":{"en":1,"profile":"ST7789","w":320,"h":240,"rot":90,
+#             "madctl":96,"qspi":0,"fps":5,"draws":N,"px":N,"fail":0,"flush_fail":0}}
+python3 tools/nc4.py --port <PORT> --addr 0x<CID> status cfg     # act.run 應有 tft
+```
+
+> ⚠ STATUS 預設用**單播**（`--addr`）；FF 廣播 STATUS 預設 DROP（2026-12 政策），
+> 「廣播冇回覆」唔代表板死。
+
+### 常見陷阱
+
+| 症狀 | 原因 | 處理 |
+|---|---|---|
+| 板起但 `status display.en=0` | `wiring.TFT.enable=0`／`driver.json TFT.enable=0`／`display` 任務 level=-1 | 兩處 enable=1；`tasks.json` 加 display entry（或 `fs_format` 重 seed） |
+| 黑屏但 `draws` 增加 | 背光／面板供電／接線；或 `bl` 冇填而面板要控制 | 睇硬體；`TFT.GPIO.bl` 填好；比對舊專案接線 |
+| 顏色反／方向錯 | `color_order`／`rotation` | 改 `driver.json`（唔使改 code） |
+| 開機 hwcheck 腳位衝突 | TFT 腳同時在 `PIN.list` | 由 `PIN.list` 搬去 `TFT.GPIO` |
+| `status display` 冇呢個 key | image 唔係 `display:true` 的 project（NC_DISPLAY=OFF） | 確認 project.json＋rebuild |
+
 ## 3. LED 10 個 schema key（`driver.json:LED.*`）
 
 | key | JSON 路徑 | 型別 | schema 範圍／enum | 實際 parser（`nc_cfg_load.c`） | 作用 |
@@ -275,7 +339,7 @@ render: 輸出層就緒：1 道 lane、50 fps（frame_interval_ms=20）；lane0 
 | 改咗 FAT `driver.json` 冇效 | 改錯 layer（改 project 鏡像但冇 rebuild＋`fs_format`） | 直接改 FAT 就 reboot；或 rebuild 後 `fs_format` 重 seed |
 | `act.match=0` | FAT 的 driver／hardware 同 build 預置唔同 | 正常（改過 FAT）；想一致就改 build 層或 `fs_format` |
 | `px` 改了但畫面舊 | `/data/pixel` 內容、ring 幾何或 `system.num_pixels` 未同步 | 改 system.num_pixels（資訊）＋重上 show 內容；`fs_format` 重 seed |
-| 寫 `enable:1` 的 TFT／PCA9685 冇反應 | 未實作 | 預期；log 有 warn（鐵律 9：唔靜默） |
+| 寫 `enable:1` 的 PCA9685／SDcard／GT1151Q 冇反應 | 未實作 | 預期；log 有 warn（鐵律 9：唔靜默） |
 
 ---
 

@@ -1,5 +1,5 @@
 {
-  "_comment": "Project 層：這塊硬體上「跑什麼」——只放 runtime 設定（project.json ＋ data/config），唔放 build 設定。硬體事實與能力碎片一律在 ports/hardware/。",
+  "_comment": "Project 層：這塊硬體上「跑什麼」——只放 runtime 設定（project.json ＋ data/config），唔放 build 設定。硬體事實與能力碎片一律在 ports/hardware/。 display=true → 建置會加入 components/display（TFT＋LVGL），傳 -DNC_DISPLAY=ON。",
   "version": 1,
   "name": "ESP32-S3-Control-Panel-F",
   "hardware": "S3/ESP32-S3-Control-Panel-F",
@@ -12,5 +12,6 @@
   "default": true,
   "aliases": [
     "ESP32-S3-Control_Panel_F"
-  ]
+  ],
+  "display": true
 }

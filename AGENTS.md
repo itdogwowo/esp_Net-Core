@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-04（host test **31 支**；網絡 RX 緩衝實測：每條 TCP line 實際 32,820 B、最小可用 20.5 KB，見 §7.565／§7.566）
+> **最後更新**：2026-12-05（host test **33 支**；Display M1 上板：通用 SPI/QSPI＋ST7789＋LVGL，見 §7.587、docs/03_notes/tft-display.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -119,7 +119,7 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
 ### 做測試
 
 ```bash
-# 主機測試（唔需要板；31 支，全部 -Werror）
+# 主機測試（唔需要板；33 支，全部 -Werror）
 bash tools/hosttest/run_all.sh
 
 # 上板 smoke
@@ -249,7 +249,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 bash tools/hosttest/run_all.sh
 ```
 
-- 31 支測試（`cfg_test` … `sched_test`；最新加入 `sched_test`），全部 `-Wall -Wextra -Werror`。
+- 33 支測試（`cfg_test` … `sched_test`；最新加入 `panel_test`），全部 `-Wall -Wextra -Werror`。
 - 每次跑之前會 `rm -rf <test>/build`，所以 header 改動唔會被舊 binary 遮住。
 - **唔好只跑你改的那一支**；共用 header／codec／config 的影響經常在別處爆。
 - 測試失敗先修，唔好「先 commit 再算」。
@@ -415,7 +415,8 @@ esp_Net-Core/
 │  ├─ project/<chip>/<board>/    project.json＋data/config＋data/pixel
 │  ├─ presets/                   中央示範設定（唔綁板；S3 有／冇 PSRAM 兩版＋STATUS.md 生成快照）
 │  └─ _profiles/                 能力碎片（eth-rmii、nc4-ws…）
-├─ tools/                    主機工具（nc4.py、ota.py、layout_bench.py、hosttest/…）
+├─ ui_design/                UI 設計層（JSON spec＋真機字型＋theme；同 C 實作分離）
+├─ tools/                    主機工具（nc4.py、ota.py、layout_bench.py、ui_spec.py、hosttest/…）
 ├─ web_tools/                ESP WebMaster（REST／WS／檔案／OTA）
 ├─ modules/                  外掛 .nct／.nce ＋ lab/ 一次性實驗
 └─ artifacts/                建置產物（gitignore）
@@ -515,7 +516,8 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 - `status sys`：`app`（image hash）、`up_s`、`rst`、`heap`、`h_int`、`h_dma`、`h_ps`。
 - `status tasks`：每任務的 `level`／`cfg_level`／`started`／`running`／`b`。
 - `rst` 代碼：1=power-on、3=software、4=panic、5=int WDT、6=task WDT、11=USB。
-- `status cfg`：parse 錯／預設數；`status storage`：FAT／MSC 狀態。
+- `status cfg`：parse 錯／預設數；`status storage`：FAT／MSC 狀態；
+  `status display`（`display:true` 的 project）：profile／w·h／rotation／MADCTL／draws／fail。
 
 ### 6.3 命令域
 
@@ -664,7 +666,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
   預設關：USB／TCP 冇回音，UART TX↔RX 迴路測試反而要靠回音。觀察：`status net`
   的 `links.echo_drop`。設計見 [`transports.md`](docs/01_protocol/transports.md) §3.1。
 - WiFi **兩道閘**：build-time `CONFIG_NETCORE_WIFI`＋runtime `network.json wifi.enable`。
-- `hardware.json` 已 typed：ETH／SDIO／PIN／PWM／UART／**I80／SPI**（2026-11-24）；
+- `hardware.json` 已 typed：ETH／SDIO／PIN／PWM／UART／**I80／SPI／TFT**（TFT 2026-12-05 加入）；
   `I2C`／`I2S`／`ENC`／`XL9555` 仍然未 parse。**`I80` 由 2026-11-24 起真的生效**：
   `/data/config/hardware.json` 的 `I80.list[]`（`data`／`wr`／`dc`／`cs`／`freq`；
   `bus_width` 由 `len(data)` 推出）開機由 `nc_cfg_apply_hardware()` 讀，改腳位唔使重 build。
@@ -897,16 +899,16 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 bash tools/hosttest/run_all.sh
 ```
 
-- 31 支：`cfg_test`、`cfgstruct_test`、`ncd_test`、`task_test`、`router_test`、
+- 33 支：`cfg_test`、`cfgstruct_test`、`panel_test`、`ncd_test`、`task_test`、`router_test`、
   `link_test`、`mod_test`、`pluginTask_test`、`pluginEffect_test`、`nce_test`、`status_test`、`hub_test`、`plan_test`、`buf_test`、`portgen_test`、
   `ncm_test`、`pluginUnified_test`、`pixel_test`、`pxEngine_test`、`pxAsset_test`、`pxProgram_test`、
   `pxLayer_test`、`pxShow_test`、`pxScan_test`、`pxLayout_test`、`stateBlob_test`、
   `stateFile_test`、`stateSchema_test`、`stateStore_test`、`fpsclock_test`、`sched_test`。
 - 全部 `-Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **35 支**，但 `run_all.sh` 只跑
-  **31 支**測試；其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **37 支**，但 `run_all.sh` 只跑
+  **33 支**測試；其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、
   `pxMap_bench`、`sin_bench`），唔係正確性測試，所以唔入 run_all。
-  講「31/31」係指 run_all；`run.sh` 的總數係 35 支，兩者唔好混。
+  講「33/33」係指 run_all；`run.sh` 的總數係 37 支，兩者唔好混。
 
 ### 12.2 上板 smoke test
 
@@ -997,7 +999,7 @@ python3 tools/nc4.py --port <PORT> status mem
 > 先 `python3 tools/tenv.py brief`；plan 說 `blocked`／`unknown` 的 lane **唔可以當驗證過**。
 > 回報時貼 `python3 tools/tenv.py stamp`。
 
-1. `bash tools/hosttest/run_all.sh` → 31/31。
+1. `bash tools/hosttest/run_all.sh` → 33/33。
 2. `make.py build ...` → rc=0。
 3. `tools/ota.py` → 推上板（唔使 BOOT）。
 4. `status sys`／`status tasks`／相關 0xF0xx → 數字＋正確性閘門。
@@ -1016,7 +1018,7 @@ python3 tools/nc4.py --port <PORT> status mem
 ### 14.5 Definition of Done
 
 - [ ] 功能／修正符合原 Task 的驗收條件。
-- [ ] Host tests 全綠（31/31）。
+- [ ] Host tests 全綠（33/33）。
 - [ ] 目標 board／project 建置成功。
 - [ ] 有上板驗證（或明确標示未上板）。
 - [ ] 逐 byte／checksum 類正確性閘門有過。
@@ -1229,6 +1231,7 @@ commit message 說明。
 | 2026-12-03 | **RMT 驅動落地＋`drv_spi_led` → `drv_spi`**：`driver/drv_rmt`（通用 TX：`set_bits`／`submit_bytes`／`slot_done`；IDF v6.1.1 的 channel＋encoder API）＋`nc_pixel_backend_rmt.c`（WS2812 應用層：timing→40 MHz tick、reset gap 檢查）＋`hardware.json` `RMT.list[]` 型別化（`gpio`／`mode`／`dma`）＋驗收 project `ESP32-S3-SuperMini-RMT`（1 px、GPIO48）。上板：四任務 running、環 `rmt.prd`、LED 實際呼吸變色；`CONFIG_NETCORE_PIXEL_RMT` +21,008 B。順手修 esp_lcd I80 缺 `nc_i80_drv_underrun` 的 link error、mock 後端改嚴格 FIFO、pxLayout_test 對齊按需 flatify | lead（AI） |
 | 2026-12-05 | **S3 緩衝：`nc_hw` 有幾多用幾多＋Wi-Fi runtime 閘；Wi-Fi 成本與 PSRAM 頻寬實測**：`s_res` 32×552 B → 一 owner 一 node（32 B＋2×snap_max）、claim 開機倍增／B08 `nc_hw_freeze()` 收縮；**`.bss` −21,232 B、上板 `h_int` +20,996 B**。net-lines 加 `nc_net_lines_wifi_ready()`（編譯咗 Wi-Fi 但 `enable=0` → 跳過 wifi 線，避免冇 lwIP 就 bind → boot loop；上板 `enable=0` `h_int 190,091` 冇 loop）。Wi-Fi（N16R8 8 MB octal）連線後 `h_int` **101,415–101,687**、NC4 over Wi-Fi TCP RTT p50 **7.54 ms**；三條 Wi-Fi 線緩衝**已在 PSRAM**（82,050 B），縮到 4 KB region 後 buf 94,736→**32,206**、RTT 唔變；`mem:"sram"` 只快 bulk +18%（245 vs 207 fps）。PSRAM 實測 memset 34／read 40／copy 22 MB/s（raw 160）。限制：tests＋Wi-Fi 撞死（ESP-NOW hook，`h_int 8,027`），純流量要再 gate。status §7.585、note `s3-wifi-budget-2026-12-05.md` | lead（AI） |
 | 2026-12-05 | **合併後清理：S3 Wi-Fi double-init 修正保留、debug scaffold 移除**：`7cda49f` 帶入 lab ESP-NOW boot 停用（B07 搶先 init WiFi → B10 double-init）、`nc_wifi.c` `s_inited` guard、`esp_wifi_init()` 移到 netif 之前、net lines／Wi-Fi 搬 B10；但同時留低 raw USJ debug 寫入（`wifi_mode_probe`／`jtag_write("B01"…"B11")`／`EVT`），同 NC4 回覆爭同一條 USJ TX → `usb0` 完全冇回覆。清理：移除全部 scaffold、B10 次序還原「線先 carve → Wi-Fi → wifi_ready」、project `sdkconfig.defaults` 只留 `NETCORE_WIFI=y`＋`WIFI_REMOTE_ENABLED=n`（`board.py check` 0 error）。實測：NC4 over USB `status` OK、`h_int 101,551`；NC4 over Wi-Fi 30/30、p50 7.31 ms。另：有人改過 IDF 本體 `Kconfig.remote` default，建議還原。status §7.586 | lead（AI） |
+| 2026-12-05 | **Display M1：通用 SPI／QSPI 驅動＋ST7789＋LVGL 首次上板**；`drv_spi` 通用 bus（1/2/4/8 data 自動、cmd／frame 多相位、QSPI opcode）、`drv_tft` panel-agnostic＋ST7789 profile、`display_task`（LVGL 9.6 managed component，NC_DISPLAY gate）、wiring `TFT` 段＋`nc_tft_cfg_t`＋ncportgen／board.py、`status display`、`panel_test`；1.1 MB、0 warning、flush_fail=0、45 s soak 零 panic（§7.587、docs/03_notes/tft-display.md） | lead（AI） |
 
 
 ---

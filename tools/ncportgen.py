@@ -374,24 +374,38 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
 
     # ── SPI（時脈式燈鏈／面板用；miso 可以 -1）──
     # 每一條 list 一定要編得出一條 bus（同 I80 一樣），driver.json 的 bus.index 才不會錯位。
+    # 2026-12-05：GPIO.data[] 的長度 = 線寬（1/2/4/8）→ QSPI 協議由 driver 自動選。
+    # 舊寫法只有 mosi → 當 1 條；mosi 係 data[0] 的別名。
     en, lst = section("SPI", "spi")
     items = []
     for spi_idx, it in enumerate(lst):
         if not isinstance(it, dict):
             raise GenError(f"wiring.json SPI.list[{spi_idx}] 唔係物件")
         g = it.get("GPIO") if isinstance(it.get("GPIO"), dict) else {}
-        sck, mosi = pin(g.get("sck")), pin(g.get("mosi"))
-        if sck < 0 or mosi < 0:
-            raise GenError(f"wiring.json SPI.list[{spi_idx}] 的 sck／mosi 未填"
+        sck = pin(g.get("sck"))
+        data = g.get("data") if isinstance(g.get("data"), list) else []
+        d = [pin(v) for v in data if pin(v) >= 0]
+        mosi = pin(g.get("mosi"))
+        if not d and mosi >= 0:
+            d = [mosi]
+        if sck < 0 or not d:
+            raise GenError(f"wiring.json SPI.list[{spi_idx}] 的 sck／data 未填"
                            "（要用 SPI 就填好；未接請整段 enable=0）")
+        if len(d) not in (1, 2, 4, 8):
+            raise GenError(f"wiring.json SPI.list[{spi_idx}].GPIO.data 有 {len(d)} 條線"
+                           "（只可以 1／2／4／8；QSPI 用 4）")
+        pad = ", ".join(str(x) for x in (d + [-1] * (8 - len(d))))
+        host = num(it.get("host"), -1)
         items.append(
             "        { "
             f".enable = true, .baud = {num(it.get('baudrate'), 80000000)}u, "
             f".phase = {num(it.get('phase'))}, .polarity = {num(it.get('polarity'))}, "
-            f".sck = {sck}, .mosi = {mosi}, .miso = {pin(g.get('miso'))} }},")
+            f".sck = {sck}, .mosi = {d[0]}, .miso = {pin(g.get('miso'))}, "
+            f".host = {host}, .n_data = {len(d)}, .data = {{ {pad} }} }},")
     if len(items) > MAX["spi"]:
         raise GenError(f"SPI 有 {len(items)} 條可用，上限 {MAX['spi']}")
-    summary["counts"]["spi"] = len(items)
+    n_spi = len(items)
+    summary["counts"]["spi"] = n_spi
     lines.append(f"    .n_spi = {len(items)},")
     lines.append("    .spi = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
 
@@ -423,6 +437,32 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
     summary["counts"]["rmt"] = len(items)
     lines.append(f"    .n_rmt = {len(items)},")
     lines.append("    .rmt = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
+
+    # ── TFT（面板硬體；腳位只在 hardware 層，driver.json 只放 profile／尺寸）──
+    tft = wiring.get("TFT") if isinstance(wiring.get("TFT"), dict) else {}
+    tft_en = bool(tft.get("enable"))
+    tft_bus = -1
+    tft_cs = tft_dc = tft_rst = tft_bl = -1
+    if tft_en:
+        bus = tft.get("bus") or {}
+        if (not isinstance(bus, dict) or str(bus.get("type")) != "spi"
+                or not isinstance(bus.get("index"), int)):
+            raise GenError("wiring.json TFT.bus 要係 {type:'spi', index:N}")
+        tft_bus = bus["index"]
+        if tft_bus < 0 or tft_bus >= n_spi:
+            raise GenError(f"wiring.json TFT.bus.index={tft_bus}，但 SPI 只有 {n_spi} 條")
+        g = tft.get("GPIO") if isinstance(tft.get("GPIO"), dict) else {}
+        tft_cs = pin(g.get("cs"))
+        tft_dc = pin(g.get("dc"))
+        tft_rst = pin(g.get("rst"))
+        tft_bl = pin(g.get("bl"))
+        if tft_cs < 0:
+            raise GenError("wiring.json TFT.GPIO.cs 未填（enable=1 就要有 CS）")
+    summary["counts"]["tft"] = 1 if tft_en else 0
+    lines.append(
+        "    .tft = { "
+        f".enable = {'true' if tft_en else 'false'}, .bus = {tft_bus}, "
+        f".cs = {tft_cs}, .dc = {tft_dc}, .rst = {tft_rst}, .bl = {tft_bl} }},")
     lines.append("};")
     return "\n".join(lines), summary
 
@@ -873,6 +913,9 @@ def gen_activation(wiring: dict, driver: dict | None, led_sum: dict) -> list[dic
             else:
                 v = (driver or {}).get(drv_key[unit])
                 enabled = bool((v or {}).get("enable")) if isinstance(v, dict) else False
+                if unit == "tft":
+                    hw_tft = wiring.get("TFT")
+                    enabled = enabled and isinstance(hw_tft, dict) and bool(hw_tft.get("enable"))
         # 依賴唔 enabled → 呢個 unit 唔可以 enabled（生成期就報，唔使開機才發現）
         missing = [d for d in deps if not any(a["unit"] == d and a["enabled"] for a in act)]
         act.append({

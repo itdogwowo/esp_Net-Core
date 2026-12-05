@@ -90,6 +90,7 @@ esp_err_t nc_cfg_apply_system(const cJSON *root, nc_system_cfg_t *out, nc_cfg_st
 esp_err_t nc_cfg_apply_tasks(const cJSON *root, nc_tasks_cfg_t *out, nc_cfg_stat_t *st);
 esp_err_t nc_cfg_apply_resources(const cJSON *root, nc_resources_cfg_t *out, nc_cfg_stat_t *st);
 esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st);
+esp_err_t nc_cfg_apply_devices(const cJSON *root, nc_devices_cfg_t *out, nc_cfg_stat_t *st);
 
 // 開機載入一次（永遠回 ESP_OK：最差 = 全部預設）。
 // hw_base_json = build-time 的 wiring.json；用戶 /data/config/hardware.json 逐欄位覆蓋。

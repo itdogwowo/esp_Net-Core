@@ -7,7 +7,8 @@
     "本板 = S3 控制面板：ST7789 TFT(SPI 240x320) + 旋轉編碼器(A/B 41/42、PUSH 2) + 按鍵 1 + microSD(slot0 4-bit) + ESP-NOW。舊專案另有 WS2812(GPIO3)／APA102(SPI)／PCA9685(I2C) 測試輸出。",
     "新 firmware 現時只有 SDIO／PIN／SPI／I80／PWM／UART 有 typed 解析；I2C／ENC／I2S 仍然是鏡子（寫了只記錄、冇人讀）。",
     "SDIO 的 GPIO.data 次序是 **D0,D1,D2,D3**（不是舊專案的 D3..D0）；width=1 只用 data[0]。",
-    "SD 卡只在這裡宣告一次（enable + 腳位 + 頻率 + 寬度）；system.json 沒有 SDcard 選項，掛載點固定 /sd。"
+    "SD 卡只在這裡宣告一次（enable + 腳位 + 頻率 + 寬度）；system.json 沒有 SDcard 選項，掛載點固定 /sd。",
+    "2026-12-05：SPI 加 GPIO.data[]（1/2/4/8 條＝線寬自動）＋ TFT 硬體段（面板腳位由 PIN.list 搬過來）。"
   ],
   "_gpio_convention": "兩種『未設定』寫法不能混用：-1 = 未設定／不啟用（driver 以 >= 0 判斷）；null = 沒接這條線（driver 以 is not None 判斷，寫 -1 會變成 Pin(-1) 而爆掉）。標 -1 的欄位可以安全留著；標 null 的欄位要填真實腳位才 enable。",
   "ETH": {
@@ -28,30 +29,6 @@
   "PIN": {
     "enable": 1,
     "list": [
-      {
-        "GPIO": 11,
-        "label": "tft_cs",
-        "mode": "OUT",
-        "initial": 1
-      },
-      {
-        "GPIO": 12,
-        "label": "tft_dc",
-        "mode": "OUT",
-        "initial": 0
-      },
-      {
-        "GPIO": 13,
-        "label": "tft_rst",
-        "mode": "OUT",
-        "initial": 1
-      },
-      {
-        "GPIO": 10,
-        "label": "tft_bl",
-        "mode": "OUT",
-        "initial": 0
-      },
       {
         "GPIO": 2,
         "label": "encC",
@@ -77,9 +54,12 @@
         "polarity": 0,
         "GPIO": {
           "sck": 21,
-          "mosi": 14,
-          "miso": -1
-        }
+          "miso": -1,
+          "data": [
+            14
+          ]
+        },
+        "host": -1
       },
       {
         "baudrate": 40000000,
@@ -224,5 +204,19 @@
         }
       }
     ]
+  },
+  "TFT": {
+    "_comment": "ST7789 SPI 面板：bus 引用 SPI.list[0]；四支控制腳。driver.json 的 TFT 段只放 profile／尺寸，唔准寫腳位。",
+    "enable": 1,
+    "bus": {
+      "type": "spi",
+      "index": 0
+    },
+    "GPIO": {
+      "cs": 11,
+      "dc": 12,
+      "rst": 13,
+      "bl": 10
+    }
   }
 }

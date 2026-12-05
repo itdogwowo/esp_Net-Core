@@ -3,24 +3,23 @@
   "_comment": [
     "Driver 層：掛在匯流排上的晶片與行為。腳位在 hardware.json。",
     "舊專案 Control_Panel_F 的模組：ST7789 TFT（SPI bus 0）、APA102（SPI bus 1）、PCA9685（I2C bus 0）、WS2812（GPIO3，舊專案單線）。",
-    "新 firmware 目前真正支援的 device 只有 LED（見 docs/02_guides/driver-config.md）；TFT／APA102／PCA9685 寫 enable=1 會開機大聲 warn，所以全部保持 0。",
-    "TFT／APA102 等段保留作硬體紀錄（sync 會 copy 去 project 的 data/config/driver.json）；將來加 driver 再開。",
     "引用匯流排一律用 bus = { type, index }：type 選種類、index 選第幾個實例（-1 = 未接）。",
-    "USB 排最前：它不掛在任何匯流排上，跟 ETH 在 hardware 的地位對稱。"
+    "USB 排最前：它不掛在任何匯流排上，跟 ETH 在 hardware 的地位對稱。",
+    "2026-12-05：TFT 已支援（drv_tft）；腳位在 wiring.json 的 TFT 段，driver 只寫 profile／尺寸／rotation。"
   ],
   "TFT": {
-    "enable": 0,
+    "enable": 1,
     "bus": {
       "type": "spi",
       "index": 0
     },
-    "pins": {
-      "dc": "tft_dc",
-      "cs": "tft_cs",
-      "rst": "tft_rst",
-      "bl": "tft_bl"
-    },
-    "profile": "ST7789"
+    "profile": "ST7789",
+    "width": 240,
+    "height": 320,
+    "rotation": 90,
+    "color_order": "RGB",
+    "invert": 0,
+    "init_variant": 0
   },
   "APA102": {
     "enable": 0,

@@ -100,6 +100,7 @@ DRV_KNOWN = {"version", "_comment", "USB", "TFT", "SDcard", "Audio", "PCM5102",
              "LED_WS2812", "LED_PWM", "LED_PCA9685", "LED_APA102",
              "GT1151Q", "HUSB238", "PCA9685", "APA102", "WS2812", "uartMotor",
              "LED", "IMU"}
+PANELS = ROOT / "ports" / "_panels"  # 面板 profile（TFT 等 device 的硬體事實）
 BUS_KINDS = {"spi": "SPI", "i2c": "I2C", "uart": "UART", "i2s": "I2S",
              "sdio": "SDIO", "i80": "I80", "rmt": "RMT"}
 
@@ -138,7 +139,7 @@ RUNTIME_KEYS_BY_FILE = {
     # hardware.json 是 ncportgen 從 wiring.json 產生的「完整硬體預置」；
     # 它出現在 project 層是為了讓用戶在 /data/config 看得到、改得到。
     # 改 wiring 之後跑 tools/sync_hardware_presets.py 同步。
-    "hardware.json": {"version", "_comment", "_gpio_convention", "ETH", "USB", "PIN", "SPI",
+    "hardware.json": {"version", "_comment", "_gpio_convention", "ETH", "USB", "PIN", "SPI", "TFT",
                       "I2C", "I80", "UART", "I2S", "PWM", "SDIO", "ENC", "XL9555", "RMT"},
     # driver.json = 應用硬件（device）層；只有 LED 有 driver，其餘段寫 enable=1 會 warn。
     "driver.json": {"version", "_comment", "LED", "WS2812", "LED_WS2812",
@@ -789,6 +790,95 @@ def _check_led(d: Path, drv: dict, wiring: dict | None,
     return True
 
 
+def _check_tft(wiring: dict | None, drv: dict | None, r: Report) -> None:
+    """TFT 面板兩層：腳位在 wiring.TFT（hardware），參數在 driver.json:TFT（device）。"""
+    w = wiring if isinstance(wiring, dict) else {}
+    t = w.get("TFT")
+    if t is not None and not isinstance(t, dict):
+        r.err("wiring.json TFT 要係物件")
+        t = None
+    if isinstance(t, dict):
+        en = bool(_int_of(t.get("enable"), 0))
+        bus = t.get("bus")
+        g = t.get("GPIO") if isinstance(t.get("GPIO"), dict) else {}
+        if en:
+            if not isinstance(bus, dict) or str(bus.get("type")) != "spi":
+                r.err("wiring.json TFT.bus 要係 {type:'spi', index:N}")
+            else:
+                idx = _int_of(bus.get("index"))
+                spi_list = ((w.get("SPI") or {}).get("list") or [])
+                if idx is None or idx < 0 or idx >= len(spi_list):
+                    r.err(f"wiring.json TFT.bus.index={idx} 指唔到 SPI.list"
+                          f"（只有 {len(spi_list)} 條）")
+                else:
+                    sg = (spi_list[idx].get("GPIO") or {}) if isinstance(spi_list[idx], dict) else {}
+                    if not (isinstance(sg.get("data"), list) and sg["data"]) and \
+                       _int_of(sg.get("mosi"), -1) < 0:
+                        r.err(f"wiring.json SPI.list[{idx}] 冇 GPIO.data／mosi —— TFT 冇線可用")
+            cs = _int_of(g.get("cs"), -1)
+            if cs < 0:
+                r.err("wiring.json TFT.GPIO.cs 未填（enable=1 就要有 CS）")
+            for k in ("dc", "rst", "bl"):
+                v = g.get(k)
+                if v is not None and _int_of(v, -1) < -1:
+                    r.err(f"wiring.json TFT.GPIO.{k}={v!r} 要係 >=-1 的整數")
+        # 同一支腳唔可以又 PIN 又 TFT（claim 會撞）
+        pin_labels = {}
+        for it in ((w.get("PIN") or {}).get("list") or []):
+            if isinstance(it, dict):
+                pin_labels[_int_of(it.get("GPIO"), -1)] = it.get("label")
+        for k in ("cs", "dc", "rst", "bl"):
+            v = _int_of(g.get(k), -1)
+            if v >= 0 and v in pin_labels:
+                r.err(f"wiring.json TFT.GPIO.{k}={v} 同 PIN.list 的 "
+                      f"{pin_labels[v]!r} 重複 claim —— 面板腳位只可以出現在 TFT 段")
+
+    d = drv.get("TFT") if isinstance(drv, dict) else None
+    if not isinstance(d, dict):
+        if isinstance(t, dict) and _int_of(t.get("enable"), 0):
+            r.warn("wiring.json TFT 已 enable，但 driver.json 冇 TFT 段 → 面板唔會被初始化")
+        return
+    en = bool(_int_of(d.get("enable"), 0))
+    for k in ("pins", "GPIO"):
+        if k in d:
+            # 舊板（TFT 未啟用）仲留住 pins 做紀錄：唔阻，但啟用就要先搬去 hardware 層。
+            (r.err if en else r.warn)(
+                f"driver.json TFT.{k} 屬硬體層 —— 搬去 wiring.json 的 TFT.GPIO"
+                + ("" if en else "（TFT 未 enable，暫不影響）"))
+    if not en:
+        return
+    if not (isinstance(t, dict) and _int_of(t.get("enable"), 0)):
+        r.err("driver.json TFT.enable=1，但 wiring.json 的 TFT 段未 enable／未填腳位")
+    prof = d.get("profile")
+    if not isinstance(prof, str) or not prof:
+        r.err("driver.json TFT.profile 未填（例 \"ST7789\"）")
+    elif not ((PANELS / f"{prof}.json").exists() or (CHIPS / f"{prof}.json").exists()):
+        r.err(f"driver.json TFT.profile={prof!r}：ports/_panels/{prof}.json 不存在")
+    else:
+        import json as _json
+        panel = _json.loads((PANELS / f"{prof}.json").read_text(encoding="utf-8")) \
+            if (PANELS / f"{prof}.json").exists() else {}
+        raw = panel.get("raw") or {}
+        for k in ("width", "height"):
+            v = _int_of(d.get(k))
+            if v is None or v <= 0:
+                r.err(f"driver.json TFT.{k} 要係正整數")
+            elif raw.get(k) and v != raw[k]:
+                r.warn(f"driver.json TFT.{k}={v} 同 ports/_panels/{prof}.json 的 {raw[k]} 唔同"
+                       "（例外：面板有 offset／窗口版本先好改）")
+        rot = _int_of(d.get("rotation"), 0)
+        if rot not in (0, 90, 180, 270):
+            r.err(f"driver.json TFT.rotation={rot} 只可以 0/90/180/270")
+        co = d.get("color_order")
+        if co is not None and co not in ("RGB", "BGR"):
+            r.err(f"driver.json TFT.color_order={co!r} 只可以 RGB／BGR")
+        iv = _int_of(d.get("init_variant"), 0)
+        variants = panel.get("init_variants") or [0, 1, 2, 3]
+        if iv not in variants:
+            r.err(f"driver.json TFT.init_variant={iv} 唔在 ports/_panels/{prof}.json 的 "
+                  f"{variants}")
+
+
 def _check_driver_layers(d: Path, drv: dict, wiring: dict | None,
                          cfg_port: dict, r: Report) -> bool:
     """driver.json 的分層與 schema。回 True = 有 LED 段而且 enable。"""
@@ -966,9 +1056,11 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                     for v in o:
                         yield from walk(v)
             for prof in walk(drv):
-                if not (CHIPS / f"{prof}.json").exists():
-                    r.err(f"driver.json 引用 profile {prof!r}，但 ports/_chips/{prof}.json 不存在")
+                if not ((PANELS / f"{prof}.json").exists() or (CHIPS / f"{prof}.json").exists()):
+                    r.err(f"driver.json 引用 profile {prof!r}，但 ports/_panels/{prof}.json "
+                          f"同 ports/_chips/{prof}.json 都唔存在")
             drv_led_on = _check_driver_layers(d, drv, wiring, cfg_port, r)
+            _check_tft(wiring, drv, r)
     else:
         r.warn("沒有 build-time driver.json（只有 USB 配置的板子可以沒有）")
 
@@ -1022,7 +1114,8 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                        f"（{rel(d)}/driver.json 的 LED 段會讓位）：{', '.join(shadow[:4])}"
                        + ("…" if len(shadow) > 4 else ""))
         _check_seeds(pdir, p.get("seed") or [], r)
-        known_p = {"version", "name", "hardware", "seed", "aliases", "default", "_comment"}
+        known_p = {"version", "name", "hardware", "seed", "aliases", "default", "_comment",
+                   "display"}
         for k in p:
             if k not in known_p:
                 r.warn(f"project.json 有未知欄位 {k!r}")

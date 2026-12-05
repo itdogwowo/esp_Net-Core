@@ -144,6 +144,8 @@ typedef struct {
 #define NC_CFG_MAX_I80  2
 #define NC_CFG_MAX_SPI  2
 #define NC_CFG_MAX_RMT  8          // 同 schema 的 rmt0..rmt7（S3／P4 有 8 個 TX 通道）
+#define NC_CFG_SPI_DATA_MAX 8      // QSPI 1/2/4/8 條 data（2026-12-05）
+#define NC_CFG_TFT_PROFILE_MAX 12  // "ST7789" 等
 #define NC_CFG_I80_DATA_MAX 16     // D0..D15（8-bit 用前 8 支）
 #define NC_CFG_PIN_LABEL_MAX 16
 #define NC_CFG_PWM_LABEL_MAX 16
@@ -247,15 +249,32 @@ typedef struct {
 
 // SPI：舊專案 `{baudrate, phase, polarity, GPIO{sck,mosi,miso}, data_pins[]}`。
 // 時脈式燈鏈（WS2801／APA102）用 MOSI＋SCLK；miso 未接 = -1。
+// 2026-12-05 加多線：`GPIO.data[]` 的長度 = 線寬（1/2/4/8）→ QSPI 協議由 driver 自動選，
+// **唔喺 config 揀 mode**。`mosi` 仍然係 data[0] 的別名（1-lane 舊寫法照收）。
 typedef struct {
     bool     enable;
     uint32_t baud;
     uint8_t  phase;
     uint8_t  polarity;
     int8_t   sck;
-    int8_t   mosi;
+    int8_t   mosi;                     // = data[0]（1-lane 相容）
     int8_t   miso;
+    int8_t   host;                     // SPI2_HOST／SPI3_HOST；-1 = 自動（SPI2）
+    uint8_t  n_data;                   // 1／2／4／8；0 = 用 mosi 當 1 條
+    int8_t   data[NC_CFG_SPI_DATA_MAX];// data[0]=MOSI；QSPI 用前 4 條
 } nc_spi_cfg_t;
+
+// TFT（硬體層）：面板掛喺邊條 SPI bus、四支控制腳。腳位永遠只在 hardware 層。
+// 2026-12-05：跟 LED 同一個規矩 —— driver.json 只寫「用邊個 bus、乜 profile、幾大」，
+// 唔准寫腳位。enable=0 = 這塊板冇／唔用面板（零 GPIO）。
+typedef struct {
+    bool     enable;
+    int8_t   bus;                      // hardware 層 SPI.list 的 index；-1 = 未引用
+    int8_t   cs;
+    int8_t   dc;                       // -1 = QSPI（冇 DC）
+    int8_t   rst;
+    int8_t   bl;                       // -1 = 冇背光控制
+} nc_tft_cfg_t;
 
 // RMT：舊專案原形狀 `{enable, gpio, mode, dma}`。schema 的 rmt0..rmt7 已是
 // `hardware.json:RMT.list[N].{enable,gpio,mode,dma}`（2026-11-27 大表），
@@ -291,6 +310,7 @@ typedef struct {
     nc_i80_cfg_t  i80[NC_CFG_MAX_I80];
     uint8_t       n_spi;
     nc_spi_cfg_t  spi[NC_CFG_MAX_SPI];
+    nc_tft_cfg_t  tft;                 // 2026-12-05：面板硬體（腳位＋bus ref）
     uint8_t       n_rmt;
     nc_rmt_cfg_t  rmt[NC_CFG_MAX_RMT];
 } nc_hardware_cfg_t;
@@ -345,10 +365,24 @@ typedef struct {
     bool     enable;
 } nc_unimpl_dev_t;
 
+// TFT device（driver.json 的 TFT 段）：只有參數，冇腳位（腳位在 hardware.tft）。
+typedef struct {
+    bool     present;
+    bool     enable;
+    char     profile[NC_CFG_TFT_PROFILE_MAX];  // "ST7789"
+    uint16_t width;       // raw 闊（直向）
+    uint16_t height;      // raw 高（直向）
+    uint8_t  rotation;    // 0／90／180／270
+    uint8_t  color_order; // 0 = RGB、1 = BGR
+    uint8_t  invert;
+    uint8_t  init_variant; // profile 的初始化深度（ST7789：0–3）
+} nc_tft_dev_cfg_t;
+
 typedef struct {
     bool           present;     // devices.json 存在且 parse 成功
     bool           led_decl;    // 有宣告 LED／WS2812（present 才可信）
     nc_led_cfg_t   led;         // 解析後的燈鏈（enable=0 = 明確唔用）
+    nc_tft_dev_cfg_t tft;       // 面板參數（1900-12-05）
     uint8_t        n_unimpl;    // enable=1 但 firmware 未支援的 device 數（會大聲 warn）
     nc_unimpl_dev_t unimpl[NC_CFG_MAX_UNIMPL];
 } nc_devices_cfg_t;

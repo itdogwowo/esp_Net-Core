@@ -1,0 +1,5 @@
+## LVGL（只需要在這個 component 被加入建置（NC_DISPLAY=ON）時 fetch）。
+## 放喺 component 自己的 manifest：release／其他板完全唔會見到 LVGL，唔會多付 flash／時間。
+dependencies:
+  lvgl/lvgl:
+    version: "9.6.0"

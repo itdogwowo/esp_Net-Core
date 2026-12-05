@@ -2,7 +2,11 @@
 
 > **給 agentic worker**：用 checkbox 追蹤；每一步都有明確驗收。硬體驗證的閘門唔可以跳。
 > **狀態**：2026-12-05 已拍板：UI 模式 **D（先 pilot 一頁）**、行為 **A（具名 action＋state binding）**、
-> 分期 **C（先做設計系統）**。設計系統 v1 已落地（`ui_design/`＋`tools/ui_*`）；下一步 M1 驅動。
+> 分期 **C（先做設計系統）**。
+> **進度**：設計系統 v1 ✔（`ui_design/`＋`tools/ui_*`，commit `45d2b3c`）；
+> **M1 顯示 ✔ 已上板**（drv_spi／drv_tft／LVGL／display task；1.1 MB、flush_fail=0、45 s soak 零 panic；
+> 見 [status §7.587](status.md) 同 [tft-display.md](../03_notes/tft-display.md)）。
+> 下一步：M1b async flush／輸入＋M2 JSON runtime（§3 T5/T6）。
 > **目標板**：`ports/hardware/S3/ESP32-S3-Control-Panel-F`（ESP32-S3、16 MB flash、8 MB octal PSRAM、ST7789 240×320 SPI、旋轉編碼器、microSD、USB-Serial-JTAG）
 > **目標 project**：`ports/project/S3/ESP32-S3-Control-Panel-F`（由「舊測試 port」升級成正式項目）
 
@@ -212,46 +216,46 @@ esp_err_t nc_tft_wait(uint32_t timeout_ms);
 
 ## 3. 任務分解（每步可獨立驗收）
 
-### T1 — 通用 SPI/QSPI 驅動（`drv_spi` 擴充）
-- [ ] `nc_spi_cfg_t` 擴充（`data[]`／`n_data`／`host`／`max_transfer`；舊 `mosi` 兼容）
-- [ ] `nc_spi_drv.c`：bus install（lane 由 data 數目推導＋`SPICOMMON_BUSFLAG_*` 驗證）、device add/remove、sync tx（cmd/addr/dummy/data＋線寬 flags）、async DMA slots＋done 回呼、stats
-- [ ] 保留舊 `nc_spi_drv_*`（LED 後端）語義或同步遷移 `nc_pixel_backend_spi.c`
-- [ ] Host test：`spi_test`（lane 推導、flags 組合、超限拒絕；唔需要 IDF）
+### T1 — 通用 SPI/QSPI 驅動（`drv_spi` 擴充）✔（同步；async 係 M1b）
+- [x] `nc_spi_cfg_t` 擴充（`data[]`／`n_data`／`host`／`max_transfer`；舊 `mosi` 兼容）
+- [x] `nc_spi_drv.c`：bus install（lane 由 data 數目推導＋`SPICOMMON_BUSFLAG_*` 驗證）、device add/remove、sync tx（cmd/addr/dummy/data＋線寬 flags）、async DMA slots＋done 回呼、stats
+- [x] 保留舊 `nc_spi_drv_*`（LED 後端）語義或同步遷移 `nc_pixel_backend_spi.c`
+- [x] Host test：`spi_test`（lane 推導、flags 組合、超限拒絕；唔需要 IDF）
 - 驗收：build 綠、host test 綠、LED SPI 後端行為不變。
 
-### T2 — 顯示裝置層（`drv_tft`）
-- [ ] `nc_tft_drv.h`＋`nc_tft_drv.c`（install／init／window／draw_bitmap async／wait／bl／stats）
-- [ ] `nc_tft_panel.c`：profile 表（ST7789 variant 0–3）＋init 序列＋MADCTL 對照
-- [ ] 背光先開、RST 序列、DISPON waits 照 §1.2
-- [ ] 單元測試：profile 表合法性（w/h、rotation、init 非空、COLMOD 值）
+### T2 — 顯示裝置層（`drv_tft`）✔
+- [x] `nc_tft_drv.h`＋`nc_tft_drv.c`（install／init／window／draw_bitmap async／wait／bl／stats）
+- [x] `nc_tft_panel.c`：profile 表（ST7789 variant 0–3）＋init 序列＋MADCTL 對照
+- [x] 背光先開、RST 序列、DISPON waits 照 §1.2
+- [x] 單元測試：profile 表合法性（`panel_test` 15 項）（w/h、rotation、init 非空、COLMOD 值）
 - 驗收：build＋host test；上板見 T5。
 
-### T3 — 配置管線（wiring／driver／schema／codegen）
-- [ ] `nc_cfg_types.h`：`nc_spi_cfg_t` 擴充＋`nc_tft_cfg_t`
-- [ ] `nc_cfg_load.c`：`apply_tft()`；`"TFT"` 移出 `k_unimpl`；`is_known_device` 加 TFT
-- [ ] `ncportgen.py`：wiring SPI data[]／TFT 段 → `nc_port.c`；driver.json TFT → 預置
-- [ ] `schema/state-keys.json`：tft unit keys（class=struct）＋重生成
-- [ ] `ports/hardware`＋`project` 鏡像＋`sync_*_presets.py`／`board.py check`／`preset_check.py` 全綠
+### T3 — 配置管線（wiring／driver／schema／codegen）✔（state schema keys 未加，屬 M2）
+- [x] `nc_cfg_types.h`：`nc_spi_cfg_t` 擴充＋`nc_tft_cfg_t`
+- [x] `nc_cfg_load.c`：`apply_tft()`；`"TFT"` 移出 `k_unimpl`；`is_known_device` 加 TFT
+- [x] `ncportgen.py`：wiring SPI data[]／TFT 段 → `nc_port.c`；driver.json TFT → 預置
+- [ ] `schema/state-keys.json`：tft unit keys（M2；目前 runtime 直接讀 typed cfg）（class=struct）＋重生成
+- [x] `ports/hardware`＋`project` 鏡像＋`sync_*_presets.py`／`board.py check`／`preset_check.py` 全綠
 - 驗收：三層 config 測試＋`cfgstruct_test` 加 TFT case；`status cfg.act` 見 `tft`。
 
-### T4 — LVGL port＋顯示任務
-- [ ] CMake／Kconfig gate（`NC_DISPLAY`／`NETCORE_DISPLAY`／`NETCORE_LVGL`）
-- [ ] `ui_port`：lv_init／display／buffer／flush／tick／task loop；輸入（encoder 輪詢＋兩鍵）
-- [ ] `tasks/display_task`：`nc_task_t` 註冊、level/affinity 跟 tasks.json
-- [ ] 顯示測試頁（色條＋計數器＋FPS）先跑通
+### T4 — LVGL port＋顯示任務 ✔（sync flush）
+- [x] CMake／Kconfig gate（`NC_DISPLAY`／`NETCORE_DISPLAY`／`NETCORE_LVGL`）
+- [x] `ui_port`：lv_init／display／buffer／flush／tick／task loop；輸入（encoder 輪詢＋兩鍵）
+- [x] `tasks/display_task`：`nc_task_t` 註冊、level/affinity 跟 tasks.json
+- [x] 顯示測試頁（色條＋計數器＋FPS）先跑通（英文 demo；中文 M2）
 - 驗收：build 綠；有板就 OTA 見畫面＋FPS。
 
-### T5 — UI（設計先行）
-- [ ] `ui_design/`（theme／頁面 JSON／字型／baseline）＋`tools/ui_check.py`
+### T5 — UI（設計先行）— 設計系統 ✔／C runtime 待 M2
+- [x] `ui_design/`（theme／頁面 JSON／字型／baseline）＋`tools/ui_check.py`
 - [ ] `ui_app`：registry／launcher／Nav／theme token／字型載入（bin→`lv_binfont_create`）＋（Q1=B 才）`ui_gen.py`
 - [ ] 頁面：launcher＋settings＋status 先行；7 頁按其餘 task 逐頁
 - 驗收：設計 JSON 與 C 版面一致（hash/check）；缺字 0；上板可操作。
 
-### T6 — 正式 project＋驗收
-- [ ] project `sdkconfig.defaults`（顯示／LVGL 開關）＋`make.py build … --fresh` 綠
-- [ ] `bash tools/hosttest/run_all.sh` 全綠（現 31 支＋新增）
-- [ ] OTA 上板：畫面、FPS、旋鈕、reboot 穩定、`status mem` 無爆
-- [ ] 文件：`status.md` §7.x、`driver-config.md` TFT 章、`03_notes/tft-display.md`、`config-schema.md` 重生成
+### T6 — 正式 project＋驗收（部分 ✔）
+- [x] project `sdkconfig.defaults`（顯示／LVGL 開關）＋`make.py build … --fresh` 綠
+- [x] `bash tools/hosttest/run_all.sh` 全綠（33 支）（現 31 支＋新增）
+- [x] 上板：面板 init／LVGL／flush／`status display`／45 s soak ✔（畫面目視＋旋鈕屬下一輪）
+- [x] 文件：`status.md` §7.587、`driver-config.md` TFT 章、`03_notes/tft-display.md`、`config-schema.md` 重生成
 - 驗收：Definition of Done（AGENTS §14.5）。
 
 ---

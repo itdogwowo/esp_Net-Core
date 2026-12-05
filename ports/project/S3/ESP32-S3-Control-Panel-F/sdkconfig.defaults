@@ -1,0 +1,10 @@
+# ESP32-S3-Control-Panel-F project — build 覆寫（只限這個 project 的能力）
+#
+# 顯示（TFT＋LVGL）：project.json 有 "display": true → build 傳 -DNC_DISPLAY=ON，
+# 只有呢個 project 會 fetch／編 LVGL（其他 project 完全唔見）。
+# LVGL 選項由 managed component `lvgl/lvgl` 的 Kconfig 提供；以下係效能／記憶體定案：
+#   · RGB565（預設）；partial 40 行 ×2 buffer 在 nc_display_task 自己配置
+#   · LVGL 內建 malloc 96 KB（UI 物件＋style；不夠會大聲 LV_LOG_ERROR，不會靜默）
+#   · 顯示刷新 16 ms（~60 Hz 上限；實際由 display task 5 ms 節拍驅動）
+CONFIG_LV_MEM_SIZE=98304
+CONFIG_LV_DEF_REFR_PERIOD=16

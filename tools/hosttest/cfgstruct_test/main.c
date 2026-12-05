@@ -61,6 +61,18 @@ static nc_cfg_stat_t parse_hw(const char *json, nc_hardware_cfg_t *out)
     return st;
 }
 
+// 解析一段 JSON 並填 devices（driver.json）；回傳 stat
+static nc_cfg_stat_t parse_dev(const char *json, nc_devices_cfg_t *out)
+{
+    nc_cfg_stat_t st;
+    cJSON *root = (json != NULL) ? cJSON_Parse(json) : NULL;
+    (void)nc_cfg_apply_devices(root, out, &st);
+    if (root != NULL) {
+        cJSON_Delete(root);
+    }
+    return st;
+}
+
 // 解析一段 JSON 並填 resources（外部任務資源表）；回傳 stat
 static nc_cfg_stat_t parse_res(const char *json, nc_resources_cfg_t *out)
 {
@@ -527,6 +539,65 @@ int main(void)
     check_preset_hw(PRESET_HARDWARE_S3, 0);   // S3 沒有 ETH
     check_preset_hw(PRESET_HARDWARE_PANEL, 0); // Control-Panel-F（PIN／SPI enable=1）
 #endif
+
+    printf("[22] TFT 面板（hardware wiring + devices driver.json）\n");
+    {
+        // A) wiring：SPI 用 data[]（1 條）＋ TFT 段（腳位只在 hardware）
+        const char *hw_json =
+            "{\"version\":1,"
+            "\"SPI\":{\"enable\":1,\"list\":[{\"baudrate\":80000000,"
+            "\"GPIO\":{\"sck\":21,\"miso\":-1,\"data\":[14]},\"host\":-1}]},"
+            "\"TFT\":{\"enable\":1,\"bus\":{\"type\":\"spi\",\"index\":0},"
+            "\"GPIO\":{\"cs\":11,\"dc\":12,\"rst\":13,\"bl\":10}}}";
+        nc_hardware_cfg_t hw;
+        nc_cfg_stat_t st = parse_hw(hw_json, &hw);
+        ok("TFT wiring 解析零 invalid", st.invalid == 0);
+        ok("SPI data[] 1 條（n_data=1、data[0]=14）",
+           hw.n_spi == 1 && hw.spi[0].n_data == 1 && hw.spi[0].data[0] == 14);
+        ok("TFT hardware enable/bus/cs/dc/rst/bl 正確",
+           hw.tft.enable && hw.tft.bus == 0 && hw.tft.cs == 11 && hw.tft.dc == 12 &&
+           hw.tft.rst == 13 && hw.tft.bl == 10);
+
+        // B) bus index 指唔到 SPI list → TFT 唔 enabled（唔會靜默用錯 bus）
+        const char *bad_bus =
+            "{\"version\":1,\"SPI\":{\"enable\":1,\"list\":[{\"GPIO\":{\"sck\":21,\"data\":[14]}}]},"
+            "\"TFT\":{\"enable\":1,\"bus\":{\"type\":\"spi\",\"index\":3},"
+            "\"GPIO\":{\"cs\":11}}}";
+        parse_hw(bad_bus, &hw);
+        ok("TFT bus.index 越界 → enable=false", !hw.tft.enable);
+
+        // C) QSPI：4 條 data → n_data=4
+        const char *qspi =
+            "{\"version\":1,\"SPI\":{\"enable\":1,\"list\":[{\"GPIO\":"
+            "{\"sck\":21,\"data\":[14,15,16,17]}}]}}";
+        parse_hw(qspi, &hw);
+        ok("SPI data[4] → n_data=4（QSPI 自動）", hw.n_spi == 1 && hw.spi[0].n_data == 4);
+
+        // D) driver.json TFT：只放參數，冇腳位
+        const char *dev_json =
+            "{\"version\":1,\"TFT\":{\"enable\":1,\"bus\":{\"type\":\"spi\",\"index\":0},"
+            "\"profile\":\"ST7789\",\"width\":240,\"height\":320,\"rotation\":90,"
+            "\"color_order\":\"RGB\",\"invert\":0,\"init_variant\":0}}";
+        nc_devices_cfg_t dv;
+        nc_cfg_stat_t dst = parse_dev(dev_json, &dv);
+        ok("devices TFT 解析零 invalid", dst.invalid == 0);
+        ok("devices TFT present/enable", dv.tft.present && dv.tft.enable);
+        ok("devices TFT profile/尺寸/rotation",
+           strcmp(dv.tft.profile, "ST7789") == 0 && dv.tft.width == 240 &&
+           dv.tft.height == 320 && dv.tft.rotation == 90);
+        ok("devices TFT 冇腳位欄位（腳位在 hardware）",
+           dv.tft.init_variant == 0 && dv.tft.color_order == 0 && dv.tft.invert == 0);
+
+        // E) TFT 已從「未支援 device」名單移除 → 唔會 count unimpl
+        ok("TFT 唔再係 unimpl device", dv.n_unimpl == 0);
+
+        // F) BGR／invert 有跟
+        const char *dev_bgr =
+            "{\"version\":1,\"TFT\":{\"enable\":1,\"profile\":\"ST7789\","
+            "\"color_order\":\"BGR\",\"invert\":1,\"rotation\":0}}";
+        parse_dev(dev_bgr, &dv);
+        ok("devices TFT BGR + invert 有解析", dv.tft.color_order == 1 && dv.tft.invert == 1);
+    }
 
     printf("[23] 晶片能力 → 出廠預設（CDC 先、貼身、單核）\n");
     ok("S3 在表裡", nc_cfg_chip_find("esp32s3") != NULL);

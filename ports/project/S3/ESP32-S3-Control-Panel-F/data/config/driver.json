@@ -8,18 +8,18 @@
     "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。"
   ],
   "TFT": {
-    "enable": 0,
+    "enable": 1,
     "bus": {
       "type": "spi",
       "index": 0
     },
-    "pins": {
-      "dc": "tft_dc",
-      "cs": "tft_cs",
-      "rst": "tft_rst",
-      "bl": "tft_bl"
-    },
-    "profile": "ST7789"
+    "profile": "ST7789",
+    "width": 240,
+    "height": 320,
+    "rotation": 90,
+    "color_order": "RGB",
+    "invert": 0,
+    "init_variant": 0
   },
   "APA102": {
     "enable": 0,

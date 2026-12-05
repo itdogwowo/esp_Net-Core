@@ -1,9 +1,11 @@
-# drv_spi：SPI 主機（MOSI／SCLK／CS、時鐘、mode、DMA 槽）。
+# drv_spi：通用 SPI／QSPI 匯流排（1/2/4/8 線自動）＋ device（CS／DC／時鐘）＋ DMA 槽。
 #
-# 只管 SPI 硬體；像素格式、顏色次序、環、燈抑或面板都在上層。
-# 2026-12-03 由 drv_spi_led 改名（同 drv_i80 一樣：driver 通用，應用決定用途）。
+# 分兩層：
+#   · nc_spi_bus.c  通用 bus + device：cmd／frame 多相位、線寬自動切換。
+#                   唔知 LCD／燈／像素（那些是 drv_tft／render 的事）。
+#   · nc_spi_drv.c  舊「同步送位元流」介面的相容層（LED 後端用）。
 idf_component_register(
-    SRCS "nc_spi_drv.c"
+    SRCS "nc_spi_bus.c" "nc_spi_drv.c"
     INCLUDE_DIRS "include"
-    PRIV_REQUIRES esp_driver_spi heap log
+    PRIV_REQUIRES esp_driver_spi esp_driver_gpio heap log
 )
