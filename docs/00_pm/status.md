@@ -18987,3 +18987,29 @@ OSD 文字、async DMA。
 
 **未做**：theme／font／OSD 熱載入 soak（NVS 寫入要考慮 flash 壽命）；list runtime refresh；
 async DMA。
+
+### 7.608 2026-12-06（theme／fonts 熱載入 soak：再修 TWDT＋PSRAM 零漏；真機驗）
+
+**背景**：§7.607 soak 只覆蓋 page rebuild。今輪加 theme／font 熱載入 soak，用 PSRAM 前後
+對比驗 binfont 重建有冇漏。同步版再一次撞 task watchdog（同 §7.607 同一類問題）。
+
+**事故與修正**
+- 同步 `test.fonts 30`（30 次 binfont 重建＋page rebuild）塞 UI loop >5 s → **rst=6 task watchdog**。
+- theme／fonts soak 全部改**非阻塞狀態機**（`nc_ui_theme_soak_start/N`、`nc_ui_font_soak_start/N`；
+  tick 每拍做一次）；`test.themes/test.fonts` action 只排程；status 加
+  `selftest_themes/selftest_fonts/selftest_theme_left/selftest_font_left`。
+- soak 版本**唔寫 NVS**（theme toggle volatile），避免 flash 寫入壽命／磨損。
+
+**工具**
+- `tools/ui_soak.py --kind pages|themes|fonts --cycles N`：自動上傳 action、poll 對應 left counter、
+  完成後比對 heap／PSRAM／errors／drops／rst；`fonts` 會印 PSRAM 前後。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- `test.fonts 50`：50 次、0 fail、errors=0、rst 1→1；heap 98,859→98,387（Δ−472）、
+  **PSRAM 8,242,544→8,242,544（Δ0，零漏）**；約 15 s。
+- `test.themes 50`：50 次、errors=0、rst 1→1；完結 theme 回 light（偶數）、heap 98,359、
+  PSRAM baseline；約 9 s。
+- `ui_soak.py --kind fonts -c2`／`--kind themes -c2` PASS（PSRAM Δ0／±516 B 來回）。
+- 清 /ui/action；ui_spec 10 頁 0 error。
+
+**未做**：OSD 開關 soak（NVS 寫入）、list runtime refresh、async DMA。

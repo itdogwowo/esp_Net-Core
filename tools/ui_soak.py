@@ -38,21 +38,29 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default="/dev/cu.usbmodem11201")
     ap.add_argument("--addr", default="0x9830")
+    ap.add_argument("--kind", choices=["pages", "themes", "fonts"], default="pages",
+                    help="pages=rebuild 全部頁；themes=換 theme；fonts=重建字型（全部非阻塞）")
     ap.add_argument("--cycles", type=int, default=20)
     ap.add_argument("--timeout", type=float, default=0, help="秒；0 = cycles×10s")
     args = ap.parse_args()
 
+    left_key = {"pages": "selftest_left", "themes": "selftest_theme_left",
+                "fonts": "selftest_font_left"}[args.kind]
+    count_key = {"pages": "selftest_pages", "themes": "selftest_themes",
+                 "fonts": "selftest_fonts"}[args.kind]
+
     disp0 = status_json(args.port, args.addr, "display")["display"]
     sys0 = status_json(args.port, args.addr, "sys")["sys"]
-    if disp0["ui"]["selftest_left"] != 0:
-        print("裝置已有自測進行中；等佢完成先再跑")
+    if disp0["ui"]["selftest_left"] != 0 or disp0["ui"]["selftest_theme_left"] != 0 or \
+            disp0["ui"]["selftest_font_left"] != 0:
+        print("裝置已有自測／soak 進行中；等佢完成先再跑")
         return 1
-    print(f"baseline：heap={sys0['heap']} pages={disp0['ui']['selftest_pages']} "
-          f"errors={disp0['ui']['errors']} rst={sys0['rst']}")
+    print(f"baseline：heap={sys0['heap']} psram={sys0['h_ps']} "
+          f"{args.kind}={disp0['ui'][count_key]} errors={disp0['ui']['errors']} rst={sys0['rst']}")
 
     # 每次加 timestamp 令 action 檔 size 一定變（FAT mtime 解像度低，唔可以靠 mtime）
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
-        f.write(f"test.pages {args.cycles}\n# {time.time_ns()}\n")
+        f.write(f"test.{args.kind} {args.cycles}\n# {time.time_ns()}\n")
         path = f.name
     run([sys.executable, str(ROOT / "tools" / "nc4_file.py"), "--port", args.port,
          "--addr", args.addr, "put", path, "/ui/action"])
@@ -62,20 +70,21 @@ def main() -> int:
     t0 = time.time()
     while True:
         disp = status_json(args.port, args.addr, "display")["display"]
-        left = disp["ui"]["selftest_left"]
+        left = disp["ui"][left_key]
         if left == 0:
             break
         if time.time() - t0 > timeout:
             print(f"timeout（>{timeout:.0f}s）；left={left}")
             return 1
-        print(f"  {time.time() - t0:5.1f}s  pages={disp['ui']['selftest_pages']} left={left}")
+        print(f"  {time.time() - t0:5.1f}s  {args.kind}={disp['ui'][count_key]} left={left}")
         time.sleep(2)
 
     sys1 = status_json(args.port, args.addr, "sys")["sys"]
-    print(f"完成：pages={disp['ui']['selftest_pages']} fails={disp['ui']['selftest_fails']} "
+    print(f"完成：{args.kind}={disp['ui'][count_key]} fails={disp['ui']['selftest_fails']} "
           f"left={left} errors={disp['ui']['errors']} drops={disp['pipe']['drops']}")
-    print(f"heap：{sys0['heap']} → {sys1['heap']}（Δ{sys1['heap'] - sys0['heap']} B）"
-          f"、rst {sys0['rst']} → {sys1['rst']}")
+    print(f"heap：{sys0['heap']} → {sys1['heap']}（Δ{sys1['heap'] - sys0['heap']} B）、"
+          f"psram：{sys0['h_ps']} → {sys1['h_ps']}（Δ{sys1['h_ps'] - sys0['h_ps']} B）、"
+          f"rst {sys0['rst']} → {sys1['rst']}")
     ok = (disp["ui"]["selftest_fails"] == 0 and disp["ui"]["errors"] == 0 and
           disp["pipe"]["drops"] == 0 and sys0["rst"] == sys1["rst"])
     print("PASS" if ok else "FAIL")

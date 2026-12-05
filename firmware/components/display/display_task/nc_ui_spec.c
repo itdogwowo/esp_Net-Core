@@ -147,6 +147,11 @@ static int       s_selftest_left;
 static int       s_selftest_idx;
 static int       s_selftest_cycles;
 static char      s_selftest_restore[UI_PAGE_ID_MAX];
+static uint32_t  s_selftest_themes;
+static uint32_t  s_selftest_fonts;
+static int       s_theme_soak_left;
+static int       s_font_soak_left;
+static uint32_t  s_font_soak_fails;
 static char      s_theme_id[24];
 static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
 static uint8_t   s_theme_dark_saved;    // NVS 持久值
@@ -1464,6 +1469,52 @@ static void action_watch_snapshot(void)
     }
 }
 
+void nc_ui_theme_soak_start(int times)
+{
+    if (times <= 0) {
+        return;
+    }
+    s_theme_soak_left = times;
+    ESP_LOGI(TAG, "theme soak 開始：%d 次（非阻塞）", times);
+}
+
+void nc_ui_font_soak_start(int times)
+{
+    if (times <= 0) {
+        return;
+    }
+    s_font_soak_left = times;
+    s_font_soak_fails = 0;
+    ESP_LOGI(TAG, "font soak 開始：%d 次（非阻塞）", times);
+}
+
+static void soak_step(void)
+{
+    if (s_theme_soak_left > 0) {
+        s_theme_soak_left--;
+        s_selftest_themes++;
+        s_theme_dark = !s_theme_dark;
+        if (!reload_theme_and_page(s_theme_dark ? "soak → dark" : "soak → light")) {
+            ESP_LOGW(TAG, "theme soak 一次失敗");
+        }
+        if (s_theme_soak_left == 0) {
+            ESP_LOGI(TAG, "theme soak 完成：累計 %u 次", (unsigned)s_selftest_themes);
+        }
+        return;
+    }
+    if (s_font_soak_left > 0) {
+        s_font_soak_left--;
+        s_selftest_fonts++;
+        if (!reload_fonts_and_page("soak font reload")) {
+            s_font_soak_fails++;
+        }
+        if (s_font_soak_left == 0) {
+            ESP_LOGI(TAG, "font soak 完成：累計 %u 次、失敗 %u",
+                     (unsigned)s_selftest_fonts, (unsigned)s_font_soak_fails);
+        }
+    }
+}
+
 bool nc_ui_theme_toggle(void)
 {
     s_theme_dark = !s_theme_dark;
@@ -1796,6 +1847,7 @@ void nc_ui_tick(uint32_t now_ms)
     }
     s_tick++;
     selftest_step();
+    soak_step();
     if (s_reload_req) {
         s_reload_req = false;
         (void)reload_theme_and_page("ui.reload action");
@@ -2007,6 +2059,10 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->selftest_pages = s_selftest_pages;
     out->selftest_fails = s_selftest_fails;
     out->selftest_left = (uint32_t)((s_selftest_left > 0) ? s_selftest_left : 0);
+    out->selftest_themes = s_selftest_themes;
+    out->selftest_fonts = s_selftest_fonts;
+    out->selftest_theme_left = (uint32_t)((s_theme_soak_left > 0) ? s_theme_soak_left : 0);
+    out->selftest_font_left = (uint32_t)((s_font_soak_left > 0) ? s_font_soak_left : 0);
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

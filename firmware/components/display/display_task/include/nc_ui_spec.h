@@ -33,6 +33,10 @@ typedef struct {
     uint32_t selftest_pages;   // 累計自測載入頁數
     uint32_t selftest_fails;   // 自測載入失敗次數
     uint32_t selftest_left;    // 未完成頁數（0 = 冇跑）
+    uint32_t selftest_themes;  // theme rebuild 次數
+    uint32_t selftest_fonts;   // font reload 次數
+    uint32_t selftest_theme_left;
+    uint32_t selftest_font_left;
     int      bindings;
     int      nav;
     int      pages;         // 內嵌 pack 有幾多頁
@@ -86,6 +90,9 @@ const lv_font_t *nc_ui_font_zh(void);
 // 主題（內嵌 light／dark 雙份；FAT /ui/theme.json 有檔時優先）。toggle 會寫 NVS。
 bool nc_ui_theme_toggle(void);
 bool nc_ui_theme_set(const char *mode);     // "light"／"dark"
+// soak（dev／自動化；非阻塞，每 tick 做一次，原因同 selftest：同步會 TWDT）
+void nc_ui_theme_soak_start(int times);
+void nc_ui_font_soak_start(int times);
 const char *nc_ui_theme_mode(void);
 const char *nc_ui_page_current(void);
 int  nc_ui_page_count(void);

@@ -394,6 +394,28 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_test_themes(const char *arg)
+{
+    s_events++;
+    int n = (arg != NULL) ? atoi(arg) : 10;
+    if (n <= 0) {
+        n = 10;
+    }
+    nc_ui_theme_soak_start(n);
+    ESP_LOGI(TAG, "action test.themes %d → 已排程（非阻塞）", n);
+}
+
+static void act_test_fonts(const char *arg)
+{
+    s_events++;
+    int n = (arg != NULL) ? atoi(arg) : 5;
+    if (n <= 0) {
+        n = 5;
+    }
+    nc_ui_font_soak_start(n);
+    ESP_LOGI(TAG, "action test.fonts %d → 已排程（非阻塞）", n);
+}
+
 static void act_test_pages(const char *arg)
 {
     s_events++;
@@ -474,6 +496,8 @@ static const ui_action_t k_actions[] = {
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },
     { "test.pages",   act_test_pages },
+    { "test.themes",  act_test_themes },
+    { "test.fonts",   act_test_fonts },
     { "theme.toggle", act_theme_toggle },
     { "theme.set",    act_theme_set },
     { "osd.toggle",  act_osd_toggle },

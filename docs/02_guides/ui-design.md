@@ -216,4 +216,9 @@ python3 tools/ui_spec.py check-baseline
   改成每 tick 1 頁後 50 輪（700 頁累計）完成、0 fail、0 error、heap 穩定、`rst` 不變。
 - 工具：`python3 tools/ui_soak.py --port … --addr 0x9830 --cycles 20`
   （自動上傳 `/ui/action`、poll 到完成、比對 heap/errors/drops/rst，PASS/FAIL）。
-- 呢個 soak 針對 page rebuild（widget／binding／nav／list）；theme／font／OSD 各自有獨立熱載入路徑。
+- 呢個 soak 針對 page rebuild（widget／binding／nav／list）；theme／font 另有非阻塞 soak：
+  - `test.themes N`：換 theme＋rebuild（**唔寫 NVS**），status `selftest_themes/selftest_theme_left`。
+  - `test.fonts N`：重建 binfont（內嵌或 FAT）＋rebuild，status `selftest_fonts/selftest_font_left`。
+- 兩者都係每 tick 做一次：同步版 `test.fonts 30` 實測 **task watchdog reboot（rst=6）**；
+  改非阻塞後 50 次完成、0 fail、PSRAM 完全回到 baseline（8,242,544 B，冇漏）。
+- `tools/ui_soak.py --kind pages|themes|fonts --cycles N` 會自動比對 heap／PSRAM／errors／drops／rst。

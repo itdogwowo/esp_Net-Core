@@ -63,6 +63,18 @@
       "args": [
         "cycles"
       ]
+    },
+    "test.themes": {
+      "desc": "soak：反覆換 theme 但唔寫 NVS（arg=次數；status ui.selftest_themes）",
+      "args": [
+        "times"
+      ]
+    },
+    "test.fonts": {
+      "desc": "soak：反覆重建字型（arg=次數；status ui.selftest_fonts）",
+      "args": [
+        "times"
+      ]
     }
   }
 }
