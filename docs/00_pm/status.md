@@ -18925,7 +18925,7 @@ OSD 文字、async DMA。
 - validator：`osd.json` schema（幾何、align、fields、color token）＋baseline 收錄。
 - CMake 內嵌 osd.json（`_binary_ui_osd_json_*`）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `a8a7d12`／app `9ccd1981`）**
 - boot：osd=0、osd_gen=0、osd_h=0、errors=0。
 - `osd.toggle` → osd_gen=2、h=18、osd_text=1、draws 60、errors=0。
 - 上傳 `/ui/osd.json`（bottom、h=24、prefix OSD2、fields bright/fps、bar_colors danger/primary）
