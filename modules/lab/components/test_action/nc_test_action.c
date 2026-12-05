@@ -6495,7 +6495,10 @@ static void lab_boot(void)
 #endif
     nc4_decoder_t *d = nc4_diag_active_decoder();
     if (d != NULL) {
-        nc_test_action_espnow_boot(d);
+        /* 2026-12-05: 暫時停用 ESP-NOW boot —— 它會在 B07 先 init WiFi (STA)，
+         * 令 B10 nc_wifi_boot() 再 init 時報 ESP_ERR_INVALID_STATE。
+         * S3 Wi-Fi 量測期間先由 nc_wifi_boot 擁有 WiFi init。 */
+        // nc_test_action_espnow_boot(d);
     }
     nc_test_action_netauto_boot();
 }

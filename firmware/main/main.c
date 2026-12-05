@@ -75,6 +75,7 @@
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_wifi.h"
 #include "esp_memory_utils.h"   // esp_ptr_external_ram()：STATUS 要講回覆幀係唔係在 PSRAM
 #include "esp_partition.h"
 #include "esp_system.h"
@@ -173,6 +174,8 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #endif
 
 static const char *TAG = "netcore";
+
+static void wifi_mode_probe(const char *where);
 
 // 開機階段 HWM：main 究竟邊一段用最多 stack（之後決定 stack 大細）
 #define MAIN_HWM(tag) ESP_LOGW(TAG, "main hwm %-10s = %u", tag, \
@@ -3865,6 +3868,8 @@ static esp_err_t net_eth_start(void)
 // 開機階段：banner+nvs
 static esp_err_t ph_boot(void)
 {
+    wifi_mode_probe("ph_boot");
+    jtag_write((const uint8_t *)"B01\n", 4, esp_timer_get_time() + 200000);
     // 清掉上個 cycle 留下的 hold（否則板子會一直卡在 download mode）
     // C3／C6 這類沒有 RTC IO hold 的晶片：只有數位 gpio_hold，沒有 rtc_gpio_*。
 #if CONFIG_SOC_RTCIO_HOLD_SUPPORTED
@@ -3929,6 +3934,8 @@ static void cfg_fat_hash_sync(void)
 // 開機階段：storage+cfg
 static esp_err_t ph_storage(void)
 {
+    wifi_mode_probe("ph_storage");
+    jtag_write((const uint8_t *)"B02\n", 4, esp_timer_get_time() + 200000);
     MAIN_HWM("pre-storage");
     esp_err_t err = storage_init();
     MAIN_HWM("post-storage");
@@ -4015,6 +4022,8 @@ static esp_err_t ph_storage(void)
 // （declare 要問 ③ 才知道要宣告哪一條 parser 緩衝）。
 static esp_err_t ph_capability(void)
 {
+    wifi_mode_probe("ph_capability");
+    jtag_write((const uint8_t *)"B03\n", 4, esp_timer_get_time() + 200000);
     nc_boot_ctx_t *b = nc_boot_ctx();
 
     // ① 核數：唯一的真相是 nc_core_count()（晶片表只係「預設用幾多核」）。
@@ -4072,6 +4081,8 @@ static char s_hw_json[768];
 
 static esp_err_t ph_hwcheck(void)
 {
+    wifi_mode_probe("ph_hwcheck");
+    jtag_write((const uint8_t *)"B04\n", 4, esp_timer_get_time() + 200000);
     (void)nc_hw_init();
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
     if (hw != NULL) {
@@ -4149,6 +4160,8 @@ static esp_err_t pwm_boot(void)
 // 開機階段：hardware
 static esp_err_t ph_hardware(void)
 {
+    wifi_mode_probe("ph_hardware");
+    jtag_write((const uint8_t *)"B05\n", 4, esp_timer_get_time() + 200000);
     (void)pwm_boot();
     // ── ③④ 硬體 / Driver：先確認「有沒有這個硬體」──
 #if NC_HAS_ETH
@@ -4217,6 +4230,8 @@ static esp_err_t ph_hardware(void)
 // 開機階段：declare
 static esp_err_t ph_declare(void)
 {
+    wifi_mode_probe("ph_declare");
+    jtag_write((const uint8_t *)"B06\n", 4, esp_timer_get_time() + 200000);
     // ── ⑤ 宣告（照「實際存在的硬體」決定）──
     // 這個 registry 管兩件事：記憶體（nc_plan）、迴圈（nc_task）。
     // 指令不在這裡 —— 它是 decoder 的表，下面 actions_register() 一次註冊完。
@@ -4274,6 +4289,8 @@ static esp_err_t ph_declare(void)
 // 開機階段：commit
 static esp_err_t ph_commit(void)
 {
+    wifi_mode_probe("ph_commit");
+    jtag_write((const uint8_t *)"B07\n", 4, esp_timer_get_time() + 200000);
     // ── ② 探測可用量，一次 commit（每 class 一次 carve）──
     size_t avail[NC_PLAN_CLASSES] = {0};
     avail[NC_PLAN_DMA] = heap_caps_get_largest_free_block(MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
@@ -4286,21 +4303,8 @@ static esp_err_t ph_commit(void)
         ESP_LOGI(TAG, "plan(%s): %s", esp_err_to_name(perr), s_boot_txt);
     }
 
-    // ── 網絡線緩衝先 carve，之後才開 Wi-Fi driver ──
-    // 反過來（Wi-Fi 先）會令 S3 冇 PSRAM 時 line buffers 配不到；
-    // 線路是固定成本，Wi-Fi 是可選項，所以線先。
-    if (nc_net_lines_enabled()) {
-        const esp_err_t lerr = nc_net_lines_declare(decoder_for_core);
-        ESP_LOGW(TAG, "net lines declare：%s", esp_err_to_name(lerr));
-    }
-    // ── Wi-Fi：兩道閘（編譯期 CONFIG_NETCORE_WIFI ＋ network.json wifi.enable）──
-    nc_wifi_boot();
-#if CONFIG_NETCORE_WIFI
-    if (!nc_net_lines_enabled() && nc_wifi_used() && s_decoder[0] != NULL) {
-        const esp_err_t lerr = nc4_line_net_declare(s_decoder[0], 0);
-        ESP_LOGW(TAG, "network line declare：%s", esp_err_to_name(lerr));
-    }
-#endif
+    // Wi-Fi 已移到 B10（ph_channels）：S3 的 Wi-Fi init crash 若在 B07 發生，
+    // USB/log（B09）未起，會完全靜默；移到 USB/log 之後先可以見到 crash/panic。
     nc4_diag_set_active_decoder(s_decoder[0]);
     nc4_diag_run_boot_hook();               // lab 組件自行 boot（release 為 no-op）
     return ESP_OK;
@@ -4310,6 +4314,8 @@ static esp_err_t ph_commit(void)
 
 static esp_err_t ph_start(void)
 {
+    wifi_mode_probe("ph_start");
+    jtag_write((const uint8_t *)"B08\n", 4, esp_timer_get_time() + 200000);
     // ── ③ 任務啟動：資源 → on_start → 指令 → 準備 loop（還不開）──
     nc_task_start_all();
 
@@ -4334,6 +4340,8 @@ static esp_err_t ph_start(void)
 //   · OTG 只有「CDC 有登記」或「msc=1」才裝 TinyUSB
 static esp_err_t ph_usb(void)
 {
+    wifi_mode_probe("ph_usb");
+    jtag_write((const uint8_t *)"B09\n", 4, esp_timer_get_time() + 200000);
     // 每次開機**只會走到這裡一次**：driver／線由 B03 讀 config 決定，B09 init。
     // 沒有 runtime 切換 —— 要換線就改 config 再重啟（下次 B03 重算、B09 重新 init）。
     const nc_boot_ctx_t *b = nc_boot_ctx();
@@ -4426,7 +4434,24 @@ static esp_err_t ph_usb(void)
 // 開機階段：channels
 static esp_err_t ph_channels(void)
 {
+    wifi_mode_probe("ph_channels");
+    jtag_write((const uint8_t *)"B10\n", 4, esp_timer_get_time() + 200000);
     const nc_boot_ctx_t *b = nc_boot_ctx();     // USB 那條叫什麼／走哪條 transport
+    // ── Wi-Fi：兩道閘（編譯期 CONFIG_NETCORE_WIFI ＋ network.json wifi.enable）──
+    // 放在 B10（USB/log 之後）：S3 的 Wi-Fi init crash 之前 log 未起會靜默。
+    nc_wifi_boot();
+    // net lines 亦搬來 B10：原本 B07 的 net lines 會先 init Wi-Fi（S3 native
+    // Wi-Fi 在 B09 log 之前 crash）。順序：Wi-Fi 先 init，net lines 再宣告。
+    if (nc_net_lines_enabled()) {
+        const esp_err_t lerr = nc_net_lines_declare(decoder_for_core);
+        ESP_LOGW(TAG, "net lines declare：%s", esp_err_to_name(lerr));
+    }
+#if CONFIG_NETCORE_WIFI
+    if (!nc_net_lines_enabled() && nc_wifi_used() && s_decoder[0] != NULL) {
+        const esp_err_t lerr = nc4_line_net_declare(s_decoder[0], 0);
+        ESP_LOGW(TAG, "network line declare：%s", esp_err_to_name(lerr));
+    }
+#endif
     // parser 的 transport 前置過濾（半雙工 echo）：一次裝好，所有 parser 共用。
     nc4_set_rx_filter(link_rx_filter, NULL);
 #if CONFIG_NETCORE_WIFI
@@ -4731,6 +4756,8 @@ static esp_err_t ph_channels(void)
 // 開機階段：account
 static esp_err_t ph_account(void)
 {
+    wifi_mode_probe("ph_account");
+    jtag_write((const uint8_t *)"B11\n", 4, esp_timer_get_time() + 200000);
     // ── 開機帳：所有初始化／任務都起完之後，實際仲剩幾多 ──
     // 兩個數字要分開睇：
     //   free     = 現在仲可以 malloc 幾多（會隨任務／連線變動）
@@ -4761,8 +4788,27 @@ static void boot_guard_ok(void *arg)
     s_boot_guard = BOOT_GUARD_MAGIC;
 }
 
+
+static void wifi_mode_probe(const char *where)
+{
+    wifi_mode_t m = WIFI_MODE_NULL;
+    const esp_err_t e = esp_wifi_get_mode(&m);
+    ESP_LOGW(TAG, "wifiprobe[%s]: %s mode=%d", where, esp_err_to_name(e), (int)m);
+#if CONFIG_IDF_TARGET_ESP32S3
+    char b[80];
+    int n = snprintf(b, sizeof(b), "W[%s]=%s/%d\n", where, esp_err_to_name(e), (int)m);
+    if (n > 0) jtag_write((const uint8_t *)b, (size_t)n, esp_timer_get_time() + 200000);
+#endif
+}
 void app_main(void)
 {
+    wifi_mode_probe("appmain");
+#if CONFIG_IDF_TARGET_ESP32S3
+    /* 早期 USJ PHY 選擇＋raw print：Wi-Fi config 的 S3 crash 在 B09 log 之前，
+     * 所以先把 USJ PHY 歸位，直接寫 raw bytes，抓最早 crash 點。 */
+    usb_serial_jtag_ll_phy_enable_external(false);
+    jtag_write((const uint8_t *)"S0\n", 3, esp_timer_get_time() + 200000);
+#endif
 #ifdef NETCORE_MINIMAL
     ESP_LOGI(TAG, "MINIMAL build start");
     int64_t prev = esp_timer_get_time();
