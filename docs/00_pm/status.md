@@ -19034,3 +19034,27 @@ async DMA。
 
 **未做**：slider edit／brightness 路徑 soak（會寫 NVS，要另做 volatile）、OSD 開關 soak、
 async DMA。
+
+### 7.610 2026-12-06（OSD 開關 soak＋OFF 釋放資源＋設定頁 OSD 按鈕；真機驗）
+
+**背景**：§7.604 OSD OFF 只係 alpha=0，buffer＋top layer 一直留住（≈23 KB heap）；亦冇
+OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家可以由設定頁直接開關。
+
+**實作**
+- `osd_set(on, persist)` 重構：ON 配置 buffer／top layer；**OFF 刪 top layer＋free 2×buffer**
+  （再開會重新配置）；persist 控制是否寫 NVS。
+- `nc_display_osd_toggle_volatile()`（soak 用，唔寫 NVS）；`nc_display_osd_soak_start(N)`：
+  display loop 每輪 toggle 一次，非阻塞；status `osd_soak/osd_soak_left`。
+- action `test.osd N`；`ui_soak.py --kind osd`（display 根 counters）。
+- 設定頁加「OSD 顯示」button（on_press osd.toggle）；版面重排（theme 90–116、OSD 120–146、
+  back 150–184）；nav=4。
+- 文件／actions／baseline 更新。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- `test.osd 40`：40 次開關、fails=0、errors=0、rst 1→1、**heap 98,859→98,751（Δ−108 B）**、
+  PSRAM 8,242,544（Δ0）、約 3 s；完結 OSD off。
+- 對比：未釋放版本同樣 40 次後 heap Δ−24,256 B（buffer＋layer 長留）；修正後幾乎全還。
+- `page.enter settings`：nav=4（wifi_sw／切換主題／OSD 顯示／返回）、widgets=10、errors=0。
+- ui_spec 10 頁 0 error；清 /ui/action。
+
+**未做**：slider/brightness edit soak（NVS 寫入）、list runtime refresh、async DMA。

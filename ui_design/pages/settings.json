@@ -242,9 +242,9 @@
         "type": "button",
         "id": "back",
         "x": 166,
-        "y": 146,
+        "y": 150,
         "w": 142,
-        "h": 38,
+        "h": 34,
         "kind": "secondary",
         "radius": "button",
         "text": "返回",
@@ -257,12 +257,25 @@
         "x": 166,
         "y": 90,
         "w": 142,
-        "h": 36,
+        "h": 26,
         "kind": "secondary",
         "radius": "button",
         "text": "切換主題",
         "font": "zh",
         "on_press": "theme.toggle"
+      },
+      {
+        "type": "button",
+        "id": "osd_btn",
+        "x": 166,
+        "y": 120,
+        "w": 142,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "OSD 顯示",
+        "font": "zh",
+        "on_press": "osd.toggle"
       }
     ]
   },
@@ -274,6 +287,10 @@
     },
     {
       "id": "theme_btn",
+      "kind": "button"
+    },
+    {
+      "id": "osd_btn",
       "kind": "button"
     },
     {

@@ -24,9 +24,13 @@ uint8_t   nc_display_brightness_get(void);
 // OSD overlay（pipeline 第二 layer）：UI 側畫一條狀態 bar，output 時經 overlay stage
 // 混合到每 tile。toggle 回傳新狀態；未啟用時 stage no-op（alpha 0）。
 bool nc_display_osd_toggle(void);
+bool nc_display_osd_toggle_volatile(void);   // soak 用：唔寫 NVS
 bool nc_display_osd_enabled(void);
 uint32_t nc_display_osd_updates(void);
 uint32_t nc_display_osd_generation(void);   // 已套用的 osd.json gen
+void nc_display_osd_soak_start(int times);  // 非阻塞開關 soak（每 loop 一次）
+uint32_t nc_display_osd_soak_done(void);
+uint32_t nc_display_osd_soak_left(void);
 
 #ifdef __cplusplus
 }

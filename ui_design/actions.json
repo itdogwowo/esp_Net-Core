@@ -81,6 +81,12 @@
       "args": [
         "cycles"
       ]
+    },
+    "test.osd": {
+      "desc": "OSD 開關 soak（arg=次數；非阻塞、唔寫 NVS；status osd_soak*）",
+      "args": [
+        "times"
+      ]
     }
   }
 }

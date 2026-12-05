@@ -182,7 +182,8 @@ python3 tools/ui_spec.py check-baseline
 
 - 兩份 theme 都內嵌：`theme.json`（traework light）＋`theme_dark.json`（traework-dark）；
   `theme.toggle`／`theme.set light|dark` 即時重載＋rebuild，**偏好寫 NVS**（`display/theme`），reboot 保留。
-- 設定頁有「切換主題」button（nav 可旋鈕選到）；dev `/ui/action` 亦可 `theme.toggle`。
+- 設定頁有「切換主題」同「OSD 顯示」button（nav 可旋鈕選到）；dev `/ui/action` 亦可
+  `theme.toggle`／`osd.toggle`。
 - FAT `/ui/theme.json` 有檔時仍優先（上傳第三方主題）；刪檔後回復內嵌偏好。
 - `status display.ui.theme`／`theme_mode`；實測 light→dark→reboot 仍 dark→`theme.set light` 回復。
 
@@ -223,5 +224,7 @@ python3 tools/ui_spec.py check-baseline
   改非阻塞後 50 次完成、0 fail、PSRAM 完全回到 baseline（8,242,544 B，冇漏）。
 - `test.input N`：輸入路徑 soak——每 tick 一個 step（home→rotate→confirm→back），
   逐頁經 list nav 入頁再返回；status `selftest_inputs/selftest_input_fails/selftest_input_left`。
+- `test.osd N`：OSD 開關 soak（volatile，唔寫 NVS）；status `display.osd_soak/osd_soak_left`。
+  OSD OFF 會釋放 buffer＋top layer（約 23 KB heap 還原）；40 次開關後 heap Δ−108 B、PSRAM Δ0。
 - `tools/ui_soak.py --kind pages|themes|fonts|input --cycles N` 會自動比對
   heap／PSRAM／errors／drops／rst。

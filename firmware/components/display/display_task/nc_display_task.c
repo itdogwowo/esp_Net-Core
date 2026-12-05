@@ -409,6 +409,8 @@ static uint32_t  s_osd_gen_applied;
 static uint16_t  s_view_w;
 static uint16_t  s_view_h;
 static uint32_t  s_osd_last_ms;
+static int       s_osd_soak_left;
+static uint32_t  s_osd_soak_done;
 static lv_obj_t *s_osd_tl;          // top layer 狀態列（文字）
 static lv_obj_t *s_osd_tl_lbl;
 
@@ -611,39 +613,84 @@ static void osd_redraw(void)
     osd_text_update();
 }
 
-bool nc_display_osd_toggle(void)
+static bool osd_set(bool on, bool persist)
 {
-    if (s_osd_on) {
-        s_osd_on = false;
-        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
-        osd_text_show(false);
+    if (on == s_osd_on) {
+        return on;
+    }
+    if (on) {
+        osd_apply_cfg();
+        s_osd_on = true;
+        osd_text_show(true);
+        osd_redraw();
         if (s_disp != NULL) {
             lv_obj_invalidate(lv_screen_active());
         }
-        if (s_osd_nvs_ready) {
+        if (persist && s_osd_nvs_ready) {
+            s_osd_saved = 1;
+            (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
+            (void)nc_state_commit();
+        }
+        ESP_LOGI(TAG, "OSD：ON（%u×%u @(%d,%d)、fields %u、bars %u%s）",
+                 (unsigned)s_osd_w, (unsigned)s_osd_h, (int)s_osd_x, (int)s_osd_y,
+                 (unsigned)nc_ui_osd_cfg()->n_fields, (unsigned)s_osd_nbars,
+                 persist ? "" : "、volatile");
+    } else {
+        s_osd_on = false;
+        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
+        osd_text_show(false);
+        // OFF = 釋放 buffer＋top layer（default off 就唔食 23 KB heap；再開會重新配置）
+        if (s_osd_tl != NULL) {
+            lv_obj_delete(s_osd_tl);
+            s_osd_tl = NULL;
+            s_osd_tl_lbl = NULL;
+        }
+        if (s_osd_buf[0] != NULL) {
+            heap_caps_free(s_osd_buf[0]);
+            heap_caps_free(s_osd_buf[1]);
+            s_osd_buf[0] = s_osd_buf[1] = NULL;
+        }
+        s_osd_active = 0;
+        if (s_disp != NULL) {
+            lv_obj_invalidate(lv_screen_active());
+        }
+        if (persist && s_osd_nvs_ready) {
             s_osd_saved = 0;
             (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
             (void)nc_state_commit();
         }
-        ESP_LOGI(TAG, "OSD：OFF");
-        return false;
+        ESP_LOGI(TAG, "OSD：OFF%s", persist ? "" : "（volatile）");
     }
-    osd_apply_cfg();
-    s_osd_on = true;
-    osd_text_show(true);
-    osd_redraw();
-    if (s_disp != NULL) {
-        lv_obj_invalidate(lv_screen_active());
+    return s_osd_on;
+}
+
+bool nc_display_osd_toggle(void)
+{
+    return osd_set(!s_osd_on, true);
+}
+
+bool nc_display_osd_toggle_volatile(void)
+{
+    return osd_set(!s_osd_on, false);
+}
+
+void nc_display_osd_soak_start(int times)
+{
+    if (times <= 0) {
+        return;
     }
-    if (s_osd_nvs_ready) {
-        s_osd_saved = 1;
-        (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
-        (void)nc_state_commit();
-    }
-    ESP_LOGI(TAG, "OSD：ON（%u×%u @(%d,%d)、fields %u、bars %u）",
-             (unsigned)s_osd_w, (unsigned)s_osd_h, (int)s_osd_x, (int)s_osd_y,
-             (unsigned)nc_ui_osd_cfg()->n_fields, (unsigned)s_osd_nbars);
-    return true;
+    s_osd_soak_left = times;
+    ESP_LOGI(TAG, "OSD soak 開始：%d 次開關（非阻塞、唔寫 NVS）", times);
+}
+
+uint32_t nc_display_osd_soak_done(void)
+{
+    return s_osd_soak_done;
+}
+
+uint32_t nc_display_osd_soak_left(void)
+{
+    return (s_osd_soak_left > 0) ? (uint32_t)s_osd_soak_left : 0u;
 }
 
 bool nc_display_osd_enabled(void)
@@ -988,6 +1035,14 @@ static void display_loop(void *arg)
                 (void)nc_ui_home();       // 長按返回鍵 = 回 Home
             }
         }
+        if (s_osd_soak_left > 0) {
+            s_osd_soak_left--;
+            s_osd_soak_done++;
+            (void)osd_set(!s_osd_on, false);
+            if (s_osd_soak_left == 0) {
+                ESP_LOGI(TAG, "OSD soak 完成：累計 %u 次切換", (unsigned)s_osd_soak_done);
+            }
+        }
         if (s_osd_on && s_osd_gen_applied != nc_ui_osd_gen()) {
             osd_text_show(true);
             osd_redraw();
@@ -1149,6 +1204,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
         "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,\"osd_text\":%d,\"osd_gen\":%u,\"osd_h\":%u,"
+        "\"osd_soak\":%u,\"osd_soak_left\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
@@ -1171,6 +1227,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         nc_display_osd_enabled() ? 1 : 0, (unsigned)nc_display_osd_updates(),
         (s_osd_tl != NULL && !lv_obj_is_hidden(s_osd_tl)) ? 1 : 0,
         (unsigned)nc_display_osd_generation(), (unsigned)s_osd_h,
+        (unsigned)s_osd_soak_done, (unsigned)nc_display_osd_soak_left(),
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
