@@ -32,6 +32,11 @@ if ! python3 "$ROOT/tools/sync_preset_pairs.py" --check >/dev/null 2>&1; then
     echo "—— preset pair drift（跑 python3 tools/sync_preset_pairs.py --check 睇詳情）"
     exit 1
 fi
+# 面板 descriptor（ports/_panels/）：schema／命令可解析／參數長度／腳位唔准出現
+if ! python3 "$ROOT/tools/panel_check.py" >/dev/null; then
+    echo "—— panel descriptor 檢查失敗（跑 python3 tools/panel_check.py 睇詳情）"
+    exit 1
+fi
 # UI 設計（ui_design/）：JSON 結構／幾何／token／字型覆蓋／action／binding
 if ! python3 "$ROOT/tools/ui_spec.py" check >/dev/null; then
     echo "—— ui_design 檢查失敗（跑 python3 tools/ui_spec.py check 睇詳情）"

@@ -5,7 +5,7 @@
 //   · 每個 device 一條 CS、可選 DC、時鐘、SPI mode、queue 深度；
 //   · 兩個操作：command（cmd＋params）同 frame（RAMWR＋像素資料）。
 //
-// 唔知道像素、面板、LVGL、WS2812 —— 那些是上層（drv_tft／render 後端）的事。
+// 唔知道像素、面板、LVGL、WS2812 —— 那些是上層（display_renderer／render 後端）的事。
 //
 // 「線寬／協議自動切換」規則（2026-12-05 定案，唔使喺 config 揀 mode）：
 //   bus data 線 = 1、device 有 DC  → 傳統 4-wire SPI：cmd 時 DC=0、params/data DC=1
@@ -15,7 +15,7 @@
 //                                    frame  ：opcode 0x32＋addr = ramwr<<8（單線）＋像素（多線）
 //   bus data 線 >=2、有 DC        → 以 DC 為準，data 多線（少見但保留）
 //
-// 使用次序（drv_tft 等上層負責）：
+// 使用次序（display_renderer 等上層負責）：
 //   nc_spi_bus_install(&bus_cfg, &bus) → nc_spi_dev_add(bus, &dev_cfg, &dev)
 //   → nc_spi_dev_cmd(dev, cmd, params, nparams)    （視窗／初始化命令）
 //   → nc_spi_dev_frame(dev, 0x2C, pixels, bytes)   （RAMWR＋整幀／局部資料）

@@ -5,7 +5,7 @@
     "舊專案 Control_Panel_F 的模組：ST7789 TFT（SPI bus 0）、APA102（SPI bus 1）、PCA9685（I2C bus 0）、WS2812（GPIO3，舊專案單線）。",
     "引用匯流排一律用 bus = { type, index }：type 選種類、index 選第幾個實例（-1 = 未接）。",
     "USB 排最前：它不掛在任何匯流排上，跟 ETH 在 hardware 的地位對稱。",
-    "2026-12-05：TFT 已支援（drv_tft）；腳位在 wiring.json 的 TFT 段，driver 只寫 profile／尺寸／rotation。"
+    "2026-12-06：TFT 由 display_renderer＋ports/_panels/<profile>.json 驅動；腳位在 wiring.json 的 TFT 段，driver 只寫 profile／覆核尺寸／rotation override。"
   ],
   "TFT": {
     "enable": 1,

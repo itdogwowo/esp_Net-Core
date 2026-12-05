@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **33 支**；Display M2 上板：JSON UI runtime＋字型＋FAT 熱載入，見 §7.588、docs/02_guides/ui-design.md）
+> **最後更新**：2026-12-06（host test **33 支**；Display R1 上板：面板 descriptor 文件化＋`display_renderer` 統一 SPI/QSPI，見 §7.589、docs/00_pm/panel-descriptor-plan.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -409,6 +409,7 @@ esp_Net-Core/
 │  ├─ components/tasks/      pixel_effect_task、pixel_paint_task、pixel_encode_task、render_task（公用輸出層）
 │  ├─ components/effects/    內建效果
 │  ├─ components/driver/     drv_i80、drv_spi、drv_rmt、drv_uart、drv_usb、drv_sd
+│  ├─ components/display/    display_renderer（panel descriptor＋init/window/draw＋bus backend）＋display_task（LVGL）
 │  └─ components/bench/      0xF065／0xF077 量測
 ├─ ports/
 │  ├─ hardware/<chip>/<board>/   board.json／wiring.json／driver.json／sdkconfig
@@ -517,7 +518,7 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 - `status tasks`：每任務的 `level`／`cfg_level`／`started`／`running`／`b`。
 - `rst` 代碼：1=power-on、3=software、4=panic、5=int WDT、6=task WDT、11=USB。
 - `status cfg`：parse 錯／預設數；`status storage`：FAT／MSC 狀態；
-  `status display`（`display:true` 的 project）：profile／w·h／rotation／MADCTL／draws／fail。
+  `status display`（`display:true` 的 project）：panel／src（embed/fat）／w·h／rotation／MADCTL／fmt／draws／fail／ui。
 
 ### 6.3 命令域
 
@@ -970,6 +971,8 @@ python3 tools/nc4.py --port <PORT> status mem
 | `/Volumes/NC-*` 看到但寫入失敗 | FAT 由 host 掛住，device 未接管 | `nc4_file.py claim` 或 release |
 | 9,600 px 量測 OOM | entry／值流太大 | 用 2,400 px 或分兩段量 |
 | **display 任務 level=4 但 `status display.en=0`**／log `安全模式：跳過 display` | boot guard 連續 3 次早崩（常見：main task 3,072 B 爆棧；display on_start 要跑 LVGL／字型／cJSON） | project `sdkconfig.defaults` 加 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`；正常開機 20 s 後 guard 自動清 |
+| **`renderer: panel XXX 唔存在`**／FAT descriptor 壞 | `driver.json:TFT.profile` 對唔到 `ports/_panels/<ID>.json`；或 FAT `/data/panels/<ID>.json` 解析失敗 | 睇 log（會講 fallback）；`python3 tools/panel_check.py`；FAT 檔錯就刪 `/data/panels/<ID>.json` |
+| **`transport 同 backend 唔配`**／`lanes 同 backend 唔配` | descriptor 寫錯介面（例 QSPI descriptor 但 wiring 係 1-line + DC） | 修 `ports/_panels/<ID>.json` 或 `wiring.json`；renderer 故意拒絕，避免靜默錯協議 |
 | **`status`／`nc4.py` 冇回覆但板活住** | 2026-12 FF 廣播政策：STATUS_GET 廣播預設 **DROP**（只有 0x100D 等例外） | 用單播 `--addr 0x<CID>`（例 `--addr 0x9830`） |
 
 ---
@@ -1235,6 +1238,7 @@ commit message 說明。
 | 2026-12-05 | **合併後清理：S3 Wi-Fi double-init 修正保留、debug scaffold 移除**：`7cda49f` 帶入 lab ESP-NOW boot 停用（B07 搶先 init WiFi → B10 double-init）、`nc_wifi.c` `s_inited` guard、`esp_wifi_init()` 移到 netif 之前、net lines／Wi-Fi 搬 B10；但同時留低 raw USJ debug 寫入（`wifi_mode_probe`／`jtag_write("B01"…"B11")`／`EVT`），同 NC4 回覆爭同一條 USJ TX → `usb0` 完全冇回覆。清理：移除全部 scaffold、B10 次序還原「線先 carve → Wi-Fi → wifi_ready」、project `sdkconfig.defaults` 只留 `NETCORE_WIFI=y`＋`WIFI_REMOTE_ENABLED=n`（`board.py check` 0 error）。實測：NC4 over USB `status` OK、`h_int 101,551`；NC4 over Wi-Fi 30/30、p50 7.31 ms。另：有人改過 IDF 本體 `Kconfig.remote` default，建議還原。status §7.586 | lead（AI） |
 | 2026-12-05 | **Display M1：通用 SPI／QSPI 驅動＋ST7789＋LVGL 首次上板**；`drv_spi` 通用 bus（1/2/4/8 data 自動、cmd／frame 多相位、QSPI opcode）、`drv_tft` panel-agnostic＋ST7789 profile、`display_task`（LVGL 9.6 managed component，NC_DISPLAY gate）、wiring `TFT` 段＋`nc_tft_cfg_t`＋ncportgen／board.py、`status display`、`panel_test`；1.1 MB、0 warning、flush_fail=0、45 s soak 零 panic（§7.587、docs/03_notes/tft-display.md） | lead（AI） |
 | 2026-12-06 | **Display M2：JSON UI runtime＋FAT 熱載入＋真機 binfont（設計↔C 正式分離）**：`nc_ui_spec.c`（spec v1→LVGL；bind/checked/value、on_change→具名 action、nav focus、update.every）＋`nc_ui_data.c`（10 key／3 action）；`ui_design/` theme/icons/page/fonts 以 binary EMBED，FAT `/data/ui/page.json` 每秒 mtime 熱載入；`status display.ui`。實測：src=embed→fat reloads=1 errors=0、bss 87,456 B、h_int 123,631、main stack 8192（3,072 爆棧教訓）。status §7.588、docs/02_guides/ui-design.md | lead（AI） |
+| 2026-12-06 | **Display R1：面板文件化（descriptor JSON）＋`display_renderer` 統一總線**：`ports/_panels/ST7789.json`（transport／panel 模式／madctl/colmod／regs／init／variants／display）、`tools/panel_check.py`（schema gate）＋`tools/panel_pack.py`（build 打包內嵌）、`display_renderer`（nc_renderer.c／nc_renderer_panel.c／bus_spi.c；descriptor↔backend 交叉核對、FAT `/data/panels/<ID>.json` 覆蓋 fallback）、`display_task` 改用 renderer、移除 `drv_tft`；`panel_test` 24/24。實測：src=fat 改 color_format → status `fmt` 1→0；刪檔 reboot 回復 embed；status §7.589、docs/03_notes/tft-display.md | lead（AI） |
 
 
 ---

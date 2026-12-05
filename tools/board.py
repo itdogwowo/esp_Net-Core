@@ -858,7 +858,7 @@ def _check_tft(wiring: dict | None, drv: dict | None, r: Report) -> None:
         import json as _json
         panel = _json.loads((PANELS / f"{prof}.json").read_text(encoding="utf-8")) \
             if (PANELS / f"{prof}.json").exists() else {}
-        raw = panel.get("raw") or {}
+        raw = panel.get("panel") or {}
         for k in ("width", "height"):
             v = _int_of(d.get(k))
             if v is None or v <= 0:

@@ -1,10 +1,10 @@
-// nc_display_task.c — 顯示任務：drv_tft（面板）＋ LVGL（UI 引擎）。
+// nc_display_task.c — 顯示任務：display_renderer（面板）＋ LVGL（UI 引擎）。
 //
 // 這一層係「顯示輸出」的 owner：
-//   · on_start：由 config（hardware.tft＋devices.tft）組 tft cfg → install／init 面板；
+//   · on_start：由 config（hardware.tft＋devices.tft）組 renderer cfg → install／init 面板；
 //               LVGL init；建 UI（M1 測試頁）。
 //   · loop：lv_timer_handler＋UI tick（5 ms 節拍）。
-//   · flush：LVGL dirty area → RGB565 byte swap → nc_tft_draw_bitmap（同步 DMA）。
+//   · flush：LVGL dirty area → nc_renderer_draw_bitmap（色彩格式由 descriptor 決定，同步 DMA）。
 //
 // 唔知 pixel／燈／協議：那些係 render／NC4 的事。
 // 唔知配置細節：腳位在 hardware.json，面板參數在 driver.json（本檔只係組裝）。
@@ -27,7 +27,8 @@
 #include "nc_cfg.h"
 #include "nc_prio.h"
 #include "nc_task.h"
-#include "nc_tft_drv.h"
+#include "nc_render_spi.h"
+#include "nc_renderer.h"
 #include "nc_ui_demo.h"
 #include "nc_ui_data.h"
 #include "nc_ui_spec.h"
@@ -46,21 +47,11 @@ static uint32_t      s_fps;
 static uint32_t      s_last_fps_us;
 static bool          s_started;
 static bool          s_ui_spec;
+static void         *s_bus_ctx;
 
 static uint32_t tick_ms(void)
 {
     return (uint32_t)(esp_timer_get_time() / 1000);
-}
-
-// RGB565 小端（LVGL native）→ 大端（ST7789 等 SPI 面板要 BE）。
-// 自己寫 2-byte swap：唔靠 lv_draw_sw_rgb565_swap 的版本差異（API 細微改名风险）。
-static void rgb565_swap_be(uint8_t *buf, size_t px)
-{
-    for (size_t i = 0; i + 1 < px * 2; i += 2) {
-        const uint8_t t = buf[i];
-        buf[i] = buf[i + 1];
-        buf[i + 1] = t;
-    }
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
@@ -68,16 +59,16 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     const int32_t w = lv_area_get_width(area);
     const int32_t h = lv_area_get_height(area);
     if (w > 0 && h > 0) {
-        rgb565_swap_be(px_map, (size_t)w * (size_t)h);
         s_flush_calls++;
-        if (nc_tft_draw_bitmap(area->x1, area->y1, (int)w, (int)h, px_map) != ESP_OK) {
+        if (nc_renderer_draw_bitmap(area->x1, area->y1, (int)w, (int)h, px_map) != ESP_OK) {
             s_flush_fail++;
         }
     }
     lv_display_flush_ready(disp);
 }
 
-static esp_err_t tft_cfg_from_config(nc_tft_drv_cfg_t *out)
+static esp_err_t panel_cfg_from_config(nc_render_spi_cfg_t *spi,
+                                       nc_renderer_cfg_t *rc)
 {
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
     const nc_devices_cfg_t *dv = nc_cfg_devices();
@@ -101,35 +92,37 @@ static esp_err_t tft_cfg_from_config(nc_tft_drv_cfg_t *out)
         return ESP_ERR_INVALID_STATE;
     }
 
-    memset(out, 0, sizeof(*out));
-    out->spi.host = sp->host;
-    out->spi.sck = sp->sck;
+    memset(spi, 0, sizeof(*spi));
+    memset(rc, 0, sizeof(*rc));
+    spi->bus.host = sp->host;
+    spi->bus.sck = sp->sck;
     for (int i = 0; i < NC_SPI_LANES_MAX; i++) {
-        out->spi.data[i] = -1;
+        spi->bus.data[i] = -1;
     }
-    uint8_t n = sp->n_data ? sp->n_data : 1;
+    const uint8_t n = sp->n_data ? sp->n_data : 1;
     for (uint8_t i = 0; i < n && i < NC_SPI_LANES_MAX; i++) {
-        out->spi.data[i] = sp->data[i];
+        spi->bus.data[i] = sp->data[i];
     }
-    out->spi.n_data = n;
-    out->spi.miso = sp->miso;
-    out->spi.quadwp = -1;
-    out->spi.quadhd = -1;
-    out->spi.clock_hz = sp->baud;
-    out->spi.mode = (uint8_t)((sp->polarity << 1) | sp->phase);
-    out->spi.max_transfer = 32768;
-    out->cs = hw->tft.cs;
-    out->dc = hw->tft.dc;
-    out->rst = hw->tft.rst;
-    out->bl = hw->tft.bl;
-    out->width = dv->tft.width;
-    out->height = dv->tft.height;
-    out->rotation = dv->tft.rotation;
-    out->color_order = dv->tft.color_order;
-    out->invert = dv->tft.invert;
-    out->init_variant = dv->tft.init_variant;
-    out->madctl_override = 0;
-    out->profile = dv->tft.profile;
+    spi->bus.n_data = n;
+    spi->bus.miso = sp->miso;
+    spi->bus.quadwp = -1;
+    spi->bus.quadhd = -1;
+    spi->bus.clock_hz = sp->baud;
+    spi->bus.mode = (uint8_t)((sp->polarity << 1) | sp->phase);
+    spi->bus.max_transfer = 32768;
+    spi->dev.cs = hw->tft.cs;
+    spi->dev.dc = hw->tft.dc;
+    spi->dev.clock_hz = spi->bus.clock_hz;
+    spi->dev.mode = spi->bus.mode;
+    spi->dev.queue_depth = 2;
+
+    rc->panel_id = dv->tft.profile;
+    rc->pin_rst = hw->tft.rst;
+    rc->pin_bl = hw->tft.bl;
+    rc->rotation = (int8_t)dv->tft.rotation;
+    rc->color_order = (int8_t)dv->tft.color_order;
+    rc->invert = (int8_t)dv->tft.invert;
+    rc->init_variant = (int8_t)dv->tft.init_variant;
     return ESP_OK;
 }
 
@@ -138,32 +131,47 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     (void)res;
     (void)nres;
 
-    nc_tft_drv_cfg_t tcfg;
-    esp_err_t e = tft_cfg_from_config(&tcfg);
+    nc_render_spi_cfg_t spi;
+    nc_renderer_cfg_t rcfg;
+    esp_err_t e = panel_cfg_from_config(&spi, &rcfg);
     if (e != ESP_OK) {
         return e;
     }
-    e = nc_tft_drv_install(&tcfg);
+    const nc_render_bus_ops_t *bus = NULL;
+    void *bus_ctx = NULL;
+    e = nc_render_bus_spi_install(&spi, &bus, &bus_ctx);
     if (e != ESP_OK) {
-        ESP_LOGE(TAG, "面板 install 失敗：%s", esp_err_to_name(e));
+        ESP_LOGE(TAG, "SPI backend install 失敗：%s", esp_err_to_name(e));
         return e;
     }
-    e = nc_tft_init();
+    rcfg.bus = bus;
+    e = nc_renderer_install(&rcfg);
     if (e != ESP_OK) {
-        ESP_LOGE(TAG, "面板 init 失敗：%s", esp_err_to_name(e));
-        nc_tft_drv_uninstall();
+        ESP_LOGE(TAG, "渲染器 install 失敗：%s", esp_err_to_name(e));
+        nc_render_bus_spi_uninstall(bus_ctx);
         return e;
     }
+    e = nc_renderer_init();
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "面板 init 失敗：%s（%s）", esp_err_to_name(e),
+                 nc_renderer_last_err());
+        nc_renderer_uninstall();
+        nc_render_bus_spi_uninstall(bus_ctx);
+        return e;
+    }
+    s_bus_ctx = bus_ctx;
 
     // ── LVGL ──
     lv_init();
     lv_tick_set_cb(tick_ms);
-    const uint16_t w = nc_tft_view_width();
-    const uint16_t h = nc_tft_view_height();
+    const uint16_t w = nc_renderer_view_width();
+    const uint16_t h = nc_renderer_view_height();
     s_disp = lv_display_create(w, h);
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
-        nc_tft_drv_uninstall();
+        nc_renderer_uninstall();
+        nc_render_bus_spi_uninstall(s_bus_ctx);
+        s_bus_ctx = NULL;
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
@@ -175,7 +183,9 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         heap_caps_free(s_buf1);
         heap_caps_free(s_buf2);
         s_buf1 = s_buf2 = NULL;
-        nc_tft_drv_uninstall();
+        nc_renderer_uninstall();
+        nc_render_bus_spi_uninstall(s_bus_ctx);
+        s_bus_ctx = NULL;
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_buffers(s_disp, s_buf1, s_buf2, buf_bytes,
@@ -193,8 +203,8 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         nc_ui_demo_build();
     }
     s_started = true;
-    ESP_LOGI(TAG, "顯示就緒：%s %ux%u、LVGL partial %u 行、double buffer %u B",
-             nc_tft_profile_name(), (unsigned)w, (unsigned)h,
+    ESP_LOGI(TAG, "顯示就緒：panel %s（%s）%ux%u、LVGL partial %u 行、double buffer %u B",
+             nc_renderer_panel_id(), nc_renderer_panel_src(), (unsigned)w, (unsigned)h,
              (unsigned)DISP_LINES, (unsigned)buf_bytes);
     return ESP_OK;
 }
@@ -214,7 +224,11 @@ static void display_stop(void)
         heap_caps_free(s_buf2);
         s_buf2 = NULL;
     }
-    nc_tft_drv_uninstall();
+    nc_renderer_uninstall();
+    if (s_bus_ctx != NULL) {
+        nc_render_bus_spi_uninstall(s_bus_ctx);
+        s_bus_ctx = NULL;
+    }
 }
 
 static void display_loop(void *arg)
@@ -294,12 +308,12 @@ uint32_t nc_display_flush_fail(void)
 
 uint32_t nc_display_draws(void)
 {
-    return nc_tft_draws();
+    return nc_renderer_draws();
 }
 
 uint32_t nc_display_pixels(void)
 {
-    return nc_tft_pixels();
+    return nc_renderer_pixels();
 }
 
 // status 區塊（main.c 以 weak symbol 呼叫；OFF 的建置冇呢個 component）。
@@ -317,16 +331,18 @@ size_t nc_display_status_json(char *buf, size_t cap)
     nc_ui_stat(&ust);
     const int n = snprintf(
         buf, cap,
-        "\"display\":{\"en\":1,\"profile\":\"%s\",\"w\":%u,\"h\":%u,"
-        "\"rot\":%u,\"madctl\":%u,\"qspi\":%u,\"fps\":%u,"
+        "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
+        "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"widgets\":%d,"
         "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
-        nc_tft_profile_name(), (unsigned)nc_tft_view_width(),
-        (unsigned)nc_tft_view_height(), (unsigned)nc_tft_rotation(),
-        (unsigned)nc_tft_madctl(), nc_tft_qspi() ? 1u : 0u, (unsigned)s_fps,
-        (unsigned)nc_tft_draws(), (unsigned)nc_tft_pixels(),
-        (unsigned)nc_tft_fail(), (unsigned)s_flush_fail,
+        nc_renderer_panel_id(), nc_renderer_panel_src(),
+        (unsigned)nc_renderer_view_width(),
+        (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
+        (unsigned)nc_renderer_madctl(), (unsigned)nc_renderer_color_format(),
+        nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
+        (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
+        (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-",
         ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,

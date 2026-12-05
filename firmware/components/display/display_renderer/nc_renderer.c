@@ -1,0 +1,469 @@
+// nc_renderer.c — 顯示渲染器：panel descriptor 解讀＋init／window／draw／背光。
+//
+// 呢一層只識「panel 語義」（descriptor）同「backend 契約」（nc_render_bus_ops_t）；
+// 唔識 SPI／I80 細節，亦唔識 LVGL／pixel／NC4。所有總線經同一個 renderer 顯示。
+#include "nc_renderer.h"
+
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "nc_panels_gen.h"
+#include "nc_renderer_panel.h"
+
+static const char *TAG = "renderer";
+
+#define PANEL_PATH_MAX   64
+#define PANEL_JSON_MAX   (8 * 1024)
+
+typedef struct {
+    bool                      ready;
+    bool                      inited;
+    nc_panel_t                panel;
+    const nc_render_bus_ops_t *bus;
+    void                     *bus_ctx;
+    int                       pin_rst;
+    int                       pin_bl;
+    uint8_t                   rotation;       // index 0..3
+    uint8_t                   color_order;    // 0=RGB 1=BGR
+    uint8_t                   invert;
+    uint8_t                   init_variant;
+    uint8_t                   madctl;
+    uint16_t                  raw_w;
+    uint16_t                  raw_h;
+    uint16_t                  view_w;
+    uint16_t                  view_h;
+    char                      src[8];        // "fat"／"embed"
+    uint32_t                  draws;
+    uint32_t                  pixels;
+    uint32_t                  fail;
+    char                      last_err[72];
+} renderer_state_t;
+
+static renderer_state_t s_r;
+
+static void set_err(const char *fmt, ...)
+{
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(s_r.last_err, sizeof(s_r.last_err), fmt, ap);
+    va_end(ap);
+}
+
+static void delay_ms(uint32_t ms)
+{
+    if (ms > 0) {
+        vTaskDelay(pdMS_TO_TICKS(ms));
+    }
+}
+
+static bool parse_into(const char *json, size_t len, nc_panel_t *out, const char *src)
+{
+    char err[96] = {0};
+    if (!nc_panel_parse(json, len, out, err, sizeof(err))) {
+        ESP_LOGE(TAG, "panel descriptor（%s）解析失敗：%s", src, err);
+        set_err("descriptor %s: %s", src, err);
+        return false;
+    }
+    return true;
+}
+
+// FAT /data/panels/<id>.json 優先（壞檔 fallback 內嵌，明示 log）
+static bool load_panel(const char *id, nc_panel_t *out)
+{
+    char path[PANEL_PATH_MAX];
+    snprintf(path, sizeof(path), "/data/panels/%s.json", id);
+    FILE *f = fopen(path, "rb");
+    if (f != NULL) {
+        char *buf = malloc(PANEL_JSON_MAX);
+        if (buf != NULL) {
+            const size_t n = fread(buf, 1, PANEL_JSON_MAX - 1, f);
+            fclose(f);
+            buf[n] = '\0';
+            if (parse_into(buf, n, out, "fat")) {
+                free(buf);
+                snprintf(s_r.src, sizeof(s_r.src), "fat");
+                ESP_LOGI(TAG, "panel %s 來自 FAT %s", id, path);
+                return true;
+            }
+            ESP_LOGW(TAG, "FAT %s 壞（%s）→ fallback 內嵌 descriptor", path, s_r.last_err);
+            free(buf);
+        } else {
+            fclose(f);
+        }
+    } else {
+        ESP_LOGI(TAG, "冇 FAT %s → 用內嵌 descriptor", path);
+    }
+
+    size_t n = 0;
+    const nc_panel_src_t *all = nc_panels_all(&n);
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(all[i].id, id) == 0) {
+            if (!parse_into(all[i].json, all[i].len, out, "embed")) {
+                return false;
+            }
+            snprintf(s_r.src, sizeof(s_r.src), "embed");
+            ESP_LOGI(TAG, "panel %s 來自內嵌 pack（%u B）", id, all[i].len);
+            return true;
+        }
+    }
+    ESP_LOGE(TAG, "冇 panel descriptor：%s（ports/_panels/*.json／FAT /data/panels/）", id);
+    set_err("panel %s 唔存在", id);
+    return false;
+}
+
+static void gpio_out_init(int pin, int level)
+{
+    if (pin < 0) {
+        return;
+    }
+    gpio_config_t io = {
+        .pin_bit_mask = 1ULL << pin,
+        .mode = GPIO_MODE_OUTPUT,
+        .pull_up_en = GPIO_PULLUP_DISABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    (void)gpio_config(&io);
+    gpio_set_level((gpio_num_t)pin, level ? 1 : 0);
+}
+
+static esp_err_t bus_cmd(uint8_t cmd, const uint8_t *param, size_t n)
+{
+    if (s_r.bus == NULL || s_r.bus->cmd == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const esp_err_t e = s_r.bus->cmd(s_r.bus_ctx, cmd, param, n);
+    if (e != ESP_OK) {
+        set_err("cmd 0x%02X 失敗：%s", cmd, esp_err_to_name(e));
+    }
+    return e;
+}
+
+static uint8_t rotation_index(int deg)
+{
+    switch (deg) {
+    case 90:  return 1;
+    case 180: return 2;
+    case 270: return 3;
+    default:  return 0;
+    }
+}
+
+static void update_view(void)
+{
+    const bool swap = (s_r.rotation == 1 || s_r.rotation == 3);
+    s_r.view_w = swap ? s_r.raw_h : s_r.raw_w;
+    s_r.view_h = swap ? s_r.raw_w : s_r.raw_h;
+}
+
+esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
+{
+    if (cfg == NULL || cfg->panel_id == NULL || cfg->bus == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_r.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    memset(&s_r, 0, sizeof(s_r));
+
+    if (!load_panel(cfg->panel_id, &s_r.panel)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    s_r.bus = cfg->bus;
+    s_r.bus_ctx = cfg->bus->ctx;
+    s_r.pin_rst = cfg->pin_rst;
+    s_r.pin_bl = cfg->pin_bl;
+
+    // descriptor ↔ backend 交叉核對（避免用錯協議，靜默錯畫面）
+    const uint8_t want_kind = (s_r.panel.transport == NC_PANEL_TRANSPORT_I80) ? NC_RENDER_BUS_I80
+                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_RGB) ? NC_RENDER_BUS_RGB
+                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_DSI) ? NC_RENDER_BUS_DSI
+                                                                               : NC_RENDER_BUS_SPI;
+    if (cfg->bus->kind != want_kind) {
+        ESP_LOGE(TAG, "descriptor transport=%s 同 backend kind 唔配",
+                 nc_panel_transport_name(s_r.panel.transport));
+        set_err("transport 同 backend 唔配");
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (cfg->bus->lanes != NULL) {
+        const uint8_t lanes = cfg->bus->lanes(cfg->bus->ctx);
+        if (lanes != 0 && lanes != s_r.panel.lanes) {
+            ESP_LOGE(TAG, "descriptor lanes=%u 同 backend lanes=%u 唔配",
+                     (unsigned)s_r.panel.lanes, (unsigned)lanes);
+            set_err("lanes 同 backend 唔配");
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    if (cfg->bus->has_dc != NULL) {
+        const bool has_dc = cfg->bus->has_dc(cfg->bus->ctx);
+        if (has_dc != s_r.panel.dc) {
+            ESP_LOGE(TAG, "descriptor dc=%d 同 backend dc=%d 唔配",
+                     (int)s_r.panel.dc, (int)has_dc);
+            set_err("dc 同 backend 唔配");
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+
+    // 模式 override（-1 = descriptor 預設）
+    int rot_deg = (cfg->rotation >= 0) ? cfg->rotation : (s_r.panel.rotation * 90);
+    if (rot_deg != 0 && rot_deg != 90 && rot_deg != 180 && rot_deg != 270) {
+        set_err("rotation=%d 只可以 0/90/180/270", rot_deg);
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_r.rotation = rotation_index(rot_deg);
+    if (cfg->color_order >= 0) {
+        s_r.color_order = (cfg->color_order != 0) ? 1 : 0;
+    } else {
+        s_r.color_order = s_r.panel.color_order;
+    }
+    s_r.invert = (cfg->invert >= 0) ? (cfg->invert ? 1 : 0) : s_r.panel.invert;
+    s_r.init_variant = (cfg->init_variant >= 0) ? (uint8_t)cfg->init_variant
+                                                : s_r.panel.init_variant;
+    if (s_r.init_variant > 3) {
+        set_err("init_variant=%u 只可以 0..3", (unsigned)s_r.init_variant);
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_r.madctl = s_r.panel.madctl_rot[s_r.rotation];
+    if (s_r.color_order == 1) {
+        s_r.madctl |= s_r.panel.bgr_bit;
+    }
+    s_r.raw_w = s_r.panel.width;
+    s_r.raw_h = s_r.panel.height;
+    update_view();
+
+    gpio_out_init(s_r.pin_rst, 1);
+    if (s_r.pin_bl >= 0) {
+        gpio_out_init(s_r.pin_bl, s_r.panel.backlight_active ? 0 : 1);
+    }
+
+    s_r.ready = true;
+    ESP_LOGI(TAG,
+             "renderer：panel %s（%s）transport=%s lanes=%u dc=%d、raw %ux%u、rotation %d、"
+             "UI %ux%u、MADCTL 0x%02X、fmt %u",
+             s_r.panel.id, s_r.src, nc_panel_transport_name(s_r.panel.transport),
+             (unsigned)s_r.panel.lanes, (int)s_r.panel.dc,
+             (unsigned)s_r.raw_w, (unsigned)s_r.raw_h, rot_deg,
+             (unsigned)s_r.view_w, (unsigned)s_r.view_h,
+             (unsigned)s_r.madctl, (unsigned)s_r.panel.color_format);
+    return ESP_OK;
+}
+
+void nc_renderer_uninstall(void)
+{
+    memset(&s_r, 0, sizeof(s_r));
+}
+
+bool nc_renderer_ready(void)
+{
+    return s_r.ready;
+}
+
+esp_err_t nc_renderer_backlight(bool on)
+{
+    if (!s_r.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_r.pin_bl < 0) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    const int level = on ? s_r.panel.backlight_active : !s_r.panel.backlight_active;
+    gpio_set_level((gpio_num_t)s_r.pin_bl, level ? 1 : 0);
+    ESP_LOGI(TAG, "背光 %s（GPIO %d，active=%u）", on ? "ON" : "OFF", s_r.pin_bl,
+             (unsigned)s_r.panel.backlight_active);
+    return ESP_OK;
+}
+
+esp_err_t nc_renderer_init(void)
+{
+    if (!s_r.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    // 舊專案教訓：先開背光／電源，面板才收得到 init 命令。
+    (void)nc_renderer_backlight(true);
+
+    if (s_r.pin_rst >= 0) {
+        gpio_set_level((gpio_num_t)s_r.pin_rst, 1);
+        delay_ms(10);
+        gpio_set_level((gpio_num_t)s_r.pin_rst, 0);
+        delay_ms(50);
+        gpio_set_level((gpio_num_t)s_r.pin_rst, 1);
+        delay_ms(50);
+    }
+    delay_ms(100);
+
+    for (uint8_t i = 0; i < s_r.panel.n_init; i++) {
+        const nc_panel_init_t *it = &s_r.panel.init[i];
+        esp_err_t e = ESP_OK;
+        switch (it->op) {
+        case NC_PANEL_OP_CMD:
+            if (it->arg == NC_PANEL_ARG_MADCTL) {
+                const uint8_t v = s_r.madctl;
+                e = bus_cmd(s_r.panel.reg_madctl, &v, 1);
+            } else if (it->arg == NC_PANEL_ARG_COLMOD) {
+                const uint8_t v = (s_r.panel.color_format == NC_PANEL_FMT_RGB888)
+                                      ? s_r.panel.colmod_888 : s_r.panel.colmod_565;
+                e = bus_cmd(s_r.panel.reg_colmod, &v, 1);
+            } else {
+                e = bus_cmd(it->c.cmd, it->c.len ? it->c.data : NULL, it->c.len);
+            }
+            delay_ms(it->c.delay_ms);
+            break;
+        case NC_PANEL_OP_VARIANT: {
+            const uint8_t v = s_r.init_variant;
+            if (v == 0) {
+                break;
+            }
+            const uint8_t idx = (uint8_t)(v - 1);
+            for (uint8_t k = 0; k < s_r.panel.n_variant[idx]; k++) {
+                const nc_panel_cmd_t *c = &s_r.panel.variants[idx][k];
+                e = bus_cmd(c->cmd, c->len ? c->data : NULL, c->len);
+                delay_ms(c->delay_ms);
+                if (e != ESP_OK) {
+                    break;
+                }
+            }
+            break;
+        }
+        case NC_PANEL_OP_INV:
+            e = bus_cmd(s_r.invert ? s_r.panel.reg_inv_on : s_r.panel.reg_inv_off,
+                        NULL, 0);
+            break;
+        case NC_PANEL_OP_DELAY:
+            delay_ms(it->c.delay_ms);
+            break;
+        default:
+            break;
+        }
+        if (e != ESP_OK) {
+            s_r.fail++;
+            return e;
+        }
+    }
+
+    esp_err_t e = nc_renderer_set_window(0, 0, s_r.view_w - 1, s_r.view_h - 1);
+    if (e != ESP_OK) {
+        return e;
+    }
+    s_r.inited = true;
+    ESP_LOGI(TAG, "init 完成：variant %u、invert %u、UI %ux%u",
+             (unsigned)s_r.init_variant, (unsigned)s_r.invert,
+             (unsigned)s_r.view_w, (unsigned)s_r.view_h);
+    return ESP_OK;
+}
+
+static esp_err_t put_u16(uint8_t *p, int v)
+{
+    p[0] = (uint8_t)((v >> 8) & 0xFF);
+    p[1] = (uint8_t)(v & 0xFF);
+    return ESP_OK;
+}
+
+esp_err_t nc_renderer_set_window(int x0, int y0, int x1, int y1)
+{
+    if (!s_r.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (x0 < 0 || y0 < 0 || x1 < x0 || y1 < y0 ||
+        x1 >= s_r.view_w || y1 >= s_r.view_h) {
+        set_err("window (%d,%d)-(%d,%d) 超出 %ux%u", x0, y0, x1, y1,
+                (unsigned)s_r.view_w, (unsigned)s_r.view_h);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const int ax0 = x0 + s_r.panel.x_off;
+    const int ax1 = x1 + s_r.panel.x_off;
+    const int ay0 = y0 + s_r.panel.y_off;
+    const int ay1 = y1 + s_r.panel.y_off;
+    uint8_t caset[4];
+    uint8_t raset[4];
+    size_t n = 0;
+    if (s_r.panel.xy_bytes == 1) {
+        caset[0] = (uint8_t)ax0;
+        caset[1] = (uint8_t)ax1;
+        raset[0] = (uint8_t)ay0;
+        raset[1] = (uint8_t)ay1;
+        n = 2;
+    } else {
+        put_u16(&caset[0], ax0);
+        put_u16(&caset[2], ax1);
+        put_u16(&raset[0], ay0);
+        put_u16(&raset[2], ay1);
+        n = 4;
+    }
+    esp_err_t e = bus_cmd(s_r.panel.reg_caset, caset, n);
+    if (e != ESP_OK) {
+        return e;
+    }
+    return bus_cmd(s_r.panel.reg_raset, raset, n);
+}
+
+esp_err_t nc_renderer_write_pixels(const void *pixels, size_t bytes)
+{
+    if (!s_r.ready || !s_r.inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_r.bus == NULL || s_r.bus->write_pixels == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const esp_err_t e = s_r.bus->write_pixels(s_r.bus_ctx, s_r.panel.reg_ramwr,
+                                              pixels, bytes);
+    if (e != ESP_OK) {
+        s_r.fail++;
+        set_err("write_pixels 失敗：%s", esp_err_to_name(e));
+        return e;
+    }
+    s_r.draws++;
+    s_r.pixels += (uint32_t)(bytes / 2u);
+    return ESP_OK;
+}
+
+// LVGL buffer = native RGB565 LE；panel 要 BE 就就地 swap（LVGL buffer 可變）。
+static void rgb565_swap(uint8_t *p, size_t px)
+{
+    for (size_t i = 0; i + 1 < px * 2u; i += 2) {
+        const uint8_t t = p[i];
+        p[i] = p[i + 1];
+        p[i + 1] = t;
+    }
+}
+
+esp_err_t nc_renderer_draw_bitmap(int x, int y, int w, int h, void *pixels)
+{
+    if (!s_r.ready || !s_r.inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (pixels == NULL || w <= 0 || h <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_r.panel.color_format == NC_PANEL_FMT_RGB888) {
+        set_err("RGB888 panel 未支援（LVGL RGB565）");
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (s_r.panel.color_format == NC_PANEL_FMT_RGB565_BE) {
+        rgb565_swap((uint8_t *)pixels, (size_t)w * (size_t)h);
+    }
+    esp_err_t e = nc_renderer_set_window(x, y, x + w - 1, y + h - 1);
+    if (e != ESP_OK) {
+        return e;
+    }
+    return nc_renderer_write_pixels(pixels, (size_t)w * (size_t)h * 2u);
+}
+
+uint16_t nc_renderer_raw_width(void)  { return s_r.raw_w; }
+uint16_t nc_renderer_raw_height(void) { return s_r.raw_h; }
+uint16_t nc_renderer_view_width(void) { return s_r.view_w; }
+uint16_t nc_renderer_view_height(void){ return s_r.view_h; }
+uint8_t  nc_renderer_rotation(void)   { return (uint8_t)(s_r.rotation * 90); }
+uint8_t  nc_renderer_madctl(void)     { return s_r.madctl; }
+uint8_t  nc_renderer_color_format(void){ return s_r.panel.color_format; }
+bool     nc_renderer_qspi(void)       { return (s_r.panel.lanes > 1) && !s_r.panel.dc; }
+const char *nc_renderer_panel_id(void){ return s_r.panel.id; }
+const char *nc_renderer_panel_src(void){ return s_r.src; }
+uint32_t nc_renderer_draws(void)      { return s_r.draws; }
+uint32_t nc_renderer_pixels(void)     { return s_r.pixels; }
+uint32_t nc_renderer_fail(void)       { return s_r.fail; }
+const char *nc_renderer_last_err(void){ return s_r.last_err; }

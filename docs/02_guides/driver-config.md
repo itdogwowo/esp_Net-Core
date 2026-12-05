@@ -224,8 +224,8 @@ CONFIG_NETCORE_CONTENT=y
 
 | 欄位 | 意思 | 合法值 |
 |---|---|---|
-| `profile` | 面板 profile（硬體事實表） | `ports/_panels/<PROFILE>.json` 要有（目前 ST7789） |
-| `width`／`height` | raw（直向）解析度 | 同 profile 一致；例外／窗口版先好改 |
+| `profile` | 面板型號 → **完整 descriptor 檔**（init／display regs／模式／variants） | `ports/_panels/<PROFILE>.json`（schema 見 `ports/_panels/README.md`；目前 ST7789） |
+| `width`／`height` | raw（直向）解析度；只作 board 覆核（renderer 用 descriptor 值） | 同 descriptor 一致；例外／窗口版先好改 |
 | `rotation` | UI 方向 | 0／90／180／270（本板橫屏＝90；MADCTL 由 driver 算，UI 唔准再送） |
 | `color_order` | RGB／BGR | 顏色紅藍互換時改 |
 | `invert` | inversion | 0／1 |
@@ -240,10 +240,14 @@ project `sdkconfig.defaults` 有 LVGL pool／refresh 兩個選項（見 project 
 
 ```bash
 python3 tools/nc4.py --port <PORT> --addr 0x<CID> status display
-# {"display":{"en":1,"profile":"ST7789","w":320,"h":240,"rot":90,
-#             "madctl":96,"qspi":0,"fps":5,"draws":N,"px":N,"fail":0,"flush_fail":0}}
+# {"display":{"en":1,"panel":"ST7789","src":"embed","w":320,"h":240,"rot":90,
+#             "madctl":96,"fmt":1,"qspi":0,"fps":5,"draws":N,"px":N,"fail":0,"flush_fail":0,
+#             "ui":{...}}}
 python3 tools/nc4.py --port <PORT> --addr 0x<CID> status cfg     # act.run 應有 tft
 ```
+
+> panel descriptor 可以 runtime 覆蓋：FAT `/data/panels/<PROFILE>.json`（壞檔 fallback 內嵌＋log）。
+> `src` = `embed`／`fat`；`fmt` = 0 RGB565_LE／1 RGB565_BE／2 RGB888。
 
 > ⚠ STATUS 預設用**單播**（`--addr`）；FF 廣播 STATUS 預設 DROP（2026-12 政策），
 > 「廣播冇回覆」唔代表板死。

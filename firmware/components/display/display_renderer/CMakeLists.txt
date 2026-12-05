@@ -1,0 +1,40 @@
+# display_renderer：顯示渲染器（panel descriptor 解讀＋init/window/draw）＋總線 backend。
+#
+# panel 型號差異全部喺 ports/_panels/*.json；build 時由 tools/panel_pack.py 打包成
+# nc_panels_gen.c 內嵌（runtime 可被 FAT /data/panels/<id>.json 覆蓋）。
+# 加型號＝加 JSON（＋panel_check），加總線＝加 backend（bus_spi.c／bus_i80.c…）。
+set(_nc_renderer_root "${CMAKE_CURRENT_LIST_DIR}/../../../..")
+
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
+set(_nc_panel_gen "${CMAKE_CURRENT_BINARY_DIR}/panel_gen")
+if(CMAKE_SCRIPT_MODE_FILE)
+    file(GLOB _nc_panel_json "${_nc_renderer_root}/ports/_panels/*.json")
+else()
+    file(GLOB _nc_panel_json CONFIGURE_DEPENDS
+         "${_nc_renderer_root}/ports/_panels/*.json")
+endif()
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} "${_nc_renderer_root}/tools/panel_pack.py"
+            --dir "${_nc_renderer_root}/ports/_panels" --out "${_nc_panel_gen}"
+    RESULT_VARIABLE _nc_panel_pack_rc)
+if(NOT _nc_panel_pack_rc EQUAL 0)
+    message(FATAL_ERROR "panel_pack 失敗（ports/_panels/*.json）")
+endif()
+if(NOT CMAKE_SCRIPT_MODE_FILE)
+    add_custom_command(
+        OUTPUT "${_nc_panel_gen}/nc_panels_gen.c" "${_nc_panel_gen}/nc_panels_gen.h"
+        COMMAND ${Python3_EXECUTABLE} "${_nc_renderer_root}/tools/panel_pack.py"
+                --dir "${_nc_renderer_root}/ports/_panels" --out "${_nc_panel_gen}"
+        DEPENDS ${_nc_panel_json} "${_nc_renderer_root}/tools/panel_pack.py"
+        VERBATIM)
+endif()
+
+idf_component_register(
+    SRCS "nc_renderer.c" "nc_renderer_panel.c" "bus_spi.c"
+         "${_nc_panel_gen}/nc_panels_gen.c"
+    INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "." "${_nc_panel_gen}"
+    # 公開標頭 nc_render_spi.h 用 nc_spi_bus_* → drv_spi 要 public（transitive include）
+    REQUIRES drv_spi
+    PRIV_REQUIRES espressif__cjson esp_driver_gpio log
+)

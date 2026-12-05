@@ -8,6 +8,8 @@
 > 見 [status §7.587](status.md) 同 [tft-display.md](../03_notes/tft-display.md)）。
 > **M2 JSON UI runtime ✔ 已上板**（2026-12-06）：spec 解釋器＋具名 action/binding＋真機 binfont＋
 > FAT `/data/ui/page.json` 熱載入（實測 `src=fat reloads=1 errors=0`）；見 [status §7.588](status.md)。
+> **R1（2026-12-06）**：面板層由 `drv_tft` C 表改成**文件化 panel descriptor** + `display_renderer`
+> （status §7.589、panel-descriptor-plan.md）；之後 I80／RGB 等只加 bus backend。
 > 下一步：M3 多頁＋旋鈕輸入／7 頁移植；M1b async flush（可選效能）。
 > **目標板**：`ports/hardware/S3/ESP32-S3-Control-Panel-F`（ESP32-S3、16 MB flash、8 MB octal PSRAM、ST7789 240×320 SPI、旋轉編碼器、microSD、USB-Serial-JTAG）
 > **目標 project**：`ports/project/S3/ESP32-S3-Control-Panel-F`（由「舊測試 port」升級成正式項目）
@@ -247,7 +249,11 @@ esp_err_t nc_tft_wait(uint32_t timeout_ms);
 - [x] 顯示測試頁（色條＋計數器＋FPS）先跑通（英文 demo；中文 M2）
 - 驗收：build 綠；有板就 OTA 見畫面＋FPS。
 
-### T5 — UI（設計先行）— 設計系統 ✔／C runtime（pilot）✔
+### T7 — 面板文件化＋renderer（2026-12-06）— R1 ✔ SPI/QSPI＋ST7789
+- [x] descriptor JSON schema＋check／pack 工具＋renderer＋SPI backend；drv_tft 退役
+- [ ] R2 I80 backend；R3 RGB/DSI＋read-ID；R4 舊 9 個控制器表移植
+
+## T5 — UI（設計先行）— 設計系統 ✔／C runtime（pilot）✔
 - [x] `ui_design/`（theme／頁面 JSON／字型／baseline）＋`tools/ui_check.py`
 - [x] UI runtime：`nc_ui_spec.c`＋`nc_ui_data.c`（JSON→LVGL、bindings、actions、熱載入）
 - [ ] `ui_app`：registry／launcher／Nav／theme token／字型載入（bin→`lv_binfont_create`）＋（Q1=B 才）`ui_gen.py`

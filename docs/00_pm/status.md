@@ -18397,3 +18397,61 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
 **未做**：多頁導覽＋旋鈕輸入（M3，`page.enter`／nav 輸入）、`items` 型 binding、
 theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page）、7 頁舊 UI 移植。
 文件：[`ui-design.md`](../02_guides/ui-design.md)（5 步＋runtime 章）、`ui_design/README.md`。
+
+### 7.589 2026-12-06（Display R1：面板 descriptor 文件化＋`display_renderer` 統一總線；drv_tft 退役）
+
+**背景**：用家定案——面板型號差異只有**初始化指令／顯示指令／模式設定**三類，全部可以用文件表達；
+再加一層**渲染器**，所有總線（SPI／QSPI／I80／RGB…）都由它顯示。計劃：
+[`panel-descriptor-plan.md`](panel-descriptor-plan.md)。
+
+**實作（新增 `components/display/display_renderer`；移除 `driver/drv_tft`）**
+- **panel descriptor v1**：`ports/_panels/ST7789.json`（1,692 B minified）——
+  `transport`（spi/i80/rgb/dsi、lanes、dc、QSPI opcode）、`panel`（raw w/h、offset、rotation、
+  color order、invert、color_format、init_variant、背光極性）、`madctl`／`colmod` 對照、
+  `regs`（CASET/RASET/RAMWR/MADCTL/COLMOD/INV/DISPON…）、`init` 有序列
+  （cmd／variant／inv／delay 四種 op；madctl／colmod 值由模式計）、`variants 1–3`、`display.xy_bytes`。
+- **工具**：`tools/panel_check.py`（schema／數值／命令可解析／參數長度／腳位唔准出現，
+  run_all gate）、`tools/panel_pack.py`（build 時打包成 `nc_panels_gen.c` 內嵌，
+  `target_add_binary_data` 以外的新做法；加型號＝加 JSON）。
+- **renderer**：`nc_renderer.c`（install／init／set_window／write_pixels／draw_bitmap／背光／統計；
+  descriptor↔backend 交叉核對 transport／lanes／dc，唔配就拒絕）、`nc_renderer_panel.c`
+  （純 cJSON parser，host test 可編）、`bus_spi.c`（SPI／QSPI backend 包 `nc_spi_bus`）、
+  `nc_render_bus.h`（backend 契約：cmd／write_pixels／lanes／has_dc）。
+- **FAT 覆蓋**：`/data/panels/<ID>.json` 優先（壞檔 fallback 內嵌＋大聲 log）；`src` 記 `fat`／`embed`。
+- **display_task**：改為「SPI backend → renderer → LVGL」；色彩格式轉換（LE→BE）搬入 renderer；
+  `status display` 改 key：`panel`／`src`／`fmt`（新增），保留 w/h/rot/madctl/qspi/draws/fail/ui。
+- **測試**：`panel_test` 重寫成「pack 表＋JSON→struct＋ST7789 真值＋負面案例」24 項全 PASS；
+  run_all 加 `panel_check` gate（33 支不變）。
+
+**驗證（Control-Panel-F、fw `01a4245-dirty`／app `717e11dc`；board config 未改）**
+
+| 閘門 | 結果 |
+|---|---|
+| build | ✔ **1,384,336 B（1.32 MB）**、0 warning（vs M2 1,376,880，+7,456 B：renderer 邏輯＋1.7 KB descriptor − drv_tft 表） |
+| host | `panel_test 24/24`；`panel_check PASS`；run_all **33/33 全通過** |
+| boot | `bus_spi: SPI backend 就緒（1 線）` → `renderer: panel ST7789 來自內嵌 pack（1692 B）` → `raw 240x320、rotation 90、UI 320x240、MADCTL 0x60、fmt 1` → `init 完成 variant 0`；B08 **601.82 ms**；main HWM post-boot **2,084／8,192** |
+| status | `en=1 panel=ST7789 src=embed w=320 h=240 rot=90 madctl=96 fmt=1 qspi=0 draws=6 px=76800 fail=0`；`ui spec=1 page=settings 7 widgets 6 bind errors=0` |
+| **FAT 覆蓋** | 上傳 3,471 B `/panels/ST7789.json`（改 `color_format`=RGB565_LE）→ reboot：`src=fat`、**`fmt` 1→0**（同一 firmware，行為由檔案決定）；刪檔＋reboot → `src=embed`、`fmt=1`、`draws=6 fail=0` |
+| 資源 | static bss **90,304 B**（+2,848：renderer/core＋pack 表）、data 39,691、heap ~120.6 KB |
+| 穩定 | 多次 reboot：`draws=6`、`fail=0`、UI spec errors=0、冇 panic／WDT |
+
+**設計取捨（已寫入文件）**
+1. **descriptor vs board config**：`driver.json:TFT.rotation/color_order/invert/init_variant` 係 board override
+   （同一面板唔同外殼方向）；descriptor 係型號預設。FAT 測試改 rotation 冇效係預期（被 board override），
+   改 `color_format` 才見到（冇 board 欄位）——已寫入 `tft-display.md`／`_panels/README.md`。
+2. **面板唔可以喺 descriptor 寫腳位**：`panel_check` 直接擋；腳位永遠 `wiring.json`。
+3. **backlight_active 放 descriptor**（面板／背光驅動極性係面板事實）；RST／BL GPIO 由 renderer 管。
+
+**踩過的坑**
+- CMake component build 有 **script mode**（`component_get_requirements`），`file(GLOB CONFIGURE_DEPENDS)`
+  喺 script mode 會 fatal → 要 `if(CMAKE_SCRIPT_MODE_FILE)` 分開。
+- `nc_renderer_panel.c` 用 `strtol` 要 `#include <stdlib.h>`（host `-Werror` 直接擋）。
+- parser struct 漏咗 `madctl_rot`／`bgr_bit`／`colmod_*` 欄位（header 補回）。
+- C 字串內 JSON 引號寫法：`\\"` 會爆 syntax，正確係 `\"`。
+- 新 panel pack 用 **generated source**（`nc_panels_gen.c`）唔用 `target_add_binary_data`：
+  未知檔名嘅符號名唔 predictable；packer 生成 C 表可以「加 JSON＝加型號」。
+
+**未做**：I80 backend（R2，契約已預留 `NC_RENDER_BUS_I80`）、RGB／DSI（R3）、read-ID 自動選型號
+（本板 MISO 冇接）、descriptor 熱載入（現時開機讀）、offset／QSPI 硬件實測、舊專案 9 個控制器表移植。
+文件：[`panel-descriptor-plan.md`](panel-descriptor-plan.md)、[`tft-display.md`](../03_notes/tft-display.md)、
+[`driver-config.md`](../02_guides/driver-config.md) §2.5、`ports/_panels/README.md`。

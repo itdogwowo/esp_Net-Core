@@ -2,7 +2,7 @@
 #
 # 分兩層：
 #   · nc_spi_bus.c  通用 bus + device：cmd／frame 多相位、線寬自動切換。
-#                   唔知 LCD／燈／像素（那些是 drv_tft／render 的事）。
+#                   唔知 LCD／燈／像素（那些是 display_renderer／render 的事）。
 #   · nc_spi_drv.c  舊「同步送位元流」介面的相容層（LED 後端用）。
 idf_component_register(
     SRCS "nc_spi_bus.c" "nc_spi_drv.c"
