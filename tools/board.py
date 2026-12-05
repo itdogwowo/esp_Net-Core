@@ -790,6 +790,73 @@ def _check_led(d: Path, drv: dict, wiring: dict | None,
     return True
 
 
+DISP_STAGE_NAMES = {"fmt", "brightness", "gamma", "contrast", "gain",
+                    "posterize", "invert", "fill", "border", "checksum"}
+
+
+def _check_tft_pipeline(d: dict, r: Report) -> None:
+    """driver.json:TFT.pipeline：stage 鏈／slots／tile 行數（display_task 會照住建）。"""
+    pl = d.get("pipeline")
+    if pl is None:
+        return
+    if not isinstance(pl, dict):
+        r.err("driver.json TFT.pipeline 要係物件")
+        return
+    slots = _int_of(pl.get("slots"), 0)
+    if slots < 0 or slots > 6:
+        r.err(f"driver.json TFT.pipeline.slots={slots} 只可以 0..6（0 = 預設 3）")
+    lines = _int_of(pl.get("tile_lines"), 0)
+    if lines < 0 or lines > 24:
+        r.err(f"driver.json TFT.pipeline.tile_lines={lines} 只可以 0..24（0 = 預設 20）")
+    stages = pl.get("stages")
+    if not isinstance(stages, list):
+        r.err("driver.json TFT.pipeline.stages 要係 array")
+        return
+    if len(stages) > 8:
+        r.err(f"driver.json TFT.pipeline.stages 有 {len(stages)} 個（上限 8）")
+    for i, st in enumerate(stages):
+        where = f"driver.json TFT.pipeline.stages[{i}]"
+        if not isinstance(st, dict):
+            r.err(f"{where} 要係物件")
+            continue
+        name = st.get("stage")
+        if name not in DISP_STAGE_NAMES:
+            r.err(f"{where}.stage={name!r} 唔支援（{sorted(DISP_STAGE_NAMES)}）")
+            continue
+        if name == "brightness":
+            v = _int_of(st.get("percent"), 100)
+            if not (0 <= v <= 100):
+                r.err(f"{where}.percent={v} 只可以 0..100")
+        elif name == "gamma":
+            v = _int_of(st.get("gamma"), 220)
+            if not (20 <= v <= 300):
+                r.err(f"{where}.gamma={v} 只可以 20..300（×100）")
+            b = _int_of(st.get("brightness"), 100)
+            if not (0 <= b <= 100):
+                r.err(f"{where}.brightness={b} 只可以 0..100")
+        elif name == "contrast":
+            v = _int_of(st.get("percent"), 100)
+            if not (0 <= v <= 200):
+                r.err(f"{where}.percent={v} 只可以 0..200")
+        elif name == "gain":
+            for k in ("r", "g", "b"):
+                v = _int_of(st.get(k), 100)
+                if not (0 <= v <= 200):
+                    r.err(f"{where}.{k}={v} 只可以 0..200")
+        elif name == "posterize":
+            v = _int_of(st.get("step"), 1)
+            if not (1 <= v <= 31):
+                r.err(f"{where}.step={v} 只可以 1..31")
+        elif name in ("fill", "border"):
+            v = _int_of(st.get("color"), 0)
+            if not (0 <= v <= 65535):
+                r.err(f"{where}.color={v} 要係 RGB565 0..65535")
+            if name == "border":
+                w = _int_of(st.get("width"), 1)
+                if not (1 <= w <= 8):
+                    r.err(f"{where}.width={w} 只可以 1..8")
+
+
 def _check_tft(wiring: dict | None, drv: dict | None, r: Report) -> None:
     """TFT 面板兩層：腳位在 wiring.TFT（hardware），參數在 driver.json:TFT（device）。"""
     w = wiring if isinstance(wiring, dict) else {}
@@ -896,6 +963,7 @@ def _check_tft(wiring: dict | None, drv: dict | None, r: Report) -> None:
         if iv not in variants:
             r.err(f"driver.json TFT.init_variant={iv} 唔在 ports/_panels/{prof}.json 的 "
                   f"{variants}")
+        _check_tft_pipeline(d, r)
 
 
 def _check_driver_layers(d: Path, drv: dict, wiring: dict | None,

@@ -373,6 +373,39 @@ typedef struct {
     bool     enable;
 } nc_unimpl_dev_t;
 
+// ── 顯示緩衝管線（2026-12-06）：stage 鏈由 driver.json:TFT.pipeline 揀 ──
+// 呢度只存「要邊個效果＋參數」；實際 LUT／buffer 由 display_task 建。
+#define NC_CFG_DISP_STAGES_MAX 8
+
+typedef enum {
+    NC_DISP_STAGE_FMT = 0,      // RGB565 → panel descriptor 格式（target 由 panel 自動決定）
+    NC_DISP_STAGE_BRIGHTNESS,   // a = percent 0..100
+    NC_DISP_STAGE_GAMMA,        // a = gamma×100（20..300）、b = brightness 0..100
+    NC_DISP_STAGE_CONTRAST,     // a = percent 0..200
+    NC_DISP_STAGE_GAIN,         // a/b/c = R/G/B percent 0..200
+    NC_DISP_STAGE_POSTERIZE,    // a = step 1..31
+    NC_DISP_STAGE_INVERT,       // （無參數）
+    NC_DISP_STAGE_FILL,         // color = RGB565
+    NC_DISP_STAGE_BORDER,       // color、a = width 1..8
+    NC_DISP_STAGE_CHECKSUM,     // （debug）
+    NC_DISP_STAGE_KIND_COUNT,
+} nc_disp_stage_kind_t;
+
+typedef struct {
+    uint8_t  kind;              // nc_disp_stage_kind_t
+    uint8_t  a, b, c;           // 視 kind
+    uint16_t color;             // fill／border 用
+} nc_cfg_disp_stage_t;
+
+typedef struct {
+    bool     present;           // driver.json 有冇 pipeline 段
+    uint8_t  slots;             // 0 = 預設（display_task 用 3）
+    uint8_t  tile_lines;        // 0 = 預設（20；8..24）
+    uint8_t  n_stages;
+    uint8_t  errors;            // parse 期間遇到嘅錯誤數（display_task 會大聲 log）
+    nc_cfg_disp_stage_t stages[NC_CFG_DISP_STAGES_MAX];
+} nc_cfg_disp_pipeline_t;
+
 // TFT device（driver.json 的 TFT 段）：只有參數，冇腳位（腳位在 hardware.tft）。
 typedef struct {
     bool     present;
@@ -384,6 +417,7 @@ typedef struct {
     uint8_t  color_order; // 0 = RGB、1 = BGR
     uint8_t  invert;
     uint8_t  init_variant; // profile 的初始化深度（ST7789：0–3）
+    nc_cfg_disp_pipeline_t pipeline;   // 顯示緩衝管線（可選；缺 = 預設 fmt＋brightness）
 } nc_tft_dev_cfg_t;
 
 typedef struct {

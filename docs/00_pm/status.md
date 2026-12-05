@@ -18603,3 +18603,31 @@ full-frame／frame pacing／延遲量測、顯示 render 同 pixel render 共用
 
 **未做**：config（driver.json `TFT.pipeline` 揀 stage／slots／tile 行數）——下一輪；
 overlay 嘅 layer 來源（目前 API 傳 pointer；之後可以接 UI 圖層／OSD）。
+
+### 7.594 2026-12-06（Display P2-b：stage 鏈由 driver.json 配置——FAT 覆蓋＋reboot 即換，真機驗證）
+
+**背景**：用家要去睡：「所有你想得到的東西一次建立，之後我再思考怎樣組合、怎樣配置」。
+P2-a 建好 11 個 stage；今輪把「怎樣組合」做成 config：`driver.json:TFT.pipeline`。
+
+**實作**
+- `nc_cfg_types`：`nc_cfg_disp_pipeline_t{slots,tile_lines,n_stages,errors,stages[]}`＋
+  `nc_disp_stage_kind_t`（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／
+  border／checksum），掛在 `nc_tft_dev_cfg_t.pipeline`。
+- `nc_cfg_load.apply_dev_tft_pipeline`：parse `pipeline.stages[]`（stage 名＋per-kind 參數），
+  未知 stage／超範圍 → `cfg invalid`＋`pipeline.errors`；`slots` 0–6、`tile_lines` 0–24。
+- `display_task.build_stage_chain()`：由 config 建 stage pool（LUT 等）；`fmt` target 由 panel
+  descriptor 決定（唔准 config 寫）；`border` 用 view 尺寸；缺 config＝預設 `fmt,brightness100`。
+  LVGL partial 行數／環格數改用 config（8–24 行、2–6 格），記憶體跟住變。
+  `status display.pipe` 加 `lines`／`stages`（名字串）。
+- `board.py` 驗 pipeline（stage 名／數值範圍／上限）；cfgstruct_test 加 8 項 pipeline parse 測試。
+
+**真機驗證（Control-Panel-F、ST7789）**
+- 預設：`pipe.lines=20 slots=3 stages="fmt,brightness"`、puts=cons=12、drops=0。
+- 上傳 FAT `/config/driver.json`（slots 2、tile 16、stages `fmt/brightness80/gamma220/contrast110/checksum`）
+  → reboot：`pipe.lines=16 slots=2 stages="fmt,brightness,gamma,contrast,checksum"`、
+  puts=cons=15、`waits=4`、`drops=0`、`stage_us≈4.3 ms`、UI `errors=0`。
+- 刪 `/config/driver.json`＋reboot → 回復預設 chain／lines20／slots3。
+- 含意：效果組合完全係資料；改鏈唔使 rebuild／重燒。
+
+**未做**：overlay 的 layer 來源（現時 API 傳 pointer；之後接 UI 圖層／OSD）；
+stage 熱載入（現時 reboot 生效，因為 tile_lines 影響 LVGL buffer 配置）。

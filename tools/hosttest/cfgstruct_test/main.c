@@ -611,6 +611,48 @@ int main(void)
         ok("devices TFT 冇腳位欄位（腳位在 hardware）",
            dv.tft.init_variant == 0 && dv.tft.color_order == 0 && dv.tft.invert == 0);
 
+        // G) TFT.pipeline：stage 鏈／slots／tile_lines 由 driver.json 揀
+        const char *dev_pipe =
+            "{\"version\":1,\"TFT\":{\"enable\":1,\"profile\":\"ST7789\","
+            "\"pipeline\":{\"slots\":2,\"tile_lines\":16,\"stages\":["
+            "{\"stage\":\"fmt\"},"
+            "{\"stage\":\"brightness\",\"percent\":80},"
+            "{\"stage\":\"gamma\",\"gamma\":220,\"brightness\":90},"
+            "{\"stage\":\"gain\",\"r\":110,\"g\":90,\"b\":100},"
+            "{\"stage\":\"border\",\"color\":63488,\"width\":2},"
+            "{\"stage\":\"invert\"}]}}}";
+        nc_cfg_stat_t pst2 = parse_dev(dev_pipe, &dv);
+        ok("TFT.pipeline 解析零 invalid", pst2.invalid == 0);
+        ok("pipeline present／slots／tile_lines",
+           dv.tft.pipeline.present && dv.tft.pipeline.slots == 2 &&
+           dv.tft.pipeline.tile_lines == 16 && dv.tft.pipeline.errors == 0);
+        ok("pipeline 6 個 stage", dv.tft.pipeline.n_stages == 6);
+        ok("stage kinds 順序",
+           dv.tft.pipeline.stages[0].kind == NC_DISP_STAGE_FMT &&
+           dv.tft.pipeline.stages[1].kind == NC_DISP_STAGE_BRIGHTNESS &&
+           dv.tft.pipeline.stages[2].kind == NC_DISP_STAGE_GAMMA &&
+           dv.tft.pipeline.stages[3].kind == NC_DISP_STAGE_GAIN &&
+           dv.tft.pipeline.stages[4].kind == NC_DISP_STAGE_BORDER &&
+           dv.tft.pipeline.stages[5].kind == NC_DISP_STAGE_INVERT);
+        ok("stage 參數",
+           dv.tft.pipeline.stages[1].a == 80 &&
+           dv.tft.pipeline.stages[2].a == 220 && dv.tft.pipeline.stages[2].b == 90 &&
+           dv.tft.pipeline.stages[3].a == 110 && dv.tft.pipeline.stages[3].b == 90 &&
+           dv.tft.pipeline.stages[3].c == 100 &&
+           dv.tft.pipeline.stages[4].color == 63488 &&
+           dv.tft.pipeline.stages[4].a == 2);
+        ok("冇 pipeline 段 = present false（用預設鏈）",
+           !dv.tft.pipeline.present || dv.tft.pipeline.n_stages == 6);
+
+        // 未知 stage：要記 invalid＋errors，唔可以靜靜當冇事
+        const char *dev_bad_pipe =
+            "{\"version\":1,\"TFT\":{\"enable\":1,\"profile\":\"ST7789\","
+            "\"pipeline\":{\"stages\":[{\"stage\":\"nope\"},{\"stage\":\"invert\"}]}}}";
+        nc_cfg_stat_t bst = parse_dev(dev_bad_pipe, &dv);
+        ok("未知 stage → invalid／errors>0",
+           bst.invalid > 0 && dv.tft.pipeline.errors > 0 &&
+           dv.tft.pipeline.n_stages == 1);
+
         // E) TFT 已從「未支援 device」名單移除 → 唔會 count unimpl
         ok("TFT 唔再係 unimpl device", dv.n_unimpl == 0);
 

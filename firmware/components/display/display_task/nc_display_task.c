@@ -43,7 +43,9 @@
 
 static const char *TAG = "display";
 
-#define DISP_LINES      20          // partial buffer 行數（320×20×2 = 12.8 KB；留位給 tile 環）
+#define DISP_LINES_DEFAULT 20u      // partial buffer 行數（320×20×2 = 12.8 KB；config 可 8..24）
+#define DISP_LINES_MIN 8u
+#define DISP_LINES_MAX 24u
 #define DISP_PIPE_SLOTS 3           // tile 環格數
 #define DISP_PIPE_TIMEOUT_MS 200u   // 生產者等空格的 deadline（ms）
 #define DISP_PERIOD_MS  5           // LVGL timer handler 節拍
@@ -68,9 +70,12 @@ static uint32_t      s_pipe_seq;      // 消費者已處理 seq
 static uint32_t      s_pipe_fail;     // stage／submit 失敗次數
 static uint32_t      s_out_frames;    // 這一秒輸出格數（計 fps）
 static uint32_t      s_fps_mark_ms;
-static nc_disp_stage_t  s_stage_fmt;
-static nc_disp_stage_t  s_stage_bright;
-static nc_disp_stage_t *const s_stages[] = { &s_stage_fmt, &s_stage_bright };
+static nc_disp_stage_t  s_stage_pool[NC_CFG_DISP_STAGES_MAX];
+static nc_disp_stage_t *s_stages[NC_CFG_DISP_STAGES_MAX];
+static uint8_t          s_n_stages;
+static uint16_t         s_tile_lines = DISP_LINES_DEFAULT;
+static uint8_t          s_pipe_slots = DISP_PIPE_SLOTS;
+static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
 
 static uint32_t tick_ms(void)
 {
@@ -138,7 +143,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     f.fmt = NC_DISP_FMT_RGB565_LE;
     f.bytes = bytes;
     bool ok = true;
-    for (size_t i = 0; i < sizeof(s_stages) / sizeof(s_stages[0]); i++) {
+    for (uint8_t i = 0; i < s_n_stages; i++) {
         if (!nc_disp_stage_run(s_stages[i], &f, px_map)) {
             ok = false;
             break;
@@ -264,6 +269,113 @@ static void bus_uninstall(uint8_t kind, void *ctx)
     }
 }
 
+static const char *stage_kind_name(uint8_t kind)
+{
+    switch (kind) {
+    case NC_DISP_STAGE_FMT: return "fmt";
+    case NC_DISP_STAGE_BRIGHTNESS: return "brightness";
+    case NC_DISP_STAGE_GAMMA: return "gamma";
+    case NC_DISP_STAGE_CONTRAST: return "contrast";
+    case NC_DISP_STAGE_GAIN: return "gain";
+    case NC_DISP_STAGE_POSTERIZE: return "posterize";
+    case NC_DISP_STAGE_INVERT: return "invert";
+    case NC_DISP_STAGE_FILL: return "fill";
+    case NC_DISP_STAGE_BORDER: return "border";
+    case NC_DISP_STAGE_CHECKSUM: return "checksum";
+    default: return "?";
+    }
+}
+
+static void stage_desc_add(uint8_t kind)
+{
+    size_t used = strlen(s_stage_desc);
+    if (used > 0 && used + 1 < sizeof(s_stage_desc)) {
+        s_stage_desc[used++] = ',';
+        s_stage_desc[used] = '\0';
+    }
+    const char *nm = stage_kind_name(kind);
+    const size_t room = sizeof(s_stage_desc) - used - 1;
+    if (room > 0) {
+        strncat(s_stage_desc, nm, room);
+    }
+}
+
+// 由 driver.json:TFT.pipeline 建 stage 鏈；缺段＝預設 fmt＋brightness(100%)。
+// fmt 的 target 由 panel descriptor 決定（唔准 config 寫錯格式）；border 用 view 尺寸。
+static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t sh)
+{
+    s_n_stages = 0;
+    s_stage_desc[0] = '\0';
+    const nc_disp_fmt_t panel_fmt = (nc_disp_fmt_t)nc_renderer_color_format();
+
+    const bool have_cfg = (dv != NULL && dv->tft.pipeline.present &&
+                           dv->tft.pipeline.n_stages > 0);
+    if (!have_cfg) {
+        if (dv != NULL && dv->tft.pipeline.present) {
+            ESP_LOGW(TAG, "TFT.pipeline 冇有效 stage → 用預設 fmt＋brightness(100%%)");
+        }
+        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
+        s_stages[0] = &s_stage_pool[0];
+        nc_disp_stage_brightness(&s_stage_pool[1], 100);
+        s_stages[1] = &s_stage_pool[1];
+        s_n_stages = 2;
+        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
+        return;
+    }
+
+    const uint8_t want = dv->tft.pipeline.n_stages;
+    for (uint8_t i = 0; i < want && s_n_stages < NC_CFG_DISP_STAGES_MAX; i++) {
+        const nc_cfg_disp_stage_t *c = &dv->tft.pipeline.stages[i];
+        nc_disp_stage_t *st = &s_stage_pool[s_n_stages];
+        switch (c->kind) {
+        case NC_DISP_STAGE_FMT:
+            nc_disp_stage_fmt(st, panel_fmt);
+            break;
+        case NC_DISP_STAGE_BRIGHTNESS:
+            nc_disp_stage_brightness(st, c->a);
+            break;
+        case NC_DISP_STAGE_GAMMA:
+            nc_disp_stage_gamma(st, c->a, c->b);
+            break;
+        case NC_DISP_STAGE_CONTRAST:
+            nc_disp_stage_contrast(st, c->a);
+            break;
+        case NC_DISP_STAGE_GAIN:
+            nc_disp_stage_gain(st, c->a, c->b, c->c);
+            break;
+        case NC_DISP_STAGE_POSTERIZE:
+            nc_disp_stage_posterize(st, c->a);
+            break;
+        case NC_DISP_STAGE_INVERT:
+            nc_disp_stage_invert(st);
+            break;
+        case NC_DISP_STAGE_FILL:
+            nc_disp_stage_fill(st, c->color);
+            break;
+        case NC_DISP_STAGE_BORDER:
+            nc_disp_stage_border(st, c->color, c->a, sw, sh);
+            break;
+        case NC_DISP_STAGE_CHECKSUM:
+            nc_disp_stage_checksum(st);
+            break;
+        default:
+            continue;
+        }
+        stage_desc_add(c->kind);
+        s_stages[s_n_stages] = st;
+        s_n_stages++;
+    }
+    if (s_n_stages == 0) {
+        ESP_LOGE(TAG, "TFT.pipeline stage 全部無效 → 用預設");
+        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
+        s_stages[0] = &s_stage_pool[0];
+        nc_disp_stage_brightness(&s_stage_pool[1], 100);
+        s_stages[1] = &s_stage_pool[1];
+        s_n_stages = 2;
+        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
+    }
+}
+
 static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
 {
     (void)res;
@@ -300,6 +412,30 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_bus_ctx = bus_ctx;
     s_bus_kind = pcfg.kind;
 
+    // ── 顯示管線設定（driver.json:TFT.pipeline；缺＝預設）──
+    const nc_devices_cfg_t *dv = nc_cfg_devices();
+    uint16_t lines = DISP_LINES_DEFAULT;
+    uint8_t slots = DISP_PIPE_SLOTS;
+    if (dv != NULL && dv->tft.pipeline.present) {
+        if (dv->tft.pipeline.tile_lines >= DISP_LINES_MIN &&
+            dv->tft.pipeline.tile_lines <= DISP_LINES_MAX) {
+            lines = dv->tft.pipeline.tile_lines;
+        } else if (dv->tft.pipeline.tile_lines != 0) {
+            ESP_LOGW(TAG, "TFT.pipeline.tile_lines=%u 無效（%u..%u）→ 用 %u",
+                     (unsigned)dv->tft.pipeline.tile_lines, (unsigned)DISP_LINES_MIN,
+                     (unsigned)DISP_LINES_MAX, (unsigned)DISP_LINES_DEFAULT);
+        }
+        if (dv->tft.pipeline.slots >= 2 && dv->tft.pipeline.slots <= NC_DISP_Q_MAX_SLOTS) {
+            slots = dv->tft.pipeline.slots;
+        }
+        if (dv->tft.pipeline.errors > 0) {
+            ESP_LOGE(TAG, "TFT.pipeline 有 %u 個解析錯誤（用已解析嘅 stage／預設值）",
+                     (unsigned)dv->tft.pipeline.errors);
+        }
+    }
+    s_tile_lines = lines;
+    s_pipe_slots = slots;
+
     // ── LVGL ──
     lv_init();
     lv_tick_set_cb(tick_ms);
@@ -314,7 +450,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    const size_t buf_bytes = (size_t)w * DISP_LINES * 2u;
+    const size_t buf_bytes = (size_t)w * (size_t)lines * 2u;
     s_buf1 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     s_buf2 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
     if (s_buf1 == NULL || s_buf2 == NULL) {
@@ -331,15 +467,14 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_disp, flush_cb);
 
-    // ── 顯示緩衝管線（tile ring → stage → renderer）──
-    nc_disp_stage_fmt(&s_stage_fmt, (nc_disp_fmt_t)nc_renderer_color_format());
-    nc_disp_stage_brightness(&s_stage_bright, 100);   // 100% = no-op；之後由 config 改
+    // ── 顯示緩衝管線（tile ring → stage 鏈 → renderer）──
+    build_stage_chain(dv, w, h);
     nc_disp_pipeline_cfg_t pipe_cfg = {
         .max_w = w,
-        .max_h = DISP_LINES,
-        .slots = DISP_PIPE_SLOTS,
+        .max_h = lines,
+        .slots = slots,
         .stages = s_stages,
-        .n_stages = (uint8_t)(sizeof(s_stages) / sizeof(s_stages[0])),
+        .n_stages = s_n_stages,
         .producer_timeout_ms = DISP_PIPE_TIMEOUT_MS,
     };
     s_pipe = nc_disp_pipeline_create(&pipe_cfg);
@@ -350,7 +485,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     } else {
         s_pipe_on = true;
         s_pipe_max_w = w;
-        s_pipe_max_h = DISP_LINES;
+        s_pipe_max_h = s_tile_lines;
         s_pipe_seq = 0;
         s_pipe_fail = 0;
         s_out_frames = 0;
@@ -371,10 +506,10 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_started = true;
     ESP_LOGI(TAG,
              "顯示就緒：panel %s（%s）%ux%u、LVGL partial %u 行／%u B、"
-             "緩衝管線 %s（%u 格、stage %u）",
+             "緩衝管線 %s（%u 格、stage %u：%s）",
              nc_renderer_panel_id(), nc_renderer_panel_src(), (unsigned)w, (unsigned)h,
-             (unsigned)DISP_LINES, (unsigned)buf_bytes, s_pipe_on ? "on" : "off",
-             (unsigned)DISP_PIPE_SLOTS, (unsigned)(sizeof(s_stages) / sizeof(s_stages[0])));
+             (unsigned)s_tile_lines, (unsigned)buf_bytes, s_pipe_on ? "on" : "off",
+             (unsigned)s_pipe_slots, (unsigned)s_n_stages, s_stage_desc);
     return ESP_OK;
 }
 
@@ -567,7 +702,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
-        "\"pipe\":{\"en\":%d,\"slots\":%u,\"payload\":%u,\"puts\":%u,\"cons\":%u,"
+        "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"widgets\":%d,"
@@ -579,7 +714,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
-        s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)pst.payload_bytes,
+        s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
+        (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,
         (unsigned)pst.waits, (unsigned)pst.fill, (unsigned)pst.stage_avg_us,
         (unsigned)pst.out_avg_us, (unsigned)s_pipe_fail,

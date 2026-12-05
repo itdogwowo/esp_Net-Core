@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **36 支**；Display P2-a：效果器庫 11 個 stage 建齊（host 53 項），等 config 揀鏈，見 §7.593、docs/03_notes/display-pipeline.md）
+> **最後更新**：2026-12-06（host test **36 支**；Display P2-b：stage 鏈由 driver.json:TFT.pipeline 配置（FAT 覆蓋＋reboot，真機驗），見 §7.594、docs/02_guides/driver-config.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1242,6 +1242,7 @@ commit message 說明。
 | 2026-12-06 | **Display R2：I80 backend 入同一 renderer＋TFT bus_kind config 鏈**：`drv_i80` 加 `tx_param`（cmd 相位、可 0 param）＋install 用 cfg cs/cmd_bits/dc_levels；`bus_i80.c` 分 chunk／RAMWR 前導／同步等 slot_done；`nc_tft_cfg_t.bus_kind`＋wiring `TFT.bus.type` spi/i80＋cfg_load／portgen／board.py；`ST7796.json` I80 descriptor；`panel_check` i80 規則；renderer_test 71/71、新 i80_backend_test 22/22、run_all 35 支。真機 SPI 回歸 draws=6 fail=0；I80 未實機（冇面板）。status §7.591 | lead（AI） |
 | 2026-12-06 | **Display P1：LED 式緩衝管線（上板）**：`display_pipeline`——`nc_disp_q` tile 環（SPSC／FIFO／背壓、header 32 B＋payload）、`nc_disp_stage` 效果器契約（fmt／brightness LUT、in-place）、`nc_disp_pipeline` glue；display_task 兩 loop（LVGL 生產／輸出消費），renderer 改 `submit(buffer＋rect＋format)`、唔再轉格式；status `pipe{}`。build 1,404,832 B、host 36 支（dispPipeline 32/32、renderer 72/72、i80 22/22）、真機 draws=12 fail=0 drops=0、動態頁 fps=1。status §7.592 | lead（AI） |
 | 2026-12-06 | **Display P2-a：效果器庫建齊**：`nc_disp_stage` 11 個 stage（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum），全部 in-place、尊重 LE/BE、只食 buffer；disp_pipeline_test 32→53 項全 PASS；firmware build +48 B、真機行為不變；下一步 config 揀鏈（TFT.pipeline）。status §7.593 | lead（AI） |
+| 2026-12-06 | **Display P2-b：stage 鏈配置化（真機驗）**：`TFT.pipeline{slots,tile_lines,stages[]}` → cfg struct／parser（未知 stage 記 invalid+errors）／display_task.build_stage_chain；FAT `/config/driver.json` 覆蓋＋reboot 即換鏈；status `pipe.lines/stages`。實測 5-stage 鏈（fmt/brightness80/gamma220/contrast110/checksum）slots2/tile16、waits4/drops0、UI errors=0；刪檔回復預設。status §7.594 | lead（AI） |
 
 
 ---

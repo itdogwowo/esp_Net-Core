@@ -233,6 +233,32 @@ CONFIG_NETCORE_CONTENT=y
 | `invert` | inversion | 0／1 |
 | `init_variant` | 初始化深度（ST7789 0–3） | variant 0＝本板（舊專案真機驗證） |
 
+### `driver.json:TFT.pipeline`（顯示緩衝管線；可選，2026-12-06）
+
+```json
+"TFT": { "enable": 1, "profile": "ST7789", "width": 240, "height": 320,
+         "rotation": 90, "color_order": "RGB", "invert": 0, "init_variant": 0,
+         "pipeline": {
+           "slots": 3, "tile_lines": 20,
+           "stages": [
+             { "stage": "fmt" },
+             { "stage": "brightness", "percent": 80 },
+             { "stage": "gamma", "gamma": 220, "brightness": 100 },
+             { "stage": "border", "color": 63488, "width": 2 },
+             { "stage": "checksum" }
+           ] } }
+```
+
+- 缺 `pipeline` 段 = 預設 `["fmt","brightness"(100%)]`、slots 3、tile 20 行。
+- `slots` 0–6（0=預設 3）；`tile_lines` 0–24（0=預設 20；LVGL partial 高度＋環 payload 一齊變）。
+- stage 按 array 次序執行，全部只食 buffer、in-place；`fmt` 的 target 由 panel descriptor 決定（唔准寫）。
+- 可用 stage：`fmt`／`brightness`(percent)／`gamma`(gamma,brightness)／`contrast`(percent)／
+  `gain`(r,g,b)／`posterize`(step)／`invert`／`fill`(color)／`border`(color,width)／`checksum`。
+- `color` 係 RGB565 0..65535（例 63488 = 0xF800 紅、31 = 0x001F 藍）。
+- 改完 `/data/config/driver.json`（NC4 FILE `/config/driver.json`）＋reboot 生效；
+  `status display.pipe` 會顯示 `lines`／`slots`／`stages`（例 `fmt,brightness,gamma`）。
+- 解析錯（未知 stage／參數超範圍）：`status cfg` invalid＋開機 log 大聲講；可用 stage 照用。
+
 ### build gate：`project.json "display": true`
 
 只有 `display:true` 的 project 會 fetch／編 LVGL（`-DNC_DISPLAY=ON`）；其他 project 完全唔見。

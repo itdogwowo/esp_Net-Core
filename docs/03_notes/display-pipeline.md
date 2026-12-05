@@ -76,8 +76,23 @@ typedef struct nc_disp_stage {
 | `checksum` | `nc_disp_stage_checksum()` | 逐 byte 加總（驗 buffer／debug） | ✔ |
 
 全部 in-place、尊重 frame 的 `fmt`、唔准 malloc／IO／改幾何。測試：`disp_pipeline_test` 53/53。
-**未配置化**：現時 display_task 固定 `fmt`＋`brightness(100%)`；下一步（P2）由 `driver.json:TFT.pipeline`
-揀 stage 鏈／slots／tile 行數（到時可以任意組合上面呢批效果）。
+### 配置（P2-b ✔ 2026-12-06）
+
+`driver.json:TFT.pipeline` 直接寫 stage 鏈（array 次序＝執行次序）、`slots`、`tile_lines`；
+FAT `/data/config/driver.json` 覆蓋＋reboot 即生效，唔使 rebuild。例：
+
+```json
+"pipeline": { "slots": 3, "tile_lines": 20,
+  "stages": [ {"stage":"fmt"}, {"stage":"brightness","percent":80},
+              {"stage":"gamma","gamma":220,"brightness":100},
+              {"stage":"border","color":63488,"width":2} ] }
+```
+
+`status display.pipe` 會回報 `lines`／`slots`／`stages`（例 `fmt,brightness,gamma,border`）。
+未知 stage／參數超範圍 → config invalid＋開機 log；有效 stage 照用（`errors` 計數）。
+實測：FAT driver.json 寫 5 個 stage（fmt/brightness80/gamma220/contrast110/checksum）、
+slots 2、tile 16 → reboot 後 `pipe.lines=16 slots=2 stages=...`、`waits=4`、`drops=0`、UI errors=0；
+刪檔 reboot 回復預設 `fmt,brightness`。
 
 ## 4. Renderer 只認 buffer
 

@@ -1755,6 +1755,122 @@ static void apply_dev_led(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *
 }
 
 // driver.json 的 TFT 段 → device 參數（冇腳位；腳位在 hardware.json 的 TFT 段）。
+
+// 顯示管線 stage 名 → kind（driver.json:TFT.pipeline.stages[].stage）。
+typedef struct {
+    const char *name;
+    uint8_t     kind;
+} disp_stage_name_t;
+
+static const disp_stage_name_t k_disp_stage_names[] = {
+    { "fmt",        NC_DISP_STAGE_FMT },
+    { "brightness", NC_DISP_STAGE_BRIGHTNESS },
+    { "gamma",      NC_DISP_STAGE_GAMMA },
+    { "contrast",   NC_DISP_STAGE_CONTRAST },
+    { "gain",       NC_DISP_STAGE_GAIN },
+    { "posterize",  NC_DISP_STAGE_POSTERIZE },
+    { "invert",     NC_DISP_STAGE_INVERT },
+    { "fill",       NC_DISP_STAGE_FILL },
+    { "border",     NC_DISP_STAGE_BORDER },
+    { "checksum",   NC_DISP_STAGE_CHECKSUM },
+};
+
+static int disp_stage_kind(const char *name)
+{
+    for (size_t i = 0; i < sizeof(k_disp_stage_names) / sizeof(k_disp_stage_names[0]); i++) {
+        if (strcmp(k_disp_stage_names[i].name, name) == 0) {
+            return k_disp_stage_names[i].kind;
+        }
+    }
+    return -1;
+}
+
+// driver.json:TFT.pipeline：
+//   { "slots":3, "tile_lines":20, "stages":[{"stage":"fmt"},{"stage":"brightness","percent":80}] }
+// 缺段 = 預設（fmt＋brightness 100%）。stage 種類／參數範圍喺呢度擋，display_task 只負責建 LUT。
+static void apply_dev_tft_pipeline(const cJSON *o, nc_tft_dev_cfg_t *t, nc_cfg_stat_t *st)
+{
+    nc_cfg_disp_pipeline_t *p = &t->pipeline;
+    memset(p, 0, sizeof(*p));
+    const cJSON *pl = item(o, "pipeline");
+    if (pl == NULL) {
+        return;
+    }
+    if (!cJSON_IsObject(pl)) {
+        st->invalid++;
+        return;
+    }
+    p->present = true;
+    p->slots = (uint8_t)get_int(pl, "slots", 0, 0, 6, st);
+    p->tile_lines = (uint8_t)get_int(pl, "tile_lines", 0, 0, 24, st);
+
+    const cJSON *stages = item(pl, "stages");
+    if (!cJSON_IsArray(stages)) {
+        st->invalid++;
+        p->errors++;
+        return;
+    }
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, stages) {
+        if (p->n_stages >= NC_CFG_DISP_STAGES_MAX) {
+            st->invalid++;
+            p->errors++;
+            break;
+        }
+        const char *name = NULL;
+        if (cJSON_IsObject(it)) {
+            const cJSON *nm = item(it, "stage");
+            if (cJSON_IsString(nm)) {
+                name = nm->valuestring;
+            }
+        }
+        const int kind = (name != NULL) ? disp_stage_kind(name) : -1;
+        if (kind < 0) {
+            ESP_LOGW(TAG, "driver.json TFT.pipeline：未知 stage %s", name ? name : "(缺)");
+            st->invalid++;
+            p->errors++;
+            continue;
+        }
+        nc_cfg_disp_stage_t *dst = &p->stages[p->n_stages];
+        dst->kind = (uint8_t)kind;
+        switch (kind) {
+        case NC_DISP_STAGE_BRIGHTNESS:
+            dst->a = (uint8_t)get_int(it, "percent", 100, 0, 100, st);
+            break;
+        case NC_DISP_STAGE_GAMMA:
+            dst->a = (uint8_t)get_int(it, "gamma", 220, 20, 300, st);
+            dst->b = (uint8_t)get_int(it, "brightness", 100, 0, 100, st);
+            break;
+        case NC_DISP_STAGE_CONTRAST:
+            dst->a = (uint8_t)get_int(it, "percent", 100, 0, 200, st);
+            break;
+        case NC_DISP_STAGE_GAIN:
+            dst->a = (uint8_t)get_int(it, "r", 100, 0, 200, st);
+            dst->b = (uint8_t)get_int(it, "g", 100, 0, 200, st);
+            dst->c = (uint8_t)get_int(it, "b", 100, 0, 200, st);
+            break;
+        case NC_DISP_STAGE_POSTERIZE:
+            dst->a = (uint8_t)get_int(it, "step", 1, 1, 31, st);
+            break;
+        case NC_DISP_STAGE_FILL:
+        case NC_DISP_STAGE_BORDER:
+            dst->color = (uint16_t)get_int(it, "color", 0, 0, 65535, st);
+            if (kind == NC_DISP_STAGE_BORDER) {
+                dst->a = (uint8_t)get_int(it, "width", 1, 1, 8, st);
+            }
+            break;
+        default:
+            break;   // fmt／invert／checksum 冇參數
+        }
+        p->n_stages++;
+    }
+    if (t->enable) {
+        ESP_LOGI(TAG, "driver.json TFT.pipeline：%u stage（slots %u、tile %u 行）%s",
+                 (unsigned)p->n_stages, (unsigned)p->slots, (unsigned)p->tile_lines,
+                 p->errors ? "（有解析錯誤）" : "");
+    }
+}
+
 static void apply_dev_tft(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *st)
 {
     nc_tft_dev_cfg_t *t = &out->tft;
@@ -1781,6 +1897,7 @@ static void apply_dev_tft(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *
     }
     t->invert = get_bool(o, "invert", false, st) ? 1 : 0;
     t->init_variant = (uint8_t)get_int(o, "init_variant", 0, 0, 3, st);
+    apply_dev_tft_pipeline(o, t, st);
     if (t->enable) {
         ESP_LOGI(TAG, "driver.json TFT：%s %ux%u rotation %u %s%s variant %u",
                  t->profile, (unsigned)t->width, (unsigned)t->height,

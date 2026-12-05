@@ -75,7 +75,7 @@ typedef struct nc_disp_stage {
 | 階段 | 內容 | 驗收 |
 |---|---|---|
 | **P1 ✔** | `nc_disp_q`（純 C 環）＋stage 契約／fmt／brightness＋pipeline＋renderer submit＋display_task 兩 loop＋status | 已達：host 32/32＋真機 draws=12 fail=0、動態頁 fps=1、drops=0（status §7.592） |
-| P2 | stage 由 config 揀；**效果庫已建齊**（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum，host 53/53） | 改 config 即換效果；host 逐 stage hash |
+| **P2 ✔** | 效果庫 11 stage 建齊＋`driver.json:TFT.pipeline` 揀鏈／slots／tile_lines（FAT 覆蓋＋reboot）；host 53/53＋cfgstruct pipeline 解析；真機改 config 即換鏈 | 已達（status §7.594） |
 | P3 | async SPI DMA（submit 後 DMA 完成才還格）；多格 flight；full-frame 模式；統計／bench | 吞吐↑、無撕裂、欠壓 0 |
 | P4 | 同 render_task 概念對齊（顯示 render 層共用時鐘／背壓策略）；文件收斂 | 文件＋狀態一致 |
 
