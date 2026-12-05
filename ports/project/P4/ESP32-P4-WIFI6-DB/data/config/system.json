@@ -17,9 +17,20 @@
   "nc4": {
     "links": [
       {
+        "name": "uart0",
+        "kind": "uart",
+        "index": 0
+      },
+      {
         "name": "usb0",
         "kind": "usb",
         "index": 0
+      },
+      {
+        "name": "wifi_tcp1",
+        "kind": "wifi_tcp",
+        "index": 1,
+        "port": 6001
       }
     ],
     "routes": [
@@ -35,6 +46,18 @@
       },
       {
         "in": "usb0",
+        "out": [
+          "decode0"
+        ]
+      },
+      {
+        "in": "wifi_tcp1",
+        "out": [
+          "decode1"
+        ]
+      },
+      {
+        "in": "uart0",
         "out": [
           "decode0"
         ]

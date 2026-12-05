@@ -4072,7 +4072,9 @@ static char s_hw_json[768];
 
 static esp_err_t ph_hwcheck(void)
 {
-    (void)nc_hw_init();
+    // 容量＝有幾多用幾多：這裡只開帳本（claim 表按需倍增），
+    // B08 之後 nc_hw_freeze() 收縮到實際條數。
+    (void)nc_hw_init(0);
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
     if (hw != NULL) {
         for (uint8_t i = 0; i < hw->n_sdio; i++) {
@@ -4295,6 +4297,9 @@ static esp_err_t ph_commit(void)
     }
     // ── Wi-Fi：兩道閘（編譯期 CONFIG_NETCORE_WIFI ＋ network.json wifi.enable）──
     nc_wifi_boot();
+    // 編譯咗 Wi-Fi 唔等於起咗：enable=0／init 失敗時 iface=wifi 的線要跳過，
+    // 否則 start 會喺冇 lwIP 的情況下 bind → assert → boot loop。
+    nc_net_lines_wifi_ready(nc_wifi_used());
 #if CONFIG_NETCORE_WIFI
     if (!nc_net_lines_enabled() && nc_wifi_used() && s_decoder[0] != NULL) {
         const esp_err_t lerr = nc4_line_net_declare(s_decoder[0], 0);
@@ -4316,6 +4321,10 @@ static esp_err_t ph_start(void)
     // ④ 元件自註冊的 post-start（例如測試能力 ncm：載入 .nct / .nce 並 attach）。
     //    必須喺 start_all 之後：attach 會插入 registry，唔可以同 start_all 同時走。
     nc_task_post_run();
+
+    // ⑤ resource／claim 帳本收口：開機期間按需倍增，這裡收縮到實際條數並關閘。
+    //    之後再有 register／claim = 程式 bug（要大聲），因為「加減＝改 config ＋重啟」。
+    nc_hw_freeze();
 
     {
         nc_task_ledger(s_boot_txt, sizeof(s_boot_txt));

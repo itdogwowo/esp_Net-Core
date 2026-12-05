@@ -1,0 +1,7 @@
+host_performs_slave_ota/build/
+host_performs_slave_ota/managed_components/
+host_performs_slave_ota/sdkconfig
+host_performs_slave_ota/sdkconfig.old
+host_performs_slave_ota/dependencies.lock
+host_performs_slave_ota/components/ota_partition/slave_fw_bin/*.bin
+host_performs_slave_ota/components/ota_littlefs/slave_fw_bin/*.bin
