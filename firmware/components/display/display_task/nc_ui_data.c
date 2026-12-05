@@ -19,6 +19,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nc_cfg.h"
+#include "nc_display_settings.h"
 #include "nc_renderer.h"
 #include "nc_ui_spec.h"
 
@@ -135,7 +136,7 @@ static bool key_str(const char *key, char *out, size_t cap)
         return true;
     }
     if (strcmp(key, "disp.brightness") == 0) {
-        snprintf(out, cap, "%u", (unsigned)nc_renderer_brightness());
+        snprintf(out, cap, "%u", (unsigned)nc_display_brightness_get());
         return true;
     }
     const nc_system_cfg_t *sys = nc_cfg_system();
@@ -249,7 +250,7 @@ static void act_brightness_set(const char *arg)
         ESP_LOGE(TAG, "action brightness.set：arg=%s 唔係 0..100", arg);
         return;
     }
-    const esp_err_t e = nc_renderer_set_brightness((uint8_t)v);
+    const esp_err_t e = nc_display_brightness_apply((uint8_t)v, true);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "brightness.set %ld 失敗：%s", v, esp_err_to_name(e));
         return;

@@ -129,6 +129,8 @@ python3 tools/ui_spec.py check-baseline
   （每轉一次觸發 `on_change`，arg = 當前值）→ confirm 退出；返回鍵先退出 edit 再 page.back。
 - dev 自動化：FAT `/data/ui/action`（純文字 `"action [arg]"`）1 秒內觸發具名 action，
   例 `brightness.set 40`／`page.enter remote`／`page.back`；只係開發／測試用。
+- **亮度持久化**：`brightness.set` 會經 `nc_state`（NVS namespace `display`／key `bright`）落盤；
+  reboot 保留。`driver.json:TFT.brightness` 只係第一次開機／NVS 未有值時的預設。
 - 實測：`brightness.set 40` → `status display.bright=40`（LEDC PWM 真調光）；
   `page.enter remote`／`page.back` → page/history 正確。
 

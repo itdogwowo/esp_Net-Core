@@ -18776,3 +18776,28 @@ async DMA。長按實際手感要用家試。
 
 **未做**：亮度持久化、items binding、async DMA；字型熱載入嘅記憶體峰值（zh buffer 138KB PSRAM）
 未做長時間 soak。
+
+### 7.600 2026-12-06（亮度持久化：走 nc_state／NVS，reboot 保留；真機驗）
+
+**背景**：§7.597 嘅亮度 slider／action 只改 RAM，reboot 會回 config 預設。今輪用
+`nc_state`（NVS 狀態管理器）持久化，唔用 raw NVS 繞過架構。
+
+**實作**
+- `nc_state` 加 `nc_state_load_one(nc_state_t*)`：只讀回單一 NVS 記錄（俾 boot 之後才登記
+  自己偏好嘅模組用）；`nc_state_load()` 改為逐個呼叫（行為不變）。
+- display_task 新 `include/nc_display_settings.h`＋`nc_display_settings_init/brightness_apply/get`：
+  - 開機：`s_bright_saved = driver.json:TFT.brightness` → `nc_state_add("disp.bright", NVS,
+    ns display/key bright)` → `load_one`（有值就覆蓋）→ `renderer_set_brightness`（init 前）。
+  - action `brightness.set`：renderer 套用 → state set → `nc_state_commit()`（成功才回）。
+  - 登記失敗（state pool 滿等）明示 log＋只用 RAM。
+- `nc_ui_data`：`brightness.set` 改 call `nc_display_brightness_apply(v, true)`；
+  `disp.brightness` key 讀 `nc_display_brightness_get()`。
+- `driver.json:TFT.brightness` 定位改為「出廠預設」：NVS 有值時以 NVS 為準。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：bright=100（NVS 未有值）、pwm=1、errors=0。
+- dev action `brightness.set 40` → bright=40 → **reboot 後仍 40**（NVS 讀回）。
+- dev action `brightness.set 100` → bright=100（再 reboot 會係 100）。
+- 清 `/ui/action`；pipeline drops=0、頁面 errors=0。
+
+**未做**：明亮度曲線（gamma）持久化、出廠重置 NVS 指令、items binding、async DMA。

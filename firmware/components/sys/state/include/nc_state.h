@@ -59,6 +59,8 @@ nc_state_t *nc_state_add(const nc_state_desc_t *desc);
 
 // 讀回所有 persist=NVS 的狀態（找不到就保留呼叫端的預設值）。
 esp_err_t nc_state_load(void);
+// 只讀回一個（例：display 喺 boot 之後才登記自己的偏好）。
+esp_err_t nc_state_load_one(nc_state_t *s);
 
 // 改值（整塊 copy）／只標 dirty（呼叫端已直接改 value）。
 esp_err_t nc_state_set(nc_state_t *s, const void *v, nc_state_writer_t by);

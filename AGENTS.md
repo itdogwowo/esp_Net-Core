@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**；UI 全熱載入：9 頁、旋鈕／slider edit、LEDC 背光、theme／icons／字型熱載入、長按 Home，見 §7.595–§7.599）
+> **最後更新**：2026-12-06（host test **37 支**；UI 全熱載入＋輸入＋背光持久化：9 頁、旋鈕／slider edit、theme／icons／fonts 熱載入、長按 Home、亮度 NVS 持久，見 §7.595–§7.600）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1247,6 +1247,7 @@ commit message 說明。
 | 2026-12-06 | **可調背光＋slider edit（真機驗）**：`TFT.brightness` typed；renderer LEDC PWM（fallback GPIO）；slider widget＋旋鈕 edit（confirm 進出、adjust 改值、on_change 傳值）；`brightness.set`／`disp.brightness`；dev `/ui/action` hook。真機 bright=100→40→100、page.enter/back history 正確、errors=0；renderer_test 78/78。status §7.597 | lead（AI） |
 | 2026-12-06 | **Theme/icons 熱載入＋長按 Home（真機驗）**：FAT `/ui/theme.json`／`icons.json` mtime watch→重載＋rebuild page，`ui.reload` 同效；`theme_dark.json` 示範（status `ui.theme`）；`page.home` action＋長按返回鍵 700ms→`nc_ui_home()`；status `input.longs`。真機：traework→dark→traework、errors=0 draws↑；page.enter settings→page.home history 正確。status §7.598 | lead（AI） |
 | 2026-12-06 | **字型熱載入（真機驗）**：FAT `/ui/fonts/*.bin`（zh 138KB／icon 8KB）→ 1 秒內重建 binfont＋rebuild page（swap 後 destroy 舊字型）；status `ui.font=zh/icon`。順手修 `page_reset()` 未清 `s_n_action_binds`（多次 rebuild 後 launcher 8 卡爆 24 條綁定 → 8 errors）。實測 embed→fat/fat→embed、errors=0、draws 12→...、重開機按 FAT 有冇檔。status §7.599 | lead（AI） |
+| 2026-12-06 | **亮度持久化（真機驗）**：`nc_state` 加 `nc_state_load_one()`；display_task 登記`disp.bright`（NVS display/bright）→ 開機讀回覆蓋 config 預設；`brightness.set` 寫入＋commit；API `nc_display_settings_init/brightness_apply/get`。真機：bright 100→set 40→reboot 仍 40→set 100；errors=0、pwm=1。status §7.600 | lead（AI） |
 
 
 ---

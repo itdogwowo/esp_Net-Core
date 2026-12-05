@@ -33,6 +33,7 @@
 #include "nc_prio.h"
 #include "nc_task.h"
 #include "nc_disp_pipeline.h"
+#include "nc_display_settings.h"
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
 #include "nc_render_i80.h"
@@ -40,6 +41,7 @@
 #include "nc_renderer.h"
 #include "nc_ui_demo.h"
 #include "nc_ui_data.h"
+#include "nc_state.h"
 #include "nc_ui_spec.h"
 
 static const char *TAG = "display";
@@ -78,6 +80,70 @@ static uint16_t         s_tile_lines = DISP_LINES_DEFAULT;
 static uint8_t          s_pipe_slots = DISP_PIPE_SLOTS;
 static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
 static bool             s_enc_on;          // 旋鈕 driver 起咗
+
+static bool        s_bright_nvs_ready;
+static uint8_t     s_bright_saved = 100;
+static nc_state_t *s_bright_nvs;
+
+esp_err_t nc_display_settings_init(uint8_t default_percent)
+{
+    if (default_percent > 100u) {
+        default_percent = 100u;
+    }
+    s_bright_saved = default_percent;
+    s_bright_nvs = nc_state_add(&(nc_state_desc_t){
+        .name = "disp.bright",
+        .persist = NC_ST_PERSIST_NVS,
+        .writer = NC_ST_BY_USER,
+        .value = &s_bright_saved,
+        .size = sizeof(s_bright_saved),
+        .nvs_ns = "display",
+        .nvs_key = "bright",
+    });
+    if (s_bright_nvs != NULL) {
+        const esp_err_t le = nc_state_load_one(s_bright_nvs);
+        if (le != ESP_OK) {
+            ESP_LOGW(TAG, "亮度持久值讀取失敗（%s）→ 用 config 預設 %u%%",
+                     esp_err_to_name(le), (unsigned)default_percent);
+        }
+        s_bright_nvs_ready = true;
+    } else {
+        ESP_LOGE(TAG, "亮度持久化登記失敗 → 只用 RAM（reboot 會回 config 預設）");
+    }
+    const esp_err_t e = nc_renderer_set_brightness(s_bright_saved);
+    ESP_LOGI(TAG, "背光亮度：%u%%（%s、%s）", (unsigned)s_bright_saved,
+             s_bright_nvs_ready ? "NVS" : "RAM",
+             nc_renderer_pwm_backlight() ? "PWM" : "GPIO 兩級");
+    return e;
+}
+
+esp_err_t nc_display_brightness_apply(uint8_t percent, bool persist)
+{
+    if (percent > 100u) {
+        percent = 100u;
+    }
+    const esp_err_t e = nc_renderer_set_brightness(percent);
+    if (e != ESP_OK) {
+        return e;
+    }
+    if (s_bright_nvs_ready) {
+        s_bright_saved = percent;
+        (void)nc_state_set(s_bright_nvs, &s_bright_saved, NC_ST_BY_USER);
+        if (persist) {
+            const esp_err_t ce = nc_state_commit();
+            if (ce != ESP_OK) {
+                ESP_LOGE(TAG, "亮度寫 NVS 失敗：%s", esp_err_to_name(ce));
+                return ce;
+            }
+        }
+    }
+    return ESP_OK;
+}
+
+uint8_t nc_display_brightness_get(void)
+{
+    return nc_renderer_brightness();
+}
 
 static uint32_t tick_ms(void)
 {
@@ -403,14 +469,11 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         bus_uninstall(pcfg.kind, bus_ctx);
         return e;
     }
-    // 背光亮度（driver.json:TFT.brightness）要喺 init 前套，init 開背光就用呢個值。
+    // 背光亮度：config 預設 → NVS 持久值（有就覆蓋）；要喺 init 前套。
     {
         const nc_devices_cfg_t *dev = nc_cfg_devices();
-        if (dev != NULL && dev->tft.present) {
-            (void)nc_renderer_set_brightness(dev->tft.brightness);
-            ESP_LOGI(TAG, "背光亮度：%u%%（%s）", (unsigned)dev->tft.brightness,
-                     nc_renderer_pwm_backlight() ? "PWM" : "GPIO 兩級");
-        }
+        const uint8_t dflt = (dev != NULL && dev->tft.present) ? dev->tft.brightness : 100;
+        (void)nc_display_settings_init(dflt);
     }
     e = nc_renderer_init();
     if (e != ESP_OK) {

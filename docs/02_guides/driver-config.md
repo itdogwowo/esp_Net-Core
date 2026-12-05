@@ -232,7 +232,7 @@ CONFIG_NETCORE_CONTENT=y
 | `color_order` | RGB／BGR | 顏色紅藍互換時改 |
 | `invert` | inversion | 0／1 |
 | `init_variant` | 初始化深度（ST7789 0–3） | variant 0＝本板（舊專案真機驗證） |
-| `brightness` | 背光亮度 0–100（預設 100） | renderer 用 LEDC PWM（GPIO10）；失敗 fallback GPIO 兩級 |
+| `brightness` | 背光亮度 0–100（預設 100；只係**出廠預設**） | renderer LEDC PWM（GPIO10）；失敗 fallback GPIO 兩級。UI slider 改亮度會經 state manager 寫 NVS（`display/bright`），reboot 保留；想回復預設：`brightness.set 100` 或清 NVS |
 
 ### `driver.json:TFT.pipeline`（顯示緩衝管線；可選，2026-12-06）
 

@@ -77,6 +77,33 @@ nc_state_t *nc_state_add(const nc_state_desc_t *desc)
     return s;
 }
 
+esp_err_t nc_state_load_one(nc_state_t *st)
+{
+    if (st == NULL || st->d.persist != NC_ST_PERSIST_NVS) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(st->d.nvs_ns, NVS_READONLY, &h);
+    if (err != ESP_OK) {
+        return ESP_OK;      // namespace 未建立 = 全新板，保留預設
+    }
+    size_t len = st->d.size;
+    err = nvs_get_blob(h, st->d.nvs_key, st->d.value, &len);
+    nvs_close(h);
+    if (err == ESP_OK && len == st->d.size) {
+        ESP_LOGI(TAG, "讀回 %s（%u B）", st->d.name, (unsigned)len);
+        return ESP_OK;
+    }
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        return ESP_OK;      // 未寫過，保留預設
+    }
+    if (err == ESP_OK) {
+        err = ESP_ERR_INVALID_SIZE;   // 大小不符 = 壞掉
+    }
+    ESP_LOGW(TAG, "讀回 %s 失敗：%s → 保留預設", st->d.name, esp_err_to_name(err));
+    return err;
+}
+
 esp_err_t nc_state_load(void)
 {
     esp_err_t first_err = ESP_OK;
@@ -85,24 +112,9 @@ esp_err_t nc_state_load(void)
         if (s->d.persist != NC_ST_PERSIST_NVS) {
             continue;   // FILE 由各層自己的 loader 負責
         }
-        nvs_handle_t h;
-        esp_err_t err = nvs_open(s->d.nvs_ns, NVS_READONLY, &h);
-        if (err != ESP_OK) {
-            // namespace 未建立 = 全新的板子，不是錯誤
-            continue;
-        }
-        size_t len = s->d.size;
-        err = nvs_get_blob(h, s->d.nvs_key, s->d.value, &len);
-        nvs_close(h);
-        if (err == ESP_OK && len == s->d.size) {
-            ESP_LOGI(TAG, "讀回 %s（%u B）", s->d.name, (unsigned)len);
-        } else if (err != ESP_ERR_NVS_NOT_FOUND && first_err == ESP_OK) {
-            // 大小不符也算壞掉：保留呼叫端的預設值
-            if (err == ESP_OK) {
-                err = ESP_ERR_INVALID_SIZE;
-            }
+        const esp_err_t err = nc_state_load_one(s);
+        if (err != ESP_OK && first_err == ESP_OK) {
             first_err = err;
-            ESP_LOGW(TAG, "讀回 %s 失敗：%s → 保留預設", s->d.name, esp_err_to_name(err));
         }
     }
     return first_err;
