@@ -151,3 +151,13 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
   draws 60、errors=0；再 toggle→`osd=0 osd_n=7`、draws 96、errors=0。
 - 順手修 dev action watcher：之前用「內容字串」去重，同一個 action 連續叫人做會 skip；
   改成只靠 mtime／size（同一 action 可以連續觸發，例：兩次 osd.toggle）。
+
+## 9. OSD 文字＋NVS 偏好（2026-12-06）
+
+- OSD 除咗 pipeline overlay 三條 bar，仲有一條 **LVGL top layer** 狀態列
+  （`lv_layer_top()`，320×18）：`OSD  heap 81K   bright 100%   fps 11`（zh 字型 ascii）。
+  top layer 喺 page 之上、唔受 page rebuild／熱載入影響；每秒 label 更新＋invalidate。
+- OSD 開關由 `osd.toggle` 控制；狀態寫 NVS（state `disp.osd`，ns display/key osd）；
+  開機 `nc_display_settings_init` 讀回，UI 起好後自動恢復（status `osd/osd_text/osd_n`）。
+- 真機：boot osd=0 osd_text=0；toggle→osd=1 osd_text=1 osd_n=5 draws60；
+  reboot 自動回復 osd=1 osd_text=1 osd_n=7 draws84；再 toggle→osd=0 osd_text=0 errors=0。

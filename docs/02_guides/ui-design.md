@@ -174,7 +174,8 @@ python3 tools/ui_spec.py check-baseline
 - `osd.toggle` action（dev `/ui/action` 可用）：ON 後畫面頂部有 18 px OSD bar，
   三條進度（free heap／brightness／fps）由 pipeline 嘅 overlay stage 合成；OFF 即清。
 - `status display.osd/osd_n`；pipeline `stages` 字串尾會多 `overlay`。
-- OSD 係獨立 layer（UI 側雙緩衝），同 page 內容無關；page 切換／熱載入都唔影響。
+- OSD 係獨立 layer（UI 側雙緩衝＋LVGL top layer 文字），同 page 內容無關；page 切換／熱載入都唔影響。
+- 文字列：`OSD heap 81K bright 100% fps 11`（top layer）；開關狀態寫 NVS，reboot 自動恢復。
 
 ## 14. Light／Dark 主題切換（2026-12-06）
 

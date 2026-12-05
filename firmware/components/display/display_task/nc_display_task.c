@@ -87,6 +87,10 @@ static bool        s_bright_nvs_ready;
 static uint8_t     s_bright_saved = 100;
 static nc_state_t *s_bright_nvs;
 
+static bool        s_osd_nvs_ready;
+static uint8_t     s_osd_saved;         // NVS 偏好（0/1）
+static nc_state_t *s_osd_nvs;
+
 esp_err_t nc_display_settings_init(uint8_t default_percent)
 {
     if (default_percent > 100u) {
@@ -112,10 +116,26 @@ esp_err_t nc_display_settings_init(uint8_t default_percent)
     } else {
         ESP_LOGE(TAG, "亮度持久化登記失敗 → 只用 RAM（reboot 會回 config 預設）");
     }
+    s_osd_saved = 0;
+    s_osd_nvs = nc_state_add(&(nc_state_desc_t){
+        .name = "disp.osd",
+        .persist = NC_ST_PERSIST_NVS,
+        .writer = NC_ST_BY_USER,
+        .value = &s_osd_saved,
+        .size = sizeof(s_osd_saved),
+        .nvs_ns = "display",
+        .nvs_key = "osd",
+    });
+    if (s_osd_nvs != NULL) {
+        (void)nc_state_load_one(s_osd_nvs);
+        s_osd_nvs_ready = true;
+    }
     const esp_err_t e = nc_renderer_set_brightness(s_bright_saved);
     ESP_LOGI(TAG, "背光亮度：%u%%（%s、%s）", (unsigned)s_bright_saved,
              s_bright_nvs_ready ? "NVS" : "RAM",
              nc_renderer_pwm_backlight() ? "PWM" : "GPIO 兩級");
+    ESP_LOGI(TAG, "OSD 偏好：%s（%s）", s_osd_saved ? "on" : "off",
+             s_osd_nvs_ready ? "NVS" : "RAM");
     return e;
 }
 
@@ -381,6 +401,8 @@ static uint16_t  s_osd_w;
 static uint16_t  s_view_w;
 static uint16_t  s_view_h;
 static uint32_t  s_osd_last_ms;
+static lv_obj_t *s_osd_tl;          // top layer 狀態列（文字）
+static lv_obj_t *s_osd_tl_lbl;
 
 static void osd_px(uint8_t *buf, int x, int y, uint16_t color, int w, int h)
 {
@@ -401,6 +423,51 @@ static void osd_bar(uint8_t *buf, int y, int pct, uint16_t color, int w)
         for (int x = 4; x < 4 + len; x++) {
             osd_px(buf, x, y + i, color, w, OSD_H);
         }
+    }
+}
+
+static void osd_text_update(void)
+{
+    if (s_osd_tl == NULL || s_osd_tl_lbl == NULL) {
+        return;
+    }
+    const uint32_t heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024u;
+    lv_label_set_text_fmt(s_osd_tl_lbl, "OSD  heap %uK   bright %u%%   fps %u",
+                          (unsigned)heap_kb, (unsigned)nc_renderer_brightness(),
+                          (unsigned)s_fps);
+}
+
+static void osd_text_show(bool on)
+{
+    if (on) {
+        if (s_osd_tl == NULL) {
+            const uint16_t w = (s_view_w != 0) ? s_view_w : 320;
+            s_osd_tl = lv_obj_create(lv_layer_top());
+            if (s_osd_tl == NULL) {
+                ESP_LOGE(TAG, "OSD 文字 layer 建立失敗");
+                return;
+            }
+            lv_obj_set_pos(s_osd_tl, 0, 0);
+            lv_obj_set_size(s_osd_tl, w, OSD_H);
+            lv_obj_set_style_bg_color(s_osd_tl, lv_color_hex(0x1A1C20), 0);
+            lv_obj_set_style_bg_opa(s_osd_tl, 220, 0);
+            lv_obj_set_style_border_width(s_osd_tl, 0, 0);
+            lv_obj_set_style_radius(s_osd_tl, 0, 0);
+            lv_obj_set_style_pad_all(s_osd_tl, 0, 0);
+            lv_obj_set_scrollable(s_osd_tl, false);
+            s_osd_tl_lbl = lv_label_create(s_osd_tl);
+            if (s_osd_tl_lbl != NULL) {
+                lv_obj_set_style_text_font(s_osd_tl_lbl, nc_ui_font_zh(), 0);
+                lv_obj_set_style_text_color(s_osd_tl_lbl, lv_color_hex(0xE8EAED), 0);
+                lv_obj_set_pos(s_osd_tl_lbl, 6, 0);
+            }
+        }
+        if (s_osd_tl != NULL) {
+            lv_obj_set_hidden(s_osd_tl, false);
+            osd_text_update();
+        }
+    } else if (s_osd_tl != NULL) {
+        lv_obj_set_hidden(s_osd_tl, true);
     }
 }
 
@@ -434,6 +501,7 @@ static void osd_redraw(void)
     s_osd_updates++;
     nc_disp_stage_overlay(&s_stage_osd, s_osd_buf[s_osd_active], (uint16_t)w, OSD_H,
                           0, 0, NC_DISP_FMT_RGB565_LE, 200);
+    osd_text_update();
 }
 
 bool nc_display_osd_toggle(void)
@@ -441,8 +509,14 @@ bool nc_display_osd_toggle(void)
     if (s_osd_on) {
         s_osd_on = false;
         nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
+        osd_text_show(false);
         if (s_disp != NULL) {
             lv_obj_invalidate(lv_screen_active());   // 逼一次 flush 令舊 bar 消失
+        }
+        if (s_osd_nvs_ready) {
+            s_osd_saved = 0;
+            (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
+            (void)nc_state_commit();
         }
         ESP_LOGI(TAG, "OSD overlay：OFF");
         return false;
@@ -462,9 +536,15 @@ bool nc_display_osd_toggle(void)
         s_osd_active = 0;
     }
     s_osd_on = true;
+    osd_text_show(true);
     osd_redraw();
     if (s_disp != NULL) {
         lv_obj_invalidate(lv_screen_active());
+    }
+    if (s_osd_nvs_ready) {
+        s_osd_saved = 1;
+        (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
+        (void)nc_state_commit();
     }
     ESP_LOGI(TAG, "OSD overlay：ON（%ux%u、heap/brightness/fps 三條 bar）",
              (unsigned)s_osd_w, (unsigned)OSD_H);
@@ -716,6 +796,10 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         ESP_LOGE(TAG, "UI：JSON spec 載入失敗 → fallback demo 頁（ui_design/ 熱載入停用）");
         nc_ui_demo_build();
     }
+    // 恢復 OSD 偏好（NVS）：要等 LVGL／UI 起好先可以建 top layer。
+    if (s_osd_saved != 0 && !s_osd_on) {
+        (void)nc_display_osd_toggle();
+    }
     s_started = true;
     ESP_LOGI(TAG,
              "顯示就緒：panel %s（%s）%ux%u、LVGL partial %u 行／%u B、"
@@ -744,6 +828,11 @@ static void display_stop(void)
     if (s_enc_on) {
         nc_enc_drv_uninstall();
         s_enc_on = false;
+    }
+    if (s_osd_tl != NULL) {
+        lv_obj_delete(s_osd_tl);
+        s_osd_tl = NULL;
+        s_osd_tl_lbl = NULL;
     }
     if (s_osd_buf[0] != NULL) {
         heap_caps_free(s_osd_buf[0]);
@@ -952,7 +1041,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         buf, cap,
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
-        "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,"
+        "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,\"osd_text\":%d,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
@@ -969,6 +1058,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
         (unsigned)nc_renderer_brightness(), nc_renderer_pwm_backlight() ? 1 : 0,
         nc_display_osd_enabled() ? 1 : 0, (unsigned)nc_display_osd_updates(),
+        (s_osd_tl != NULL && !lv_obj_is_hidden(s_osd_tl)) ? 1 : 0,
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),

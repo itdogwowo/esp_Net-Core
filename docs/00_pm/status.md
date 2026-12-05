@@ -18884,3 +18884,27 @@ async DMA。
 
 **未做**：第三方 theme 驗證器只驗 `theme.json`（theme_dark 只入 baseline）；自訂 theme 多過兩份；
 OSD 文字、async DMA。
+
+### 7.604 2026-12-06（OSD 文字狀態列＋OSD 偏好 NVS；真機驗）
+
+**背景**：§7.602 嘅 OSD 只有三條 bar，冇文字；開關亦只靠 dev action，reboot 會消失。
+今輪加 LVGL top-layer 文字狀態列＋NVS 記住開關。
+
+**實作**
+- **top layer 狀態列**：`lv_layer_top()` 上建 320×18 深色 bar＋label，內容
+  `OSD heap 81K bright 100% fps 11`（zh 字型 ascii；頁面 rebuild／熱載入都唔受影響）。
+  每秒同 pipeline overlay bars 一齊更新；`display_stop` 刪物件。
+- `nc_ui_spec` 暴露 `nc_ui_font_zh()`（C 側要用 zh 字型時唔再偷 s_font_zh）。
+- **OSD 偏好 NVS**：`nc_display_settings_init` 登記 state `disp.osd`（display/osd）；
+  toggle 寫入＋commit；開機讀回，UI 起好後自動 `osd_toggle()` 恢復。
+- `status display.osd_text`（top layer 可見狀態）；`osd_n` 繼續數 redraw。
+- LVGL 9 棄用 API 順手改：`lv_obj_set_hidden()`／`lv_obj_is_hidden()`（原本 add/remove/has flag 有 warning）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：osd=0 osd_text=0、draws 12、errors=0。
+- `osd.toggle` → osd=1 osd_text=1 osd_n=5、draws 60、errors=0（見到文字＋三條 bar）。
+- reboot → osd=1 osd_text=1 osd_n=7、draws 84（NVS 自動恢復）。
+- 再 `osd.toggle` → osd=0 osd_text=0、draws 132、errors=0（文字／bar 都清）。
+- 清 /ui/action；pages errors=0、drops=0。
+
+**未做**：OSD 內容可配置（位置／欄位）、config 開關、async DMA。

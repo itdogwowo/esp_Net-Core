@@ -1356,6 +1356,11 @@ bool nc_ui_theme_set(const char *mode)
     return reload_theme_and_page("theme.set");
 }
 
+const lv_font_t *nc_ui_font_zh(void)
+{
+    return s_font_zh;
+}
+
 const char *nc_ui_theme_mode(void)
 {
     return s_theme_dark ? "dark" : "light";

@@ -14,6 +14,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "lvgl.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -50,6 +52,9 @@ bool nc_ui_page_enter(const char *id);
 bool nc_ui_page_back(void);
 // 回 Home：清 history，載入 project 的 start page（長按返回鍵用）。
 bool nc_ui_home(void);
+
+// 現時 zh 字型（OSD／其他 C 側文字用；NULL = 未載入）。
+const lv_font_t *nc_ui_font_zh(void);
 
 // 主題（內嵌 light／dark 雙份；FAT /ui/theme.json 有檔時優先）。toggle 會寫 NVS。
 bool nc_ui_theme_toggle(void);
