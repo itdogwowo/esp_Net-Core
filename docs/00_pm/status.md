@@ -18908,3 +18908,29 @@ OSD 文字、async DMA。
 - 清 /ui/action；pages errors=0、drops=0。
 
 **未做**：OSD 內容可配置（位置／欄位）、config 開關、async DMA。
+
+### 7.605 2026-12-06（設計驅動 OSD：`osd.json` 熱載入＋theme token 解析；真機驗）
+
+**背景**：OSD 幾何／欄位／顏色之前硬寫喺 C；用家要「之後思考怎樣組合配置」，所以把 OSD
+變成設計資料：`ui_design/osd.json`（內嵌）＋FAT `/data/ui/osd.json` 熱載入。
+
+**實作**
+- `ui_design/osd.json`：`align(top/bottom)`、`x/y/w/h`、`bg/fg`（theme token 或 0xRRGGBB）、
+  `prefix`、`fields`（heap/bright/fps ≤3）、`bars`、`bar_colors`。
+- `nc_ui_spec`：`load_osd_config()`（FAT 優先、內嵌 fallback；無效 JSON 保留舊配置）；
+  theme token → RGB565（`lv_color_to_u16`）；theme 熱載入會 re-resolve 顏色；
+  tick 每秒 watch `/ui/osd.json` mtime/size；`nc_ui_osd_cfg()`＋`nc_ui_osd_gen()`。
+- `display_task`：OSD 幾何／顏色／文字欄位／bars 全部由 cfg 決定；gen 變就 rebuild
+  buffers／top layer／overlay rect（OSD 開住時 1 tick 內生效）；status `osd_gen/osd_h`。
+- validator：`osd.json` schema（幾何、align、fields、color token）＋baseline 收錄。
+- CMake 內嵌 osd.json（`_binary_ui_osd_json_*`）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：osd=0、osd_gen=0、osd_h=0、errors=0。
+- `osd.toggle` → osd_gen=2、h=18、osd_text=1、draws 60、errors=0。
+- 上傳 `/ui/osd.json`（bottom、h=24、prefix OSD2、fields bright/fps、bar_colors danger/primary）
+  → 1 秒內 osd_gen=3、h=24、osd_n 5→13、draws 144、errors=0。
+- 刪檔 → osd_gen=4、h=18、osd_n 20、errors=0（回內嵌）。
+- toggle off → osd=0、osd_text=0；清 /ui/action；ui_spec 9 頁 0 error。
+
+**未做**：OSD 多行／自訂字串格式／icon；list 動態 provider；async DMA。

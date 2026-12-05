@@ -1,0 +1,15 @@
+{
+  "_comment": "OSD 狀態列設計資料（runtime 熱載入 /data/ui/osd.json）。顏色的 token 同 theme.json；亦可寫 0xRRGGBB。",
+  "meta": { "id": "osd", "desc": "OSD overlay 狀態列" },
+  "align": "top",
+  "x": 0,
+  "y": 0,
+  "w": 320,
+  "h": 18,
+  "bg": "0x1A1C20",
+  "fg": "0xE8EAED",
+  "prefix": "OSD",
+  "fields": ["heap", "bright", "fps"],
+  "bars": true,
+  "bar_colors": ["success", "warning", "primary"]
+}

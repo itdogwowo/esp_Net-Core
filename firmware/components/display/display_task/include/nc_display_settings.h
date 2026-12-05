@@ -26,6 +26,7 @@ uint8_t   nc_display_brightness_get(void);
 bool nc_display_osd_toggle(void);
 bool nc_display_osd_enabled(void);
 uint32_t nc_display_osd_updates(void);
+uint32_t nc_display_osd_generation(void);   // 已套用的 osd.json gen
 
 #ifdef __cplusplus
 }

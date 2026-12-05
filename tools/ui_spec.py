@@ -205,6 +205,8 @@ class UiDesign:
             if arg not in self.pages:
                 rep.err(path, f"{ak} page.enter arg={arg!r} 不在 pages")
 
+        self.check_osd()
+
     # ── theme ──
 
     def _check_theme(self) -> None:
@@ -487,8 +489,62 @@ class UiDesign:
             )
         return out
 
+    def check_osd(self) -> None:
+        """osd.json：位置／大小／欄位／顏色 token（設計資料，runtime 熱載入）。"""
+        p = self.ui_dir / "osd.json"
+        if not p.exists():
+            return
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            self.rep.err("osd.json", f"不是合法 JSON：{e}")
+            return
+        if not isinstance(doc, dict):
+            self.rep.err("osd.json", "要係 object")
+            return
+        for k in ("x", "y", "w", "h"):
+            v = doc.get(k, {"x": 0, "y": 0, "w": 320, "h": 18}[k])
+            if not is_int(v) or v < 0:
+                self.rep.err("osd.json", f"{k} 要係 >=0 整數")
+        if doc.get("align", "top") not in ("top", "bottom"):
+            self.rep.err("osd.json", "align 只可以 top／bottom")
+        for k in ("bg", "fg"):
+            v = doc.get(k)
+            if v is not None:
+                self._check_color_token("osd.json", k, v)
+        fields = doc.get("fields", ["heap", "bright", "fps"])
+        if not isinstance(fields, list) or not fields:
+            self.rep.err("osd.json", "fields 要係非空 array")
+        else:
+            for f in fields:
+                if f not in ("heap", "bright", "fps"):
+                    self.rep.err("osd.json", f"fields 有不支援項 {f!r}（heap／bright／fps）")
+        if "bars" in doc and not isinstance(doc["bars"], bool):
+            self.rep.err("osd.json", "bars 要 bool")
+        colors = doc.get("bar_colors", ["success", "warning", "primary"])
+        if not isinstance(colors, list) or not colors:
+            self.rep.err("osd.json", "bar_colors 要係非空 array")
+        else:
+            for i, c in enumerate(colors):
+                self._check_color_token("osd.json", f"bar_colors[{i}]", c)
+        pre = doc.get("prefix", "OSD")
+        if not isinstance(pre, str) or len(pre) > 15:
+            self.rep.err("osd.json", "prefix 要係字串（<=15）")
+
+    def _check_color_token(self, path: str, key: str, v) -> None:
+        if not isinstance(v, str):
+            self.rep.err(path, f"{key} 要係 token 或 0xRRGGBB 字串")
+            return
+        if v.startswith("0x"):
+            try:
+                int(v, 16)
+            except ValueError:
+                self.rep.err(path, f"{key}={v!r} 唔係合法 0xRRGGBB")
+        elif parse_color(self.theme, v) is None:
+            self.rep.err(path, f"{key}={v!r} 唔在 theme colors")
+
     def baseline(self) -> dict:
-        files = ["project.json", "theme.json", "icons.json", "actions.json", "bindings.json"]
+        files = ["project.json", "theme.json", "icons.json", "actions.json", "bindings.json", "osd.json"]
         files += [f for f in ("theme_dark.json",) if (self.ui_dir / f).exists()]
         files += [str(p.relative_to(self.ui_dir)) for p in sorted((self.ui_dir / "pages").glob("*.json"))]
         return {

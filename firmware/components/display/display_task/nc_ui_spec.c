@@ -36,6 +36,7 @@ static const char *TAG = "ui_spec";
 #define UI_ACTION_PATH "/data/ui/action"           // 純文字 "action [arg]"（dev 觸發 action）
 #define UI_THEME_PATH  "/data/ui/theme.json"
 #define UI_ICONS_PATH  "/data/ui/icons.json"
+#define UI_OSD_PATH    "/data/ui/osd.json"
 #define UI_FONT_ZH_PATH    "/data/ui/fonts/zh_hant_16.bin"
 #define UI_FONT_ICON_PATH  "/data/ui/fonts/icons_16.bin"
 #define UI_FONT_MAX_BYTES  (256u * 1024u)
@@ -63,6 +64,8 @@ extern const uint8_t _binary_ui_theme_json_start[];
 extern const uint8_t _binary_ui_theme_json_end[];
 extern const uint8_t _binary_ui_theme_dark_json_start[];
 extern const uint8_t _binary_ui_theme_dark_json_end[];
+extern const uint8_t _binary_ui_osd_json_start[];
+extern const uint8_t _binary_ui_osd_json_end[];
 extern const uint8_t _binary_ui_icons_json_start[];
 extern const uint8_t _binary_ui_icons_json_end[];
 extern const uint8_t _binary_ui_font_zh_bin_start[];
@@ -142,6 +145,10 @@ static char      s_theme_id[24];
 static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
 static uint8_t   s_theme_dark_saved;    // NVS 持久值
 static nc_state_t *s_theme_nvs;
+static nc_ui_osd_cfg_t s_osd_cfg;
+static uint32_t  s_osd_gen = 1;
+static uint32_t  s_osd_mtime;
+static long      s_osd_size;
 static uint32_t  s_theme_mtime;
 static long      s_theme_size;
 static uint32_t  s_icons_mtime;
@@ -461,6 +468,131 @@ static bool load_theme_icons(void)
     return ok;
 }
 
+static uint16_t osd_color565(const char *token, const char *def_token)
+{
+    return lv_color_to_u16(resolve_color(token, def_token));
+}
+
+static void osd_defaults(nc_ui_osd_cfg_t *c)
+{
+    memset(c, 0, sizeof(*c));
+    c->bars = true;
+    c->w = 320;
+    c->h = 18;
+    c->bg565 = 0x0861u;
+    c->fg565 = 0xEF5Du;
+    snprintf(c->prefix, sizeof(c->prefix), "OSD");
+    c->n_fields = 3;
+    snprintf(c->fields[0], sizeof(c->fields[0]), "heap");
+    snprintf(c->fields[1], sizeof(c->fields[1]), "bright");
+    snprintf(c->fields[2], sizeof(c->fields[2]), "fps");
+    c->n_bars = 3;
+    c->bar565[0] = osd_color565("success", "success");
+    c->bar565[1] = osd_color565("warning", "warning");
+    c->bar565[2] = osd_color565("primary", "primary");
+}
+
+// 讀 /ui/osd.json（冇就用內嵌）；parse 失敗保留舊 cfg。
+static bool load_osd_config(void)
+{
+    size_t len = 0;
+    char *buf = read_file(UI_OSD_PATH, 16 * 1024, &len);
+    const char *json = buf;
+    const uint8_t *emb_s = _binary_ui_osd_json_start;
+    size_t emb_len_v = emb_len(emb_s, _binary_ui_osd_json_end);
+    if (json == NULL) {
+        json = (const char *)emb_s;
+        len = emb_len_v;
+    }
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    if (root == NULL) {
+        ESP_LOGE(TAG, "osd.json 不是合法 JSON%s", buf ? "（FAT）" : "（內嵌）");
+        free(buf);
+        return false;
+    }
+    nc_ui_osd_cfg_t c;
+    osd_defaults(&c);
+    const cJSON *align = cJSON_GetObjectItemCaseSensitive(root, "align");
+    if (cJSON_IsString(align) && align->valuestring != NULL) {
+        c.align = (strcmp(align->valuestring, "bottom") == 0) ? 1u : 0u;
+    }
+    c.x = (int16_t)jint(root, "x", c.x);
+    c.y = (int16_t)jint(root, "y", c.y);
+    c.w = (uint16_t)jint(root, "w", c.w);
+    c.h = (uint16_t)jint(root, "h", c.h);
+    const cJSON *bg = cJSON_GetObjectItemCaseSensitive(root, "bg");
+    const cJSON *fg = cJSON_GetObjectItemCaseSensitive(root, "fg");
+    c.bg565 = osd_color565(cJSON_IsString(bg) ? bg->valuestring : NULL, "surface");
+    c.fg565 = osd_color565(cJSON_IsString(fg) ? fg->valuestring : NULL, "text");
+    const cJSON *bars = cJSON_GetObjectItemCaseSensitive(root, "bars");
+    if (cJSON_IsBool(bars)) {
+        c.bars = cJSON_IsTrue(bars);
+    }
+    const cJSON *pre = cJSON_GetObjectItemCaseSensitive(root, "prefix");
+    if (cJSON_IsString(pre) && pre->valuestring != NULL) {
+        snprintf(c.prefix, sizeof(c.prefix), "%s", pre->valuestring);
+    }
+    const cJSON *fields = cJSON_GetObjectItemCaseSensitive(root, "fields");
+    c.n_fields = 0;
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, fields) {
+        if (c.n_fields >= NC_UI_OSD_FIELDS_MAX || !cJSON_IsString(it)) {
+            break;
+        }
+        if (strcmp(it->valuestring, "heap") != 0 && strcmp(it->valuestring, "bright") != 0 &&
+            strcmp(it->valuestring, "fps") != 0) {
+            ESP_LOGW(TAG, "osd.json fields 有未知項 %s（略過）", it->valuestring);
+            continue;
+        }
+        snprintf(c.fields[c.n_fields], sizeof(c.fields[0]), "%s", it->valuestring);
+        c.n_fields++;
+    }
+    if (c.n_fields == 0) {
+        snprintf(c.fields[0], sizeof(c.fields[0]), "heap");
+        c.n_fields = 1;
+    }
+    const cJSON *bcs = cJSON_GetObjectItemCaseSensitive(root, "bar_colors");
+    c.n_bars = 0;
+    cJSON_ArrayForEach(it, bcs) {
+        if (c.n_bars >= 3 || !cJSON_IsString(it)) {
+            break;
+        }
+        c.bar565[c.n_bars] = osd_color565(it->valuestring, "primary");
+        c.n_bars++;
+    }
+    if (c.n_bars == 0) {
+        c.n_bars = 3;
+        c.bar565[0] = osd_color565("success", "success");
+        c.bar565[1] = osd_color565("warning", "warning");
+        c.bar565[2] = osd_color565("primary", "primary");
+    }
+    if (c.w < 80) {
+        c.w = 80;
+    }
+    if (c.h < 8) {
+        c.h = 8;
+    }
+    if (c.h > 64) {
+        c.h = 64;
+    }
+    s_osd_cfg = c;
+    s_osd_gen++;
+    struct stat st;
+    s_osd_mtime = 0;
+    s_osd_size = 0;
+    if (stat(UI_OSD_PATH, &st) == 0) {
+        s_osd_mtime = (uint32_t)st.st_mtime;
+        s_osd_size = (long)st.st_size;
+    }
+    ESP_LOGI(TAG, "OSD 配置%s：%s %ux%u y=%d、fields=%u、bars=%u",
+             s_osd_mtime ? "（FAT）" : "（內嵌）", c.align ? "bottom" : "top",
+             (unsigned)c.w, (unsigned)c.h, (int)c.y, (unsigned)c.n_fields,
+             (unsigned)(c.bars ? c.n_bars : 0));
+    cJSON_Delete(root);
+    free(buf);
+    return true;
+}
+
 // 熱載入 theme／icons：parse 成功先 rebuild 當前 page（失敗保留舊主題／畫面）。
 static bool reload_theme_and_page(const char *why)
 {
@@ -468,6 +600,7 @@ static bool reload_theme_and_page(const char *why)
         ESP_LOGW(TAG, "theme／icons 熱載入失敗（%s）→ 保留舊主題", why);
         return false;
     }
+    (void)load_osd_config();     // theme token 可能變咗，顏色要重新解析
     if (s_page_id[0] != '\0') {
         if (!load_page_any(s_page_id)) {
             ESP_LOGW(TAG, "theme 換咗但 page %s rebuild 失敗", s_page_id);
@@ -1356,6 +1489,16 @@ bool nc_ui_theme_set(const char *mode)
     return reload_theme_and_page("theme.set");
 }
 
+const nc_ui_osd_cfg_t *nc_ui_osd_cfg(void)
+{
+    return &s_osd_cfg;
+}
+
+uint32_t nc_ui_osd_gen(void)
+{
+    return s_osd_gen;
+}
+
 const lv_font_t *nc_ui_font_zh(void)
 {
     return s_font_zh;
@@ -1477,6 +1620,9 @@ bool nc_ui_init(void)
     }
     s_theme_dark = (s_theme_dark_saved != 0);
     if (!load_theme_icons()) {
+        return false;
+    }
+    if (!load_osd_config()) {
         return false;
     }
     ESP_LOGI(TAG, "主題偏好：%s%s", s_theme_dark ? "dark" : "light",
@@ -1639,6 +1785,19 @@ void nc_ui_tick(uint32_t now_ms)
                            (long)fst.st_size != s_font_icon_size));
             if (z_changed || i_changed) {
                 (void)reload_fonts_and_page("font .bin 有變");
+            }
+        }
+        // (1d) /data/ui/osd.json 有變（或出現／刪除）→ 重載 OSD 配置
+        {
+            struct stat ost;
+            const bool now = (stat(UI_OSD_PATH, &ost) == 0);
+            const bool changed = (now != (s_osd_mtime != 0)) ||
+                (now && (((uint32_t)ost.st_mtime != s_osd_mtime) ||
+                         (long)ost.st_size != s_osd_size));
+            if (changed) {
+                if (load_osd_config()) {
+                    ESP_LOGI(TAG, "OSD 配置熱載入完成");
+                }
             }
         }
         // (2) /data/ui/start 有變 → 切換 page（dev／自動化測試用）

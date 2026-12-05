@@ -53,6 +53,26 @@ bool nc_ui_page_back(void);
 // 回 Home：清 history，載入 project 的 start page（長按返回鍵用）。
 bool nc_ui_home(void);
 
+// ── OSD 設計資料（ui_design/osd.json；FAT /data/ui/osd.json 熱載入）──
+#define NC_UI_OSD_FIELDS_MAX 3
+typedef struct {
+    bool     bars;          // 是否畫 pipeline overlay 三條 bar
+    uint8_t  align;         // 0 = top、1 = bottom
+    int16_t  x, y;
+    uint16_t w, h;
+    uint16_t bg565;         // theme token 解析後 RGB565（overlay layer 用）
+    uint16_t fg565;
+    uint16_t bar565[3];
+    uint8_t  n_bars;
+    uint8_t  n_fields;
+    char     fields[NC_UI_OSD_FIELDS_MAX][12];  // "heap"／"bright"／"fps"
+    char     prefix[16];
+} nc_ui_osd_cfg_t;
+
+// 現時 OSD 配置；gen 每次 reload +1（display_task 用嚟 rebuild 幾何）。
+const nc_ui_osd_cfg_t *nc_ui_osd_cfg(void);
+uint32_t nc_ui_osd_gen(void);
+
 // 現時 zh 字型（OSD／其他 C 側文字用；NULL = 未載入）。
 const lv_font_t *nc_ui_font_zh(void);
 

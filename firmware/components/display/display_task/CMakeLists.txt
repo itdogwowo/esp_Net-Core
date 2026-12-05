@@ -57,6 +57,8 @@ target_add_binary_data(${COMPONENT_LIB}
 target_add_binary_data(${COMPONENT_LIB}
     "${_nc_ui_dir}/icons.json" BINARY RENAME_TO ui_icons_json)
 target_add_binary_data(${COMPONENT_LIB}
+    "${_nc_ui_dir}/osd.json" BINARY RENAME_TO ui_osd_json)
+target_add_binary_data(${COMPONENT_LIB}
     "${_nc_ui_dir}/fonts/zh_hant_16.bin" BINARY RENAME_TO ui_font_zh_bin)
 target_add_binary_data(${COMPONENT_LIB}
     "${_nc_ui_dir}/fonts/icons_16.bin" BINARY RENAME_TO ui_font_icon_bin)

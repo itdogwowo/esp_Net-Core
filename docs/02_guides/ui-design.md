@@ -184,3 +184,13 @@ python3 tools/ui_spec.py check-baseline
 - 設定頁有「切換主題」button（nav 可旋鈕選到）；dev `/ui/action` 亦可 `theme.toggle`。
 - FAT `/ui/theme.json` 有檔時仍優先（上傳第三方主題）；刪檔後回復內嵌偏好。
 - `status display.ui.theme`／`theme_mode`；實測 light→dark→reboot 仍 dark→`theme.set light` 回復。
+
+## 15. OSD 設計資料（`osd.json`，2026-12-06）
+
+- OSD 外觀唔再硬寫：`ui_design/osd.json`（內嵌）＋FAT `/data/ui/osd.json`（熱載入，1 秒內）。
+  欄位：`align`（top／bottom）、`x`／`y`／`w`／`h`、`bg`／`fg`（theme token 或 `0xRRGGBB`）、
+  `prefix`、`fields`（`heap`／`bright`／`fps`，最多 3）、`bars`、`bar_colors`。
+- runtime：top-layer 文字列＋pipeline overlay bars 都跟配置重建；theme 換色後會重新解析 token。
+- `status display.osd_gen`（已套用配置版本）／`osd_h`；dev `/ui/action` `osd.toggle` 開關。
+- 實測：toggle→h=18；上傳 bottom／h=24／fields=bright,fps → 1 秒內 osd_gen+1、h=24、errors=0；
+  刪檔 → 回內嵌 h=18、gen+1；無效 JSON 保留舊配置。

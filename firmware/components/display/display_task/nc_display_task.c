@@ -392,17 +392,34 @@ static void stage_desc_add(uint8_t kind)
 
 // 由 driver.json:TFT.pipeline 建 stage 鏈；缺段＝預設 fmt＋brightness(100%)。
 // fmt 的 target 由 panel descriptor 決定（唔准 config 寫錯格式）；border 用 view 尺寸。
-#define OSD_H 18
+// ── OSD（設計資料 ui_design/osd.json）：top layer 文字＋pipeline overlay bars ──
 static uint8_t  *s_osd_buf[2];
 static int       s_osd_active;
 static bool      s_osd_on;
 static uint32_t  s_osd_updates;
 static uint16_t  s_osd_w;
+static uint16_t  s_osd_h;
+static int16_t   s_osd_x;
+static int16_t   s_osd_y;
+static uint16_t  s_osd_bg;
+static uint16_t  s_osd_fg;
+static uint16_t  s_osd_bar_col[3];
+static uint8_t   s_osd_nbars;
+static uint32_t  s_osd_gen_applied;
 static uint16_t  s_view_w;
 static uint16_t  s_view_h;
 static uint32_t  s_osd_last_ms;
 static lv_obj_t *s_osd_tl;          // top layer 狀態列（文字）
 static lv_obj_t *s_osd_tl_lbl;
+
+static lv_color_t osd_lv_color(uint16_t c565)
+{
+    const uint32_t r = (c565 >> 11) & 0x1Fu;
+    const uint32_t g = (c565 >> 5) & 0x3Fu;
+    const uint32_t b = c565 & 0x1Fu;
+    return lv_color_make((uint8_t)(r * 255u / 31u), (uint8_t)(g * 255u / 63u),
+                         (uint8_t)(b * 255u / 31u));
+}
 
 static void osd_px(uint8_t *buf, int x, int y, uint16_t color, int w, int h)
 {
@@ -413,17 +430,75 @@ static void osd_px(uint8_t *buf, int x, int y, uint16_t color, int w, int h)
     buf[(y * w + x) * 2 + 1] = (uint8_t)(color >> 8);
 }
 
-static void osd_bar(uint8_t *buf, int y, int pct, uint16_t color, int w)
+// 將 osd.json 的幾何／顏色套落 runtime（gen 變咗或 size 變咗才做）。
+static void osd_apply_cfg(void)
 {
-    int len = (w - 8) * pct / 100;
-    if (len < 0) {
-        len = 0;
+    const nc_ui_osd_cfg_t *c = nc_ui_osd_cfg();
+    const uint32_t gen = nc_ui_osd_gen();
+    const bool size_changed = (s_osd_w != c->w || s_osd_h != c->h);
+    if (gen == s_osd_gen_applied && !size_changed) {
+        return;
     }
-    for (int i = 0; i < 4; i++) {
-        for (int x = 4; x < 4 + len; x++) {
-            osd_px(buf, x, y + i, color, w, OSD_H);
+    s_osd_gen_applied = gen;
+    s_osd_w = c->w;
+    s_osd_h = c->h;
+    s_osd_x = c->x;
+    s_osd_y = c->align ? (int16_t)((int)s_view_h - (int)c->h - (int)c->y) : c->y;
+    s_osd_bg = c->bg565;
+    s_osd_fg = c->fg565;
+    s_osd_nbars = c->bars ? c->n_bars : 0;
+    for (int i = 0; i < 3; i++) {
+        s_osd_bar_col[i] = (i < (int)c->n_bars) ? c->bar565[i] : c->bar565[0];
+    }
+    if (size_changed) {
+        if (s_osd_buf[0] != NULL) {
+            heap_caps_free(s_osd_buf[0]);
+            heap_caps_free(s_osd_buf[1]);
+            s_osd_buf[0] = s_osd_buf[1] = NULL;
         }
+        if (s_osd_tl != NULL) {
+            lv_obj_delete(s_osd_tl);
+            s_osd_tl = NULL;
+            s_osd_tl_lbl = NULL;
+        }
+        s_osd_active = 0;
     }
+    ESP_LOGI(TAG, "OSD 套用配置 gen=%u：%ux%u @(%d,%d)、bars=%u",
+             (unsigned)gen, (unsigned)s_osd_w, (unsigned)s_osd_h, (int)s_osd_x,
+             (int)s_osd_y, (unsigned)s_osd_nbars);
+}
+
+static bool osd_ensure_buffers(void)
+{
+    if (s_osd_buf[0] != NULL || s_osd_w == 0 || s_osd_h == 0) {
+        return s_osd_buf[0] != NULL;
+    }
+    const size_t bytes = (size_t)s_osd_w * s_osd_h * 2u;
+    s_osd_buf[0] = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL);
+    s_osd_buf[1] = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL);
+    if (s_osd_buf[0] == NULL || s_osd_buf[1] == NULL) {
+        heap_caps_free(s_osd_buf[0]);
+        heap_caps_free(s_osd_buf[1]);
+        s_osd_buf[0] = s_osd_buf[1] = NULL;
+        ESP_LOGE(TAG, "OSD buffer（2×%u B internal）配置失敗", (unsigned)bytes);
+        return false;
+    }
+    return true;
+}
+
+static int osd_field_pct(const char *field, int idx)
+{
+    (void)idx;
+    if (strcmp(field, "bright") == 0) {
+        return (int)nc_renderer_brightness();
+    }
+    if (strcmp(field, "fps") == 0) {
+        int p = (int)(s_fps * 100u / 30u);
+        return (p > 100) ? 100 : p;
+    }
+    const uint32_t heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024u;
+    int p = (int)(heap_kb * 100u / 120u);
+    return (p > 100) ? 100 : p;
 }
 
 static void osd_text_update(void)
@@ -431,76 +506,108 @@ static void osd_text_update(void)
     if (s_osd_tl == NULL || s_osd_tl_lbl == NULL) {
         return;
     }
+    const nc_ui_osd_cfg_t *c = nc_ui_osd_cfg();
     const uint32_t heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024u;
-    lv_label_set_text_fmt(s_osd_tl_lbl, "OSD  heap %uK   bright %u%%   fps %u",
-                          (unsigned)heap_kb, (unsigned)nc_renderer_brightness(),
-                          (unsigned)s_fps);
+    char text[128];
+    int off = 0;
+    if (c->prefix[0] != '\0') {
+        off += snprintf(text + off, sizeof(text) - (size_t)off, "%s ", c->prefix);
+    }
+    for (int i = 0; i < (int)c->n_fields && off < (int)sizeof(text) - 1; i++) {
+        const char *f = c->fields[i];
+        if (strcmp(f, "heap") == 0) {
+            off += snprintf(text + off, sizeof(text) - (size_t)off, "heap %uK", (unsigned)heap_kb);
+        } else if (strcmp(f, "bright") == 0) {
+            off += snprintf(text + off, sizeof(text) - (size_t)off, "bright %u%%",
+                            (unsigned)nc_renderer_brightness());
+        } else {
+            off += snprintf(text + off, sizeof(text) - (size_t)off, "fps %u", (unsigned)s_fps);
+        }
+        if (i + 1 < (int)c->n_fields && off < (int)sizeof(text) - 1) {
+            text[off++] = ' ';
+            text[off] = '\0';
+        }
+    }
+    lv_label_set_text(s_osd_tl_lbl, text);
 }
 
 static void osd_text_show(bool on)
 {
-    if (on) {
-        if (s_osd_tl == NULL) {
-            const uint16_t w = (s_view_w != 0) ? s_view_w : 320;
-            s_osd_tl = lv_obj_create(lv_layer_top());
-            if (s_osd_tl == NULL) {
-                ESP_LOGE(TAG, "OSD 文字 layer 建立失敗");
-                return;
-            }
-            lv_obj_set_pos(s_osd_tl, 0, 0);
-            lv_obj_set_size(s_osd_tl, w, OSD_H);
-            lv_obj_set_style_bg_color(s_osd_tl, lv_color_hex(0x1A1C20), 0);
-            lv_obj_set_style_bg_opa(s_osd_tl, 220, 0);
-            lv_obj_set_style_border_width(s_osd_tl, 0, 0);
-            lv_obj_set_style_radius(s_osd_tl, 0, 0);
-            lv_obj_set_style_pad_all(s_osd_tl, 0, 0);
-            lv_obj_set_scrollable(s_osd_tl, false);
-            s_osd_tl_lbl = lv_label_create(s_osd_tl);
-            if (s_osd_tl_lbl != NULL) {
-                lv_obj_set_style_text_font(s_osd_tl_lbl, nc_ui_font_zh(), 0);
-                lv_obj_set_style_text_color(s_osd_tl_lbl, lv_color_hex(0xE8EAED), 0);
-                lv_obj_set_pos(s_osd_tl_lbl, 6, 0);
-            }
-        }
+    if (!on) {
         if (s_osd_tl != NULL) {
-            lv_obj_set_hidden(s_osd_tl, false);
-            osd_text_update();
+            lv_obj_set_hidden(s_osd_tl, true);
         }
-    } else if (s_osd_tl != NULL) {
-        lv_obj_set_hidden(s_osd_tl, true);
+        return;
     }
+    osd_apply_cfg();
+    if (s_osd_tl == NULL) {
+        s_osd_tl = lv_obj_create(lv_layer_top());
+        if (s_osd_tl == NULL) {
+            ESP_LOGE(TAG, "OSD 文字 layer 建立失敗");
+            return;
+        }
+        lv_obj_set_pos(s_osd_tl, s_osd_x, s_osd_y);
+        lv_obj_set_size(s_osd_tl, s_osd_w, s_osd_h);
+        lv_obj_set_style_bg_color(s_osd_tl, osd_lv_color(s_osd_bg), 0);
+        lv_obj_set_style_bg_opa(s_osd_tl, 220, 0);
+        lv_obj_set_style_border_width(s_osd_tl, 0, 0);
+        lv_obj_set_style_radius(s_osd_tl, 0, 0);
+        lv_obj_set_style_pad_all(s_osd_tl, 0, 0);
+        lv_obj_set_scrollable(s_osd_tl, false);
+        s_osd_tl_lbl = lv_label_create(s_osd_tl);
+        if (s_osd_tl_lbl != NULL) {
+            const lv_font_t *f = nc_ui_font_zh();
+            lv_obj_set_style_text_font(s_osd_tl_lbl, f, 0);
+            lv_obj_set_style_text_color(s_osd_tl_lbl, osd_lv_color(s_osd_fg), 0);
+            const int ly = (f != NULL) ? ((int)s_osd_h - f->line_height) / 2 : 0;
+            lv_obj_set_pos(s_osd_tl_lbl, 6, (ly > 0) ? ly : 0);
+        }
+    } else {
+        lv_obj_set_pos(s_osd_tl, s_osd_x, s_osd_y);
+        lv_obj_set_size(s_osd_tl, s_osd_w, s_osd_h);
+        lv_obj_set_style_bg_color(s_osd_tl, osd_lv_color(s_osd_bg), 0);
+        if (s_osd_tl_lbl != NULL) {
+            lv_obj_set_style_text_color(s_osd_tl_lbl, osd_lv_color(s_osd_fg), 0);
+        }
+        lv_obj_set_hidden(s_osd_tl, false);
+    }
+    osd_text_update();
 }
 
 static void osd_redraw(void)
 {
-    if (!s_osd_on || s_osd_buf[0] == NULL || s_osd_w == 0) {
+    if (!s_osd_on) {
         return;
     }
-    const int w = (int)s_osd_w;
-    uint8_t *buf = s_osd_buf[1 - s_osd_active];
-    // 深灰底 bar
-    for (int y = 0; y < OSD_H; y++) {
-        for (int x = 0; x < w; x++) {
-            osd_px(buf, x, y, 0x0861u, w, OSD_H);
+    osd_apply_cfg();
+    if (s_osd_nbars > 0 && osd_ensure_buffers()) {
+        const int w = (int)s_osd_w;
+        const int h = (int)s_osd_h;
+        uint8_t *buf = s_osd_buf[1 - s_osd_active];
+        for (int y = 0; y < h; y++) {
+            for (int x = 0; x < w; x++) {
+                osd_px(buf, x, y, s_osd_bg, w, h);
+            }
         }
+        const int slot = (h / s_osd_nbars > 0) ? (h / s_osd_nbars) : h;
+        const int bh = (slot > 3) ? slot - 1 : 2;
+        for (int i = 0; i < (int)s_osd_nbars; i++) {
+            const int pct = osd_field_pct(nc_ui_osd_cfg()->fields[i % (int)nc_ui_osd_cfg()->n_fields], i);
+            const int len = (w - 8) * pct / 100;
+            const int by = i * slot;
+            for (int yy = 0; yy < bh; yy++) {
+                for (int x = 4; x < 4 + len; x++) {
+                    osd_px(buf, x, by + yy, s_osd_bar_col[i], w, h);
+                }
+            }
+        }
+        s_osd_active = 1 - s_osd_active;
+        s_osd_updates++;
+        nc_disp_stage_overlay(&s_stage_osd, s_osd_buf[s_osd_active], (uint16_t)w, (uint16_t)h,
+                              s_osd_x, s_osd_y, NC_DISP_FMT_RGB565_LE, 200);
+    } else {
+        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
     }
-    const uint32_t heap_kb = heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024u;
-    int heap_pct = (int)(heap_kb * 100u / 120u);
-    if (heap_pct > 100) {
-        heap_pct = 100;
-    }
-    int bright_pct = (int)nc_renderer_brightness();
-    int fps_pct = (int)(s_fps * 100u / 30u);
-    if (fps_pct > 100) {
-        fps_pct = 100;
-    }
-    osd_bar(buf, 0, heap_pct, 0x2D7Fu, w);     // green：free heap
-    osd_bar(buf, 6, bright_pct, 0xFE80u, w);   // yellow：brightness
-    osd_bar(buf, 12, fps_pct, 0x049Fu, w);     // blue：fps
-    s_osd_active = 1 - s_osd_active;
-    s_osd_updates++;
-    nc_disp_stage_overlay(&s_stage_osd, s_osd_buf[s_osd_active], (uint16_t)w, OSD_H,
-                          0, 0, NC_DISP_FMT_RGB565_LE, 200);
     osd_text_update();
 }
 
@@ -511,30 +618,17 @@ bool nc_display_osd_toggle(void)
         nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
         osd_text_show(false);
         if (s_disp != NULL) {
-            lv_obj_invalidate(lv_screen_active());   // 逼一次 flush 令舊 bar 消失
+            lv_obj_invalidate(lv_screen_active());
         }
         if (s_osd_nvs_ready) {
             s_osd_saved = 0;
             (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
             (void)nc_state_commit();
         }
-        ESP_LOGI(TAG, "OSD overlay：OFF");
+        ESP_LOGI(TAG, "OSD：OFF");
         return false;
     }
-    if (s_osd_buf[0] == NULL) {
-        const size_t bytes = (size_t)s_view_w * OSD_H * 2u;
-        s_osd_buf[0] = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL);
-        s_osd_buf[1] = heap_caps_malloc(bytes, MALLOC_CAP_INTERNAL);
-        if (s_osd_buf[0] == NULL || s_osd_buf[1] == NULL) {
-            heap_caps_free(s_osd_buf[0]);
-            heap_caps_free(s_osd_buf[1]);
-            s_osd_buf[0] = s_osd_buf[1] = NULL;
-            ESP_LOGE(TAG, "OSD overlay buffer（2×%u B）配置失敗", (unsigned)bytes);
-            return false;
-        }
-        s_osd_w = s_view_w;
-        s_osd_active = 0;
-    }
+    osd_apply_cfg();
     s_osd_on = true;
     osd_text_show(true);
     osd_redraw();
@@ -546,8 +640,9 @@ bool nc_display_osd_toggle(void)
         (void)nc_state_set(s_osd_nvs, &s_osd_saved, NC_ST_BY_USER);
         (void)nc_state_commit();
     }
-    ESP_LOGI(TAG, "OSD overlay：ON（%ux%u、heap/brightness/fps 三條 bar）",
-             (unsigned)s_osd_w, (unsigned)OSD_H);
+    ESP_LOGI(TAG, "OSD：ON（%u×%u @(%d,%d)、fields %u、bars %u）",
+             (unsigned)s_osd_w, (unsigned)s_osd_h, (int)s_osd_x, (int)s_osd_y,
+             (unsigned)nc_ui_osd_cfg()->n_fields, (unsigned)s_osd_nbars);
     return true;
 }
 
@@ -559,6 +654,11 @@ bool nc_display_osd_enabled(void)
 uint32_t nc_display_osd_updates(void)
 {
     return s_osd_updates;
+}
+
+uint32_t nc_display_osd_generation(void)
+{
+    return s_osd_gen_applied;
 }
 
 static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t sh)
@@ -888,6 +988,13 @@ static void display_loop(void *arg)
                 (void)nc_ui_home();       // 長按返回鍵 = 回 Home
             }
         }
+        if (s_osd_on && s_osd_gen_applied != nc_ui_osd_gen()) {
+            osd_text_show(true);
+            osd_redraw();
+            if (s_disp != NULL) {
+                lv_obj_invalidate(lv_screen_active());
+            }
+        }
         if (s_osd_on && (now - s_osd_last_ms) >= 1000u) {
             s_osd_last_ms = now;
             osd_redraw();
@@ -1041,7 +1148,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         buf, cap,
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
-        "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,\"osd_text\":%d,"
+        "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,\"osd_text\":%d,\"osd_gen\":%u,\"osd_h\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
@@ -1059,6 +1166,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_renderer_brightness(), nc_renderer_pwm_backlight() ? 1 : 0,
         nc_display_osd_enabled() ? 1 : 0, (unsigned)nc_display_osd_updates(),
         (s_osd_tl != NULL && !lv_obj_is_hidden(s_osd_tl)) ? 1 : 0,
+        (unsigned)nc_display_osd_generation(), (unsigned)s_osd_h,
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),

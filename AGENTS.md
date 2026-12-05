@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：9 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋OSD 文字，見 §7.595–§7.604）
+> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：9 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋設計驅動 OSD，見 §7.595–§7.605）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1252,6 +1252,7 @@ commit message 說明。
 | 2026-12-06 | **OSD overlay 圖層（真機驗）**：pipeline 鏈尾固定 overlay stage（alpha0=no-op）；display_task 雙緩衝 320×18 OSD（heap/brightness/fps 三 bar、每秒 redraw＋invalidate）；`osd.toggle` action、`status osd/osd_n`；overlay stage 先計 tile∩layer 交集（唔重疊 no-op）；修 dev action watcher 只靠 mtime/size（同一 action 可連續觸發）。真機：osd 0→1→0、osd_n 5→7、draws 60→96、errors=0；disp_pipeline_test 56/56。status §7.602 | lead（AI） |
 | 2026-12-06 | **Light／Dark 主題切換（真機驗）**：dark theme 內嵌（CMake binary）＋`nc_ui_theme_toggle/set`；設定頁「切換主題」button；偏好 nc_state NVS（display/theme）；FAT theme 仍優先；status theme_mode。真機：light→dark（draws 12→24）→reboot 仍 dark→theme.set light；settings nav=3 widgets=9 errors=0。status §7.603 | lead（AI） |
 | 2026-12-06 | **OSD 文字＋NVS 偏好（真機驗）**：`lv_layer_top()` 320×18 狀態列（OSD heap/bright/fps，zh ascii）＋pipeline overlay bars；`nc_ui_font_zh()` 暴露；osd 偏好 nc_state NVS（display/osd）開機自動恢復；status osd_text。真機：toggle→osd1 osd_text1 osd_n5 draws60；reboot 自動回復；再 toggle→osd0 osd_text0 errors0。status §7.604 | lead（AI） |
+| 2026-12-06 | **設計驅動 OSD（真機驗）**：`ui_design/osd.json`（align/x/y/w/h/bg/fg/prefix/fields/bars/bar_colors）內嵌＋FAT 熱載入；theme token→RGB565；`nc_ui_osd_cfg/gen`；top-layer 文字／overlay bars 跟配置 rebuild；validator＋baseline 收 osd.json。真機 toggle→gen2 h18；上傳 bottom h24 fields=bright,fps→gen3 h24 errors0；刪檔→gen4 h18；osd_n 5→13→20。status §7.605 | lead（AI） |
 
 
 ---

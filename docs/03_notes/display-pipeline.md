@@ -161,3 +161,11 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
   開機 `nc_display_settings_init` 讀回，UI 起好後自動恢復（status `osd/osd_text/osd_n`）。
 - 真機：boot osd=0 osd_text=0；toggle→osd=1 osd_text=1 osd_n=5 draws60；
   reboot 自動回復 osd=1 osd_text=1 osd_n=7 draws84；再 toggle→osd=0 osd_text=0 errors=0。
+
+## 10. OSD 設計資料（2026-12-06）
+
+- OSD 幾何／顏色／欄位由 `ui_design/osd.json` 描述（runtime 讀 FAT `/data/ui/osd.json` 或內嵌）；
+  theme token 由 `nc_ui_spec` 解析成 RGB565 俾 overlay layer，同時文字 top layer 用 LVGL color。
+- 配置版本 `nc_ui_osd_gen()`：display_task 偵測版本變就 rebuild buffers／top layer／overlay rect。
+- 真機：osd_gen 2→3（上傳 bottom h24）→4（刪檔回內嵌）；h 18→24→18；osd_n 5→13→20；
+  text 保持；errors=0。
