@@ -1,0 +1,21 @@
+{
+  "_comment": "UI 設計工程（設計層）。ui_design/ 入面所有嘢都係人改嘅輸入；firmware 嘅 C 代碼只負責解釋佢。",
+  "version": 1,
+  "id": "cpanel-f",
+  "title": "ESP32-S3 Control Panel F",
+  "display": { "w": 320, "h": 240 },
+  "theme": { "id": "traework", "version": "1.0.0" },
+  "fonts": {
+    "zh": { "file": "fonts/zh_hant_16.bin", "size": 16 },
+    "icon": { "file": "fonts/icons_16.bin", "size": 16 }
+  },
+  "icons": "icons.json",
+  "actions": "actions.json",
+  "pages": ["pages/settings.json"],
+  "target": {
+    "repo": "esp_Net-Core",
+    "component": "components/ui/ui_app",
+    "runtime": "JSON spec → LVGL（FAT 熱載入）",
+    "note": "設計檔放 ui_design/；C 只寫 runtime 同具名 action。換 UI 唔使 rebuild。"
+  }
+}

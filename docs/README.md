@@ -9,7 +9,7 @@
 |---|---|---|---|
 | **00_pm** 項目管理 | 想知道「做到哪、接下來做什麼」的人 | 現況、路線圖、決策與待辦 | 9 |
 | **01_protocol** 協議層 | 對接方 / 寫 transport / 寫 PC 工具的人 | NC4 在哪些通道上跑、每個通道要自己做什麼 | 3 |
-| **02_guides** 使用教學 | 要 build / 燒錄 / 跑測試 / 選連線 / 改設定的人 | 工具怎麼用、測試怎麼跑、**每台機的測試環境怎樣識別**、連線怎麼選、**設定放哪怎樣生效**、**可以設定什麼**、數字怎麼判讀 | 9 |
+| **02_guides** 使用教學 | 要 build / 燒錄 / 跑測試 / 選連線 / 改設定 / 改 UI 的人 | 工具怎麼用、測試怎麼跑、**每台機的測試環境怎樣識別**、連線怎麼選、**設定放哪怎樣生效**、**可以設定什麼**、**UI 設計怎樣迭代**、數字怎麼判讀 | 12 |
 | **03_notes** 設計筆記 | 維護者 / 想了解設計脈絡的人 | 架構、分層、路由、任務模型、記憶體、研究、上板紀錄 | 81 |
 | **04_evolution** 進化日誌 | 想知道「為什麼變快、試過什麼、失敗過什麼」的人 | 時間線、每步數字、負結果、量測點 | 3 |
 
@@ -22,6 +22,7 @@
 | 文件 | 內容 |
 |---|---|
 | [status.md](00_pm/status.md) | **單頁現況**：已驗證的數字（各通道吞吐／RTT／上限）、已定案架構、未完成事項、待測場景 |
+| [display-lvgl-plan.md](00_pm/display-lvgl-plan.md) | **顯示＋LVGL 正式項目計劃（2026-12-05）**：SPI／QSPI 通用匯流排（唔綁 LCD、線寬自動）、`drv_tft` 面板層、LVGL port、JSON UI spec＋熱載入；M1/M2/M3 分期、風險同已拍板決定 |
 | [gap-review.md](00_pm/gap-review.md) | **固件缺口清單（2026-11-28）**：10 條硬缺口（RMT／PARLIO／真面板／ETH-SPI／NC4 轉發／外掛指令／device 層／OTA rollback／跨機同步／UI-BLE）＋半成品＋工程債；§6 記錄「`host` 唔應該獨立存在」的方向同兩個合規落位 |
 | [effect-perf.md](00_pm/effect-perf.md) | **純效果效能專案（EffectPerf）**：只測 program／配對／12→8／抖動／分塊／多 job，不開 render／pixel／tests；64／960／4,096／9,600 px 的 internal vs PSRAM 真機數字 |
 | [next-steps.md](00_pm/next-steps.md) | **下一步計劃（依序）**：已完成／已撤回／待決定的項目、每項的大小與風險、需要使用者拍板的清單。**§9 是緩衝工具收斂（`nc_buf`）的 P0–P5** |
@@ -57,6 +58,7 @@
 | [measurement-method.md](02_guides/measurement-method.md) | **量測方法（可重跑）**：四條原則（含**用物理上限當參考線／達標率**）、S0–S7 流程、`buf_probe.py` 每個子命令回答什麼、尺寸公式（region/slot/slots/stack/環）、雙核＋同核隔離驗收、偶發事件追法、**十條踩過的陷阱**、紀錄模板（多了「物理上限／達標率」兩欄）、OTA-only 的安全規則 |
 | [connectivity.md](02_guides/connectivity.md) | **連線方式怎麼選**：`lan` / `wifi` / `bt` / `espnow` 的分別、每個參數的意思、能力矩陣（哪塊板支援什麼）、一起開會怎樣、藍牙專章 |
 | [esp-webmaster-test.md](02_guides/esp-webmaster-test.md) | **ESP WebMaster 上板驗收（CDC FAT）**：build/flash、COM 選擇（P4 JTAG vs OTG）、列出／上傳／pending／confirm／undo／下載／刪除／OTA 的逐步預期結果、失敗模式對照、要留低嘅證據 |
+| [ui-design.md](02_guides/ui-design.md) | **LVGL UI 設計系統（2026-12-05）**：`ui_design/` 嘅 JSON spec（頁面／theme token／action／binding）、真機 `.bin` 字型解析、`ui_spec.py` 驗證（爆界／缺字／未知 token 全部擋）、`ui_preview.py` PNG 預覽、baseline 防漂移；pilot 頁 `settings` |
 | [fps-stability.md](02_guides/fps-stability.md) | **FPS 穩定度量測**：`nc_fps_clock` 的時間緩衝、`0xF081`／`0xF082`、四支工具（快測／ppm／長跑／夜間）的用法 |
 
 ---

@@ -1,0 +1,24 @@
+{
+  "_comment": "風格 token：頁面只可以引用 token 名，唔可以寫死 hex。換風格＝換呢個檔，頁面零改動。對應 mp_LVGL/lvgl-console-ui/packages/themes/traework/index.js（v1.0.0）。",
+  "id": "traework",
+  "version": "1.0.0",
+  "title": "TraeWork Light",
+  "colors": {
+    "bg": "0xF5F5F5",
+    "surface": "0xFFFFFF",
+    "border": "0xE0E0E0",
+    "text": "0x1F1F1F",
+    "text2": "0x5F5F5F",
+    "text3": "0x8F8F8F",
+    "primary": "0x1A73E8",
+    "success": "0x188038",
+    "warning": "0xF9AB00",
+    "danger": "0xD93025",
+    "track": "0xDADCE0",
+    "focus_bg": "0xE8F0FE",
+    "danger_bg": "0xFCE8E6"
+  },
+  "radii": { "card": 10, "button": 8, "list": 3 },
+  "fonts": { "numXL": 28, "numL": 22, "numM": 16, "numS": 12 },
+  "focus": { "width": 3, "pad": 3 }
+}

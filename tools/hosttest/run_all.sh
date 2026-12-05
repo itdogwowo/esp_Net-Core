@@ -32,6 +32,16 @@ if ! python3 "$ROOT/tools/sync_preset_pairs.py" --check >/dev/null 2>&1; then
     echo "—— preset pair drift（跑 python3 tools/sync_preset_pairs.py --check 睇詳情）"
     exit 1
 fi
+# UI 設計（ui_design/）：JSON 結構／幾何／token／字型覆蓋／action／binding
+if ! python3 "$ROOT/tools/ui_spec.py" check >/dev/null; then
+    echo "—— ui_design 檢查失敗（跑 python3 tools/ui_spec.py check 睇詳情）"
+    exit 1
+fi
+# 設計基線：改過設計就要重跑 `python3 tools/ui_spec.py baseline`
+if ! python3 "$ROOT/tools/ui_spec.py" check-baseline >/dev/null; then
+    echo "—— ui_design baseline 漂移（確認改動後跑 python3 tools/ui_spec.py baseline）"
+    exit 1
+fi
 TESTS="cfg_test cfgstruct_test ncd_test task_test router_test link_test mod_test pluginUnified_test nce_test status_test hub_test plan_test buf_test portgen_test ncm_test pixel_test pxEngine_test pxAsset_test nameDict_test pxProgram_test pxLayer_test pxShow_test pxScan_test catalog_test pxLayout_test stateBlob_test stateFile_test stateSchema_test stateStore_test fpsclock_test identify_test sched_test"
 fail=0
 for t in $TESTS; do

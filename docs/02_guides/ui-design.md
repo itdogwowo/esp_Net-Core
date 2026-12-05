@@ -1,0 +1,98 @@
+# UI 設計指南（`ui_design/` ＋ `tools/ui_*`）
+
+> **這一頁給誰**：要改 LVGL 畫面、但又唔想每次 rebuild／燒錄的人。
+> **一句話**：UI 係**資料**（`ui_design/*.json`）唔係 C；設計改完跑兩支工具驗證＋預覽，
+> 之後（M2 起）上傳到裝置即刻見效果。
+> **狀態**：設計系統 v1（2026-12-05）已落地；pilot 頁 `settings`。LVGL runtime 係
+> `docs/00_pm/display-lvgl-plan.md` 嘅 M2。
+
+---
+
+## 1. 三個檔案角色
+
+| 位置 | 角色 | 邊個改 |
+|---|---|---|
+| `ui_design/` | **設計**（版面、文字、風格 token、字型、icon、action 名） | 你／設計工具 |
+| `tools/ui_fontbin.py` | 真機 `.bin` 字型解析（量度＋繪製）；預覽同 C 版共用同一份字型 | 唔使改 |
+| `tools/ui_spec.py` / `ui_preview.py` | 驗證／基線／PNG 預覽 | 唔使改 |
+| `firmware/components/ui/ui_app/` | **代碼**（runtime：JSON → LVGL；具名 action 實作） | 開發者（M2） |
+
+**紅線**：`pages/*.json` 唔准寫程式碼。行為只可以引用 `actions.json` 嘅名；
+資料只可以引用 `bindings.json` 嘅 key。所以設計檔可以熱載入、唔會跑爛部機。
+
+---
+
+## 2. 改一次畫面（5 步）
+
+```bash
+# ① 改設計：ui_design/pages/<page>.json、theme.json…
+# ② 驗證（幾何／token／字型／icon／action／binding／缺字）
+python3 tools/ui_spec.py check
+
+# ③ 預覽（同真機同一份字型；PNG 出 artifacts/ui_preview/）
+python3 tools/ui_preview.py --scale 2                 # 全部頁
+python3 tools/ui_preview.py --page settings --focus wifi_sw
+
+# ④ 設計定稿 → 更新基線（之後 CI 擋漂移）
+python3 tools/ui_spec.py baseline
+
+# ⑤ 交收／CI
+python3 tools/ui_spec.py check-baseline
+```
+
+- 預覽需要 Pillow（`pip install pillow`）；`ui_spec.py` 零依賴。
+- 預覽器用**真機 `.bin` 字型**（同一個 line height 19），所以「爆框／缺字」喺設計階段就見到。
+- 預覽器畫唔到：動畫、滾動、runtime 行為、同埋 `numS/M/L/XL`（LVGL 內建 Montserrat，
+  預覽用近似字型，只可以當大概）。
+
+---
+
+## 3. 常見改動
+
+| 想改 | 改邊度 | 注意 |
+|---|---|---|
+| 顏色／圓角／焦點框 | `theme.json` | 頁面只准引用 token；換 theme 頁面零改動（已用 dark theme demo 驗證） |
+| 版面／文字 | `pages/<page>.json` | 座標 320×240；`ui_spec.py` 會擋爆界 |
+| 新 icon | `icons.json` | 碼點要喺 `icons_16.bin` 覆蓋範圍內（validator 會查） |
+| 新字 | 唔使做 | 只要喺 `zh_hant_16.bin` 子集入面；唔喺（例如生僻字）→ validator fail；要加字就重跑 `lv_font_conv` 再更新字型＋baseline |
+| 新動作 | `actions.json` ＋ C 實作 | JSON 只寫名；缺 C 實作 = 開機大聲報錯（唔准靜默） |
+| 新資料欄位 | `bindings.json` ＋ C resolver | 同上；`sample` 只係預覽用 |
+
+---
+
+## 4. 為什麼唔用 `.nct` 做 UI
+
+`.nct`／`.nce` 係 WASM 沙箱模組，ABI v0 嘅 **host import 係 0 個**
+（`docs/03_notes/ncm-contract.md` §5），冇 LVGL；而且 WAMR 係 test-only、release 完全冇。
+要做 UI 等於重開一條 LVGL ABI，成本遠高於寫一個 JSON 解釋器。正路係
+`docs/03_notes/ncm-loader.md` §1 嘅 **E（不編譯／資料驅動）**：設計檔＋runtime 求值器。
+
+---
+
+## 5. 檔案清單（會碰什麼）
+
+| 檔案 | 角色 |
+|---|---|
+| `ui_design/project.json` | display 尺寸、theme 綁定、字型、pages 清單 |
+| `ui_design/theme.json` | traework v1.0.0 token（13 色／radii／字級／focus） |
+| `ui_design/pages/*.json` | 頁面 widget 樹（schema v1，見 `ui_design/README.md` §3） |
+| `ui_design/actions.json` / `bindings.json` | 設計↔C 嘅行為／資料契約 |
+| `ui_design/icons.json` / `fonts/*.bin` | 圖示碼點／真機字型（sha256 記在 baseline） |
+| `ui_design/baseline.json` | 設計基線（`ui_spec.py baseline` 生成；CI 比對） |
+| `tools/ui_fontbin.py` | LVGL bin 字型解析＋Pillow 繪製 |
+| `tools/ui_spec.py` | 驗證器＋基線工具 |
+| `tools/ui_preview.py` | JSON → PNG 預覽（320×240、2× 放大） |
+
+---
+
+## 6. 已驗證
+
+2026-12-05（macOS、Pillow 12.3）：
+
+- `ui_spec.py check` PASS（1 page／0 error／0 warning）；缺字 0。
+- 字型實測：zh `lineH=19 ascent=15 descent=-4 bpp=4 cmap=1213`；
+  icon `lineH=18 ascent=16 descent=-2 cmap=94`。
+- 負面測試（故意改壞）：未知 token／幾何爆界／未知 action／未知 binding／缺字 —— 5 個全部擋到。
+- theme 交換 demo：同一個 `settings.json`，只換 `theme.json` 就出 dark 版：
+  ![theme 交換](assets/ui-theme-compare-2026-12-05.png)
+- pilot 頁預覽：![pilot settings](assets/ui-pilot-settings-2026-12-05.png)

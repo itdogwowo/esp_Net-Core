@@ -1,0 +1,13 @@
+{
+  "_comment": "UI 資料契約：JSON spec 嘅 bind 只可以引用呢啲 data key。C 側 runtime 負責由 config／state／MAC 衍生出值；缺 key 開機大聲報錯。呢份係設計↔C 嘅 interface，唔係 firmware config。sample 只係預覽用嘅假值。",
+  "version": 1,
+  "keys": {
+    "sys.hostname": { "type": "str", "source": "system.json:hostname", "sample": "cpanel-f", "desc": "主機名" },
+    "sys.master_IP": { "type": "str", "source": "system.json:master_IP", "sample": "192.168.1.10", "desc": "Master IP" },
+    "sys.master_port": { "type": "u16", "source": "system.json:master_port", "sample": "9000", "desc": "Master port" },
+    "net.wifi.enable": { "type": "bool", "source": "network.json:wifi.enable", "sample": 1, "desc": "Wi-Fi 開關" },
+    "net.wifi.ssid": { "type": "str", "source": "network.json:wifi.ssid", "sample": "NC-LAB", "desc": "Wi-Fi SSID" },
+    "dev.id": { "type": "str", "source": "MAC 推導（cID）", "sample": "0x9830", "desc": "裝置 ID" },
+    "dev.mac": { "type": "str", "source": "ESP MAC", "sample": "68:EE:8F:41:98:30", "desc": "MAC 字串" }
+  }
+}

@@ -1,0 +1,259 @@
+{
+  "_comment": "Pilot 頁：系統設定（1:1 對照 mp_Net-Core slave/ui/lvgl/page/settings.py 同 lvgl-console-ui projects/slave/pages/settings.js）。absolute 座標、320×240、zh 字型。",
+  "version": 1,
+  "meta": {
+    "id": "settings",
+    "title": "系統設定",
+    "icon": "settings",
+    "desc": "網路·裝置資訊",
+    "order": 6,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "wifi_card",
+        "x": 12,
+        "y": 6,
+        "w": 148,
+        "h": 48,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "wifi",
+            "x": 10,
+            "y": 12,
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "text": "Wi-Fi 啟用",
+            "x": 32,
+            "y": 14,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "switch",
+            "id": "wifi_sw",
+            "x": 100,
+            "y": 12,
+            "w": 44,
+            "h": 24,
+            "color": "primary",
+            "track": "track",
+            "knob": "surface",
+            "checked": false,
+            "bind": {
+              "checked": "state:net.wifi.enable"
+            },
+            "on_change": "wifi.toggle"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "info_hostname",
+        "x": 12,
+        "y": 62,
+        "w": 148,
+        "h": 38,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "主機名",
+            "x": 8,
+            "y": 10,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 8,
+            "y": 22,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:sys.hostname"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "info_master",
+        "x": 12,
+        "y": 104,
+        "w": 148,
+        "h": 38,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Master",
+            "x": 8,
+            "y": 10,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 8,
+            "y": 22,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": {
+                "fmt": "%s:%s",
+                "args": [
+                  "state:sys.master_IP",
+                  "state:sys.master_port"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "info_ssid",
+        "x": 12,
+        "y": 146,
+        "w": 148,
+        "h": 38,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Wi-Fi",
+            "x": 8,
+            "y": 10,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 8,
+            "y": 22,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:net.wifi.ssid"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "info_devid",
+        "x": 166,
+        "y": 6,
+        "w": 142,
+        "h": 38,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "裝置 ID",
+            "x": 8,
+            "y": 10,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 8,
+            "y": 22,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:dev.id"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "info_mac",
+        "x": 166,
+        "y": 48,
+        "w": 142,
+        "h": 38,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border",
+          "pad": 0
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "MAC",
+            "x": 8,
+            "y": 10,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 8,
+            "y": 22,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:dev.mac"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "wifi_sw",
+      "kind": "switch",
+      "action": "wifi.toggle"
+    }
+  ],
+  "update": {
+    "every": 20
+  }
+}

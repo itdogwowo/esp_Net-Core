@@ -1,0 +1,8 @@
+{
+  "_comment": "具名 action 註冊表：JSON spec 只可以引用呢啲名，唔可以內嵌程式碼。C 側要實作同名 function 先算數（runtime 開機註冊；缺 action 大聲報錯，唔准靜默）。args 用字面值或 state binding。",
+  "version": 1,
+  "actions": {
+    "wifi.toggle": { "desc": "切換 Wi-Fi enable（Network.wifi.enable）", "args": [] },
+    "page.enter": { "desc": "進入指定 page（arg0 = page id）", "args": ["page"] }
+  }
+}
