@@ -18794,7 +18794,7 @@ async DMA。長按實際手感要用家試。
   `disp.brightness` key 讀 `nc_display_brightness_get()`。
 - `driver.json:TFT.brightness` 定位改為「出廠預設」：NVS 有值時以 NVS 為準。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `6402eca`／app `eba79618`）**
 - boot：bright=100（NVS 未有值）、pwm=1、errors=0。
 - dev action `brightness.set 40` → bright=40 → **reboot 後仍 40**（NVS 讀回）。
 - dev action `brightness.set 100` → bright=100（再 reboot 會係 100）。
