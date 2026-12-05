@@ -18661,7 +18661,7 @@ JSON 設計頁（launcher＋8 頁），並把 runtime 由單頁升級做多頁�
 **驗證**
 - `ui_spec.py check`：**9 page(s)、0 error、0 warning**；baseline 更新；9 頁 PNG preview（真機字型）。
 - host：run_all 36 支；cfgstruct 243/243；board/preset gates PASS。
-- 真機（fw 本 commit）：開機 `page=launcher widgets=8 errors=0`；用 FAT `/ui/start` 逐頁切換
+- 真機（fw `902e0ea`／app `8f47a639`）：開機 `page=launcher pages=9 widgets=8 errors=0`；用 FAT `/ui/start` 逐頁切換
   settings／control_panel／pixel_controller／pixel_lab_rgb／pixel_lab_apa／pixel_lab_pca／
   now_setting／remote → **全部 errors=0、widgets/bind 正確**；返回 launcher；`pipe cons=137 drops=0`。
   清 `/ui/start`＋reboot 回復 launcher。
