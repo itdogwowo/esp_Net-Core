@@ -191,6 +191,24 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
         d.arc(box, -90, -90 + int(360 * val / 100), fill=(*fill, 255), width=width)
         return layer, size, size
 
+    if ntype == "chart":
+        from PIL import ImageDraw
+        w, h = int(W or 280), int(H or 100)
+        layer = Image.new("RGBA", (w, h), (*_color(ui, "surface"), 255))
+        _rounded_rect(layer, (0, 0, w, h), 8, outline=_color(ui, "border"), width=1)
+        d = ImageDraw.Draw(layer)
+        for i in range(1, 4):
+            d.line((6, h * i // 4, w - 6, h * i // 4), fill=(*_color(ui, "border"), 255))
+            d.line((w * i // 4, 6, w * i // 4, h - 6), fill=(*_color(ui, "border"), 255))
+        pts = []
+        import math
+        for i in range(24):
+            x = 6 + (w - 12) * i / 23
+            y = h - 10 - (h - 24) * (0.45 + 0.28 * math.sin(i / 2.2))
+            pts.append((x, y))
+        d.line(pts, fill=(*_color(ui, "primary"), 255), width=2)
+        return layer, w, h
+
     if ntype == "list":
         from PIL import ImageDraw
         key = node.get("items")

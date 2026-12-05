@@ -33,7 +33,7 @@ from ui_fontbin import BinFont  # noqa: E402
 
 DEFAULT_UI_DIR = ROOT / "ui_design"
 
-WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "slider", "bar", "arc", "button", "list"}
+WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "slider", "bar", "arc", "button", "list", "chart"}
 NAV_KINDS = {"info", "switch", "enum", "slider", "button", "list"}
 BIND_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
 STATE_RE = re.compile(r"^state:([A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)$")
@@ -321,6 +321,18 @@ class UiDesign:
                     node["w"] = 44
                 if not is_int(node.get("h")):
                     node["h"] = 24
+            if ntype == "chart":
+                src = node.get("source")
+                if not isinstance(src, str):
+                    rep.err(path, "chart 要 source=<binding key>")
+                else:
+                    key = src[6:] if src.startswith("state:") else src
+                    if key not in self.bindings:
+                        rep.err(path, f"chart source={key!r} 不在 bindings.json")
+                    elif (self.bindings.get(key) or {}).get("type") in ("str", "items"):
+                        rep.err(path, f"chart source={key!r} 唔係數值 key")
+                if "points" in node and (not is_int(node["points"]) or node["points"] < 2):
+                    rep.err(path, "chart points 要 >=2 整數")
             if ntype == "list":
                 key = node.get("items")
                 if not isinstance(key, str):

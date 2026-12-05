@@ -110,8 +110,8 @@ python3 tools/ui_spec.py check-baseline
 - 多頁 action：`page.enter`（`{"action":"page.enter","arg":"settings"}`）／`page.back`，
   history 最多 8 層；`nc_ui_exit()` = back。
 - `status display.ui`：`page/pages/history/widgets/bind/reloads/errors`。
-- 現有 10 頁：launcher＋settings＋control_panel＋pixel_controller＋pixel_lab_rgb/apa/pca＋
-  now_setting＋remote＋ports；未接子系統頁用 `pixel.available` 等 key 老實標「未啟用（設計版）」。
+- 現有 11 頁：launcher＋settings＋control_panel＋pixel_controller＋pixel_lab_rgb/apa/pca＋
+  now_setting＋remote＋ports＋system；未接子系統頁用 `pixel.available` 等 key 老實標「未啟用（設計版）」。
 
 ## 8. 旋鈕輸入（2026-12-06）
 
@@ -231,3 +231,14 @@ python3 tools/ui_spec.py check-baseline
   status `selftest_sliders/fails/left`。實測 23 次：fails0、brightness 保持 40%、reboot NVS 仍 40%。
 - `tools/ui_soak.py --kind pages|themes|fonts|input --cycles N` 會自動比對
   heap／PSRAM／errors／drops／rst。
+
+## 18. Chart widget／第 11 頁 system（2026-12-06）
+
+- 新 widget `chart`：LVGL line chart；`source` 係數值 binding key（例 `sys.heap`）、
+  `div`（raw ÷ div，heap bytes→KB）、`points`、`range_max`。
+- 每次 `update.every` tick 推一個 sample（`lv_chart_set_next_value`）；只食 data key，
+  同 label／switch／slider 一樣係設計↔資料分離。
+- 新頁 `system`：heap 歷史 chart＋節拍／開機秒；加 `project.json` 一行即自動入 launcher（11 頁）。
+- validator 檢查 chart source 係已登記、非字串／items 嘅數值 key；preview 畫 grid＋曲線佔位。
+- 實測：boot pages=11／launcher nav=10；`page.enter system` nav=1、widgets=3、errors=0；
+  6 秒內 draws 59→125（chart 持續更新）、drops=0。

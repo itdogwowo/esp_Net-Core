@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "id": "system",
+    "title": "系統狀態",
+    "desc": "heap 歷史·節拍",
+    "icon": "activity",
+    "accent": "success",
+    "order": 9
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "系統狀態",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "即時 · 每 20 tick 更新",
+        "x": 14,
+        "y": 28,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 250,
+        "y": 8,
+        "w": 58,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
+      },
+      {
+        "type": "label",
+        "text": "free heap（KB）",
+        "x": 16,
+        "y": 50,
+        "font": "zh",
+        "color": "text2"
+      },
+      {
+        "type": "chart",
+        "id": "heap_chart",
+        "x": 12,
+        "y": 70,
+        "w": 296,
+        "h": 92,
+        "points": 32,
+        "range_max": 120,
+        "source": "sys.heap",
+        "div": 1024
+      },
+      {
+        "type": "obj",
+        "id": "info",
+        "x": 12,
+        "y": 170,
+        "w": 296,
+        "h": 58,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "節拍 ms",
+            "x": 10,
+            "y": 6,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 90,
+            "y": 6,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:sys.frame_ms"
+            }
+          },
+          {
+            "type": "label",
+            "text": "開機秒",
+            "x": 10,
+            "y": 30,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 90,
+            "y": 30,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:sys.uptime"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "back",
+      "kind": "button"
+    }
+  ]
+}

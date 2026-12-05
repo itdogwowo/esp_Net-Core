@@ -18,10 +18,11 @@
     "pixel_lab_rgb",
     "ports",
     "remote",
-    "settings"
+    "settings",
+    "system"
   ],
   "files": {
-    "project.json": "167f4cb4f3a64c163f87294c43bf7ae3070be9693d5e4e9dd9309b48ba6a6d21",
+    "project.json": "f6d86cf30ad3901e2540e03677a0924043b9d2670d033ad88bb36030ab0244ce",
     "theme.json": "501109ed0d4a68cf9e39dcf252ad63663ebcbd4b1bf6b73147f920be0ce0ca3a",
     "icons.json": "1fabb5e576888b06d25d707a7f084b5d3fda7290d89bd234577aa0647e9903b0",
     "actions.json": "b8a5dc12f6693e0a3e293e0853100c0b7da03df4fa11058342d76dec1f672cac",
@@ -37,7 +38,8 @@
     "pages/pixel_lab_rgb.json": "510a2f2e7f38df91af4abf41f7f344d724bb1c81532fd7a887b1010897287c3c",
     "pages/ports.json": "347615899837156f116311ec92291b1fc3749341a2134319c521af015ca59090",
     "pages/remote.json": "7721eba9f823a00b5e41e70fcf1107a863cdba0be0c8fb9a80ce6b14521f4e42",
-    "pages/settings.json": "34480a35114f49e18495dd09b515478b3923d5813bbc70f418875337f1fd45aa"
+    "pages/settings.json": "34480a35114f49e18495dd09b515478b3923d5813bbc70f418875337f1fd45aa",
+    "pages/system.json": "cadd30eab58f3eccfdd950cdbfc3663395ae1e436e44aeb58625d32e86e52c0b"
   },
   "fonts": {
     "zh": {

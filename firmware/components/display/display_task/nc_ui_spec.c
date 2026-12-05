@@ -93,6 +93,7 @@ typedef enum {
     BIND_TEXT = 0,
     BIND_CHECKED,
     BIND_VALUE,
+    BIND_CHART,        // 每次 update 推一個 sample 入 lv_chart
 } ui_bind_kind_t;
 
 typedef struct {
@@ -105,6 +106,9 @@ typedef struct {
     char            last_s[UI_FMT_MAX + 32];
     uint32_t        last_u;
     bool            last_b;
+    lv_chart_series_t *series;    // BIND_CHART
+    uint32_t        chart_max;
+    uint32_t        chart_div;    // 原始值 ÷ div（heap bytes → KB）
 } ui_bind_t;
 
 // ── theme／icons ──
@@ -793,6 +797,18 @@ static void apply_bind(ui_bind_t *b)
             s_apply_guard = false;
             b->last_b = v;
         }
+    } else if (b->kind == BIND_CHART) {
+        uint32_t v = 0;
+        if (!nc_ui_key_u32(b->key, &v) || b->series == NULL) {
+            return;
+        }
+        if (b->chart_div > 1) {
+            v /= b->chart_div;
+        }
+        if (v > b->chart_max) {
+            v = b->chart_max;
+        }
+        lv_chart_set_next_value((lv_obj_t *)b->obj, b->series, (int32_t)v);
     } else {
         uint32_t v = 0;
         if (!nc_ui_key_u32(b->key, &v)) {
@@ -1189,6 +1205,58 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         attach_action(sw, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
                       LV_EVENT_VALUE_CHANGED, where, false, NULL);
         return sw;
+    }
+    if (strcmp(type, "chart") == 0) {
+        lv_obj_t *ch = lv_chart_create(parent);
+        const int w = jint(node, "w", 280);
+        const int h = jint(node, "h", 100);
+        lv_obj_set_pos(ch, x, y);
+        lv_obj_set_size(ch, w, h);
+        lv_chart_set_type(ch, LV_CHART_TYPE_LINE);
+        lv_chart_set_point_count(ch, (uint32_t)jint(node, "points", 32));
+        lv_chart_set_range(ch, LV_CHART_AXIS_PRIMARY_Y, 0, (int32_t)jint(node, "range_max", 120));
+        lv_chart_set_div_line_count(ch, 4, 4);
+        lv_obj_set_style_bg_color(ch, resolve_color("surface", "surface"), 0);
+        lv_obj_set_style_bg_opa(ch, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(ch, 1, 0);
+        lv_obj_set_style_border_color(ch, resolve_color("border", "border"), 0);
+        lv_obj_set_style_radius(ch, resolve_radius("card", 0), 0);
+        lv_obj_set_style_line_width(ch, 2, LV_PART_ITEMS);
+        lv_obj_set_style_line_color(ch, resolve_color("primary", "primary"), LV_PART_ITEMS);
+        lv_obj_set_style_size(ch, 0, 0, LV_PART_INDICATOR);
+        lv_obj_set_style_line_color(ch, resolve_color("border", "border"), LV_PART_MAIN);
+        remember_widget(ch, node);
+        const char *src = jstr(node, "source");
+        if (src == NULL) {
+            ESP_LOGE(TAG, "%s：chart 要 source key", where);
+            s_errors++;
+            return ch;
+        }
+        if (s_nbinds >= UI_MAX_BINDINGS) {
+            ESP_LOGE(TAG, "%s：binding 超過 %d 條", where, UI_MAX_BINDINGS);
+            s_errors++;
+            return ch;
+        }
+        ui_bind_t *b = &s_binds[s_nbinds++];
+        memset(b, 0, sizeof(*b));
+        b->obj = ch;
+        b->kind = BIND_CHART;
+        snprintf(b->key, sizeof(b->key), "%s", strip_state(src));
+        if (!bind_key_ok(b->key, where)) {
+            s_nbinds--;
+            return ch;
+        }
+        b->chart_max = (uint32_t)jint(node, "range_max", 120);
+        const int div = jint(node, "div", 1);
+        b->chart_div = (div > 0) ? (uint32_t)div : 1u;
+        lv_chart_series_t *se = lv_chart_add_series(ch, resolve_color("primary", "primary"),
+                                                   LV_CHART_AXIS_PRIMARY_Y);
+        b->series = se;
+        if (se == NULL) {
+            ESP_LOGE(TAG, "%s：chart add_series 失敗", where);
+            s_errors++;
+        }
+        return ch;
     }
     if (strcmp(type, "slider") == 0) {
         lv_obj_t *sl = lv_slider_create(parent);

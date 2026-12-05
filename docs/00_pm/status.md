@@ -19082,3 +19082,27 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 - ui_spec 10 頁 0 error；清 /ui/action。
 
 **未做**：OSD 內容 runtime 變更 soak、list runtime refresh、async DMA。
+
+### 7.612 2026-12-06（chart widget＋第 11 頁 system：即時 heap 歷史；真機驗）
+
+**背景**：UI 只有 label／switch／slider／list 等靜態 widget；想補一個「即時數據」視覺化組件，
+順便再驗一次「加頁唔使改 launcher」。
+
+**實作**
+- 新 `chart` widget（`nc_ui_spec`）：`lv_chart` LINE；spec 欄位 `source`（數值 binding key）、
+  `div`（raw ÷ div，`sys.heap` bytes→KB）、`points`、`range_max`；style 用 theme token。
+- 新 bind kind `BIND_CHART`：每次 `update.every` tick 讀 key → `lv_chart_set_next_value`
+  （chart 自己 invalidate，唔使 page rebuild）。
+- 新頁 `ui_design/pages/system.json`：heap 歷史 chart＋節拍／開機秒；`project.json` 加一行，
+  launcher 自動多一行（11 頁）。
+- validator：chart type／source 必須已登記且非 str／items、points≥2；preview 畫 grid＋曲線佔位。
+- baseline 17→18 檔（pages/system.json）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：pages=11、launcher nav=10、errors=0。
+- `page.enter system`：nav=1（back）、widgets=3、history=1、errors=0、draws 59。
+- 停留 6 秒：draws 59→125（chart 每 20 tick 推 sample＋invalidate）、drops=0、
+  heap 102,031 B／PSRAM 8,242,544 B。
+- `ui.back` → launcher（nav=10、errors=0）；ui_spec 11 頁 0 error；清 /ui/action。
+
+**未做**：chart 多 series／時間軸 label、list runtime refresh、async DMA。
