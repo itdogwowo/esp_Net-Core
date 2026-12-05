@@ -87,6 +87,12 @@
       "args": [
         "times"
       ]
+    },
+    "test.slider": {
+      "desc": "slider edit soak：control_panel→confirm 入 edit→轉±5→退出（volatile 亮度；status ui.selftest_slider*）",
+      "args": [
+        "cycles"
+      ]
     }
   }
 }

@@ -38,7 +38,7 @@ def main() -> int:
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--port", default="/dev/cu.usbmodem11201")
     ap.add_argument("--addr", default="0x9830")
-    ap.add_argument("--kind", choices=["pages", "themes", "fonts", "input", "osd"], default="pages",
+    ap.add_argument("--kind", choices=["pages", "themes", "fonts", "input", "osd", "slider"], default="pages",
                     help="pages=rebuild 全部頁；themes=換 theme；fonts=重建字型（全部非阻塞）")
     ap.add_argument("--cycles", type=int, default=20)
     ap.add_argument("--timeout", type=float, default=0, help="秒；0 = cycles×10s")
@@ -49,13 +49,13 @@ def main() -> int:
     node = None
     left_key = {"pages": "selftest_left", "themes": "selftest_theme_left",
                 "fonts": "selftest_font_left", "input": "selftest_input_left",
-                "osd": "osd_soak_left"}[args.kind]
+                "osd": "osd_soak_left", "slider": "selftest_slider_left"}[args.kind]
     count_key = {"pages": "selftest_pages", "themes": "selftest_themes",
                  "fonts": "selftest_fonts", "input": "selftest_inputs",
-                 "osd": "osd_soak"}[args.kind]
+                 "osd": "osd_soak", "slider": "selftest_sliders"}[args.kind]
     fail_key = {"pages": "selftest_fails", "themes": "selftest_fails",
                 "fonts": "selftest_fails", "input": "selftest_input_fails",
-                "osd": None}[args.kind]
+                "osd": None, "slider": "selftest_slider_fails"}[args.kind]
 
     disp0 = status_json(args.port, args.addr, "display")["display"]
     sys0 = status_json(args.port, args.addr, "sys")["sys"]
@@ -77,25 +77,43 @@ def main() -> int:
 
     timeout = args.timeout or max(30.0, args.cycles * 10.0)
     t0 = time.time()
+    base_count = (disp0 if osd_kind else disp0["ui"])[count_key]
+    # 先等裝置真正開始（file watcher 1 s；快嘅 soak 可能喺第一次 poll 前已完成）
+    started = False
+    while time.time() - t0 < 8.0:
+        disp = status_json(args.port, args.addr, "display")["display"]
+        node_d = disp if osd_kind else disp["ui"]
+        if node_d[left_key] > 0 or node_d[count_key] > base_count:
+            started = True
+            break
+        time.sleep(0.5)
+    if not started:
+        print("8s 內未觀察到 soak 開始（/ui/action 有冇上傳成功？）")
+        return 1
     while True:
         disp = status_json(args.port, args.addr, "display")["display"]
-        left = (disp if osd_kind else disp["ui"])[left_key]
+        node_d = disp if osd_kind else disp["ui"]
+        left = node_d[left_key]
         if left == 0:
             break
         if time.time() - t0 > timeout:
             print(f"timeout（>{timeout:.0f}s）；left={left}")
             return 1
-        print(f"  {time.time() - t0:5.1f}s  {args.kind}={(disp if osd_kind else disp["ui"])[count_key]} left={left}")
+        print(f"  {time.time() - t0:5.1f}s  {args.kind}={node_d[count_key]} left={left}")
         time.sleep(2)
 
     sys1 = status_json(args.port, args.addr, "sys")["sys"]
+    node_f = disp if osd_kind else disp["ui"]
     fails = disp["ui"][fail_key] if fail_key is not None else 0
-    print(f"完成：{args.kind}={(disp if osd_kind else disp["ui"])[count_key]} fails={fails} "
+    delta = node_f[count_key] - base_count
+    expect = args.cycles * (10 if args.kind == "pages" else 1)
+    print(f"進度：+{delta}（預期 {expect}）")
+    print(f"完成：{args.kind}={node_f[count_key]} fails={fails} "
           f"left={left} errors={disp['ui']['errors']} drops={disp['pipe']['drops']}")
     print(f"heap：{sys0['heap']} → {sys1['heap']}（Δ{sys1['heap'] - sys0['heap']} B）、"
           f"psram：{sys0['h_ps']} → {sys1['h_ps']}（Δ{sys1['h_ps'] - sys0['h_ps']} B）、"
           f"rst {sys0['rst']} → {sys1['rst']}")
-    ok = (fails == 0 and disp["ui"]["errors"] == 0 and
+    ok = (delta >= expect and fails == 0 and disp["ui"]["errors"] == 0 and
           disp["pipe"]["drops"] == 0 and sys0["rst"] == sys1["rst"])
     print("PASS" if ok else "FAIL")
     return 0 if ok else 1

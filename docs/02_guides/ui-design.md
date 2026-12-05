@@ -226,5 +226,8 @@ python3 tools/ui_spec.py check-baseline
   逐頁經 list nav 入頁再返回；status `selftest_inputs/selftest_input_fails/selftest_input_left`。
 - `test.osd N`：OSD 開關 soak（volatile，唔寫 NVS）；status `display.osd_soak/osd_soak_left`。
   OSD OFF 會釋放 buffer＋top layer（約 23 KB heap 還原）；40 次開關後 heap Δ−108 B、PSRAM Δ0。
+- `test.slider N`：slider edit 路徑 soak——載入 control_panel → confirm 入 edit → 轉 ±5 →
+  confirm 退出，重複 N 次後還原亮度；soak 期間 `brightness.set` 用 **volatile**（唔寫 NVS）。
+  status `selftest_sliders/fails/left`。實測 23 次：fails0、brightness 保持 40%、reboot NVS 仍 40%。
 - `tools/ui_soak.py --kind pages|themes|fonts|input --cycles N` 會自動比對
   heap／PSRAM／errors／drops／rst。

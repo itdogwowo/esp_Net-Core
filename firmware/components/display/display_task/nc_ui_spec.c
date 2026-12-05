@@ -25,6 +25,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 #include "nc_ui_data.h"
+#include "nc_display_settings.h"
 #include "nc_state.h"
 #include "nc_ui_pages_gen.h"
 
@@ -157,6 +158,13 @@ static int       s_input_soak_step;
 static int       s_input_soak_cycle;
 static uint32_t  s_selftest_inputs;
 static uint32_t  s_selftest_input_fails;
+static int       s_slider_soak_left;
+static int       s_slider_soak_step;
+static int       s_slider_soak_orig;
+static bool      s_soak_active;
+static char      s_slider_restore[UI_PAGE_ID_MAX];
+static uint32_t  s_selftest_sliders;
+static uint32_t  s_selftest_slider_fails;
 static char      s_theme_id[24];
 static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
 static uint8_t   s_theme_dark_saved;    // NVS 持久值
@@ -1539,6 +1547,76 @@ static void input_soak_step(void)
     }
 }
 
+void nc_ui_slider_soak_start(int cycles)
+{
+    if (cycles <= 0) {
+        return;
+    }
+    s_slider_soak_left = cycles;
+    s_slider_soak_step = 0;
+    s_slider_soak_orig = (int)nc_display_brightness_get();
+    s_soak_active = true;
+    snprintf(s_slider_restore, sizeof(s_slider_restore), "%s",
+             s_page_id[0] ? s_page_id : nc_ui_start_page());
+    if (!load_page_any("control_panel")) {
+        s_selftest_slider_fails++;
+        ESP_LOGE(TAG, "slider soak：載入 control_panel 失敗");
+        s_slider_soak_left = 0;
+        s_soak_active = false;
+        return;
+    }
+    ESP_LOGI(TAG, "slider soak 開始：%d 次（brightness=%d%%，volatile）", cycles,
+             s_slider_soak_orig);
+}
+
+static void slider_soak_step(void)
+{
+    if (s_slider_soak_left <= 0) {
+        return;
+    }
+    switch (s_slider_soak_step) {
+    case 0:
+        nc_ui_confirm();
+        if (!nc_ui_editing()) {
+            s_selftest_slider_fails++;
+            ESP_LOGW(TAG, "slider soak：confirm 之後冇入 edit");
+        }
+        break;
+    case 1:
+        nc_ui_adjust(5);
+        break;
+    case 2:
+        nc_ui_adjust(-5);
+        break;
+    case 3:
+        nc_ui_confirm();
+        if (nc_ui_editing()) {
+            s_selftest_slider_fails++;
+            ESP_LOGW(TAG, "slider soak：confirm 之後仍在 edit");
+        }
+        break;
+    default:
+        s_slider_soak_step = 0;
+        s_slider_soak_left--;
+        s_selftest_sliders++;
+        if (s_slider_soak_left == 0) {
+            (void)nc_display_brightness_apply((uint8_t)s_slider_soak_orig, false);
+            s_soak_active = false;
+            (void)load_page_any(s_slider_restore);
+            ESP_LOGI(TAG, "slider soak 完成：%u 次、失敗 %u（brightness 還原 %d%%）",
+                     (unsigned)s_selftest_sliders, (unsigned)s_selftest_slider_fails,
+                     s_slider_soak_orig);
+        }
+        return;
+    }
+    s_slider_soak_step++;
+}
+
+bool nc_ui_soak_active(void)
+{
+    return s_soak_active;
+}
+
 static void soak_step(void)
 {
     if (s_theme_soak_left > 0) {
@@ -1900,6 +1978,7 @@ void nc_ui_tick(uint32_t now_ms)
     selftest_step();
     soak_step();
     input_soak_step();
+    slider_soak_step();
     if (s_reload_req) {
         s_reload_req = false;
         (void)reload_theme_and_page("ui.reload action");
@@ -2118,6 +2197,9 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->selftest_inputs = s_selftest_inputs;
     out->selftest_input_fails = s_selftest_input_fails;
     out->selftest_input_left = (uint32_t)((s_input_soak_left > 0) ? s_input_soak_left : 0);
+    out->selftest_sliders = s_selftest_sliders;
+    out->selftest_slider_fails = s_selftest_slider_fails;
+    out->selftest_slider_left = (uint32_t)((s_slider_soak_left > 0) ? s_slider_soak_left : 0);
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

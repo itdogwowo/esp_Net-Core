@@ -19058,3 +19058,27 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 - ui_spec 10 頁 0 error；清 /ui/action。
 
 **未做**：slider/brightness edit soak（NVS 寫入）、list runtime refresh、async DMA。
+
+### 7.611 2026-12-06（slider edit 路徑 soak：volatile 亮度＋NVS 中性；真機驗）
+
+**背景**：輸入／page／theme／font／OSD soak 已做，但未覆蓋 slider edit（confirm 入 edit→
+旋鈕改值→on_change action）呢條路徑；正常 brightness.set 會寫 NVS，soak 要避免磨 flash。
+
+**實作**
+- `nc_ui_slider_soak_start(N)`＋tick 狀態機：載入 control_panel（焦點=slider）→
+  confirm 入 edit → adjust(+5) → adjust(−5) → confirm 退出；N 次後還原原本亮度＋原本頁。
+- soak 期間 `nc_ui_soak_active()` 為 true，`brightness.set` 走 **volatile**（renderer only，
+  唔寫 NVS）；狀態機每 tick 一 step（非阻塞，避免 TWDT）。
+- status `selftest_sliders/fails/left`；action `test.slider N`；`ui_soak.py --kind slider`。
+- **工具 race fix**：`ui_soak.py` 上傳 `/ui/action` 後即刻 poll 可能見到 left=0（未開始）就當完成；
+  改成先等「left>0 或 count 增加」（最多 8 s），完成後再檢查 count delta 最少等於預期。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- 先 `brightness.set 40` 寫入 NVS；跑 `test.slider 20`（第一次工具 race，只做 17 次就 reboot
+  中斷，已修工具）→ 再跑 3 次：`slider=23`、fails=0、errors=0、left=0、PSRAM Δ0、
+  heap Δ−20 B、rst 不變。
+- soak 完成後 page=launcher、brightness=40（還原）；**reboot 後仍 40** → 證明 volatile soak
+  冇改 NVS；最後 `brightness.set 100` 回復。
+- ui_spec 10 頁 0 error；清 /ui/action。
+
+**未做**：OSD 內容 runtime 變更 soak、list runtime refresh、async DMA。

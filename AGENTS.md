@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：10 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋設計驅動 OSD＋非阻塞 pages/theme/fonts/input/OSD soak，見 §7.595–§7.610）
+> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：10 頁＋items/list＋旋鈕模擬／edit＋theme light/dark＋icons／fonts 熱載入＋亮度／OSD NVS＋設計驅動 OSD＋非阻塞 pages/theme/fonts/input/OSD/slider soak，見 §7.595–§7.611）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1258,6 +1258,7 @@ commit message 說明。
 | 2026-12-06 | **theme／fonts 熱載入 soak（真機驗＋再修 TWDT）**：`test.themes`／`test.fonts`非阻塞狀態機（每 tick 一次；同步版 fonts30 實測 rst=6 task watchdog）；status `selftest_themes/fonts/*_left`；`ui_soak.py --kind pages|themes|fonts` 比對 heap/PSRAM/rst。真機：fonts50／themes50 0 fail、errors0、PSRAM 8,242,544 完全回到 baseline（冇漏）、rst 不變。status §7.608 | lead（AI） |
 | 2026-12-06 | **輸入路徑 soak（真機驗）**：`test.input N` 非阻塞狀態機（每 tick home→rotate→confirm→back），經 launcher list nav 逐頁入頁／返回；status `selftest_inputs/fails/left`；`ui_soak.py --kind input` 加比對。真機 40 輪：fails0 errors0 drops0、PSRAM Δ0、rst 不變、heap Δ−348 B、約25s。status §7.609 | lead（AI） |
 | 2026-12-06 | **OSD 開關 soak＋設定頁按鈕（真機驗）**：OSD OFF 改為釋放 buffer／top layer（省 ~23 KB heap）；`osd.toggle_volatile`＋`test.osd N` 非阻塞 soak；設定頁加「OSD 顯示」button（nav4）。真機 40 次開關：fails0 errors0 rst 不變、heap Δ−108 B、PSRAM Δ0、settings nav=4 widgets=10 errors=0。status §7.610 | lead（AI） |
+| 2026-12-06 | **slider edit soak（真機驗）**：`test.slider N` 非阻塞（control_panel→confirm→±5→退出），soak 期間 `brightness.set` 用 volatile 唔寫 NVS；status `selftest_slider*`；ui_soak --kind slider（順手修工具「未開始就當完成」race）。實測 23 次 fails0、brightness 保持 40%、reboot NVS 仍 40%、PSRAM Δ0、rst 不變。status §7.611 | lead（AI） |
 
 
 ---

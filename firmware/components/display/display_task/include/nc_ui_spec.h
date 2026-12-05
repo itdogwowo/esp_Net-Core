@@ -40,6 +40,9 @@ typedef struct {
     uint32_t selftest_inputs;       // 模擬輸入 cycle 數
     uint32_t selftest_input_left;
     uint32_t selftest_input_fails;
+    uint32_t selftest_sliders;      // slider edit soak 次數
+    uint32_t selftest_slider_left;
+    uint32_t selftest_slider_fails;
     int      bindings;
     int      nav;
     int      pages;         // 內嵌 pack 有幾多頁
@@ -98,6 +101,10 @@ void nc_ui_theme_soak_start(int times);
 void nc_ui_font_soak_start(int times);
 // 輸入路徑 soak：每 tick 一個 step（home→rotate→confirm→back），完成 cycles 輪。
 void nc_ui_input_soak_start(int cycles);
+// slider edit soak：載入 control_panel→confirm 入 edit→轉±5→退出，還原亮度（volatile）。
+void nc_ui_slider_soak_start(int cycles);
+// soak 進行中（brightness action 會用 volatile，避免寫 NVS）
+bool nc_ui_soak_active(void);
 const char *nc_ui_theme_mode(void);
 const char *nc_ui_page_current(void);
 int  nc_ui_page_count(void);

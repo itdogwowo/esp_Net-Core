@@ -385,7 +385,8 @@ static void act_brightness_set(const char *arg)
         ESP_LOGE(TAG, "action brightness.set：arg=%s 唔係 0..100", arg);
         return;
     }
-    const esp_err_t e = nc_display_brightness_apply((uint8_t)v, true);
+    // soak 期間用 volatile（唔寫 NVS），避免測試磨 flash
+    const esp_err_t e = nc_display_brightness_apply((uint8_t)v, !nc_ui_soak_active());
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "brightness.set %ld 失敗：%s", v, esp_err_to_name(e));
         return;
@@ -414,6 +415,17 @@ static void act_test_fonts(const char *arg)
     }
     nc_ui_font_soak_start(n);
     ESP_LOGI(TAG, "action test.fonts %d → 已排程（非阻塞）", n);
+}
+
+static void act_test_slider(const char *arg)
+{
+    s_events++;
+    int n = (arg != NULL) ? atoi(arg) : 10;
+    if (n <= 0) {
+        n = 10;
+    }
+    nc_ui_slider_soak_start(n);
+    ESP_LOGI(TAG, "action test.slider %d → 已排程（非阻塞、volatile）", n);
 }
 
 static void act_test_osd(const char *arg)
@@ -522,6 +534,7 @@ static const ui_action_t k_actions[] = {
     { "test.fonts",   act_test_fonts },
     { "test.input",   act_test_input },
     { "test.osd",     act_test_osd },
+    { "test.slider",  act_test_slider },
     { "theme.toggle", act_theme_toggle },
     { "theme.set",    act_theme_set },
     { "osd.toggle",  act_osd_toggle },

@@ -1217,7 +1217,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"selftest_pages\":%u,\"selftest_fails\":%u,\"selftest_left\":%u,"
         "\"selftest_themes\":%u,\"selftest_fonts\":%u,"
         "\"selftest_theme_left\":%u,\"selftest_font_left\":%u,"
-        "\"selftest_inputs\":%u,\"selftest_input_fails\":%u,\"selftest_input_left\":%u}}",
+        "\"selftest_inputs\":%u,\"selftest_input_fails\":%u,\"selftest_input_left\":%u,"
+        "\"selftest_sliders\":%u,\"selftest_slider_fails\":%u,\"selftest_slider_left\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
         (unsigned)nc_renderer_view_width(),
         (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
@@ -1248,6 +1249,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)ust.selftest_themes, (unsigned)ust.selftest_fonts,
         (unsigned)ust.selftest_theme_left, (unsigned)ust.selftest_font_left,
         (unsigned)ust.selftest_inputs, (unsigned)ust.selftest_input_fails,
-        (unsigned)ust.selftest_input_left);
+        (unsigned)ust.selftest_input_left,
+        (unsigned)ust.selftest_sliders, (unsigned)ust.selftest_slider_fails,
+        (unsigned)ust.selftest_slider_left);
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }
