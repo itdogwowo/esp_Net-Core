@@ -18821,7 +18821,7 @@ items provider＋list widget，令頁面清單由資料生成，並加 dev 輸�
 - **dev 輸入模擬**：新 action `ui.rotate`（arg=±N）、`ui.confirm`、`ui.back`——/ui/action 檔即可
   全自動驗證 focus／list 導覽。status 加 `ui.nav`。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `1ed2484`／app `26eb8b90`）**
 - boot：launcher `nav=8`、widgets=1、errors=0（list 由 8 頁生成）。
 - dev action `ui.confirm`（focus row0 = pixel_controller）→ page=pixel_controller、nav=6（5 modes＋back）、
   history=1、errors=0。
