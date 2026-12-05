@@ -24,6 +24,7 @@ typedef struct {
     const char *page_id;    // "launcher"／"settings"…（runtime 內部字串）
     const char *src;        // "fat"／"embed"
     const char *theme;      // 現時 theme id（"traework"／"traework-dark"…）
+    const char *theme_mode; // 內嵌偏好："light"／"dark"（FAT 有檔時仍會顯示偏好）
     const char *font_zh;    // "fat"／"embed"
     const char *font_icon;  // "fat"／"embed"
     int      widgets;
@@ -49,6 +50,11 @@ bool nc_ui_page_enter(const char *id);
 bool nc_ui_page_back(void);
 // 回 Home：清 history，載入 project 的 start page（長按返回鍵用）。
 bool nc_ui_home(void);
+
+// 主題（內嵌 light／dark 雙份；FAT /ui/theme.json 有檔時優先）。toggle 會寫 NVS。
+bool nc_ui_theme_toggle(void);
+bool nc_ui_theme_set(const char *mode);     // "light"／"dark"
+const char *nc_ui_theme_mode(void);
 const char *nc_ui_page_current(void);
 int  nc_ui_page_count(void);
 // 每 loop tick：套 bindings（每 page.update.every 次）／監測 FAT 熱載入。

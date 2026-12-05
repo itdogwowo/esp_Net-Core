@@ -18859,3 +18859,28 @@ overlay、async DMA。
 
 **未做**：OSD 文字（要 LVGL canvas 或 bitmap font；今次係 bars）、config 開關（目前 dev action）、
 async DMA。
+
+### 7.603 2026-12-06（Light／Dark 內嵌雙主題＋UI 切換＋NVS 記憶；真機驗）
+
+**背景**：theme 熱載入已做，但內嵌只有 light 一份；用家起身想直接試風格要上傳 FAT。
+今輪內嵌 dark 主題＋UI 按鈕切換＋NVS 記住選擇。
+
+**實作**
+- CMake 內嵌 `theme_dark.json`（`_binary_ui_theme_dark_json_*`）；FAT `/ui/theme.json` 仍最優先。
+- `nc_ui_spec`：`s_theme_dark` 偏好＋NVS state（`disp.theme`，ns display/key theme）；
+  `nc_ui_theme_toggle()`／`nc_ui_theme_set("light"/"dark")` → 載入對應內嵌 theme＋
+  `reload_theme_and_page()`（theme＋page rebuild）；toggle/set 寫 NVS＋commit。
+  FAT theme 存在時 toggle 只會 rebuild FAT 主題（文件已註明）。
+- `status display.ui.theme_mode`；action `theme.toggle`／`theme.set`；設定頁加「切換主題」button＋nav。
+- validator／actions／baseline 更新。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：theme=traework、theme_mode=light、errors=0、draws 12。
+- `theme.toggle`：theme=traework-dark、mode=dark、draws 24、errors=0（即時換風格）。
+- reboot：仍 theme=traework-dark／dark（NVS 記住）。
+- `theme.set light`：回 traework／light、errors=0。
+- `page.enter settings`：nav=3（wifi_sw／切換主題／返回）、widgets=9、errors=0。
+- ui_spec 9 頁 0 error；baseline 15 檔；清 /ui/action。
+
+**未做**：第三方 theme 驗證器只驗 `theme.json`（theme_dark 只入 baseline）；自訂 theme 多過兩份；
+OSD 文字、async DMA。

@@ -25,6 +25,7 @@
 #include "esp_log.h"
 #include "lvgl.h"
 #include "nc_ui_data.h"
+#include "nc_state.h"
 #include "nc_ui_pages_gen.h"
 
 static const char *TAG = "ui_spec";
@@ -60,6 +61,8 @@ static bool load_page_any(const char *id);
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
 extern const uint8_t _binary_ui_theme_json_end[];
+extern const uint8_t _binary_ui_theme_dark_json_start[];
+extern const uint8_t _binary_ui_theme_dark_json_end[];
 extern const uint8_t _binary_ui_icons_json_start[];
 extern const uint8_t _binary_ui_icons_json_end[];
 extern const uint8_t _binary_ui_font_zh_bin_start[];
@@ -136,6 +139,9 @@ static uint32_t  s_errors;
 static uint32_t  s_loads;
 static bool      s_reload_req;
 static char      s_theme_id[24];
+static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
+static uint8_t   s_theme_dark_saved;    // NVS 持久值
+static nc_state_t *s_theme_nvs;
 static uint32_t  s_theme_mtime;
 static long      s_theme_size;
 static uint32_t  s_icons_mtime;
@@ -418,8 +424,11 @@ static bool load_theme_icons(void)
             return false;
         }
     } else {
-        ok = parse_theme((const char *)_binary_ui_theme_json_start,
-                         emb_len(_binary_ui_theme_json_start, _binary_ui_theme_json_end));
+        const uint8_t *ts = s_theme_dark ? _binary_ui_theme_dark_json_start
+                                         : _binary_ui_theme_json_start;
+        const uint8_t *te = s_theme_dark ? _binary_ui_theme_dark_json_end
+                                         : _binary_ui_theme_json_end;
+        ok = parse_theme((const char *)ts, emb_len(ts, te));
         if (!ok) {
             return false;
         }
@@ -1312,6 +1321,46 @@ static void action_watch_snapshot(void)
     }
 }
 
+bool nc_ui_theme_toggle(void)
+{
+    s_theme_dark = !s_theme_dark;
+    if (s_theme_nvs != NULL) {
+        s_theme_dark_saved = s_theme_dark ? 1u : 0u;
+        (void)nc_state_set(s_theme_nvs, &s_theme_dark_saved, NC_ST_BY_USER);
+        const esp_err_t e = nc_state_commit();
+        if (e != ESP_OK) {
+            ESP_LOGE(TAG, "主題偏好寫 NVS 失敗：%s", esp_err_to_name(e));
+        }
+    }
+    return reload_theme_and_page(s_theme_dark ? "theme.toggle → dark" : "theme.toggle → light");
+}
+
+bool nc_ui_theme_set(const char *mode)
+{
+    if (mode == NULL) {
+        return false;
+    }
+    if (strcmp(mode, "dark") == 0) {
+        s_theme_dark = true;
+    } else if (strcmp(mode, "light") == 0) {
+        s_theme_dark = false;
+    } else {
+        ESP_LOGE(TAG, "theme.set：未知 mode %s（light／dark）", mode);
+        return false;
+    }
+    if (s_theme_nvs != NULL) {
+        s_theme_dark_saved = s_theme_dark ? 1u : 0u;
+        (void)nc_state_set(s_theme_nvs, &s_theme_dark_saved, NC_ST_BY_USER);
+        (void)nc_state_commit();
+    }
+    return reload_theme_and_page("theme.set");
+}
+
+const char *nc_ui_theme_mode(void)
+{
+    return s_theme_dark ? "dark" : "light";
+}
+
 static void start_watch_snapshot(void)
 {
     struct stat st;
@@ -1407,9 +1456,26 @@ bool nc_ui_init(void)
     if (!load_fonts()) {
         return false;
     }
+    // 主題偏好：NVS display/theme（0=light、1=dark）；FAT /ui/theme.json 有檔就優先。
+    s_theme_dark_saved = 0;
+    s_theme_nvs = nc_state_add(&(nc_state_desc_t){
+        .name = "disp.theme",
+        .persist = NC_ST_PERSIST_NVS,
+        .writer = NC_ST_BY_USER,
+        .value = &s_theme_dark_saved,
+        .size = sizeof(s_theme_dark_saved),
+        .nvs_ns = "display",
+        .nvs_key = "theme",
+    });
+    if (s_theme_nvs != NULL) {
+        (void)nc_state_load_one(s_theme_nvs);
+    }
+    s_theme_dark = (s_theme_dark_saved != 0);
     if (!load_theme_icons()) {
         return false;
     }
+    ESP_LOGI(TAG, "主題偏好：%s%s", s_theme_dark ? "dark" : "light",
+             s_theme_mtime ? "（FAT 覆蓋）" : "");
     s_inited = true;
     ESP_LOGI(TAG, "UI runtime 就緒（LVGL JSON spec v1；%d 個 binding key、%d 個 action）",
              NC_UI_MAX_BIND_KEYS, nc_ui_action_count());
@@ -1709,6 +1775,7 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->bindings = s_nbinds;
     out->nav = s_nnav;
     out->theme = s_theme_id;
+    out->theme_mode = s_theme_dark ? "dark" : "light";
     if (s_font_zh != NULL) {
         out->font_zh = s_font_zh_fat ? "fat" : "embed";
         out->font_icon = s_font_icon_fat ? "fat" : "embed";

@@ -250,6 +250,19 @@
         "text": "返回",
         "font": "zh",
         "on_press": "page.back"
+      },
+      {
+        "type": "button",
+        "id": "theme_btn",
+        "x": 166,
+        "y": 90,
+        "w": 142,
+        "h": 36,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "切換主題",
+        "font": "zh",
+        "on_press": "theme.toggle"
       }
     ]
   },
@@ -258,6 +271,10 @@
       "id": "wifi_sw",
       "kind": "switch",
       "action": "wifi.toggle"
+    },
+    {
+      "id": "theme_btn",
+      "kind": "button"
     },
     {
       "id": "back",

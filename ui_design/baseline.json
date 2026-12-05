@@ -23,7 +23,7 @@
     "project.json": "dce1c6fcf11ee270ff4a041ba35da060af69daa30ee8e975113bcf2ae093fc1b",
     "theme.json": "501109ed0d4a68cf9e39dcf252ad63663ebcbd4b1bf6b73147f920be0ce0ca3a",
     "icons.json": "1fabb5e576888b06d25d707a7f084b5d3fda7290d89bd234577aa0647e9903b0",
-    "actions.json": "0f999888736cd952038a60ae112bda9065234bf34e34f2b0e6b8fb0e2df0fb4b",
+    "actions.json": "884ec3f742ac200ff264d3ab48029c4c4cd77d1b6a05d61ad31f2e45ba1096d0",
     "bindings.json": "3344824e093a6b41849dc9dd1b2cb8df1717773440ddb811a9dd1c4d873dc689",
     "theme_dark.json": "285e923ff0ef4c2c4e8683596fda5d60a1f496192e6b83b8d78f0855464ae334",
     "pages/control_panel.json": "d622618b797ce540a7e3f05c9734433c1b6cc98461e81871ae94b84e3a2b4792",
@@ -34,7 +34,7 @@
     "pages/pixel_lab_pca.json": "152abd403ac2fe9f1805ab7af5c615a7e906c6b0fae9caf7a7a9e778a3ddb0fd",
     "pages/pixel_lab_rgb.json": "510a2f2e7f38df91af4abf41f7f344d724bb1c81532fd7a887b1010897287c3c",
     "pages/remote.json": "7721eba9f823a00b5e41e70fcf1107a863cdba0be0c8fb9a80ce6b14521f4e42",
-    "pages/settings.json": "f790a9d8378acea68b630e28ec10c9b7a1c6c3c4e1c8e3fb77574d80a86b665e"
+    "pages/settings.json": "19edc7ba740e5c14edf2143ae9d731b7825c0204a7a4d2b801626aa17856528e"
   },
   "fonts": {
     "zh": {

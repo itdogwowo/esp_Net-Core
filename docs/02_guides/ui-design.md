@@ -175,3 +175,11 @@ python3 tools/ui_spec.py check-baseline
   三條進度（free heap／brightness／fps）由 pipeline 嘅 overlay stage 合成；OFF 即清。
 - `status display.osd/osd_n`；pipeline `stages` 字串尾會多 `overlay`。
 - OSD 係獨立 layer（UI 側雙緩衝），同 page 內容無關；page 切換／熱載入都唔影響。
+
+## 14. Light／Dark 主題切換（2026-12-06）
+
+- 兩份 theme 都內嵌：`theme.json`（traework light）＋`theme_dark.json`（traework-dark）；
+  `theme.toggle`／`theme.set light|dark` 即時重載＋rebuild，**偏好寫 NVS**（`display/theme`），reboot 保留。
+- 設定頁有「切換主題」button（nav 可旋鈕選到）；dev `/ui/action` 亦可 `theme.toggle`。
+- FAT `/ui/theme.json` 有檔時仍優先（上傳第三方主題）；刪檔後回復內嵌偏好。
+- `status display.ui.theme`／`theme_mode`；實測 light→dark→reboot 仍 dark→`theme.set light` 回復。

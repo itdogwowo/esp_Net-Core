@@ -47,6 +47,16 @@
     "osd.toggle": {
       "desc": "開／關 OSD overlay 圖層（heap/亮度/fps 三條 bar 經 pipeline overlay stage 合成）",
       "args": []
+    },
+    "theme.toggle": {
+      "desc": "切換內嵌 light／dark 主題（寫 NVS，reboot 保留；FAT theme 有檔時會覆蓋）",
+      "args": []
+    },
+    "theme.set": {
+      "desc": "指定主題模式（arg=light／dark）",
+      "args": [
+        "mode"
+      ]
     }
   }
 }

@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：9 頁＋items/list＋旋鈕模擬／edit＋theme／icons／fonts 熱載入＋亮度持久＋OSD overlay，見 §7.595–§7.602）
+> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：9 頁＋items/list＋旋鈕模擬／edit＋theme light/dark 切換＋icons／fonts 熱載入＋亮度持久＋OSD overlay，見 §7.595–§7.603）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1250,6 +1250,7 @@ commit message 說明。
 | 2026-12-06 | **亮度持久化（真機驗）**：`nc_state` 加 `nc_state_load_one()`；display_task 登記`disp.bright`（NVS display/bright）→ 開機讀回覆蓋 config 預設；`brightness.set` 寫入＋commit；API `nc_display_settings_init/brightness_apply/get`。真機：bright 100→set 40→reboot 仍 40→set 100；errors=0、pwm=1。status §7.600 | lead（AI） |
 | 2026-12-06 | **items binding／list widget（真機驗）**：page packer 生成 page meta 表；`nc_ui_data` items providers（`ui.pages` 排除 launcher 按 order／`pixel.modes`）；list widget（自動 nav、每列 item.id 做 action arg）；launcher 改 list 自動生成、pixel_controller 用 modes list；新 dev actions `ui.rotate/ui.confirm/ui.back` 模擬旋鈕。真機：launcher nav=8，confirm→pixel_controller（nav6 history1），back→launcher，rotate2+confirm→pixel_lab_pca，errors=0。status §7.601 | lead（AI） |
 | 2026-12-06 | **OSD overlay 圖層（真機驗）**：pipeline 鏈尾固定 overlay stage（alpha0=no-op）；display_task 雙緩衝 320×18 OSD（heap/brightness/fps 三 bar、每秒 redraw＋invalidate）；`osd.toggle` action、`status osd/osd_n`；overlay stage 先計 tile∩layer 交集（唔重疊 no-op）；修 dev action watcher 只靠 mtime/size（同一 action 可連續觸發）。真機：osd 0→1→0、osd_n 5→7、draws 60→96、errors=0；disp_pipeline_test 56/56。status §7.602 | lead（AI） |
+| 2026-12-06 | **Light／Dark 主題切換（真機驗）**：dark theme 內嵌（CMake binary）＋`nc_ui_theme_toggle/set`；設定頁「切換主題」button；偏好 nc_state NVS（display/theme）；FAT theme 仍優先；status theme_mode。真機：light→dark（draws 12→24）→reboot 仍 dark→theme.set light；settings nav=3 widgets=9 errors=0。status §7.603 | lead（AI） |
 
 
 ---

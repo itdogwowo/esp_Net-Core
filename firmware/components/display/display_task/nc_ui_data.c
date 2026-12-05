@@ -351,6 +351,21 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_theme_toggle(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    (void)nc_ui_theme_toggle();
+}
+
+static void act_theme_set(const char *arg)
+{
+    s_events++;
+    if (arg == NULL || !nc_ui_theme_set(arg)) {
+        ESP_LOGE(TAG, "action theme.set：arg 要 light／dark");
+    }
+}
+
 static void act_osd_toggle(const char *arg)
 {
     (void)arg;
@@ -404,6 +419,8 @@ static const ui_action_t k_actions[] = {
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },
+    { "theme.toggle", act_theme_toggle },
+    { "theme.set",    act_theme_set },
     { "osd.toggle",  act_osd_toggle },
     { "ui.rotate",   act_ui_rotate },
     { "ui.confirm",  act_ui_confirm },
