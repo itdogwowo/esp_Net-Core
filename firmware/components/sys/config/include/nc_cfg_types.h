@@ -434,6 +434,7 @@ typedef struct {
     uint8_t  color_order; // 0 = RGB、1 = BGR
     uint8_t  invert;
     uint8_t  init_variant; // profile 的初始化深度（ST7789：0–3）
+    uint8_t  brightness;   // 背光亮度 0–100（預設 100；renderer 用 LEDC PWM）
     nc_cfg_disp_pipeline_t pipeline;   // 顯示緩衝管線（可選；缺 = 預設 fmt＋brightness）
 } nc_tft_dev_cfg_t;
 

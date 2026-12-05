@@ -14,6 +14,9 @@
 extern int g_gpio_level[64];
 extern int g_gpio_sets;
 extern uint32_t g_delay_ms_total;
+extern uint32_t g_ledc_duty;
+extern int g_ledc_timer_cfg;
+extern int g_ledc_channel_cfg;
 
 // ── mock bus：記錄所有 cmd／pixels，模擬任何總線（SPI／I80 都係呢個契約）──
 #define REC_MAX 256
@@ -192,9 +195,22 @@ static void test_install_and_init(void)
     ok("RASET 全屏 0..239", raset != NULL && raset->n == 4 &&
                             raset->data[2] == 0x00 && raset->data[3] == 0xEF);
     ok("RST pin13 最後 high", g_gpio_level[13] == 1);
-    ok("BL pin10 = active(1)", g_gpio_level[10] == 1);
+    ok("BL 已開（PWM 100% 或 GPIO active）",
+       nc_renderer_pwm_backlight() ? g_ledc_duty == 1023 : g_gpio_level[10] == 1);
     ok("有 RST／BL GPIO 動作", g_gpio_sets >= 4);
     ok("delay 有做（≥270 ms）", g_delay_ms_total >= 270);
+
+    // 背光：LEDC PWM
+    ok("背光 PWM 後端可用", nc_renderer_pwm_backlight());
+    ok("LEDC timer／channel 有配置", g_ledc_timer_cfg >= 1 && g_ledc_channel_cfg >= 1);
+    ok("預設亮度 100%", nc_renderer_brightness() == 100);
+    ok("set_brightness(40)", nc_renderer_set_brightness(40) == ESP_OK &&
+                             nc_renderer_brightness() == 40 &&
+                             g_ledc_duty == (40u * 1023u) / 100u);
+    ok("backlight(false) → duty 0", nc_renderer_backlight(false) == ESP_OK &&
+                                    g_ledc_duty == 0);
+    ok("backlight(true) → 回到 40%", nc_renderer_backlight(true) == ESP_OK &&
+                                     g_ledc_duty == (40u * 1023u) / 100u);
 }
 
 static void test_mode_overrides(void)

@@ -120,3 +120,14 @@ python3 tools/ui_spec.py check-baseline
 - display_task 映射：轉＝`nc_ui_focus_next`、confirm＝`nc_ui_confirm()`（卡→page.enter、
   按鈕→動作、switch→切換）、back＝`nc_ui_exit()`（= page.back）。
 - `status display.input{en,edges,presses}`；`/ui/start` dev 檔仍然保留做自動化測試。
+
+## 9. Slider／編輯模式／dev action（2026-12-06）
+
+- 新 widget `slider`：`{type:"slider", id, w,h, color,track,knob, bind:{value:"state:disp.brightness"},
+  on_change:"brightness.set"}`；支援 nav kind `slider`。
+- 旋鈕編輯：focus 到 slider → confirm 進入 edit（warning 色外框）→ 轉旋鈕 ±1 改值
+  （每轉一次觸發 `on_change`，arg = 當前值）→ confirm 退出；返回鍵先退出 edit 再 page.back。
+- dev 自動化：FAT `/data/ui/action`（純文字 `"action [arg]"`）1 秒內觸發具名 action，
+  例 `brightness.set 40`／`page.enter remote`／`page.back`；只係開發／測試用。
+- 實測：`brightness.set 40` → `status display.bright=40`（LEDC PWM 真調光）；
+  `page.enter remote`／`page.back` → page/history 正確。

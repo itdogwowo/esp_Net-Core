@@ -403,6 +403,15 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         bus_uninstall(pcfg.kind, bus_ctx);
         return e;
     }
+    // 背光亮度（driver.json:TFT.brightness）要喺 init 前套，init 開背光就用呢個值。
+    {
+        const nc_devices_cfg_t *dev = nc_cfg_devices();
+        if (dev != NULL && dev->tft.present) {
+            (void)nc_renderer_set_brightness(dev->tft.brightness);
+            ESP_LOGI(TAG, "背光亮度：%u%%（%s）", (unsigned)dev->tft.brightness,
+                     nc_renderer_pwm_backlight() ? "PWM" : "GPIO 兩級");
+        }
+    }
     e = nc_renderer_init();
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "面板 init 失敗：%s（%s）", esp_err_to_name(e),
@@ -581,11 +590,11 @@ static void display_loop(void *arg)
         if (s_enc_on) {
             int d = nc_enc_drv_take_delta();
             while (d > 0) {
-                nc_ui_focus_next(1);
+                nc_ui_adjust(1);
                 d--;
             }
             while (d < 0) {
-                nc_ui_focus_next(-1);
+                nc_ui_adjust(-1);
                 d++;
             }
             if (nc_enc_drv_take_confirm()) {
@@ -741,6 +750,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         buf, cap,
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
+        "\"bright\":%u,\"pwm\":%d,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
@@ -754,6 +764,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
         (unsigned)nc_renderer_madctl(), (unsigned)nc_renderer_color_format(),
         nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
+        (unsigned)nc_renderer_brightness(), nc_renderer_pwm_backlight() ? 1 : 0,
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),

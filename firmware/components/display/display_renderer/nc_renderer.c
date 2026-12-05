@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "driver/ledc.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -29,6 +30,11 @@ typedef struct {
     void                     *bus_ctx;
     int                       pin_rst;
     int                       pin_bl;
+    bool                      bl_pwm;        // LEDC 調光成功？
+    bool                      bl_on;
+    uint8_t                   bl_pct;        // 0..100
+    uint8_t                   bl_timer;      // ledc timer/channel
+    uint8_t                   bl_channel;
     uint8_t                   rotation;       // index 0..3
     uint8_t                   color_order;    // 0=RGB 1=BGR
     uint8_t                   invert;
@@ -238,8 +244,45 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
     update_view();
 
     gpio_out_init(s_r.pin_rst, 1);
+    s_r.bl_pct = 100;
     if (s_r.pin_bl >= 0) {
         gpio_out_init(s_r.pin_bl, s_r.panel.backlight_active ? 0 : 1);
+        // 背光用 LEDC PWM 做真亮度；channel/timer 衝突就試下一組，最後 fallback GPIO。
+        for (uint8_t t = 0; t < 4 && !s_r.bl_pwm; t++) {
+            ledc_timer_config_t tc = {
+                .speed_mode = LEDC_LOW_SPEED_MODE,
+                .duty_resolution = LEDC_TIMER_10_BIT,
+                .timer_num = (ledc_timer_t)t,
+                .freq_hz = 5000,
+                .clk_cfg = LEDC_AUTO_CLK,
+            };
+            if (ledc_timer_config(&tc) != ESP_OK) {
+                continue;
+            }
+            for (uint8_t ch = 0; ch < 4; ch++) {
+                ledc_channel_config_t cc = {
+                    .gpio_num = s_r.pin_bl,
+                    .speed_mode = LEDC_LOW_SPEED_MODE,
+                    .channel = (ledc_channel_t)ch,
+                    .intr_type = LEDC_INTR_DISABLE,
+                    .timer_sel = (ledc_timer_t)t,
+                    .duty = 0,
+                    .hpoint = 0,
+                };
+                if (ledc_channel_config(&cc) == ESP_OK) {
+                    s_r.bl_pwm = true;
+                    s_r.bl_timer = t;
+                    s_r.bl_channel = ch;
+                    break;
+                }
+            }
+        }
+        if (s_r.bl_pwm) {
+            ESP_LOGI(TAG, "背光調光：LEDC timer %u／channel %u、5 kHz、10-bit（GPIO %d）",
+                     (unsigned)s_r.bl_timer, (unsigned)s_r.bl_channel, s_r.pin_bl);
+        } else {
+            ESP_LOGW(TAG, "背光 LEDC 配置失敗 → 只有 GPIO 開／關（亮度 0%%／100%%）");
+        }
     }
 
     s_r.ready = true;
@@ -264,6 +307,26 @@ bool nc_renderer_ready(void)
     return s_r.ready;
 }
 
+static void bl_apply(void)
+{
+    if (s_r.pin_bl < 0) {
+        return;
+    }
+    const uint8_t pct = s_r.bl_on ? s_r.bl_pct : 0;
+    if (!s_r.bl_pwm) {
+        const int level = (pct > 0) ? s_r.panel.backlight_active
+                                    : !s_r.panel.backlight_active;
+        gpio_set_level((gpio_num_t)s_r.pin_bl, level ? 1 : 0);
+        return;
+    }
+    uint32_t duty = ((uint32_t)pct * 1023u) / 100u;
+    if (!s_r.panel.backlight_active) {
+        duty = 1023u - duty;      // 低有效：反相 duty
+    }
+    (void)ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)s_r.bl_channel, duty);
+    (void)ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)s_r.bl_channel);
+}
+
 esp_err_t nc_renderer_backlight(bool on)
 {
     if (!s_r.ready) {
@@ -272,11 +335,32 @@ esp_err_t nc_renderer_backlight(bool on)
     if (s_r.pin_bl < 0) {
         return ESP_ERR_NOT_SUPPORTED;
     }
-    const int level = on ? s_r.panel.backlight_active : !s_r.panel.backlight_active;
-    gpio_set_level((gpio_num_t)s_r.pin_bl, level ? 1 : 0);
-    ESP_LOGI(TAG, "背光 %s（GPIO %d，active=%u）", on ? "ON" : "OFF", s_r.pin_bl,
-             (unsigned)s_r.panel.backlight_active);
+    s_r.bl_on = on;
+    bl_apply();
+    ESP_LOGI(TAG, "背光 %s（GPIO %d，active=%u，%u%%%s）", on ? "ON" : "OFF",
+             s_r.pin_bl, (unsigned)s_r.panel.backlight_active, (unsigned)s_r.bl_pct,
+             s_r.bl_pwm ? " PWM" : "");
     return ESP_OK;
+}
+
+esp_err_t nc_renderer_set_brightness(uint8_t percent)
+{
+    if (!s_r.ready) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_r.bl_pct = (percent > 100u) ? 100u : percent;
+    bl_apply();
+    return ESP_OK;
+}
+
+uint8_t nc_renderer_brightness(void)
+{
+    return s_r.bl_pct;
+}
+
+bool nc_renderer_pwm_backlight(void)
+{
+    return s_r.bl_pwm;
 }
 
 esp_err_t nc_renderer_init(void)

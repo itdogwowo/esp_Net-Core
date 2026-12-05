@@ -33,7 +33,7 @@ from ui_fontbin import BinFont  # noqa: E402
 
 DEFAULT_UI_DIR = ROOT / "ui_design"
 
-WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "bar", "arc", "button"}
+WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "slider", "bar", "arc", "button"}
 NAV_KINDS = {"info", "switch", "enum", "slider", "button", "list"}
 BIND_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
 STATE_RE = re.compile(r"^state:([A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)$")

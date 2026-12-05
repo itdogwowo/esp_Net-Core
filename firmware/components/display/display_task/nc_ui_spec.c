@@ -32,6 +32,7 @@ static const char *TAG = "ui_spec";
 #define UI_PAGE_PATH   "/data/ui/page.json"        // 舊：settings 頁覆蓋（dev 相容）
 #define UI_PAGES_DIR   "/data/ui/pages"            // <id>.json（熱載入）
 #define UI_START_PATH  "/data/ui/start"            // 純文字 page id（dev 熱切頁）
+#define UI_ACTION_PATH "/data/ui/action"           // 純文字 "action [arg]"（dev 觸發 action）
 #define UI_THEME_PATH  "/data/ui/theme.json"
 #define UI_ICONS_PATH  "/data/ui/icons.json"
 #define UI_PAGE_PATH_MAX 64
@@ -121,6 +122,7 @@ static int       s_nbinds;
 static lv_obj_t *s_nav[UI_MAX_NAV];
 static int       s_nnav;
 static int       s_nav_focus;
+static lv_obj_t *s_edit_obj;   // 正在用旋鈕改值的 slider（NULL = 唔係 edit）
 static int       s_update_every = 20;
 static uint32_t  s_tick;
 static uint32_t  s_reloads;
@@ -134,6 +136,9 @@ static long      s_fat_size;
 static char      s_fat_path[UI_PAGE_PATH_MAX];   // 現時 page 的 FAT 路徑（"" = 內嵌）
 static uint32_t  s_start_mtime;
 static long      s_start_size;
+static uint32_t  s_action_mtime;
+static long      s_action_size;
+static char      s_action_last[64];           // 上次執行內容（避免每 tick 重複）
 static char      s_history[8][24];               // page 返回棧
 static int       s_history_n;
 
@@ -141,6 +146,7 @@ static int       s_history_n;
 #define UI_MAX_ACTION_BINDS 24
 typedef struct {
     int  idx;
+    bool pass_value;        // slider on_change：用當前 value 做 arg
     char arg[UI_ID_MAX];
 } ui_action_bind_t;
 static ui_action_bind_t s_action_binds[UI_MAX_ACTION_BINDS];
@@ -502,6 +508,10 @@ static void apply_bind(ui_bind_t *b)
         if (v != b->last_u) {
             if (lv_obj_check_type(b->obj, &lv_bar_class)) {
                 lv_bar_set_value(b->obj, (int32_t)v, LV_ANIM_OFF);
+            } else if (lv_obj_check_type(b->obj, &lv_slider_class)) {
+                if ((uint32_t)lv_slider_get_value(b->obj) != v) {
+                    lv_slider_set_value(b->obj, (int32_t)v, LV_ANIM_OFF);
+                }
             } else {
                 lv_arc_set_value(b->obj, (int32_t)v);
             }
@@ -583,16 +593,24 @@ static void action_event_cb(lv_event_t *e)
         return;
     }
     const ui_action_bind_t *b = (const ui_action_bind_t *)lv_event_get_user_data(e);
-    if (b != NULL && b->idx >= 0) {
-        nc_ui_action_call(b->idx, (b->arg[0] != '\0') ? b->arg : NULL);
+    if (b == NULL || b->idx < 0) {
+        return;
     }
+    if (b->pass_value) {
+        lv_obj_t *obj = lv_event_get_target(e);
+        char val[12];
+        snprintf(val, sizeof(val), "%d", (int)lv_slider_get_value(obj));
+        nc_ui_action_call(b->idx, val);
+        return;
+    }
+    nc_ui_action_call(b->idx, (b->arg[0] != '\0') ? b->arg : NULL);
 }
 
 // spec 的 on_press／on_change 可以係：
 //   "page.enter"                                   → 無 arg
 //   { "action":"page.enter", "arg":"settings" }    → 有 arg
 static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code,
-                          const char *where)
+                          const char *where, bool pass_value)
 {
     if (spec == NULL) {
         return;
@@ -632,6 +650,7 @@ static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code
     }
     ui_action_bind_t *b = &s_action_binds[s_n_action_binds++];
     b->idx = idx;
+    b->pass_value = pass_value;
     if (arg != NULL) {
         snprintf(b->arg, sizeof(b->arg), "%s", arg);
     }
@@ -764,7 +783,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
         if (on_press != NULL) {
             lv_obj_set_clickable(o, true);
-            attach_action(o, on_press, LV_EVENT_CLICKED, where);
+            attach_action(o, on_press, LV_EVENT_CLICKED, where, false);
         }
         remember_widget(o, node);
         build_children(node, o, where);
@@ -794,8 +813,38 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             }
         }
         attach_action(sw, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
-                      LV_EVENT_VALUE_CHANGED, where);
+                      LV_EVENT_VALUE_CHANGED, where, false);
         return sw;
+    }
+    if (strcmp(type, "slider") == 0) {
+        lv_obj_t *sl = lv_slider_create(parent);
+        const int w = jint(node, "w", 160);
+        const int h = jint(node, "h", 16);
+        lv_obj_set_pos(sl, x, y);
+        lv_obj_set_size(sl, w, h);
+        lv_slider_set_range(sl, 0, 100);
+        const int kn = jint(node, "knob_px", 18);
+        lv_obj_set_style_bg_color(sl, resolve_color(jstr(node, "track"), "track"),
+                                  LV_PART_MAIN);
+        lv_obj_set_style_radius(sl, h / 2, LV_PART_MAIN);
+        lv_obj_set_style_bg_color(sl, resolve_color(jstr(node, "color"), "primary"),
+                                  LV_PART_INDICATOR);
+        lv_obj_set_style_radius(sl, h / 2, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_color(sl, resolve_color(jstr(node, "knob"), "primary"),
+                                  LV_PART_KNOB);
+        lv_obj_set_style_pad_all(sl, kn / 4, LV_PART_KNOB);
+        lv_obj_set_style_radius(sl, LV_RADIUS_CIRCLE, LV_PART_KNOB);
+        remember_widget(sl, node);
+        const cJSON *bind = cJSON_GetObjectItemCaseSensitive(node, "bind");
+        if (cJSON_IsObject(bind)) {
+            const cJSON *vs = cJSON_GetObjectItemCaseSensitive(bind, "value");
+            if (vs != NULL) {
+                add_bind(sl, BIND_VALUE, vs, where);
+            }
+        }
+        attach_action(sl, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
+                      LV_EVENT_VALUE_CHANGED, where, true);
+        return sl;
     }
     if (strcmp(type, "bar") == 0) {
         lv_obj_t *bar = lv_bar_create(parent);
@@ -864,7 +913,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_obj_center(lb);
         remember_widget(btn, node);
         attach_action(btn, cJSON_GetObjectItemCaseSensitive(node, "on_press"),
-                      LV_EVENT_CLICKED, where);
+                      LV_EVENT_CLICKED, where, false);
         return btn;
     }
 
@@ -889,9 +938,10 @@ static void focus_apply(void)
     if (s_nav_focus >= s_nnav) {
         s_nav_focus = s_nnav - 1;
     }
-    lv_obj_t *o = s_nav[s_nav_focus];
-    lv_obj_set_style_outline_color(o, resolve_color("primary", "primary"), 0);
-    lv_obj_set_style_outline_width(o, s_focus_w, 0);
+    lv_obj_t *o = (s_edit_obj != NULL) ? s_edit_obj : s_nav[s_nav_focus];
+    lv_obj_set_style_outline_color(o, resolve_color(s_edit_obj ? "warning" : "primary",
+                                                    "primary"), 0);
+    lv_obj_set_style_outline_width(o, s_edit_obj ? s_focus_w + 1 : s_focus_w, 0);
     lv_obj_set_style_outline_pad(o, s_focus_pad, 0);
 }
 
@@ -926,6 +976,7 @@ static void page_reset(void)
     s_nbinds = 0;
     s_nnav = 0;
     s_nav_focus = 0;
+    s_edit_obj = NULL;
 }
 
 static bool build_page(const char *json, size_t len, const char *src, bool from_fat)
@@ -1020,6 +1071,37 @@ static bool read_start_file(char *out, size_t cap)
     memcpy(out, buf, len);
     out[len] = '\0';
     return true;
+}
+
+static bool read_action_file(char *out, size_t cap)
+{
+    FILE *f = fopen(UI_ACTION_PATH, "rb");
+    if (f == NULL) {
+        return false;
+    }
+    char buf[96];
+    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    size_t len = strcspn(buf, "\r\n");
+    if (len == 0 || len >= cap) {
+        return false;
+    }
+    memcpy(out, buf, len);
+    out[len] = '\0';
+    return true;
+}
+
+static void action_watch_snapshot(void)
+{
+    struct stat st;
+    if (stat(UI_ACTION_PATH, &st) == 0) {
+        s_action_mtime = (uint32_t)st.st_mtime;
+        s_action_size = (long)st.st_size;
+    } else {
+        s_action_mtime = 0;
+        s_action_size = 0;
+    }
 }
 
 static void start_watch_snapshot(void)
@@ -1147,6 +1229,7 @@ int nc_ui_load(void)
         snprintf(id, sizeof(id), "%s", nc_ui_start_page());
     }
     start_watch_snapshot();
+    action_watch_snapshot();
     ESP_LOGI(TAG, "UI start page：%s（FAT %s %s）", id, UI_START_PATH,
              s_start_size > 0 ? "有" : "冇");
     const int n = nc_ui_load_page(id);
@@ -1246,6 +1329,29 @@ void nc_ui_tick(uint32_t now_ms)
             }
             start_watch_snapshot();
         }
+        // (3) /data/ui/action 有變 → 觸發一個具名 action（dev／自動化測試用）
+        if (stat(UI_ACTION_PATH, &st) == 0 &&
+            ((uint32_t)st.st_mtime != s_action_mtime || (long)st.st_size != s_action_size)) {
+            char line[64];
+            action_watch_snapshot();
+            if (read_action_file(line, sizeof(line)) && strcmp(line, s_action_last) != 0) {
+                snprintf(s_action_last, sizeof(s_action_last), "%s", line);
+                char *sp = strchr(line, ' ');
+                const char *arg = NULL;
+                if (sp != NULL) {
+                    *sp = '\0';
+                    arg = sp + 1;
+                }
+                const int idx = nc_ui_action_find(line);
+                if (idx < 0) {
+                    ESP_LOGE(TAG, "FAT %s：未知 action %s", UI_ACTION_PATH, line);
+                } else {
+                    ESP_LOGI(TAG, "FAT %s 觸發 action %s%s%s", UI_ACTION_PATH, line,
+                             arg ? " arg=" : "", arg ? arg : "");
+                    nc_ui_action_call(idx, arg);
+                }
+            }
+        }
     }
     if (s_update_every > 0 && (s_tick % (uint32_t)s_update_every) == 0) {
         for (int i = 0; i < s_nbinds; i++) {
@@ -1266,12 +1372,33 @@ void nc_ui_focus_next(int delta)
     focus_apply();
 }
 
+static const char *find_widget_id(const lv_obj_t *o)
+{
+    for (int i = 0; i < s_nwidgets; i++) {
+        if (s_widgets[i] == o) {
+            return s_widget_ids[i];
+        }
+    }
+    return "?";
+}
+
 void nc_ui_confirm(void)
 {
+    if (s_edit_obj != NULL) {
+        s_edit_obj = NULL;          // slider edit：再按一下退出
+        focus_apply();
+        return;
+    }
     if (s_nnav <= 0) {
         return;
     }
     lv_obj_t *o = s_nav[s_nav_focus];
+    if (lv_obj_check_type(o, &lv_slider_class)) {
+        s_edit_obj = o;             // 進入 edit：轉旋鈕改值，再按退出
+        focus_apply();
+        ESP_LOGI(TAG, "slider edit：%s", find_widget_id(o));
+        return;
+    }
     if (lv_obj_check_type(o, &lv_switch_class)) {
         s_apply_guard = true;
         lv_obj_set_checked(o, !lv_obj_is_checked(o));
@@ -1282,8 +1409,37 @@ void nc_ui_confirm(void)
     }
 }
 
+void nc_ui_adjust(int delta)
+{
+    if (delta == 0) {
+        return;
+    }
+    if (s_edit_obj != NULL) {
+        int v = (int)lv_slider_get_value(s_edit_obj) + delta;
+        if (v < 0) {
+            v = 0;
+        } else if (v > 100) {
+            v = 100;
+        }
+        lv_slider_set_value(s_edit_obj, v, LV_ANIM_OFF);
+        lv_obj_send_event(s_edit_obj, LV_EVENT_VALUE_CHANGED, NULL);
+        return;
+    }
+    nc_ui_focus_next(delta);
+}
+
+bool nc_ui_editing(void)
+{
+    return s_edit_obj != NULL;
+}
+
 bool nc_ui_exit(void)
 {
+    if (s_edit_obj != NULL) {
+        s_edit_obj = NULL;          // 返回鍵：先退出 edit，唔跳頁
+        focus_apply();
+        return true;
+    }
     return nc_ui_page_back();
 }
 

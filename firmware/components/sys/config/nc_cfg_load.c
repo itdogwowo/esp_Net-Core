@@ -1953,12 +1953,14 @@ static void apply_dev_tft(const cJSON *o, nc_devices_cfg_t *out, nc_cfg_stat_t *
     }
     t->invert = get_bool(o, "invert", false, st) ? 1 : 0;
     t->init_variant = (uint8_t)get_int(o, "init_variant", 0, 0, 3, st);
+    t->brightness = (uint8_t)get_int(o, "brightness", 100, 0, 100, st);
     apply_dev_tft_pipeline(o, t, st);
     if (t->enable) {
-        ESP_LOGI(TAG, "driver.json TFT：%s %ux%u rotation %u %s%s variant %u",
+        ESP_LOGI(TAG, "driver.json TFT：%s %ux%u rotation %u %s%s variant %u brightness %u%%",
                  t->profile, (unsigned)t->width, (unsigned)t->height,
                  (unsigned)t->rotation, t->color_order ? "BGR" : "RGB",
-                 t->invert ? " inverted" : "", (unsigned)t->init_variant);
+                 t->invert ? " inverted" : "", (unsigned)t->init_variant,
+                 (unsigned)t->brightness);
     }
 }
 

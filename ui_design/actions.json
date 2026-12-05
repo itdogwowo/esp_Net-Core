@@ -19,6 +19,12 @@
     "page.back": {
       "desc": "返回上一頁（history 空 = root）",
       "args": []
+    },
+    "brightness.set": {
+      "desc": "設定螢幕背光亮度（arg = 0..100，slider 會自動傳值）",
+      "args": [
+        "value"
+      ]
     }
   }
 }

@@ -36,5 +36,5 @@ idf_component_register(
     PRIV_INCLUDE_DIRS "." "${_nc_panel_gen}"
     # 公開標頭 nc_render_spi.h 用 nc_spi_bus_* → drv_spi 要 public（transitive include）
     REQUIRES drv_spi
-    PRIV_REQUIRES espressif__cjson esp_driver_gpio esp_timer drv_i80 log
+    PRIV_REQUIRES espressif__cjson esp_driver_gpio esp_driver_ledc esp_timer drv_i80 log
 )

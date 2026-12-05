@@ -128,3 +128,10 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
 - async SPI DMA：submit 返嚟即刻 release（同步）；下一步 DMA 完成才還格（多格 flight）。
 - full-frame 模式（完全無撕裂）、frame pacing、fps／latency 量測。
 - 顯示 render 與 pixel render 共用節拍／背壓策略。
+
+## 7. 可調背光（2026-12-06）
+
+- renderer install 時對 `wiring.TFT.GPIO.bl` 配置 **LEDC PWM**（5 kHz、10-bit，GPIO10）；
+  失敗先用 GPIO 開／關（log 明示 `pwm=0`）。`driver.json:TFT.brightness` 0–100 開機預設。
+- API：`nc_renderer_set_brightness(%)`／`brightness()`／`pwm_backlight()`；
+  `status display.bright`／`pwm`。UI slider（`disp.brightness`＋`brightness.set`）即時調。

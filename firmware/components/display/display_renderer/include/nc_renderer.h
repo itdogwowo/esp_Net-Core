@@ -49,6 +49,10 @@ bool      nc_renderer_ready(void);
 // RST → init sequence（含 variants／inversion）→ 全屏 window。可重複呼叫。
 esp_err_t nc_renderer_init(void);
 esp_err_t nc_renderer_backlight(bool on);
+// 背光亮度（0–100）。有 LEDC PWM 就真調光；冇就 0/100 兩級（明示 fallback）。
+esp_err_t nc_renderer_set_brightness(uint8_t percent);
+uint8_t   nc_renderer_brightness(void);
+bool      nc_renderer_pwm_backlight(void);
 
 // 渲染器只認「一塊已經處理好嘅 buffer」：rect＋format＋像素指標。
 // format 一定要等於 panel descriptor 要求（stage 負責轉）；唔配就拒絕（唔會靜默轉）。

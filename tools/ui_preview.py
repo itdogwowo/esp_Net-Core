@@ -191,6 +191,29 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
         d.arc(box, -90, -90 + int(360 * val / 100), fill=(*fill, 255), width=width)
         return layer, size, size
 
+    if ntype == "slider":
+        from PIL import ImageDraw
+        w, h = int(W or 160), int(H or 16)
+        track = _color(ui, node.get("track"), (0xDA, 0xDC, 0xE0))
+        fill = _color(ui, node.get("color"), _color(ui, "primary"))
+        knob = _color(ui, node.get("knob"), _color(ui, "primary"))
+        val = 50
+        spec = (node.get("bind") or {}).get("value")
+        if isinstance(spec, str) and spec.startswith("state:"):
+            sample = _sample(ui, spec[6:])
+            try:
+                val = max(0, min(100, int(str(sample).strip("%"))))
+            except ValueError:
+                val = 50
+        r = h // 2
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        _rounded_rect(layer, (0, 0, w, h), r, fill=(*track, 255))
+        kx = int((val / 100) * (w - h))
+        _rounded_rect(layer, (0, 0, kx + h, h), r, fill=(*fill, 255))
+        d.ellipse((kx, 0, kx + h - 1, h - 1), fill=(*knob, 255))
+        return layer, w, h
+
     if ntype == "button":
         w, h = int(W or 80), int(H or 32)
         kind = node.get("kind", "primary")

@@ -60,7 +60,7 @@
         "children": [
           {
             "type": "label",
-            "text": "子系統未啟用（設計版）",
+            "text": "背光可調 · 其餘未接（設計版）",
             "x": 10,
             "y": 3,
             "font": "zh",
@@ -74,7 +74,7 @@
         "x": 12,
         "y": 84,
         "w": 296,
-        "h": 44,
+        "h": 64,
         "style": {
           "bg": "surface",
           "radius": "card",
@@ -84,19 +84,41 @@
         "children": [
           {
             "type": "label",
-            "text": "亮度",
+            "text": "螢幕亮度",
             "x": 10,
-            "y": 4,
+            "y": 6,
             "font": "zh",
             "color": "text2"
           },
           {
-            "type": "label",
-            "text": "—（未接）",
+            "type": "slider",
+            "id": "bright_sl",
             "x": 10,
+            "y": 30,
+            "w": 210,
+            "h": 16,
+            "color": "primary",
+            "track": "track",
+            "knob": "primary",
+            "bind": {
+              "value": "state:disp.brightness"
+            },
+            "on_change": "brightness.set"
+          },
+          {
+            "type": "label",
+            "x": 232,
             "y": 24,
             "font": "zh",
-            "color": "text3"
+            "color": "text",
+            "bind": {
+              "text": {
+                "fmt": "%s%",
+                "args": [
+                  "state:disp.brightness"
+                ]
+              }
+            }
           }
         ]
       },
@@ -104,7 +126,7 @@
         "type": "obj",
         "id": "info_tick",
         "x": 12,
-        "y": 134,
+        "y": 156,
         "w": 296,
         "h": 26,
         "style": {
@@ -138,7 +160,7 @@
         "type": "obj",
         "id": "info_up",
         "x": 12,
-        "y": 162,
+        "y": 182,
         "w": 296,
         "h": 26,
         "style": {
@@ -172,7 +194,7 @@
         "type": "obj",
         "id": "info_heap",
         "x": 12,
-        "y": 190,
+        "y": 208,
         "w": 296,
         "h": 26,
         "style": {
@@ -205,6 +227,10 @@
     ]
   },
   "nav": [
+    {
+      "id": "bright_sl",
+      "kind": "slider"
+    },
     {
       "id": "back",
       "kind": "button"

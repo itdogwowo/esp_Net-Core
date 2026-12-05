@@ -97,6 +97,12 @@
       "source": "本 project 有冇編 remote 子系統",
       "sample": "0",
       "desc": "Remote 可用（本 firmware 0）"
+    },
+    "disp.brightness": {
+      "type": "u8",
+      "source": "display_renderer backlight PWM",
+      "sample": "100",
+      "desc": "螢幕背光亮度 0..100"
     }
   }
 }

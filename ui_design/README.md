@@ -74,6 +74,7 @@ ui_design/
 | `icon` | 圖示 | `glyph` | glyph 名來自 `icons.json`；`color` token |
 | `switch` | 開關 | — | 預設 44×24；`checked`；`bind.checked` |
 | `bar` | 進度條 | — | `value` 0–100；`track`／`color` |
+| `slider` | 可調 slider（旋鈕 edit） | — | `value` 0–100；`bind.value`；`on_change` 會傳當前值做 arg |
 | `arc` | 環形 | — | `value`、`line_width` |
 | `button` | 按鈕 | — | `kind`：primary／secondary／danger；文字置中 |
 

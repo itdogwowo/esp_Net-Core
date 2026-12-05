@@ -9,6 +9,7 @@
 #include "nc_ui_data.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -18,6 +19,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nc_cfg.h"
+#include "nc_renderer.h"
 #include "nc_ui_spec.h"
 
 static const char *TAG = "ui_data";
@@ -132,6 +134,10 @@ static bool key_str(const char *key, char *out, size_t cap)
         snprintf(out, cap, "%s", nc_ui_page_current());
         return true;
     }
+    if (strcmp(key, "disp.brightness") == 0) {
+        snprintf(out, cap, "%u", (unsigned)nc_renderer_brightness());
+        return true;
+    }
     const nc_system_cfg_t *sys = nc_cfg_system();
     if (strcmp(key, "net.links") == 0) {
         snprintf(out, cap, "%u", sys ? (unsigned)sys->n_links : 0u);
@@ -180,7 +186,8 @@ static const char *const k_keys[] = {
     "sys.fw", "sys.idf", "sys.heap", "sys.uptime", "sys.frame_ms",
     "dev.id", "dev.mac",
     "net.wifi.enable", "net.wifi.ssid", "net.hostname", "net.links",
-    "ui.page", "pixel.available", "now.available", "pca.available", "remote.available",
+    "ui.page", "disp.brightness",
+    "pixel.available", "now.available", "pca.available", "remote.available",
 };
 
 bool nc_ui_key_known(const char *key)
@@ -229,6 +236,28 @@ static void act_page_enter(const char *arg)
     }
 }
 
+static void act_brightness_set(const char *arg)
+{
+    s_events++;
+    if (arg == NULL || arg[0] == '\0') {
+        ESP_LOGE(TAG, "action brightness.set：冇值");
+        return;
+    }
+    char *end = NULL;
+    const long v = strtol(arg, &end, 10);
+    if (end == arg || v < 0 || v > 100) {
+        ESP_LOGE(TAG, "action brightness.set：arg=%s 唔係 0..100", arg);
+        return;
+    }
+    const esp_err_t e = nc_renderer_set_brightness((uint8_t)v);
+    if (e != ESP_OK) {
+        ESP_LOGE(TAG, "brightness.set %ld 失敗：%s", v, esp_err_to_name(e));
+        return;
+    }
+    ESP_LOGI(TAG, "action brightness.set → %ld%%（PWM=%d）", v,
+             nc_renderer_pwm_backlight() ? 1 : 0);
+}
+
 static void act_page_back(const char *arg)
 {
     (void)arg;
@@ -243,6 +272,7 @@ static const ui_action_t k_actions[] = {
     { "ui.reload",   act_ui_reload },
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
+    { "brightness.set", act_brightness_set },
 };
 
 int nc_ui_action_find(const char *name)
