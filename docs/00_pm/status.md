@@ -18874,7 +18874,7 @@ async DMA。
 - `status display.ui.theme_mode`；action `theme.toggle`／`theme.set`；設定頁加「切換主題」button＋nav。
 - validator／actions／baseline 更新。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `e9b47ac`／app `6fae200d`）**
 - boot：theme=traework、theme_mode=light、errors=0、draws 12。
 - `theme.toggle`：theme=traework-dark、mode=dark、draws 24、errors=0（即時換風格）。
 - reboot：仍 theme=traework-dark／dark（NVS 記住）。
