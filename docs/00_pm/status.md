@@ -18900,7 +18900,7 @@ OSD 文字、async DMA。
 - `status display.osd_text`（top layer 可見狀態）；`osd_n` 繼續數 redraw。
 - LVGL 9 棄用 API 順手改：`lv_obj_set_hidden()`／`lv_obj_is_hidden()`（原本 add/remove/has flag 有 warning）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `21e6772`／app `105dcdb5`）**
 - boot：osd=0 osd_text=0、draws 12、errors=0。
 - `osd.toggle` → osd=1 osd_text=1 osd_n=5、draws 60、errors=0（見到文字＋三條 bar）。
 - reboot → osd=1 osd_text=1 osd_n=7、draws 84（NVS 自動恢復）。
