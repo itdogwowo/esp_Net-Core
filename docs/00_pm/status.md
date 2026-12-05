@@ -18952,7 +18952,7 @@ OSD 文字、async DMA。
 - preview 支援新 providers 樣本；bindings 加 item provider 宣告；baseline 16 檔→17 頁檔。
 - ui_spec 10 頁 0 error。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `3ca82d6`／app `786ccdb1`）**
 - boot：`pages=10`、launcher `nav=9`、widgets=1、errors=0（launcher 多咗 ports 一行）。
 - dev `ui.rotate 8`＋`ui.confirm` → page=ports（nav=5 = links1+routes3+back、widgets=3、
   history=1、errors=0）；`ui.back` → launcher（nav=9、history=0）。
