@@ -10,9 +10,9 @@
 
 ## 0. TL;DR
 
-> **2026-12-06 更新（R1）**：面板層由 C `drv_tft` profile 表改成
+> **2026-12-06 更新（R1/R2）**：面板層由 C `drv_tft` profile 表改成
 > **`display_renderer`＋文件化 panel descriptor**（`ports/_panels/*.json`）；
-> SPI／QSPI 走同一個 renderer，之後 I80／RGB／DSI 只加 bus backend。
+> **SPI／QSPI／I80 已走同一個 renderer**（I80 未實機驗，見 §5），RGB／DSI 只加 bus backend。
 > 舊 `drv_tft` 已移除；新契約見 §2.2、§3.4 同 [`panel-descriptor-plan.md`](../00_pm/panel-descriptor-plan.md)。
 
 - **四層（現況）**：`drv_spi`（匯流排）→ **`display_renderer`**（panel descriptor＋init/window/draw）→
@@ -31,6 +31,9 @@
   `draws` 持續增加、`fail/flush_fail=0`、45 s soak 0 panic／0 WDT。
   2026-12-06 R1 再驗：同一 firmware 用 FAT `/data/panels/ST7789.json` 改 `color_format`
   → `status display.fmt` 1→0（檔案驅動行為），刪檔 reboot 回復。
+  2026-12-06 R2 再驗（host，冇 I80 硬件）：`renderer_test` 用 mock I80 backend＋`ST7796.json`
+  跑同一 renderer（init／MADCTL／CASET-RASET／RAMWR／BE swap）71/71；
+  `i80_backend_test` 驗 chunk（10 B → 4+4+2）、RAMWR 前導、timeout 22/22。
 
 ---
 
@@ -43,6 +46,7 @@
 | `firmware/components/display/display_renderer/nc_renderer.c` | `nc_renderer_*`（install／init／window／draw／backlight／stats）；**所有總線共用** | 唔識 LVGL／UI／任務／具體總線 |
 | `display_renderer/nc_renderer_panel.c` | descriptor JSON → struct（純 cJSON，host test 可編） | 唔識硬件 |
 | `display_renderer/bus_spi.c` | SPI／QSPI backend（`nc_spi_bus`） | 唔識面板語義 |
+| `display_renderer/bus_i80.c` | I80 backend（`nc_i80_drv`；分 chunk＋同步等 DMA） | 唔識面板語義 |
 | `ports/_panels/<ID>.json` | 型號真值：init sequence／display regs／模式設定／variants | 唔准有腳位 |
 | `firmware/components/display/display_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
 | `firmware/main/main.c` | B04 claim TFT 四支腳；status `cfg.act` 的 `tft` unit；status `display` weak block | 唔直接碰面板 |
@@ -101,7 +105,11 @@ nc_renderer_write_pixels(buf, bytes);            // RAMWR＋資料（partial flu
   （`RGB565_BE`／`LE`）做 swap。RGB888 暫未支援（明示 NOT_SUPPORTED）。
 - **腳位**：RST／BL 由 renderer 管（GPIO）；CS／DC／SCK／data 由 backend／wiring。
 - **FAT 覆蓋**：`/data/panels/<ID>.json` 優先；壞檔 fallback 內嵌 pack＋大聲 log。
-- **未做**：I80 backend（R2）、RGB/DSI（R3）、read-ID 自動選型號。
+- **backend 選擇**：`wiring.json:TFT.bus.type`（spi／i80）＋`index` 決定；
+  SPI 腳位喺 `SPI.list`、I80 腳位喺 `I80.list`（data／wr／dc）＋`TFT.GPIO`（cs／rst／bl）。
+- **I80（R2 ✔）**：`bus_i80.c` 把 pixels 分 `slot_bytes` chunk、首 chunk 帶 RAMWR、
+  逐 chunk 等 `slot_done`（1 s timeout）；cmd 走 `nc_i80_drv_tx_param`（同步、可 0 param）。
+- **未做**：RGB/DSI（R3）、read-ID 自動選型號、I80 真機面板。
 
 ---
 

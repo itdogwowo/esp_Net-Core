@@ -524,6 +524,16 @@ bool nc_i80_drv_submit_cmd(int slot, int lcd_cmd, size_t bytes)
     return submit_impl(slot, (lcd_cmd < 0) ? -1 : lcd_cmd, (uint32_t)bytes);
 }
 
+// 面板 renderer 的純命令 API：DIRECT 版係 LED lane 波形直驅，冇 esp_lcd tx_param。
+// 要跑面板請用預設（唔開 CONFIG_NETCORE_PIXEL_I80_DIRECT）。
+bool nc_i80_drv_tx_param(int lcd_cmd, const void *params, size_t n)
+{
+    (void)lcd_cmd;
+    (void)params;
+    (void)n;
+    return false;
+}
+
 bool nc_i80_drv_slot_done(int slot)
 {
     i80_drv_t *d = &s_i80;

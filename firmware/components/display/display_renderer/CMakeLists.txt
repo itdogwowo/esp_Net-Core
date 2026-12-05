@@ -30,11 +30,11 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "nc_renderer.c" "nc_renderer_panel.c" "bus_spi.c"
+    SRCS "nc_renderer.c" "nc_renderer_panel.c" "bus_spi.c" "bus_i80.c"
          "${_nc_panel_gen}/nc_panels_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "${_nc_panel_gen}"
     # 公開標頭 nc_render_spi.h 用 nc_spi_bus_* → drv_spi 要 public（transitive include）
     REQUIRES drv_spi
-    PRIV_REQUIRES espressif__cjson esp_driver_gpio log
+    PRIV_REQUIRES espressif__cjson esp_driver_gpio esp_timer drv_i80 log
 )

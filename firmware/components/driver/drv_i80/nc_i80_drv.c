@@ -141,15 +141,17 @@ esp_err_t nc_i80_drv_install(const nc_i80_drv_cfg_t *cfg)
         return ESP_FAIL;
     }
     esp_lcd_panel_io_i80_config_t io_cfg = {
-        .cs_gpio_num = -1,
+        .cs_gpio_num = (cfg->cs_pin >= 0) ? (gpio_num_t)cfg->cs_pin : -1,
         .pclk_hz = d->pclk_hz,
         .trans_queue_depth = (int)d->slots + 1,
         .on_color_trans_done = on_color_done,
         .user_ctx = d,
-        .lcd_cmd_bits = 8,
+        .lcd_cmd_bits = (cfg->cmd_bits > 0) ? cfg->cmd_bits : 8,
         .lcd_param_bits = 8,
-        .dc_levels = { 0, 0, 0, 0 },
-        .flags = { .pclk_active_neg = 0, .pclk_idle_low = 1 },
+        .dc_levels = { cfg->dc_idle_level, cfg->dc_cmd_level,
+                       cfg->dc_dummy_level, cfg->dc_data_level },
+        .flags = { .pclk_active_neg = 0, .pclk_idle_low = 1,
+                   .cs_active_high = cfg->cs_active_high },
     };
     if (esp_lcd_new_panel_io_i80(d->bus, &io_cfg, &d->io) != ESP_OK) {
         ESP_LOGE(TAG, "I80 panel IO 建立失敗");
@@ -271,6 +273,22 @@ bool nc_i80_drv_submit_cmd(int slot, int lcd_cmd, size_t bytes)
     return true;
 }
 
+bool nc_i80_drv_tx_param(int lcd_cmd, const void *params, size_t n)
+{
+    i80_drv_t *d = &s_i80;
+    if (!d->ready || n > d->slot_bytes) {
+        return false;
+    }
+    // esp_lcd tx_param 會等哂 inflight tx_color 完成，再 poll TRANS_DONE —— 同步。
+    const esp_err_t e = esp_lcd_panel_io_tx_param(d->io, lcd_cmd, params, n);
+    if (e != ESP_OK) {
+        d->fail++;
+        return false;
+    }
+    d->submitted++;
+    return true;
+}
+
 bool nc_i80_drv_slot_done(int slot)
 {
     i80_drv_t *d = &s_i80;
@@ -310,6 +328,8 @@ uint8_t  *nc_i80_drv_slot_buf(int slot) { (void)slot; return NULL; }
 bool      nc_i80_drv_submit(int slot) { (void)slot; return false; }
 bool      nc_i80_drv_submit_cmd(int slot, int lcd_cmd, size_t bytes)
 { (void)slot; (void)lcd_cmd; (void)bytes; return false; }
+bool      nc_i80_drv_tx_param(int lcd_cmd, const void *params, size_t n)
+{ (void)lcd_cmd; (void)params; (void)n; return false; }
 bool      nc_i80_drv_slot_done(int slot) { (void)slot; return false; }
 uint32_t  nc_i80_drv_submitted(void) { return 0; }
 uint32_t  nc_i80_drv_done_count(void) { return 0; }

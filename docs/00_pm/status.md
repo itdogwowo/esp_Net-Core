@@ -18487,3 +18487,46 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
 
 **踩過的坑**：`nc_renderer.c` 用 `malloc` 但漏 `<stdlib.h>`（host `-Werror` 直接擋；firmware 靠 transitive
      include 冇事，證明 host test 有價值）。
+
+### 7.591 2026-12-06（Display R2：I80 backend 接入同一 renderer＋TFT bus_kind config 鏈；真機待 I80 面板）
+
+**背景**：目標②要求「SPI／QSPI／I80 都經同一個 renderer」。R1 只做 SPI；今輪加 I80 backend，
+     renderer／display_task／LVGL 一行都唔使改（照 `nc_render_bus_ops_t` 契約）。
+
+**實作**
+- **`drv_i80` 面板支援（之前只係 LED lane）**：
+  - 新增 `nc_i80_drv_tx_param(lcd_cmd, params, n)`：esp_lcd `tx_param`，同步（等哂 inflight）、
+    可 0 param（SLPOUT／DISPON 呢類冇 data phase）；DIRECT 版明確回 false。
+  - install 由「hardcode cs=-1、dc_levels 全 0」改成用 cfg 的 `cs_pin`／`cmd_bits`／
+    `dc_levels`／`cs_active_high`（LED 既有 caller 冇填＝同以前一樣，無行為變化）。
+- **`display_renderer/bus_i80.c`**（公開 `nc_render_i80.h`）：
+  - cmd → `tx_param`；pixels → 分 `slot_bytes` chunk 入 DMA 槽，首 chunk `submit_cmd(ramwr)`、
+    其後 `submit_cmd(-1)` 純資料，逐 chunk poll `slot_done`（1 s timeout）。
+  - ops 帶 `kind=I80`、`lanes=bus_width`、`has_dc=true`；install 驗 8/16-bit、wr/dc/pclk；
+    `CONFIG_NETCORE_PIXEL_I80_DIRECT` 明確 NOT_SUPPORTED（LED 直驅版冇面板命令相位）。
+- **config 鏈**：`nc_tft_cfg_t` 加 `bus_kind`（`NC_TFT_BUS_SPI`／`NC_TFT_BUS_I80`）；
+  `wiring.json:TFT.bus.type` 收 `spi`（index→SPI.list）或 `i80`（index→I80.list，data/wr/dc/freq
+  由 I80 段、cs/rst/bl 由 TFT.GPIO）；`cfg_load` 驗 list 存在＋I80 齊 8 data／wr／dc；
+  `ncportgen` 生成 `.bus_kind`；`board.py` 驗 i80 wiring；`display_task` 按 bus_kind 揀 backend。
+- **descriptor**：新增 `ports/_panels/ST7796.json`（I80 8-bit、320×480；init 由舊 class 搬，
+  標明**未實機驗**）。`panel_check` 加 i80 規則（lanes 8/16、dc 必須 true、qspi 忽略 warn）。
+- **host tests**：
+  - `renderer_test` 加 ST7796 mock-I80：同一 renderer 完成 init（SWRESET／SLPOUT／MADCTL／
+    COLMOD／F0／gamma／DISPON）、全屏 CASET/RASET、draw＋BE swap → **71/71**；
+    SPI↔I80 descriptor/backend 交叉錯配 → 拒絕。
+  - 新 `i80_backend_test`（stub `nc_i80_drv`＋時鐘）：10 B → 4+4+2 chunk、首筆 RAMWR、
+    data 內容、tx_param／submit 失敗、DMA timeout、參數驗證 → **22/22**。
+  - run_all **35 支全綠**。
+
+**驗證（Control-Panel-F＝SPI，I80 只到 compile／host；fw `f66d5a3-dirty`／app `5c5faa71`）**
+
+| 閘門 | 結果 |
+|---|---|
+| build | ✔ 1,400,592 B（+16,256：drv_i80＋esp_lcd I80 拉入 display project；分區 65% 剩）、0 warning |
+| host | cfgstruct 236/236、renderer 71/71、i80_backend 22/22、run_all **35 支** |
+| SPI 回歸 | 真機：`en=1 panel=ST7789 src=embed 320×240 rot90 madctl=96 fmt=1`、`draws=6 fail=0`、`ui spec errors=0`、heap 119,067 |
+| I80 路徑 | host：descriptor→renderer→backend 全鏈（命令序列／chunk／timeout）；**未上真 I80 面板** |
+
+**未做／下一步**：R3 RGB／DSI backend（P4 等）、read-ID 自動選型號、I80 真機面板驗證
+（要有面板＋8/16 data＋WR／DC 接線；屆時只改 `wiring.json:TFT.bus`＋`I80.list`，唔使改 C）、
+descriptor 熱載入、舊專案 9 個控制器表移植。

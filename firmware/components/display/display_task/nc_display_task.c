@@ -27,6 +27,7 @@
 #include "nc_cfg.h"
 #include "nc_prio.h"
 #include "nc_task.h"
+#include "nc_render_i80.h"
 #include "nc_render_spi.h"
 #include "nc_renderer.h"
 #include "nc_ui_demo.h"
@@ -48,6 +49,7 @@ static uint32_t      s_last_fps_us;
 static bool          s_started;
 static bool          s_ui_spec;
 static void         *s_bus_ctx;
+static uint8_t       s_bus_kind;   // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
 
 static uint32_t tick_ms(void)
 {
@@ -67,8 +69,14 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     lv_display_flush_ready(disp);
 }
 
-static esp_err_t panel_cfg_from_config(nc_render_spi_cfg_t *spi,
-                                       nc_renderer_cfg_t *rc)
+typedef struct {
+    uint8_t             kind;    // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
+    nc_render_spi_cfg_t spi;
+    nc_render_i80_cfg_t i80;
+    nc_renderer_cfg_t   rc;
+} panel_cfg_t;
+
+static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
 {
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
     const nc_devices_cfg_t *dv = nc_cfg_devices();
@@ -81,49 +89,91 @@ static esp_err_t panel_cfg_from_config(nc_render_spi_cfg_t *spi,
         ESP_LOGW(TAG, "driver.json 的 TFT 段未 enable → 唔開顯示");
         return ESP_ERR_NOT_FOUND;
     }
-    if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_spi) {
-        ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（SPI 只有 %u 條）",
-                 hw->tft.bus, (unsigned)hw->n_spi);
-        return ESP_ERR_INVALID_STATE;
-    }
-    const nc_spi_cfg_t *sp = &hw->spi[hw->tft.bus];
-    if (sp->sck < 0 || (sp->n_data == 0 && sp->mosi < 0)) {
-        ESP_LOGE(TAG, "SPI[%d] 未填 sck／data", hw->tft.bus);
-        return ESP_ERR_INVALID_STATE;
+    memset(out, 0, sizeof(*out));
+    out->kind = hw->tft.bus_kind;
+
+    if (out->kind == NC_TFT_BUS_I80) {
+        if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_i80) {
+            ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（I80 只有 %u 條）",
+                     hw->tft.bus, (unsigned)hw->n_i80);
+            return ESP_ERR_INVALID_STATE;
+        }
+        const nc_i80_cfg_t *i80 = &hw->i80[hw->tft.bus];
+        if (!i80->enable || i80->n_data < 8 || i80->wr < 0 || i80->dc < 0) {
+            ESP_LOGE(TAG, "I80[%d] 未齊（enable／data>=8／wr／dc）", hw->tft.bus);
+            return ESP_ERR_INVALID_STATE;
+        }
+        out->i80.data = i80->data;
+        out->i80.bus_width = i80->bus_width;
+        out->i80.wr = i80->wr;
+        out->i80.dc = i80->dc;
+        out->i80.cs = hw->tft.cs;
+        out->i80.pclk_hz = i80->freq_hz ? i80->freq_hz : 20000000u;
+        out->i80.slot_bytes = 0;   // backend 預設 4096
+        out->i80.slots = 0;        // backend 預設 3
+    } else {
+        if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_spi) {
+            ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（SPI 只有 %u 條）",
+                     hw->tft.bus, (unsigned)hw->n_spi);
+            return ESP_ERR_INVALID_STATE;
+        }
+        const nc_spi_cfg_t *sp = &hw->spi[hw->tft.bus];
+        if (sp->sck < 0 || (sp->n_data == 0 && sp->mosi < 0)) {
+            ESP_LOGE(TAG, "SPI[%d] 未填 sck／data", hw->tft.bus);
+            return ESP_ERR_INVALID_STATE;
+        }
+        out->spi.bus.host = sp->host;
+        out->spi.bus.sck = sp->sck;
+        for (int i = 0; i < NC_SPI_LANES_MAX; i++) {
+            out->spi.bus.data[i] = -1;
+        }
+        const uint8_t n = sp->n_data ? sp->n_data : 1;
+        for (uint8_t i = 0; i < n && i < NC_SPI_LANES_MAX; i++) {
+            out->spi.bus.data[i] = sp->data[i];
+        }
+        out->spi.bus.n_data = n;
+        out->spi.bus.miso = sp->miso;
+        out->spi.bus.quadwp = -1;
+        out->spi.bus.quadhd = -1;
+        out->spi.bus.clock_hz = sp->baud;
+        out->spi.bus.mode = (uint8_t)((sp->polarity << 1) | sp->phase);
+        out->spi.bus.max_transfer = 32768;
+        out->spi.dev.cs = hw->tft.cs;
+        out->spi.dev.dc = hw->tft.dc;
+        out->spi.dev.clock_hz = out->spi.bus.clock_hz;
+        out->spi.dev.mode = out->spi.bus.mode;
+        out->spi.dev.queue_depth = 2;
     }
 
-    memset(spi, 0, sizeof(*spi));
-    memset(rc, 0, sizeof(*rc));
-    spi->bus.host = sp->host;
-    spi->bus.sck = sp->sck;
-    for (int i = 0; i < NC_SPI_LANES_MAX; i++) {
-        spi->bus.data[i] = -1;
-    }
-    const uint8_t n = sp->n_data ? sp->n_data : 1;
-    for (uint8_t i = 0; i < n && i < NC_SPI_LANES_MAX; i++) {
-        spi->bus.data[i] = sp->data[i];
-    }
-    spi->bus.n_data = n;
-    spi->bus.miso = sp->miso;
-    spi->bus.quadwp = -1;
-    spi->bus.quadhd = -1;
-    spi->bus.clock_hz = sp->baud;
-    spi->bus.mode = (uint8_t)((sp->polarity << 1) | sp->phase);
-    spi->bus.max_transfer = 32768;
-    spi->dev.cs = hw->tft.cs;
-    spi->dev.dc = hw->tft.dc;
-    spi->dev.clock_hz = spi->bus.clock_hz;
-    spi->dev.mode = spi->bus.mode;
-    spi->dev.queue_depth = 2;
-
-    rc->panel_id = dv->tft.profile;
-    rc->pin_rst = hw->tft.rst;
-    rc->pin_bl = hw->tft.bl;
-    rc->rotation = (int8_t)dv->tft.rotation;
-    rc->color_order = (int8_t)dv->tft.color_order;
-    rc->invert = (int8_t)dv->tft.invert;
-    rc->init_variant = (int8_t)dv->tft.init_variant;
+    out->rc.panel_id = dv->tft.profile;
+    out->rc.pin_rst = hw->tft.rst;
+    out->rc.pin_bl = hw->tft.bl;
+    out->rc.rotation = (int8_t)dv->tft.rotation;
+    out->rc.color_order = (int8_t)dv->tft.color_order;
+    out->rc.invert = (int8_t)dv->tft.invert;
+    out->rc.init_variant = (int8_t)dv->tft.init_variant;
     return ESP_OK;
+}
+
+static esp_err_t bus_install(const panel_cfg_t *cfg,
+                             const nc_render_bus_ops_t **ops, void **ctx)
+{
+    if (cfg->kind == NC_TFT_BUS_I80) {
+        return nc_render_bus_i80_install(&cfg->i80, ops, ctx);
+    }
+    return nc_render_bus_spi_install(&cfg->spi, ops, ctx);
+}
+
+static void bus_uninstall(uint8_t kind, void *ctx)
+{
+    if (ctx == NULL) {
+        return;
+    }
+    if (kind == NC_TFT_BUS_I80) {
+        nc_render_bus_i80_uninstall(ctx);
+    } else {
+        nc_render_bus_spi_uninstall(ctx);
+    }
 }
 
 static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
@@ -131,24 +181,24 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     (void)res;
     (void)nres;
 
-    nc_render_spi_cfg_t spi;
-    nc_renderer_cfg_t rcfg;
-    esp_err_t e = panel_cfg_from_config(&spi, &rcfg);
+    panel_cfg_t pcfg;
+    esp_err_t e = panel_cfg_from_config(&pcfg);
     if (e != ESP_OK) {
         return e;
     }
     const nc_render_bus_ops_t *bus = NULL;
     void *bus_ctx = NULL;
-    e = nc_render_bus_spi_install(&spi, &bus, &bus_ctx);
+    e = bus_install(&pcfg, &bus, &bus_ctx);
     if (e != ESP_OK) {
-        ESP_LOGE(TAG, "SPI backend install 失敗：%s", esp_err_to_name(e));
+        ESP_LOGE(TAG, "%s backend install 失敗：%s",
+                 pcfg.kind == NC_TFT_BUS_I80 ? "I80" : "SPI", esp_err_to_name(e));
         return e;
     }
-    rcfg.bus = bus;
-    e = nc_renderer_install(&rcfg);
+    pcfg.rc.bus = bus;
+    e = nc_renderer_install(&pcfg.rc);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "渲染器 install 失敗：%s", esp_err_to_name(e));
-        nc_render_bus_spi_uninstall(bus_ctx);
+        bus_uninstall(pcfg.kind, bus_ctx);
         return e;
     }
     e = nc_renderer_init();
@@ -156,10 +206,11 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         ESP_LOGE(TAG, "面板 init 失敗：%s（%s）", esp_err_to_name(e),
                  nc_renderer_last_err());
         nc_renderer_uninstall();
-        nc_render_bus_spi_uninstall(bus_ctx);
+        bus_uninstall(pcfg.kind, bus_ctx);
         return e;
     }
     s_bus_ctx = bus_ctx;
+    s_bus_kind = pcfg.kind;
 
     // ── LVGL ──
     lv_init();
@@ -170,7 +221,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
         nc_renderer_uninstall();
-        nc_render_bus_spi_uninstall(s_bus_ctx);
+        bus_uninstall(s_bus_kind, s_bus_ctx);
         s_bus_ctx = NULL;
         return ESP_ERR_NO_MEM;
     }
@@ -184,7 +235,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         heap_caps_free(s_buf2);
         s_buf1 = s_buf2 = NULL;
         nc_renderer_uninstall();
-        nc_render_bus_spi_uninstall(s_bus_ctx);
+        bus_uninstall(s_bus_kind, s_bus_ctx);
         s_bus_ctx = NULL;
         return ESP_ERR_NO_MEM;
     }
@@ -225,10 +276,8 @@ static void display_stop(void)
         s_buf2 = NULL;
     }
     nc_renderer_uninstall();
-    if (s_bus_ctx != NULL) {
-        nc_render_bus_spi_uninstall(s_bus_ctx);
-        s_bus_ctx = NULL;
-    }
+    bus_uninstall(s_bus_kind, s_bus_ctx);
+    s_bus_ctx = NULL;
 }
 
 static void display_loop(void *arg)

@@ -211,7 +211,9 @@ CONFIG_NETCORE_CONTENT=y
 ```
 
 - `SPI.list[i].GPIO.data[]`：1／2／4／8 條 → 線寬自動（`mosi` 係 `data[0]` 的別名）。
-- `TFT.GPIO`：`cs` 必填；`dc` 可 -1（QSPI）；`rst`／`bl` 可 -1（冇硬體控制）。
+- `TFT.bus.type`：`"spi"` → index 指 `SPI.list`（含 QSPI）；`"i80"` → index 指 `I80.list`
+  （data[]／wr／dc／freq 由 I80 段提供，TFT 只補 cs／rst／bl）。
+- `TFT.GPIO`：`cs` 必填；`dc` SPI 可 -1（QSPI）、I80 用 I80 段的 dc；`rst`／`bl` 可 -1。
 - **TFT 四支腳唔可以再放 `PIN.list`**（兩個 owner claim 同一支腳＝開機 hwcheck 衝突）。
 
 ### 位置二：`driver.json`（裝置參數，唔准寫腳位）
@@ -248,6 +250,8 @@ python3 tools/nc4.py --port <PORT> --addr 0x<CID> status cfg     # act.run 應�
 
 > panel descriptor 可以 runtime 覆蓋：FAT `/data/panels/<PROFILE>.json`（壞檔 fallback 內嵌＋log）。
 > `src` = `embed`／`fat`；`fmt` = 0 RGB565_LE／1 RGB565_BE／2 RGB888。
+> `profile` 選 descriptor；descriptor 的 `transport.kind` 會同 config 揀嘅 backend 核對，
+> SPI descriptor 掛 I80／I80 descriptor 掛 SPI 會直接拒絕（唔會靜默錯協議）。
 
 > ⚠ STATUS 預設用**單播**（`--addr`）；FF 廣播 STATUS 預設 DROP（2026-12 政策），
 > 「廣播冇回覆」唔代表板死。

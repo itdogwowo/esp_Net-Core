@@ -439,18 +439,29 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
     lines.append("    .rmt = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
 
     # ── TFT（面板硬體；腳位只在 hardware 層，driver.json 只放 profile／尺寸）──
+    # 2026-12-06：TFT 可以掛 SPI（含 QSPI）或 I80；type 決定 index 指去邊個 list。
     tft = wiring.get("TFT") if isinstance(wiring.get("TFT"), dict) else {}
     tft_en = bool(tft.get("enable"))
+    tft_kind = 0                      # nc_tft_bus_t：0=SPI、1=I80
     tft_bus = -1
     tft_cs = tft_dc = tft_rst = tft_bl = -1
     if tft_en:
         bus = tft.get("bus") or {}
-        if (not isinstance(bus, dict) or str(bus.get("type")) != "spi"
-                or not isinstance(bus.get("index"), int)):
-            raise GenError("wiring.json TFT.bus 要係 {type:'spi', index:N}")
+        if not isinstance(bus, dict) or not isinstance(bus.get("index"), int):
+            raise GenError("wiring.json TFT.bus 要係 {type:'spi'|'i80', index:N}")
+        btype = str(bus.get("type"))
         tft_bus = bus["index"]
-        if tft_bus < 0 or tft_bus >= n_spi:
-            raise GenError(f"wiring.json TFT.bus.index={tft_bus}，但 SPI 只有 {n_spi} 條")
+        if btype == "spi":
+            tft_kind = 0
+            if tft_bus < 0 or tft_bus >= n_spi:
+                raise GenError(f"wiring.json TFT.bus.index={tft_bus}，但 SPI 只有 {n_spi} 條")
+        elif btype == "i80":
+            tft_kind = 1
+            n_i80 = summary["counts"]["i80"]
+            if tft_bus < 0 or tft_bus >= n_i80:
+                raise GenError(f"wiring.json TFT.bus.index={tft_bus}，但 I80 只有 {n_i80} 條")
+        else:
+            raise GenError(f"wiring.json TFT.bus.type={btype!r} 只支援 spi／i80")
         g = tft.get("GPIO") if isinstance(tft.get("GPIO"), dict) else {}
         tft_cs = pin(g.get("cs"))
         tft_dc = pin(g.get("dc"))
@@ -461,8 +472,9 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
     summary["counts"]["tft"] = 1 if tft_en else 0
     lines.append(
         "    .tft = { "
-        f".enable = {'true' if tft_en else 'false'}, .bus = {tft_bus}, "
-        f".cs = {tft_cs}, .dc = {tft_dc}, .rst = {tft_rst}, .bl = {tft_bl} }},")
+        f".enable = {'true' if tft_en else 'false'}, .bus_kind = {tft_kind}, "
+        f".bus = {tft_bus}, .cs = {tft_cs}, .dc = {tft_dc}, "
+        f".rst = {tft_rst}, .bl = {tft_bl} }},")
     lines.append("};")
     return "\n".join(lines), summary
 

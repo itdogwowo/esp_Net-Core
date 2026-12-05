@@ -802,19 +802,38 @@ def _check_tft(wiring: dict | None, drv: dict | None, r: Report) -> None:
         bus = t.get("bus")
         g = t.get("GPIO") if isinstance(t.get("GPIO"), dict) else {}
         if en:
-            if not isinstance(bus, dict) or str(bus.get("type")) != "spi":
-                r.err("wiring.json TFT.bus 要係 {type:'spi', index:N}")
+            btype = str(bus.get("type")) if isinstance(bus, dict) else ""
+            if not isinstance(bus, dict) or btype not in ("spi", "i80"):
+                r.err("wiring.json TFT.bus 要係 {type:'spi'|'i80', index:N}")
             else:
                 idx = _int_of(bus.get("index"))
-                spi_list = ((w.get("SPI") or {}).get("list") or [])
-                if idx is None or idx < 0 or idx >= len(spi_list):
-                    r.err(f"wiring.json TFT.bus.index={idx} 指唔到 SPI.list"
-                          f"（只有 {len(spi_list)} 條）")
-                else:
-                    sg = (spi_list[idx].get("GPIO") or {}) if isinstance(spi_list[idx], dict) else {}
-                    if not (isinstance(sg.get("data"), list) and sg["data"]) and \
-                       _int_of(sg.get("mosi"), -1) < 0:
-                        r.err(f"wiring.json SPI.list[{idx}] 冇 GPIO.data／mosi —— TFT 冇線可用")
+                if btype == "spi":
+                    spi_list = ((w.get("SPI") or {}).get("list") or [])
+                    if idx is None or idx < 0 or idx >= len(spi_list):
+                        r.err(f"wiring.json TFT.bus.index={idx} 指唔到 SPI.list"
+                              f"（只有 {len(spi_list)} 條）")
+                    else:
+                        sg = (spi_list[idx].get("GPIO") or {}) \
+                            if isinstance(spi_list[idx], dict) else {}
+                        if not (isinstance(sg.get("data"), list) and sg["data"]) and \
+                           _int_of(sg.get("mosi"), -1) < 0:
+                            r.err(f"wiring.json SPI.list[{idx}] 冇 GPIO.data／mosi —— TFT 冇線可用")
+                else:  # i80
+                    i80_list = ((w.get("I80") or {}).get("list") or [])
+                    if idx is None or idx < 0 or idx >= len(i80_list):
+                        r.err(f"wiring.json TFT.bus.index={idx} 指唔到 I80.list"
+                              f"（只有 {len(i80_list)} 條）")
+                    else:
+                        it = i80_list[idx] if isinstance(i80_list[idx], dict) else {}
+                        data = it.get("data") if isinstance(it.get("data"), list) else []
+                        used = [v for v in (_int_of(x, -1) for x in data) if v >= 0]
+                        if len(used) not in (8, 16):
+                            r.err(f"wiring.json I80.list[{idx}].data 要 8 或 16 條有效 GPIO"
+                                  f"（現在 {len(used)}）")
+                        if _int_of(it.get("wr"), -1) < 0:
+                            r.err(f"wiring.json I80.list[{idx}].wr 未填（I80 必要）")
+                        if _int_of(it.get("dc"), -1) < 0:
+                            r.err(f"wiring.json I80.list[{idx}].dc 未填（面板 DC 必要）")
             cs = _int_of(g.get("cs"), -1)
             if cs < 0:
                 r.err("wiring.json TFT.GPIO.cs 未填（enable=1 就要有 CS）")

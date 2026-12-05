@@ -555,7 +555,8 @@ int main(void)
         ok("SPI data[] 1 條（n_data=1、data[0]=14）",
            hw.n_spi == 1 && hw.spi[0].n_data == 1 && hw.spi[0].data[0] == 14);
         ok("TFT hardware enable/bus/cs/dc/rst/bl 正確",
-           hw.tft.enable && hw.tft.bus == 0 && hw.tft.cs == 11 && hw.tft.dc == 12 &&
+           hw.tft.enable && hw.tft.bus_kind == NC_TFT_BUS_SPI && hw.tft.bus == 0 &&
+           hw.tft.cs == 11 && hw.tft.dc == 12 &&
            hw.tft.rst == 13 && hw.tft.bl == 10);
 
         // B) bus index 指唔到 SPI list → TFT 唔 enabled（唔會靜默用錯 bus）
@@ -572,6 +573,28 @@ int main(void)
             "{\"sck\":21,\"data\":[14,15,16,17]}}]}}";
         parse_hw(qspi, &hw);
         ok("SPI data[4] → n_data=4（QSPI 自動）", hw.n_spi == 1 && hw.spi[0].n_data == 4);
+
+        // C2) I80 TFT：bus.type=i80 → bus_kind=I80，index 指 I80.list
+        const char *hw_i80 =
+            "{\"version\":1,\"I80\":{\"enable\":1,\"list\":[{\"data\":[4,5,6,7,8,9,10,11],"
+            "\"wr\":12,\"dc\":13,\"freq\":20000000}]},"
+            "\"TFT\":{\"enable\":1,\"bus\":{\"type\":\"i80\",\"index\":0},"
+            "\"GPIO\":{\"cs\":15,\"rst\":16,\"bl\":17}}}";
+        parse_hw(hw_i80, &hw);
+        ok("TFT i80：bus_kind=I80、bus=0、cs/rst/bl",
+           hw.tft.enable && hw.tft.bus_kind == NC_TFT_BUS_I80 && hw.tft.bus == 0 &&
+           hw.tft.cs == 15 && hw.tft.rst == 16 && hw.tft.bl == 17);
+        ok("I80.list[0] 8-bit、wr/dc 有解析",
+           hw.n_i80 == 1 && hw.i80[0].n_data == 8 && hw.i80[0].bus_width == 8 &&
+           hw.i80[0].wr == 12 && hw.i80[0].dc == 13);
+
+        const char *bad_i80 =
+            "{\"version\":1,\"I80\":{\"enable\":1,\"list\":[{\"data\":[4,5,6,7,8,9,10,11],"
+            "\"wr\":12,\"dc\":13}]},"
+            "\"TFT\":{\"enable\":1,\"bus\":{\"type\":\"i80\",\"index\":1},"
+            "\"GPIO\":{\"cs\":15}}}";
+        parse_hw(bad_i80, &hw);
+        ok("TFT i80 index 越界 → enable=false", !hw.tft.enable);
 
         // D) driver.json TFT：只放參數，冇腳位
         const char *dev_json =

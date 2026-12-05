@@ -1,6 +1,7 @@
 # 面板文件化＋統一渲染器 — 設計與落地計劃
 
-> **狀態**：2026-12-06 起草並**完成 R1**（SPI/QSPI＋ST7789 文件化＋renderer；上板回歸，見 status §7.589）。
+> **狀態**：2026-12-06 起草；**R1 ✔**（SPI/QSPI＋ST7789 文件化＋renderer，上板，status §7.589）；
+> **R2 ✔**（I80 backend＋config 鏈＋ST7796 I80 descriptor，host 驗證，status §7.591；本板冇 I80 硬件未實機驗）。
 > **目標板**：`ports/hardware/S3/ESP32-S3-Control-Panel-F`（ST7789 240×320 SPI）。
 > **前置**：M1/M2 已完成（`drv_spi`＋`drv_tft`＋LVGL＋JSON UI runtime；status §7.587／§7.588）。
 
@@ -141,7 +142,7 @@ tools/panel_check.py        schema／規則驗證（run_all gate）
 | 階段 | 內容 |
 |---|---|
 | **R1** | descriptor schema＋packer＋renderer＋SPI/QSPI backend；ST7789 文件化；上板回歸 |
-| **R2** | I80 backend（同一 renderer / descriptor；`transport.kind=i80`）；用現有 `drv_i80` 驗 |
+| **R2 ✔** | I80 backend（同一 renderer／descriptor；`transport.kind=i80`）＋config 鏈（TFT.bus.type）＋ST7796 descriptor；drv_i80 補 cmd 相位 API；host 驗（renderer_test 71／i80_backend_test 22）；真機待 I80 面板 |
 | **R3** | RGB/DSI backend 介面預留（P4）、read-ID probe（有 MISO 時自動選 profile）、多 panel 同時？、descriptor 熱載入 |
 | **R4** | 舊專案 9 個控制器表逐個搬＋硬件驗（ST7735 offsets／GC9A01 round／ILI9341…） |
 

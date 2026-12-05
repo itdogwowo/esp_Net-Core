@@ -143,6 +143,13 @@ def check_file(path: Path, r: Issues) -> dict | None:
         r.err(where, f"transport.lanes={lanes!r}（1/2/4/8/16）")
     if "dc" in transport and not isinstance(transport["dc"], bool):
         r.err(where, "transport.dc 要係 bool")
+    if kind == "i80":
+        if lanes not in (8, 16):
+            r.err(where, f"I80 lane 要 8 或 16（現在 {lanes!r}）")
+        if transport.get("dc") is False:
+            r.err(where, "I80 一定有 DC 相位（transport.dc 唔可以 false）")
+        if isinstance(transport.get("qspi"), dict):
+            r.warn(where, "I80 descriptor 唔需要 transport.qspi（會忽略）")
     qspi = transport.get("qspi")
     if isinstance(qspi, dict):
         for k in ("cmd_opcode", "write_opcode"):

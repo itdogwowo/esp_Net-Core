@@ -1104,6 +1104,7 @@ static void apply_spi(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
 static void apply_tft_hw(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
 {
     memset(&out->tft, 0, sizeof(out->tft));
+    out->tft.bus_kind = NC_TFT_BUS_SPI;
     out->tft.bus = -1;
     out->tft.cs = -1;
     out->tft.dc = -1;
@@ -1124,13 +1125,22 @@ static void apply_tft_hw(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_
     }
 
     int8_t bus = -1;
+    uint8_t bus_kind = NC_TFT_BUS_SPI;
     const cJSON *b = item(t, "bus");
     if (cJSON_IsObject(b)) {
         const cJSON *ty = item(b, "type");
         const cJSON *ix = item(b, "index");
-        if (!(cJSON_IsString(ty) && strcmp(ty->valuestring, "spi") == 0) ||
-            !cJSON_IsNumber(ix)) {
+        if (!cJSON_IsString(ty) || !cJSON_IsNumber(ix)) {
             st->invalid++;
+            return;
+        }
+        if (strcmp(ty->valuestring, "spi") == 0) {
+            bus_kind = NC_TFT_BUS_SPI;
+        } else if (strcmp(ty->valuestring, "i80") == 0) {
+            bus_kind = NC_TFT_BUS_I80;
+        } else {
+            st->invalid++;
+            ESP_LOGW(TAG, "hardware.json TFT.bus.type=%s 只支援 spi／i80", ty->valuestring);
             return;
         }
         bus = (int8_t)ix->valueint;
@@ -1148,13 +1158,34 @@ static void apply_tft_hw(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_
     const int8_t dc = get_pin_opt(g, "dc", st);
     const int8_t rst = get_pin_opt(g, "rst", st);
     const int8_t bl = get_pin_opt(g, "bl", st);
-    if (cs < 0 || bus < 0 || bus >= out->n_spi) {
+    if (cs < 0 || bus < 0) {
         st->invalid++;
-        ESP_LOGW(TAG, "hardware.json TFT：bus=%d／cs=%d 無效（bus 要指向已 enable 的 SPI.list）",
-                 bus, cs);
+        ESP_LOGW(TAG, "hardware.json TFT：bus=%d／cs=%d 無效", bus, cs);
         return;
     }
+    if (bus_kind == NC_TFT_BUS_SPI) {
+        if (bus >= out->n_spi) {
+            st->invalid++;
+            ESP_LOGW(TAG, "hardware.json TFT：bus=%d 指唔到 SPI.list（%u 條）",
+                     bus, (unsigned)out->n_spi);
+            return;
+        }
+    } else {
+        if (bus >= out->n_i80) {
+            st->invalid++;
+            ESP_LOGW(TAG, "hardware.json TFT：bus=%d 指唔到 I80.list（%u 條）",
+                     bus, (unsigned)out->n_i80);
+            return;
+        }
+        const nc_i80_cfg_t *i80 = &out->i80[bus];
+        if (!i80->enable || i80->n_data < 8 || i80->wr < 0 || i80->dc < 0) {
+            st->invalid++;
+            ESP_LOGW(TAG, "hardware.json TFT：I80.list[%d] 未齊（enable/data>=8/wr/dc）", bus);
+            return;
+        }
+    }
     out->tft.enable = true;
+    out->tft.bus_kind = bus_kind;
     out->tft.bus = bus;
     out->tft.cs = cs;
     out->tft.dc = dc;

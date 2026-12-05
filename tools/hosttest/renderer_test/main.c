@@ -68,12 +68,12 @@ static esp_err_t mock_pixels(void *ctx, uint8_t ramwr_cmd, const void *buf, size
 static uint8_t mock_lanes(void *ctx) { (void)ctx; return s_mock_lanes; }
 static bool    mock_dc(void *ctx)    { (void)ctx; return s_mock_dc; }
 
-static nc_render_bus_ops_t make_ops(void)
+static nc_render_bus_ops_t make_ops(nc_render_bus_kind_t kind)
 {
     nc_render_bus_ops_t o;
     memset(&o, 0, sizeof(o));
-    o.name = "mock";
-    o.kind = NC_RENDER_BUS_SPI;   // renderer 只睇 kind／lanes／dc，唔睇邊條總線
+    o.name = (kind == NC_RENDER_BUS_I80) ? "mock-i80" : "mock-spi";
+    o.kind = kind;                // renderer 只睇 kind／lanes／dc，唔睇邊條總線
     o.ctx = NULL;
     o.cmd = mock_cmd;
     o.write_pixels = mock_pixels;
@@ -125,18 +125,17 @@ static void ok(const char *name, int cond)
     }
 }
 
-static const char *g_panel_id = "ST7789";
-
-static esp_err_t install(uint8_t lanes, bool dc, int8_t rot, int8_t color, int8_t inv,
-                         int8_t variant)
+static esp_err_t install_panel(nc_render_bus_kind_t kind, const char *panel_id,
+                               uint8_t lanes, bool dc, int8_t rot, int8_t color,
+                               int8_t inv, int8_t variant)
 {
     static nc_render_bus_ops_t ops;
-    ops = make_ops();
+    ops = make_ops(kind);
     s_mock_lanes = lanes;
     s_mock_dc = dc;
     nc_renderer_cfg_t cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.panel_id = g_panel_id;
+    cfg.panel_id = panel_id;
     cfg.bus = &ops;
     cfg.pin_rst = 13;
     cfg.pin_bl = 10;
@@ -145,6 +144,12 @@ static esp_err_t install(uint8_t lanes, bool dc, int8_t rot, int8_t color, int8_
     cfg.invert = inv;
     cfg.init_variant = variant;
     return nc_renderer_install(&cfg);
+}
+
+static esp_err_t install(uint8_t lanes, bool dc, int8_t rot, int8_t color, int8_t inv,
+                         int8_t variant)
+{
+    return install_panel(NC_RENDER_BUS_SPI, "ST7789", lanes, dc, rot, color, inv, variant);
 }
 
 static void test_install_and_init(void)
@@ -263,6 +268,56 @@ static void test_backend_match(void)
     reset();
     ok("同 descriptor 一致才收", install(1, true, -1, -1, -1, -1) == ESP_OK);
     nc_renderer_uninstall();
+    reset();
+    ok("SPI backend 對 I80 descriptor → 拒絕",
+       install_panel(NC_RENDER_BUS_SPI, "ST7796", 8, true, 0, 0, 0, 0)
+           == ESP_ERR_INVALID_ARG);
+    nc_renderer_uninstall();
+    reset();
+    ok("I80 backend 對 SPI descriptor → 拒絕",
+       install_panel(NC_RENDER_BUS_I80, "ST7789", 8, true, 0, 0, 0, 0)
+           == ESP_ERR_INVALID_ARG);
+    nc_renderer_uninstall();
+}
+
+static void test_i80(void)
+{
+    printf("· I80 descriptor（ST7796；mock I80 backend 8-bit）\n");
+    nc_renderer_uninstall();
+    reset();
+    ok("install ST7796（kind=I80、8 lanes、DC）",
+       install_panel(NC_RENDER_BUS_I80, "ST7796", 8, true, -1, -1, -1, -1) == ESP_OK);
+    ok("panel id ST7796", strcmp(nc_renderer_panel_id(), "ST7796") == 0);
+    ok("descriptor 來源 embed", strcmp(nc_renderer_panel_src(), "embed") == 0);
+    ok("view 320×480（rotation 0）", nc_renderer_view_width() == 320 &&
+                                    nc_renderer_view_height() == 480);
+    ok("madctl=0x00", nc_renderer_madctl() == 0x00);
+    ok("qspi=false（I80 唔係 QSPI）", !nc_renderer_qspi());
+    ok("init OK", nc_renderer_init() == ESP_OK);
+    ok("SWRESET 0x01", find_cmd(0x01) != NULL);
+    ok("SLPOUT 0x11", find_cmd(0x11) != NULL);
+    const rec_t *mad = find_cmd(0x36);
+    ok("MADCTL 0x36=0x00", mad != NULL && mad->n == 1 && mad->data[0] == 0x00);
+    const rec_t *col = find_cmd(0x3A);
+    ok("COLMOD 0x3A=0x55", col != NULL && col->n == 1 && col->data[0] == 0x55);
+    ok("有 F0 CSCON（C3）", find_cmd(0xF0) != NULL);
+    ok("有 gamma E0／E1", find_cmd(0xE0) != NULL && find_cmd(0xE1) != NULL);
+    ok("DISPON 0x29", find_cmd(0x29) != NULL);
+    const rec_t *caset = find_cmd(0x2A);
+    ok("CASET 0..319", caset != NULL && caset->n == 4 &&
+                       caset->data[2] == 0x01 && caset->data[3] == 0x3F);
+    const rec_t *raset = find_cmd(0x2B);
+    ok("RASET 0..479", raset != NULL && raset->n == 4 &&
+                       raset->data[2] == 0x01 && raset->data[3] == 0xDF);
+    reset();
+    uint8_t px[4] = { 0xAB, 0xCD, 0x12, 0x34 };
+    ok("draw 1×2 @(5,6)", nc_renderer_draw_bitmap(5, 6, 1, 2, px) == ESP_OK);
+    const rec_t *pix = find_pixels();
+    ok("RAMWR 0x2C＋4 B、BE swap",
+       pix != NULL && pix->cmd == 0x2C && pix->bytes == 4 &&
+       pix->px[0] == 0xCD && pix->px[1] == 0xAB);
+    ok("draws／pixels 統計", nc_renderer_draws() == 1 && nc_renderer_pixels() == 2);
+    nc_renderer_uninstall();
 }
 
 int main(void)
@@ -276,6 +331,7 @@ int main(void)
     test_mode_overrides();
     test_draw();
     test_backend_match();
+    test_i80();
 
     printf("—— %d/%d\n", checks - fails, checks);
     return fails == 0 ? 0 : 1;

@@ -22,9 +22,9 @@
   "desc": "人看的說明",
   "transport": {                 // ① 介面（renderer backend 交叉核對）
     "kind": "spi",               // spi | i80 | rgb | dsi
-    "lanes": 1,                  // 1/2/4/8（I80 = 8/16）
-    "dc": true,                  // 4-wire SPI（false + lanes>1 = QSPI）
-    "qspi": { "cmd_opcode": "0x02", "write_opcode": "0x32" }
+    "lanes": 1,                  // SPI 1/2/4/8；I80 一定 8 或 16
+    "dc": true,                  // 4-wire SPI（false + lanes>1 = QSPI）；I80 一定 true
+    "qspi": { "cmd_opcode": "0x02", "write_opcode": "0x32" }  // 只有 SPI-QSPI 用
   },
   "panel": {                     // ② 模式設定（board 可 override）
     "width": 240, "height": 320, // raw（直向）
@@ -58,6 +58,19 @@
 ```
 
 數值可以係 int 或 `"0x.."`；`cmd` 可以係 `regs` 名或直接 `"0x.."`。
+
+### I80 型號（R2，2026-12-06）
+
+```jsonc
+"transport": { "kind": "i80", "lanes": 8, "dc": true }
+```
+
+- 腳位來源：`wiring.json` 的 **`I80.list[index]`**（data[]／wr／dc／freq）＋`TFT.GPIO`
+  （cs／rst／bl）。`driver.json:TFT.bus` 係 `{"type":"i80","index":N}`（唔喺 descriptor 寫腳位）。
+- `lanes` 只可以 8／16；`dc` 一定 true；`transport.qspi` 唔需要（panel_check 會 warn）。
+- 顯示指令同 SPI 面板一樣（CASET/RASET/RAMWR），renderer 唔變。
+- 參考檔：`ST7796.json`（320×480、8-bit 8080）。**本板冇 I80 面板，未實機驗**；
+  架構／命令序列由 `renderer_test`＋`i80_backend_test` host 測試覆蓋。
 
 ## 新增型號流程
 

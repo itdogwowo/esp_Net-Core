@@ -267,11 +267,19 @@ typedef struct {
 // TFT（硬體層）：面板掛喺邊條 SPI bus、四支控制腳。腳位永遠只在 hardware 層。
 // 2026-12-05：跟 LED 同一個規矩 —— driver.json 只寫「用邊個 bus、乜 profile、幾大」，
 // 唔准寫腳位。enable=0 = 這塊板冇／唔用面板（零 GPIO）。
+// 2026-12-06：TFT 可以掛 SPI（含 QSPI）或 I80；總線種類由 wiring.json TFT.bus.type 決定，
+// 唔喺 driver.json 揀（同 SPI/QSPI 由線寬自動一樣精神）。
+typedef enum {
+    NC_TFT_BUS_SPI = 0,                // hardware SPI.list[index]（1/2/4/8 線 → 4-wire／QSPI）
+    NC_TFT_BUS_I80 = 1,                // hardware I80.list[index]（LCD_CAM 8080 並口）
+} nc_tft_bus_t;
+
 typedef struct {
     bool     enable;
-    int8_t   bus;                      // hardware 層 SPI.list 的 index；-1 = 未引用
+    uint8_t  bus_kind;                 // nc_tft_bus_t
+    int8_t   bus;                      // hardware 層 SPI.list／I80.list 的 index；-1 = 未引用
     int8_t   cs;
-    int8_t   dc;                       // -1 = QSPI（冇 DC）
+    int8_t   dc;                       // SPI：-1 = QSPI（冇 DC）；I80 用 I80.list 的 dc（呢度可 -1）
     int8_t   rst;
     int8_t   bl;                       // -1 = 冇背光控制
 } nc_tft_cfg_t;

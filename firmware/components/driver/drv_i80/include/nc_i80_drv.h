@@ -68,6 +68,10 @@ bool      nc_i80_drv_submit(int slot);
 // 面板交易：lcd_cmd >= 0 → cmd phase＋param phase；lcd_cmd < 0 → 純資料（同 submit 等價）。
 // bytes > 0 時用 bytes，0 用 slot_bytes。
 bool      nc_i80_drv_submit_cmd(int slot, int lcd_cmd, size_t bytes);
+// 面板「純命令」（sync）：cmd phase＋可選 param，**送完才回**（esp_lcd tx_param 會等
+// 所有 inflight 交易完成）。renderer 的 init／window 用呢個；n=0 即無 data phase。
+// ⚠ 只有 esp_lcd 版（預設）支援；DIRECT 版（LED lane）回 false。
+bool      nc_i80_drv_tx_param(int lcd_cmd, const void *params, size_t n);
 // DMA 完成了嗎？回 true 時順便清掉「完成」標記（呼叫端可以重用 slot）。
 bool      nc_i80_drv_slot_done(int slot);
 

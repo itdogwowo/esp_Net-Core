@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **34 支**；Display R1 上板：面板 descriptor 文件化＋`display_renderer` 統一 SPI/QSPI，見 §7.589、docs/00_pm/panel-descriptor-plan.md）
+> **最後更新**：2026-12-06（host test **35 支**；Display R2：`display_renderer` 已收 SPI/QSPI/I80（I80 host 驗、真機待面板），見 §7.591、docs/00_pm/panel-descriptor-plan.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -409,7 +409,7 @@ esp_Net-Core/
 │  ├─ components/tasks/      pixel_effect_task、pixel_paint_task、pixel_encode_task、render_task（公用輸出層）
 │  ├─ components/effects/    內建效果
 │  ├─ components/driver/     drv_i80、drv_spi、drv_rmt、drv_uart、drv_usb、drv_sd
-│  ├─ components/display/    display_renderer（panel descriptor＋init/window/draw＋bus backend）＋display_task（LVGL）
+│  ├─ components/display/    display_renderer（panel descriptor＋init/window/draw＋bus backend：SPI/QSPI/I80）＋display_task（LVGL）
 │  └─ components/bench/      0xF065／0xF077 量測
 ├─ ports/
 │  ├─ hardware/<chip>/<board>/   board.json／wiring.json／driver.json／sdkconfig
@@ -1239,6 +1239,7 @@ commit message 說明。
 | 2026-12-05 | **Display M1：通用 SPI／QSPI 驅動＋ST7789＋LVGL 首次上板**；`drv_spi` 通用 bus（1/2/4/8 data 自動、cmd／frame 多相位、QSPI opcode）、`drv_tft` panel-agnostic＋ST7789 profile、`display_task`（LVGL 9.6 managed component，NC_DISPLAY gate）、wiring `TFT` 段＋`nc_tft_cfg_t`＋ncportgen／board.py、`status display`、`panel_test`；1.1 MB、0 warning、flush_fail=0、45 s soak 零 panic（§7.587、docs/03_notes/tft-display.md） | lead（AI） |
 | 2026-12-06 | **Display M2：JSON UI runtime＋FAT 熱載入＋真機 binfont（設計↔C 正式分離）**：`nc_ui_spec.c`（spec v1→LVGL；bind/checked/value、on_change→具名 action、nav focus、update.every）＋`nc_ui_data.c`（10 key／3 action）；`ui_design/` theme/icons/page/fonts 以 binary EMBED，FAT `/data/ui/page.json` 每秒 mtime 熱載入；`status display.ui`。實測：src=embed→fat reloads=1 errors=0、bss 87,456 B、h_int 123,631、main stack 8192（3,072 爆棧教訓）。status §7.588、docs/02_guides/ui-design.md | lead（AI） |
 | 2026-12-06 | **Display R1：面板文件化（descriptor JSON）＋`display_renderer` 統一總線**：`ports/_panels/ST7789.json`（transport／panel 模式／madctl/colmod／regs／init／variants／display）、`tools/panel_check.py`（schema gate）＋`tools/panel_pack.py`（build 打包內嵌）、`display_renderer`（nc_renderer.c／nc_renderer_panel.c／bus_spi.c；descriptor↔backend 交叉核對、FAT `/data/panels/<ID>.json` 覆蓋 fallback）、`display_task` 改用 renderer、移除 `drv_tft`；`panel_test` 24/24、`renderer_test` 50/50（mock backend／HAL 驗 init/window/draw／交叉核對）。實測：src=fat 改 color_format → status `fmt` 1→0；刪檔 reboot 回復 embed；status §7.589、docs/03_notes/tft-display.md | lead（AI） |
+| 2026-12-06 | **Display R2：I80 backend 入同一 renderer＋TFT bus_kind config 鏈**：`drv_i80` 加 `tx_param`（cmd 相位、可 0 param）＋install 用 cfg cs/cmd_bits/dc_levels；`bus_i80.c` 分 chunk／RAMWR 前導／同步等 slot_done；`nc_tft_cfg_t.bus_kind`＋wiring `TFT.bus.type` spi/i80＋cfg_load／portgen／board.py；`ST7796.json` I80 descriptor；`panel_check` i80 規則；renderer_test 71/71、新 i80_backend_test 22/22、run_all 35 支。真機 SPI 回歸 draws=6 fail=0；I80 未實機（冇面板）。status §7.591 | lead（AI） |
 
 
 ---
