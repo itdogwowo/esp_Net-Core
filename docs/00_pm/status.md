@@ -18423,7 +18423,7 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
 - **測試**：`panel_test` 重寫成「pack 表＋JSON→struct＋ST7789 真值＋負面案例」24 項全 PASS；
   run_all 加 `panel_check` gate（33 支不變）。
 
-**驗證（Control-Panel-F、fw `01a4245-dirty`／app `717e11dc`；board config 未改）**
+**驗證（Control-Panel-F、fw `75d1452`／app `36ba0d94`；board config 未改）**
 
 | 閘門 | 結果 |
 |---|---|
