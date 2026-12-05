@@ -19004,7 +19004,7 @@ async DMA。
 - `tools/ui_soak.py --kind pages|themes|fonts --cycles N`：自動上傳 action、poll 對應 left counter、
   完成後比對 heap／PSRAM／errors／drops／rst；`fonts` 會印 PSRAM 前後。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `cd466a5`／app `0a22a47c`）**
 - `test.fonts 50`：50 次、0 fail、errors=0、rst 1→1；heap 98,859→98,387（Δ−472）、
   **PSRAM 8,242,544→8,242,544（Δ0，零漏）**；約 15 s。
 - `test.themes 50`：50 次、errors=0、rst 1→1；完結 theme 回 light（偶數）、heap 98,359、
