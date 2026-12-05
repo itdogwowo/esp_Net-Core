@@ -47,7 +47,9 @@
           "border": 0,
           "radius": 0,
           "pad": 0
-        }
+        },
+        "h": 190,
+        "scroll": true
       }
     ]
   },

@@ -237,7 +237,8 @@ static const char *const k_pixel_mode_titles[] = { "Solid", "Breath", "Wave", "R
 
 static bool items_known(const char *key)
 {
-    return key != NULL && (strcmp(key, "ui.pages") == 0 || strcmp(key, "pixel.modes") == 0);
+    return key != NULL && (strcmp(key, "ui.pages") == 0 || strcmp(key, "pixel.modes") == 0 ||
+                           strcmp(key, "nc4.links") == 0 || strcmp(key, "nc4.routes") == 0);
 }
 
 bool nc_ui_items_known(const char *key)
@@ -255,6 +256,14 @@ int nc_ui_items_count(const char *key)
             page_order_build();
         }
         return s_page_order_n;
+    }
+    if (strcmp(key, "nc4.links") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        return sys ? (int)sys->n_links : 0;
+    }
+    if (strcmp(key, "nc4.routes") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        return sys ? (int)sys->n_routes : 0;
     }
     return (int)(sizeof(k_pixel_modes) / sizeof(k_pixel_modes[0]));
 }
@@ -279,6 +288,40 @@ bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
         snprintf(out->title, sizeof(out->title), "%s", m->title ? m->title : m->id);
         snprintf(out->desc, sizeof(out->desc), "%s", m->desc ? m->desc : "");
         snprintf(out->icon, sizeof(out->icon), "%s", m->icon ? m->icon : "layout-dashboard");
+        return true;
+    }
+    if (strcmp(key, "nc4.links") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        if (sys == NULL || idx >= (int)sys->n_links) {
+            return false;
+        }
+        const nc_link_cfg_t *l = &sys->links[idx];
+        snprintf(out->id, sizeof(out->id), "%s", l->name[0] ? l->name : "link");
+        snprintf(out->title, sizeof(out->title), "%s", l->name[0] ? l->name : "(unnamed)");
+        snprintf(out->desc, sizeof(out->desc), "%s · %s%u%s",
+                 nc_cfg_kind_name(l->kind), l->enable ? "on" : "off",
+                 (unsigned)l->index, l->managed ? " · managed" : "");
+        snprintf(out->icon, sizeof(out->icon), "activity");
+        return true;
+    }
+    if (strcmp(key, "nc4.routes") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        if (sys == NULL || idx >= (int)sys->n_routes) {
+            return false;
+        }
+        const nc_route_cfg_t *r = &sys->routes[idx];
+        snprintf(out->id, sizeof(out->id), "route_%d", idx);
+        snprintf(out->title, sizeof(out->title), "%s", r->in);
+        char dst[NC_UI_ITEM_STR_MAX] = "";
+        for (int i = 0; i < (int)r->n_out && i < 3; i++) {
+            const size_t used = strlen(dst);
+            if (used + 2 >= sizeof(dst)) {
+                break;
+            }
+            snprintf(dst + used, sizeof(dst) - used, "%s%s", i ? "," : "", r->out[i]);
+        }
+        snprintf(out->desc, sizeof(out->desc), "→ %s", dst[0] ? dst : "(sink)");
+        snprintf(out->icon, sizeof(out->icon), "activity");
         return true;
     }
     if (strcmp(key, "pixel.modes") == 0) {

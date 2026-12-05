@@ -1,0 +1,103 @@
+{
+  "meta": {
+    "id": "ports",
+    "title": "線路／路由",
+    "desc": "NC4 連線·路由表",
+    "icon": "activity",
+    "accent": "primary",
+    "order": 8
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "線路／路由",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "來自 system.json",
+        "x": 14,
+        "y": 30,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 250,
+        "y": 8,
+        "w": 58,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
+      },
+      {
+        "type": "label",
+        "text": "NC4 links",
+        "x": 14,
+        "y": 52,
+        "font": "zh",
+        "color": "text2"
+      },
+      {
+        "type": "list",
+        "id": "links",
+        "x": 12,
+        "y": 70,
+        "w": 296,
+        "row_h": 24,
+        "h": 48,
+        "items": "nc4.links",
+        "scroll": true,
+        "style": {
+          "bg": "bg",
+          "border": 0,
+          "radius": 0,
+          "pad": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "路由表",
+        "x": 14,
+        "y": 124,
+        "font": "zh",
+        "color": "text2"
+      },
+      {
+        "type": "list",
+        "id": "routes",
+        "x": 12,
+        "y": 142,
+        "w": 296,
+        "row_h": 24,
+        "h": 72,
+        "items": "nc4.routes",
+        "scroll": true,
+        "style": {
+          "bg": "bg",
+          "border": 0,
+          "radius": 0,
+          "pad": 0
+        }
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "back",
+      "kind": "button"
+    }
+  ]
+}

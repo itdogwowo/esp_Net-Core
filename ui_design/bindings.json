@@ -115,6 +115,18 @@
       "source": "pixel 模式名（舊專案模式表）",
       "sample": "5",
       "desc": "Pixel 模式清單（示範 provider）"
+    },
+    "nc4.links": {
+      "type": "items",
+      "source": "system.json nc4.links[]（name/kind/index/enable）",
+      "sample": "1",
+      "desc": "NC4 線路清單（list provider）"
+    },
+    "nc4.routes": {
+      "type": "items",
+      "source": "system.json nc4.routes[]（in → out）",
+      "sample": "3",
+      "desc": "NC4 路由表（list provider）"
     }
   }
 }

@@ -110,8 +110,8 @@ python3 tools/ui_spec.py check-baseline
 - 多頁 action：`page.enter`（`{"action":"page.enter","arg":"settings"}`）／`page.back`，
   history 最多 8 層；`nc_ui_exit()` = back。
 - `status display.ui`：`page/pages/history/widgets/bind/reloads/errors`。
-- 現有 9 頁：launcher＋settings＋control_panel＋pixel_controller＋pixel_lab_rgb/apa/pca＋
-  now_setting＋remote；未接子系統頁用 `pixel.available` 等 key 老實標「未啟用（設計版）」。
+- 現有 10 頁：launcher＋settings＋control_panel＋pixel_controller＋pixel_lab_rgb/apa/pca＋
+  now_setting＋remote＋ports；未接子系統頁用 `pixel.available` 等 key 老實標「未啟用（設計版）」。
 
 ## 8. 旋鈕輸入（2026-12-06）
 
@@ -162,7 +162,8 @@ python3 tools/ui_spec.py check-baseline
 - Providers（C 側 `nc_ui_data.c`；JSON 只寫名）：
   - `ui.pages`：build-time page meta（排除 launcher、按 meta.order）；**加頁自動入 launcher**。
   - `pixel.modes`：示範 provider（Solid/Breath/Wave/Rainbow/Zone）。
-- launcher 已改成 list（8 頁自動生成）；pixel_controller 用 `pixel.modes` list。
+- launcher 已改成 list（所有頁自動生成）；pixel_controller 用 `pixel.modes` list；
+  ports 頁用 `nc4.links`／`nc4.routes` list（真 config 資料）。
 - validator：list 的 `items` 要喺 bindings.json 且 `type=items`；`page.enter` 喺 list 可以冇 arg。
 - 自動化輸入 action：`ui.rotate N`／`ui.confirm`／`ui.back`（dev `/ui/action`）——可以完全冇手
   咁驗證 focus／list 導覽。
@@ -194,3 +195,15 @@ python3 tools/ui_spec.py check-baseline
 - `status display.osd_gen`（已套用配置版本）／`osd_h`；dev `/ui/action` `osd.toggle` 開關。
 - 實測：toggle→h=18；上傳 bottom／h=24／fields=bright,fps → 1 秒內 osd_gen+1、h=24、errors=0；
   刪檔 → 回內嵌 h=18、gen+1；無效 JSON 保留舊配置。
+
+## 16. List 動態 provider／滾動／第 10 頁（2026-12-06）
+
+- items providers 擴充（`nc_ui_data.c`， runtime 讀 config）：
+  - `nc4.links`：`system.json` 的 `nc4.links[]`（name／kind／index／enable／managed）。
+  - `nc4.routes`：`nc4.routes[]`（in → out，多個 out 用逗號）。
+- 新頁 `ports`（線路／路由）：兩個 list 疊喺同一頁；加咗 `project.json` 一行即自動入 launcher，
+  **唔使改 launcher JSON**（items provider 自動列出）。
+- list widget 加 `scroll`；頁面 h 固定時可以滾動。nav 焦點轉到畫面外嘅 row 會
+  `lv_obj_scroll_to_view()` 自動滾入視野（launcher 10 頁用）。
+- 實測：pages=10、launcher nav=9；`page.enter ports` nav=5（links1＋routes3＋back）、
+  widgets=3、history=1、errors=0；`ui.rotate 8`＋confirm 由 launcher 直接入 ports。

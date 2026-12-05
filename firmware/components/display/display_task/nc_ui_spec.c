@@ -1066,7 +1066,8 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_obj_set_pos(box, x, y);
         lv_obj_set_size(box, w, h);
         apply_obj_style(box, node);
-        lv_obj_set_scrollable(box, false);
+        const cJSON *scroll = cJSON_GetObjectItemCaseSensitive(node, "scroll");
+        lv_obj_set_scrollable(box, cJSON_IsBool(scroll) && cJSON_IsTrue(scroll));
         remember_widget(box, node);
         const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
         for (int i = 0; i < nitems; i++) {
@@ -1292,6 +1293,9 @@ static void focus_apply(void)
                                                     "primary"), 0);
     lv_obj_set_style_outline_width(o, s_edit_obj ? s_focus_w + 1 : s_focus_w, 0);
     lv_obj_set_style_outline_pad(o, s_focus_pad, 0);
+    if (lv_obj_get_parent(o) != NULL) {
+        lv_obj_scroll_to_view(o, LV_ANIM_OFF);   // list 滾動：焦點一定要見到
+    }
 }
 
 static void load_nav(const cJSON *page)

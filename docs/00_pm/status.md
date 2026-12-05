@@ -18934,3 +18934,29 @@ OSD 文字、async DMA。
 - toggle off → osd=0、osd_text=0；清 /ui/action；ui_spec 9 頁 0 error。
 
 **未做**：OSD 多行／自訂字串格式／icon；list 動態 provider；async DMA。
+
+### 7.606 2026-12-06（list 動態 provider＋第 10 頁 ports＋滾動焦點；真機驗）
+
+**背景**：items binding 之前只有 `ui.pages`／`pixel.modes`（build-time）；想示範「真正由 config
+資料生成頁面內容」，同時測試「加頁唔使改 launcher」。今輪加 NC4 links／routes providers＋
+新頁 ports＋list 滾動。
+
+**實作**
+- items providers（`nc_ui_data.c`，runtime 讀 `system.json`）：
+  - `nc4.links`：name／kind（`nc_cfg_kind_name`）／index／enable／managed。
+  - `nc4.routes`：in → out（最多列 3 個 out）。
+- 新頁 `ui_design/pages/ports.json`（線路／路由）：兩個 list（links h48、routes h72）＋back；
+  `project.json` 加 `pages/ports.json`；page meta order=8 → launcher 自動多一行（10 頁）。
+- list widget：加 `scroll` bool（容器可滾動）；nav focus 時 `lv_obj_scroll_to_view()`
+  （焦點喺畫面外會自動滾入）；launcher list 改 h=190／scroll=true 應付 9 行。
+- preview 支援新 providers 樣本；bindings 加 item provider 宣告；baseline 16 檔→17 頁檔。
+- ui_spec 10 頁 0 error。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：`pages=10`、launcher `nav=9`、widgets=1、errors=0（launcher 多咗 ports 一行）。
+- dev `ui.rotate 8`＋`ui.confirm` → page=ports（nav=5 = links1+routes3+back、widgets=3、
+  history=1、errors=0）；`ui.back` → launcher（nav=9、history=0）。
+- 資料來源真：ports 頁 links 顯示 usb0（system.json 唯一 link），routes 顯示 nctx/usb0/outbound。
+- 清 /ui/action；ui_spec 10 頁 0 error、run_all 37 支、board 0 error。
+
+**未做**：list runtime 更新（config 改要 reboot）、provider 參數化（例如只列某類 link）、async DMA。

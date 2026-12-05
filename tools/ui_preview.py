@@ -204,6 +204,10 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
                      (p.get("meta") or {}).get("icon", ""), pid) for pid, p in entries]
         elif key == "pixel.modes":
             rows = [(n, "lightbulb", n) for n in ("Solid", "Breath", "Wave", "Rainbow", "Zone")]
+        elif key == "nc4.links":
+            rows = [("usb0", "activity", "usb0")]
+        elif key == "nc4.routes":
+            rows = [(n, "activity", n) for n in ("nctx", "usb0", "outbound")]
         else:
             rows = []
         h = int(H or max(1, len(rows)) * row_h)
