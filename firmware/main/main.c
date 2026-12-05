@@ -4136,6 +4136,14 @@ static esp_err_t ph_hwcheck(void)
                 (void)nc_hw_claim(hw->tft.bl, "display", "tft_bl", NC_HW_CLAIM_WRITE);
             }
         }
+        // ENC（2026-12-06）：旋鈕 A/B＋confirm／back 都 claim 入帳本。
+        for (uint8_t i = 0; i < hw->n_enc; i++) {
+            const nc_enc_cfg_t *e = &hw->enc[i];
+            (void)nc_hw_claim(e->a, "enc", "a", NC_HW_CLAIM_READ);
+            (void)nc_hw_claim(e->b, "enc", "b", NC_HW_CLAIM_READ);
+            (void)nc_hw_claim(e->confirm, "enc", "confirm", NC_HW_CLAIM_READ);
+            (void)nc_hw_claim(e->back, "enc", "back", NC_HW_CLAIM_READ);
+        }
         for (uint8_t i = 0; i < hw->n_pin; i++) {
             (void)nc_hw_claim(hw->pin[i].pin, "gpio", hw->pin[i].label,
                               (hw->pin[i].mode == 1) ? NC_HW_CLAIM_READ

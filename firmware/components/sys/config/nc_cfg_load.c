@@ -1018,6 +1018,61 @@ static void apply_i80(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
     }
 }
 
+// ENC：旋轉編碼器（A/B）＋旋鈕按鍵（confirm）＋返回鍵（back）。2026-12-06 型別化。
+static void apply_enc(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
+{
+    out->n_enc = 0;
+    const cJSON *enc = item(root, "ENC");
+    if (enc == NULL) {
+        st->defaulted++;
+        return;
+    }
+    if (!cJSON_IsObject(enc)) {
+        st->invalid++;
+        return;
+    }
+    if (!get_bool(enc, "enable", false, st)) {
+        return;
+    }
+    const cJSON *list = item(enc, "list");
+    if (!cJSON_IsArray(list)) {
+        st->defaulted++;
+        return;
+    }
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, list) {
+        if (out->n_enc >= NC_CFG_MAX_ENC) {
+            st->invalid++;
+            break;
+        }
+        const cJSON *g = item(it, "GPIO");
+        if (!cJSON_IsObject(g)) {
+            st->invalid++;
+            continue;
+        }
+        const int8_t a = get_pin_opt(g, "a", st);
+        const int8_t b = get_pin_opt(g, "b", st);
+        if (a < 0 || b < 0 || a == b) {
+            st->invalid++;
+            ESP_LOGW(TAG, "hardware.json ENC：A=%d／B=%d 無效", a, b);
+            continue;
+        }
+        nc_enc_cfg_t e;
+        memset(&e, 0, sizeof(e));
+        e.enable = true;
+        e.a = a;
+        e.b = b;
+        e.confirm = get_pin_opt(g, "confirm", st);
+        e.back = get_pin_opt(g, "back", st);
+        e.invert = get_bool(it, "invert", false, st) ? 1 : 0;
+        e.steps = (uint8_t)get_int(it, "steps", 1, 1, 4, st);
+        out->enc[out->n_enc++] = e;
+        ESP_LOGI(TAG, "hardware.json ENC[%u]：A=%d B=%d confirm=%d back=%d%s",
+                 (unsigned)(out->n_enc - 1), a, b, e.confirm, e.back,
+                 e.invert ? " inverted" : "");
+    }
+}
+
 // SPI：時脈式燈鏈（WS2801／APA102）與面板。miso 未接 = -1。
 static void apply_spi(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *st)
 {
@@ -1295,13 +1350,14 @@ esp_err_t nc_cfg_apply_hardware(const cJSON *root, nc_hardware_cfg_t *out, nc_cf
     apply_pwm(root, out, st);    // LEDC
     apply_uart(root, out, st);   // UART / RS485
     apply_i80(root, out, st);    // I80（LCD／燈鏈）：2026-11-24 起真的生效
+    apply_enc(root, out, st);    // ENC（旋鈕／按鍵）：2026-12-06 型別化
     apply_spi(root, out, st);    // SPI（時脈式燈鏈／面板）
     apply_tft_hw(root, out, st);  // TFT 面板硬體（bus ref＋CS/DC/RST/BL）
     apply_rmt(root, out, st);    // RMT（歸零碼燈鏈／IR）：2026-12-03 起真的生效
-    // 未型別化的段（I2C／I2S／ENC／XL9555／USB）雖然喺 root_keys 內（唔計 unknown），
+    // 未型別化的段（I2C／I2S／XL9555／USB）雖然喺 root_keys 內（唔計 unknown），
     // 但 firmware 冇對應 struct／driver：用家寫 enable=1 會**靜靜失效**。
     // 鐵律「唔可以靜靜失效」→ 逐段大聲講（每段最多一次，boot 一次）。
-    static const char *const untyped[] = { "I2C", "I2S", "ENC", "XL9555", "USB" };
+    static const char *const untyped[] = { "I2C", "I2S", "XL9555", "USB" };
     for (size_t i = 0; i < sizeof(untyped) / sizeof(untyped[0]); i++) {
         const cJSON *sec = item(root, untyped[i]);
         if (sec == NULL || !cJSON_IsObject(sec)) {

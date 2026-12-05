@@ -794,6 +794,62 @@ DISP_STAGE_NAMES = {"fmt", "brightness", "gamma", "contrast", "gain",
                     "posterize", "invert", "fill", "border", "checksum"}
 
 
+def _check_enc(wiring: dict, r: Report) -> None:
+    """wiring.json ENC：旋鈕 A/B（必填）＋confirm／back（可選）；腳位唔准同 PIN／TFT 撞。"""
+    sec = wiring.get("ENC")
+    if sec is None:
+        return
+    if not isinstance(sec, dict):
+        r.err("wiring.json ENC 要係物件")
+        return
+    if not bool(_int_of(sec.get("enable"), 0)):
+        return
+    lst = sec.get("list")
+    if not isinstance(lst, list):
+        r.err("wiring.json ENC.list 要係 array（enable=1）")
+        return
+    if len(lst) > 2:
+        r.err(f"wiring.json ENC.list 有 {len(lst)} 條（上限 2）")
+    claimed: dict[int, str] = {}
+    pin_list = (wiring.get("PIN") or {}).get("list") or []
+    for it in pin_list:
+        if isinstance(it, dict):
+            v = _int_of(it.get("GPIO"), -1)
+            if v >= 0:
+                claimed[v] = f"PIN.list[{it.get('label')}]"
+    tft = (wiring.get("TFT") or {}).get("GPIO") or {}
+    for k, v in tft.items():
+        iv = _int_of(v, -1)
+        if iv >= 0:
+            claimed[iv] = f"TFT.GPIO.{k}"
+    for i, it in enumerate(lst):
+        if not isinstance(it, dict):
+            r.err(f"wiring.json ENC.list[{i}] 要係物件")
+            continue
+        g = it.get("GPIO") if isinstance(it.get("GPIO"), dict) else {}
+        a = _int_of(g.get("a"), -1)
+        b = _int_of(g.get("b"), -1)
+        if a < 0 or b < 0:
+            r.err(f"wiring.json ENC.list[{i}].GPIO 要 a／b 兩支有效 GPIO")
+        elif a == b:
+            r.err(f"wiring.json ENC.list[{i}] a／b 唔可以同一支 GPIO")
+        for key, v in (("a", a), ("b", b), ("confirm", _int_of(g.get("confirm"), -1)),
+                       ("back", _int_of(g.get("back"), -1))):
+            if v is None or v < 0:
+                continue
+            if v > 48:
+                r.err(f"wiring.json ENC.list[{i}].GPIO.{key}={v} 唔係有效 GPIO")
+            if v in claimed:
+                r.err(f"wiring.json ENC.list[{i}].GPIO.{key}={v} 同 {claimed[v]} 重複 claim")
+            claimed[v] = f"ENC.list[{i}].{key}"
+        inv = it.get("invert")
+        if inv is not None and not isinstance(inv, bool):
+            r.err(f"wiring.json ENC.list[{i}].invert 要係 bool")
+        steps = _int_of(it.get("steps"), 1)
+        if steps < 1 or steps > 4:
+            r.err(f"wiring.json ENC.list[{i}].steps={steps} 只可以 1..4")
+
+
 def _check_tft_pipeline(d: dict, r: Report) -> None:
     """driver.json:TFT.pipeline：stage 鏈／slots／tile 行數（display_task 會照住建）。"""
     pl = d.get("pipeline")
@@ -1148,6 +1204,7 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                           f"同 ports/_chips/{prof}.json 都唔存在")
             drv_led_on = _check_driver_layers(d, drv, wiring, cfg_port, r)
             _check_tft(wiring, drv, r)
+            _check_enc(wiring, r)
     else:
         r.warn("沒有 build-time driver.json（只有 USB 配置的板子可以沒有）")
 

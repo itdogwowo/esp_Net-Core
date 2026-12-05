@@ -43,8 +43,9 @@ PCA9685 輸出）。
 | ST7789 | DC | 12 | `PIN` → `tft_dc` |
 | ST7789 | CS | 11 | `PIN` → `tft_cs` |
 | ST7789 | BLK | 10 | `PIN` → `tft_bl` |
-| 旋轉編碼器 | A / B | 41 / 42 | `ENC.list[0].GPIO`（未 parse，只記錄） |
-| 旋轉編碼器 | PUSH | 2 | `PIN` → `encC` |
+| 旋轉編碼器 | A / B | 41 / 42 | `ENC.list[0].GPIO.a/b`（2026-12-06 typed；`drv_enc` ISR 解碼） |
+| 旋轉編碼器 | PUSH（confirm） | 2 | `ENC.list[0].GPIO.confirm`（舊名 encC） |
+| 返回鍵 | back | 1 | `ENC.list[0].GPIO.back`（舊名 btn） |
 | 按鍵 KO | — | 1 | `PIN` → `btn` |
 | microSD | CLK / CMD / D0–D3 | 7 / 6 / 15,16,4,5 | `SDIO.list[0].GPIO`（4-bit、40 MHz） |
 | APA102（舊測試） | SCK / DATA | 8 / 9 | `SPI.list[1]`（driver 未啟用） |
@@ -59,12 +60,13 @@ PCA9685 輸出）。
 
 | 硬體 | 狀態 | 說明 |
 |---|---|---|
+| **旋轉編碼器（A/B＋兩鍵）** | ✅ **driver 就緒（2026-12-06）** | `drv_enc` ISR 解碼；`status display.input` 有 edges／presses；UI 映射：轉→focus、confirm→確認、back→返回 |
 | **microSD（SDIO 4-bit）** | ✅ **接得起** | `sd_boot()` 掛 `/sd`；`status storage` 看得到 `mb`／`err`；SD bench `0xF012–0xF019` 可直接量（見 status §7.460） |
 | USB-Serial/JTAG（NC4） | ✅ | `usb.phy = usj-fs` → link kind `usb_jtag`；`tools/nc4.py` 照常使用 |
 | PIN（按鍵／編碼器 push） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 四支腳**已搬去 `TFT.GPIO`**（唔再放 PIN，否則 claim 撞） |
 | SPI 匯流排 | ✅ 已接通 | `SPI.GPIO.data[]` 長度＝線寬（1/2/4/8 自動）；LED `spi` 後端同 TFT 共用同一個通用 driver |
 | **ST7789 TFT** | ✅ **已接通（2026-12-05）** | `display_renderer`（ST7789 由 `ports/_panels/ST7789.json` 文件驅動）＋LVGL 9.6（`display:true` project）；320×240 橫屏、`status display` 有 draws／px／fail；畫面目視待用家確認 |
-| 旋轉編碼器 / I2C | ❌ 未 parse | `ENC`／`I2C` 段在 wiring 是「鏡子」，`nc_cfg_load` 仍標未支援；LVGL 要輸入就要先加 ENC typed＋decoder（M2） |
+| I2C | ❌ 未 parse | `I2C` 段在 wiring 仍是「鏡子」，`nc_cfg_load` 標未支援；ENC 已 typed（見上） |
 | WS2812（GPIO3，單線） | ❌ 後端未實作 | 需要 `rmt` 後端（[pixel-output-backends.md §4](../../../../docs/03_notes/pixel-output-backends.md)）；`driver.json` 寫 rmt 會大聲 warn 並停用 lane |
 | APA102（SPI 8/9） | ⏸ 可接但未啟用 | `spi` 後端已實作；要啟用需在 driver.json 開 `LED` 段＋project 開 pixel 設定。**未確認實機有無接燈** |
 

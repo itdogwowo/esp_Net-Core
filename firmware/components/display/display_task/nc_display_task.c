@@ -33,6 +33,7 @@
 #include "nc_prio.h"
 #include "nc_task.h"
 #include "nc_disp_pipeline.h"
+#include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
 #include "nc_render_i80.h"
 #include "nc_render_spi.h"
@@ -76,6 +77,7 @@ static uint8_t          s_n_stages;
 static uint16_t         s_tile_lines = DISP_LINES_DEFAULT;
 static uint8_t          s_pipe_slots = DISP_PIPE_SLOTS;
 static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
+static bool             s_enc_on;          // 旋鈕 driver 起咗
 
 static uint32_t tick_ms(void)
 {
@@ -412,6 +414,23 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_bus_ctx = bus_ctx;
     s_bus_kind = pcfg.kind;
 
+    // ── 旋鈕輸入（ENC；hardware.enc[0]）──
+    const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+    if (hw != NULL && hw->n_enc > 0) {
+        const nc_enc_cfg_t *e = &hw->enc[0];
+        nc_enc_drv_cfg_t ec = {
+            .a = e->a, .b = e->b, .confirm = e->confirm, .back = e->back,
+            .invert = e->invert, .steps = e->steps,
+        };
+        if (nc_enc_drv_install(&ec) == ESP_OK) {
+            s_enc_on = true;
+        } else {
+            ESP_LOGE(TAG, "旋鈕 install 失敗 → UI 暫時冇實體輸入（可用 /ui/start dev 檔）");
+        }
+    } else {
+        ESP_LOGW(TAG, "hardware.json 冇 ENC 段 → UI 冇旋鈕輸入");
+    }
+
     // ── 顯示管線設定（driver.json:TFT.pipeline；缺＝預設）──
     const nc_devices_cfg_t *dv = nc_cfg_devices();
     uint16_t lines = DISP_LINES_DEFAULT;
@@ -528,6 +547,10 @@ static void display_stop(void)
         heap_caps_free(s_buf2);
         s_buf2 = NULL;
     }
+    if (s_enc_on) {
+        nc_enc_drv_uninstall();
+        s_enc_on = false;
+    }
     if (s_pipe != NULL) {
         nc_disp_pipeline_destroy(s_pipe);
         s_pipe = NULL;
@@ -554,6 +577,23 @@ static void display_loop(void *arg)
             nc_ui_tick(now);
         } else {
             nc_ui_demo_tick();
+        }
+        if (s_enc_on) {
+            int d = nc_enc_drv_take_delta();
+            while (d > 0) {
+                nc_ui_focus_next(1);
+                d--;
+            }
+            while (d < 0) {
+                nc_ui_focus_next(-1);
+                d++;
+            }
+            if (nc_enc_drv_take_confirm()) {
+                nc_ui_confirm();
+            }
+            if (nc_enc_drv_take_back()) {
+                (void)nc_ui_exit();
+            }
         }
         if (next == 0) {
             next = now;
@@ -702,6 +742,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
+        "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
@@ -715,6 +756,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
+        s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,

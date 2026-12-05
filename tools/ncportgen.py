@@ -38,7 +38,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CHIPS = ROOT / "ports" / "hardware" / "_chips"
 
-MAX = {"sdio": 2, "pin": 16, "pwm": 8, "uart": 3, "i80": 2, "spi": 2, "rmt": 8}
+MAX = {"sdio": 2, "pin": 16, "pwm": 8, "uart": 3, "i80": 2, "enc": 2, "spi": 2, "rmt": 8}
 
 LINK_KIND = {
     "cdc": "NC_LINK_CDC", "uart": "NC_LINK_UART", "tcp": "NC_LINK_TCP",
@@ -371,6 +371,28 @@ def gen_hardware(wiring: dict) -> tuple[str, dict]:
     summary["counts"]["i80"] = len(items)
     lines.append(f"    .n_i80 = {len(items)},")
     lines.append("    .i80 = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
+
+    # ── ENC（旋轉編碼器＋按鍵；2026-12-06 typed）──
+    en, lst = section("ENC", "enc")
+    items = []
+    for enc_idx, it in enumerate(lst):
+        if not isinstance(it, dict):
+            raise GenError(f"wiring.json ENC.list[{enc_idx}] 唔係物件")
+        g = it.get("GPIO") if isinstance(it.get("GPIO"), dict) else {}
+        a, b = pin(g.get("a")), pin(g.get("b"))
+        if a < 0 or b < 0 or a == b:
+            raise GenError(f"wiring.json ENC.list[{enc_idx}].GPIO 要 a／b 兩支有效且不同 GPIO")
+        items.append(
+            "        { "
+            f".enable = true, .a = {a}, .b = {b}, "
+            f".confirm = {pin(g.get('confirm'))}, .back = {pin(g.get('back'))}, "
+            f".invert = {'true' if it.get('invert') else 'false'}, "
+            f".steps = {num(it.get('steps'), 1)} }},")
+    if len(lst) > MAX["enc"]:
+        raise GenError(f"ENC list 有 {len(lst)} 條，上限 {MAX['enc']}")
+    summary["counts"]["enc"] = len(items)
+    lines.append(f"    .n_enc = {len(items)},")
+    lines.append("    .enc = { " + ("\n" + "\n".join(items) + "\n    " if items else "{ 0 }") + " },")
 
     # ── SPI（時脈式燈鏈／面板用；miso 可以 -1）──
     # 每一條 list 一定要編得出一條 bus（同 I80 一樣），driver.json 的 bus.index 才不會錯位。
@@ -844,8 +866,8 @@ def gen_preset(wiring: dict, hw_rel: str) -> dict:
             "它會被 build 嵌入、並在 /data/config/hardware.json 缺失時 seed 到裝置；"
             "**唔係** firmware 內建預設本身：真正的內建預設是 nc_port.c（同樣由 wiring.json 生成）。",
             "所以改這份只會改「用戶看到的值」；要改行為就改 wiring.json 再 rebuild"
-            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／RMT；"
-            "I2C／I2S／ENC／XL9555 未 parse）。",
+            "（目前 typed 解析：ETH／SDIO／PIN／PWM／UART／SPI／I80／TFT／ENC／RMT；"
+            "I2C／I2S／XL9555 未 parse）。",
             "燈鏈（LED）不在這份：它是 driver 層，寫在該板的 driver.json，"
             "build 時生成 nc_led_cfg_t（見 nc_port.c）。",
             "硬體事實（flash/psram/CPU）在 board.json，不在這裡。",

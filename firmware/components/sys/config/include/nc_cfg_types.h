@@ -284,6 +284,21 @@ typedef struct {
     int8_t   bl;                       // -1 = 冇背光控制
 } nc_tft_cfg_t;
 
+// ENC（旋轉編碼器＋兩粒按鈕）：腳位只在 hardware 層。
+//   a／b = 正交編碼 A/B；confirm = 旋鈕按下（舊面板 encC）；back = 返回鍵（舊面板 btn）。
+//   invert = 反轉旋轉方向；steps = 每格步數（1..4；預設 1，driver 只做 ×1 解碼，UI 可以再乘）。
+#define NC_CFG_MAX_ENC 2
+
+typedef struct {
+    bool     enable;
+    int8_t   a;
+    int8_t   b;
+    int8_t   confirm;     // -1 = 冇旋鈕按鍵
+    int8_t   back;        // -1 = 冇返回鍵
+    bool     invert;      // 反轉方向
+    uint8_t  steps;       // 每格步數（1..4；0 = 1）
+} nc_enc_cfg_t;
+
 // RMT：舊專案原形狀 `{enable, gpio, mode, dma}`。schema 的 rmt0..rmt7 已是
 // `hardware.json:RMT.list[N].{enable,gpio,mode,dma}`（2026-11-27 大表），
 // 2026-12-03 正式型別化：pins 只在 hardware 層，driver 只引用 index。
@@ -316,6 +331,8 @@ typedef struct {
     nc_uart_cfg_t uart[NC_CFG_MAX_UART];
     uint8_t       n_i80;
     nc_i80_cfg_t  i80[NC_CFG_MAX_I80];
+    uint8_t       n_enc;
+    nc_enc_cfg_t  enc[NC_CFG_MAX_ENC];
     uint8_t       n_spi;
     nc_spi_cfg_t  spi[NC_CFG_MAX_SPI];
     nc_tft_cfg_t  tft;                 // 2026-12-05：面板硬體（腳位＋bus ref）

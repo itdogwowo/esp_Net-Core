@@ -1244,6 +1244,7 @@ commit message 說明。
 | 2026-12-06 | **Display P2-a：效果器庫建齊**：`nc_disp_stage` 11 個 stage（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum），全部 in-place、尊重 LE/BE、只食 buffer；disp_pipeline_test 32→53 項全 PASS；firmware build +48 B、真機行為不變；下一步 config 揀鏈（TFT.pipeline）。status §7.593 | lead（AI） |
 | 2026-12-06 | **Display P2-b：stage 鏈配置化（真機驗）**：`TFT.pipeline{slots,tile_lines,stages[]}` → cfg struct／parser（未知 stage 記 invalid+errors）／display_task.build_stage_chain；FAT `/config/driver.json` 覆蓋＋reboot 即換鏈；status `pipe.lines/stages`。實測 5-stage 鏈（fmt/brightness80/gamma220/contrast110/checksum）slots2/tile16、waits4/drops0、UI errors=0；刪檔回復預設。status §7.594 | lead（AI） |
 | 2026-12-06 | **UI 多頁 P2（真機逐頁驗）**：`ui_design/pages/` 9 頁（launcher＋控制面板／Pixel／3 個 lab／ESP-NOW／remote／settings）；`tools/ui_page_pack.py` build 打包內嵌；runtime 多頁（FAT pages/<id>.json → 內嵌 pack、`/ui/start` dev 熱切、`page.enter/back`＋history、validator 支援 action arg）；未接子系統頁老實標「未啟用」＋availability keys。真機：開機 launcher errors=0，逐頁切換 8 頁全部 errors=0、pipe drops=0；ui_spec 9 頁 0 error。status §7.595 | lead（AI） |
+| 2026-12-06 | **ENC 旋鈕輸入（真機 init 驗）**：`nc_enc_cfg_t` typed＋`apply_enc`＋portgen／board／hwcheck claims；`drv_enc`（A/B any-edge ISR 4-state 解碼、按鈕 30ms debounce latch）；display_task 映射 focus／confirm／back；`status display.input`；enc_test 11/11、cfgstruct 247/247、run_all 37 支。真機 input.en=1、9 頁 errors=0。status §7.596 | lead（AI） |
 
 
 ---

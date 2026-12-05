@@ -237,6 +237,19 @@
             }
           }
         ]
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 166,
+        "y": 146,
+        "w": 142,
+        "h": 38,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
       }
     ]
   },
@@ -245,6 +258,10 @@
       "id": "wifi_sw",
       "kind": "switch",
       "action": "wifi.toggle"
+    },
+    {
+      "id": "back",
+      "kind": "button"
     }
   ],
   "update": {

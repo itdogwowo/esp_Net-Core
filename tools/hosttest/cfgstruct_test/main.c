@@ -540,7 +540,28 @@ int main(void)
     check_preset_hw(PRESET_HARDWARE_PANEL, 0); // Control-Panel-F（PIN／SPI enable=1）
 #endif
 
-    printf("[22] TFT 面板（hardware wiring + devices driver.json）\n");
+    printf("[22] ENC 旋鈕（hardware 型別化）\n");
+    {
+        const char *hw_enc =
+            "{\"version\":1,\"ENC\":{\"enable\":1,\"list\":[{\"GPIO\":"
+            "{\"a\":41,\"b\":42,\"confirm\":2,\"back\":1},"
+            "\"invert\":true,\"steps\":2}]}}";
+        nc_hardware_cfg_t hw;
+        nc_cfg_stat_t st = parse_hw(hw_enc, &hw);
+        ok("ENC 解析零 invalid", st.invalid == 0);
+        ok("ENC 一條、a/b/confirm/back 正確",
+           hw.n_enc == 1 && hw.enc[0].enable && hw.enc[0].a == 41 &&
+           hw.enc[0].b == 42 && hw.enc[0].confirm == 2 && hw.enc[0].back == 1);
+        ok("ENC invert／steps", hw.enc[0].invert && hw.enc[0].steps == 2);
+
+        const char *bad_enc =
+            "{\"version\":1,\"ENC\":{\"enable\":1,\"list\":[{\"GPIO\":"
+            "{\"a\":41,\"b\":41}}]}}";
+        nc_cfg_stat_t bst = parse_hw(bad_enc, &hw);
+        ok("ENC a==b → 唔收", hw.n_enc == 0 && bst.invalid > 0);
+    }
+
+    printf("[23] TFT 面板（hardware wiring + devices driver.json）\n");
     {
         // A) wiring：SPI 用 data[]（1 條）＋ TFT 段（腳位只在 hardware）
         const char *hw_json =
@@ -664,7 +685,7 @@ int main(void)
         ok("devices TFT BGR + invert 有解析", dv.tft.color_order == 1 && dv.tft.invert == 1);
     }
 
-    printf("[23] 晶片能力 → 出廠預設（CDC 先、貼身、單核）\n");
+    printf("[24] 晶片能力 → 出廠預設（CDC 先、貼身、單核）\n");
     ok("S3 在表裡", nc_cfg_chip_find("esp32s3") != NULL);
     ok("P4 在表裡", nc_cfg_chip_find("esp32p4") != NULL);
     ok("新晶片查唔到 → NULL", nc_cfg_chip_find("esp32x9") == NULL);

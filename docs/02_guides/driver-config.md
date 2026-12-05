@@ -292,6 +292,32 @@ python3 tools/nc4.py --port <PORT> --addr 0x<CID> status cfg     # act.run 應�
 | 開機 hwcheck 腳位衝突 | TFT 腳同時在 `PIN.list` | 由 `PIN.list` 搬去 `TFT.GPIO` |
 | `status display` 冇呢個 key | image 唔係 `display:true` 的 project（NC_DISPLAY=OFF） | 確認 project.json＋rebuild |
 
+### 2.6 ENC（旋轉編碼器＋兩鍵；2026-12-06 typed）
+
+`wiring.json`（腳位唯一出處）：
+
+```json
+"ENC": { "enable": 1, "list": [
+  { "GPIO": { "a": 41, "b": 42, "confirm": 2, "back": 1 },
+    "invert": false, "steps": 1 }
+] }
+```
+
+| 欄位 | 意思 |
+|---|---|
+| `a`／`b` | 正交 A/B（必填，且唔可以同腳） |
+| `confirm` | 旋鈕按下（-1 = 冇；本板 GPIO2，舊名 encC） |
+| `back` | 返回鍵（-1 = 冇；本板 GPIO1，舊名 btn） |
+| `invert` | 反轉旋轉方向 |
+| `steps` | 每格步數 1–4（0 = 1） |
+
+- `nc_cfg_load` 會 typed 解析（`nc_enc_cfg_t`）；hwcheck 會 claim 四支腳（`enc` owner）。
+- `drv_enc`：A/B 任一 edge 入 ISR，4-state 表解碼（`nc_enc_decode_step`）；按鈕 falling edge＋
+  30 ms debounce latch。API：`nc_enc_drv_take_delta/confirm/back`。
+- UI 映射（display_task）：轉→`nc_ui_focus_next`、confirm→`nc_ui_confirm()`、back→`nc_ui_exit()`
+  （= page.back）。`status display.input` 有 `en/edges/presses`。
+- 原 `PIN.list` 的 `encC`／`btn` 已搬入 `ENC.GPIO`（避免兩層 claim 同一腳）。
+
 ## 3. LED 10 個 schema key（`driver.json:LED.*`）
 
 | key | JSON 路徑 | 型別 | schema 範圍／enum | 實際 parser（`nc_cfg_load.c`） | 作用 |

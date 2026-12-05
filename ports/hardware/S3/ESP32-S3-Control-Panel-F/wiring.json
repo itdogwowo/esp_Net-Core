@@ -27,23 +27,8 @@
     }
   },
   "PIN": {
-    "enable": 1,
-    "list": [
-      {
-        "GPIO": 2,
-        "label": "encC",
-        "mode": "IN",
-        "initial": 0,
-        "pull": "UP"
-      },
-      {
-        "GPIO": 1,
-        "label": "btn",
-        "mode": "IN",
-        "initial": 0,
-        "pull": "UP"
-      }
-    ]
+    "enable": 0,
+    "list": []
   },
   "SPI": {
     "enable": 1,
@@ -164,7 +149,9 @@
       {
         "GPIO": {
           "a": 41,
-          "b": 42
+          "b": 42,
+          "confirm": 2,
+          "back": 1
         }
       }
     ]
