@@ -96,3 +96,27 @@ python3 tools/ui_spec.py check-baseline
 - theme 交換 demo：同一個 `settings.json`，只換 `theme.json` 就出 dark 版：
   ![theme 交換](assets/ui-theme-compare-2026-12-05.png)
 - pilot 頁預覽：![pilot settings](assets/ui-pilot-settings-2026-12-05.png)
+
+---
+
+## 7. Runtime／多頁（2026-12-06）
+
+- `firmware/components/display/display_task/nc_ui_spec.c` 係解釋器：pages 由
+  `ui_design/project.json` 的 `pages[]` 列出，`tools/ui_page_pack.py` build 時打包成
+  `nc_ui_pages_gen.c`（加頁＝加 JSON＋project.json 一行，唔使改 CMake／C）。
+- 開機頁：FAT `/data/ui/start`（純文字 page id，dev）→ `project.start` → pages[0]。
+- 單頁熱載入：FAT `/data/ui/pages/<id>.json` 按 mtime 重載當前頁；`/ui/start` 有變 → 1 秒內切頁
+  （dev／自動化用）。
+- 多頁 action：`page.enter`（`{"action":"page.enter","arg":"settings"}`）／`page.back`，
+  history 最多 8 層；`nc_ui_exit()` = back。
+- `status display.ui`：`page/pages/history/widgets/bind/reloads/errors`。
+- 現有 9 頁：launcher＋settings＋control_panel＋pixel_controller＋pixel_lab_rgb/apa/pca＋
+  now_setting＋remote；未接子系統頁用 `pixel.available` 等 key 老實標「未啟用（設計版）」。
+
+## 8. 旋鈕輸入（2026-12-06）
+
+- 硬體：`ENC.GPIO.a=41/b=42/confirm=2/back=1`（typed `nc_enc_cfg_t`）。
+- `drv_enc`：A/B any-edge ISR 4-state 解碼（`nc_enc_decode_step`）＋按鈕 30 ms debounce latch。
+- display_task 映射：轉＝`nc_ui_focus_next`、confirm＝`nc_ui_confirm()`（卡→page.enter、
+  按鈕→動作、switch→切換）、back＝`nc_ui_exit()`（= page.back）。
+- `status display.input{en,edges,presses}`；`/ui/start` dev 檔仍然保留做自動化測試。

@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **36 支**；Display P2-b：stage 鏈由 driver.json:TFT.pipeline 配置（FAT 覆蓋＋reboot，真機驗），見 §7.594、docs/02_guides/driver-config.md）
+> **最後更新**：2026-12-06（host test **37 支**；UI＋ENC：9 頁多頁導覽＋旋鈕輸入（typed config／ISR driver／focus-confirm-back），見 §7.595／§7.596）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -906,10 +906,9 @@ bash tools/hosttest/run_all.sh
   `pxLayer_test`、`pxShow_test`、`pxScan_test`、`pxLayout_test`、`stateBlob_test`、
   `stateFile_test`、`stateSchema_test`、`stateStore_test`、`fpsclock_test`、`sched_test`。
 - 全部 `-Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **37 支**，但 `run_all.sh` 只跑
-  **33 支**測試；其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、
-  `pxMap_bench`、`sin_bench`），唔係正確性測試，所以唔入 run_all。
-  講「33/33」係指 run_all；`run.sh` 的總數係 37 支，兩者唔好混。
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **41 支**，`run_all.sh` 跑 **37 支**；
+  其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、`pxMap_bench`、`sin_bench`），
+  唔係正確性測試，所以唔入 run_all。講「37/37」係指 run_all；總數係 41 支，兩者唔好混。
 
 ### 12.2 上板 smoke test
 
