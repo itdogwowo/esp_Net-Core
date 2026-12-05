@@ -18011,9 +18011,185 @@ timeout 後所有 NC4 STATUS 冇回覆（ping 正常），要 hard reset。懷�
 3. SET_MASTER 存 NVS（`node/master_cid`），reboot 仍在；但 `erase-flash`／`fs_format`
    會清走，要重跑 `setrole.py`。
 
+**追加（同日）**：第 3 塊（新板、MicroPython `BENCH-RX-READY`）入 download mode 後
+erase＋燒同一支 `5368840` image（cID 自動 `0x72F0`），`setrole.py --role slave --id 0012`
+→ `0x0012`／routes 全 `[decode0]`／`uart0 rx 4128`，USB 直連驗證 OK。
+
+**第 4 塊（同日）**：MAC `FC:01:2C:C3:80:E8`，ROM mode 燒同一支 `5368840`（cID 自動 `0x80E8`）
+→ `setrole.py --role slave --id 0013`：cID `0x0013`、routes 全 `[decode0]`、config 下載 OK。
+
+**四塊現況**：`0x0001`（Master）＋`0x0011`／`0x0012`／`0x0013`（Slave），全部同一 image
+（`fw=5368840`／`app=ae40bfce`）。Master 拍完照已拔走；三個 Slave 的 RS-485 全鏈路
+（經 Master 橋接逐個 ping）尚未一起驗。
+
+**未做**：4 塊同時在線的總線壓力／碰撞測試；經 Master 對 3 個 Slave 的一輪掃描。
+
+### 7.579 2026-12-04（四板 RS-485 網絡性能：RTT 9 ms、FILE 29–32 KiB/s、OTA 33 KB/s）
+
+**設定**：Master `0x0001`（USB／`/dev/cu.usbmodem11401`）＋ Slave `0x0011`／`0x0012`／
+`0x0013`（同一條 RS-485、921600、`uart0 rx region 4128`）；四塊同 image
+（`fw=5368840`／`app=ae40bfce`）。
+
+**RTT**（`STATUS_GET sys`、每節點連續 10 次）
+
+| 節點 | ok | min／median／max (ms) |
+|---|---|---|
+| Master `0x0001`（USB） | 10/10 | 4.0／**4.0**／10.6 |
+| Slave `0x0011` | 10/10 | 8.8／**9.1**／10.4 |
+| Slave `0x0012` | 10/10 | 8.9／**9.0**／10.3 |
+| Slave `0x0013` | 10/10 | 9.0／**9.1**／10.5 |
+
+**FILE（經 Master 橋接，64 KiB）**
+
+| 操作 | 傳輸段 | 吞吐 | wall（含開埠 `SETTLE_S=2.5`） |
+|---|---|---|---|
+| PUT chunk 4096 | 2.2 s | **29.0 KiB/s** | 4.8 s |
+| GET chunk 4096 | ~2.0 s | **~32 KiB/s** | 4.5 s |
+| PUT chunk 400 | 3.2 s | 20.0 KiB/s | 5.8 s |
+
+內容逐 byte 一致（`cmp` 過）。
+
+**OTA（`tools/ota.py --addr`，image 728,608 B）**
+
+| 目標 | BEGIN | WRITE | 總 wall | 吞吐 | 結果 |
+|---|---|---|---|---|---|
+| `0x0011` | 0.1 s | 21.4 s | 24.8 s | **33.2 KB/s** | END 驗 SHA 通過、APPLY、`rst=3` |
+| `0x0012`（window 1） | 0.2 s | 21.4 s | 24.8 s | 33.3 KB/s | 同上 |
+| `0x0012`（window 4） | 0.9 s | 21.4 s | 25.6 s | 33.2 KB/s | **pipelining 冇幫助** |
+| `0x0013` | 2.7 s | 22.5 s | 28.5 s | 31.6 KB/s | 同上 |
+
+Master `uart0` 三次 OTA＋檔案測試後：**1,387 幀／3,142,683 B／`drops=0`**（`usb0` drops=1）。
+
+**結論／判斷**
+
+- 四板總線穩定：RTT 9 ms、3 次 712 KB OTA 零掉幀。
+- OTA 與 FILE 都停在同一水平（~30 KB/s），而線速（115200→5 Mbps 實測 92 KB/s @921600）
+  仲有 3 倍空間；`--window 4` 冇改善 → **瓶頸係裝置端（FAT＋WL／raw flash＋SHA）＋
+  每幀固定成本**，唔係 ACK 往返。加大 baud 幫唔到，要改分批／更大 chunk。
+- 細 chunk（400）比大 chunk（4096）慢 30%：固定成本主導。
+
+**未做**：4 塊同時廣播／碰撞壓力；4 塊並行 OTA（半雙工一定串行，只可以量排隊）；
+OTA 期間的 pixel 任務影響（本 project 冇 pixel）。
+
+### 7.580 2026-12-04（SP485 baud 曲線：3 Mbps 最佳 44.9 KB/s；4 Mbps 不穩、5 Mbps 崩）
+
+**目的**：把之前「臨時提出」的三個做法測完——(1) 加大 chunk／RX region、(2) 4 塊廣播碰撞、
+(3) 5 Mbps（MicroPython 側 5 Mbps 曾經 byte-perfect，C firmware 未試過）。
+
+**方法**：改 Master＋Slave 的 `/data/config/hardware.json` `baudrate`，兩邊對齊後跑
+`ota.py`（728,608 B）＋FILE 64 KiB，量吞吐；毎次都驗 BEGIN／WRITE／END（SHA）／APPLY。
+
+**OTA 吞吐 vs baud**
+
+| baud | WRITE | 吞吐 | 備註 |
+|---|---|---|---|
+| 921600 | 21.4 s | 33.2 KB/s | 基準、穩定 |
+| 2 Mbps | 17.1 s | 41.7 KB/s | |
+| **3 Mbps** | **15.9 s** | **44.9 KB/s** | 連做 3 次：44.8／44.8／41.8，穩定 |
+| 4 Mbps | 15.2 s | 46.9 KB/s | **同一 baud 另一次 95.6 s／7.4 KB/s**；一次 master 卡死 |
+| 4.5 Mbps | 15.0 s | 47.3 KB/s | 一次成功、未重測 |
+| 5 Mbps | 75.1 s | 9.5 KB/s | FILE 在 @20480 直接「冇回覆」 |
+
+**4 Mbps 的卡死**：對 `0x0012` 做 OTA 時 master 完全唔應（USB 仍枚舉、0 bytes log、
+`status` 冇回），要用 USJ RTS 重置才返（`rst=11`）。重試同一個 OTA 成功但得 7.4 KB/s。
+→ 4 Mbps 已經踩到 C firmware 的 RX 邊界，**唔可以當穩定設定**。
+
+**5 Mbps 點解同 MicroPython 差咁遠**：MicroPython 係「1 KB 幀、單向 stream」；C firmware
+係「4 KB 幀 → uart0 PUSH（4×256 slot、budget 8）→ parser 4,128 B → USB 轉寄」。
+5 Mbps 下一幀 4 KB 只 6.5 ms，PUSH 路徑追唔上 → 掉幀／重送 → 反而慢 3–4 倍。
+
+**加大 chunk／region（臨時做法）結果**：唔可行／冇用。
+
+- OTA 的 chunk 上限係 **4,096**（BEGIN 回的 `caps max_chunk=4096`，ota.py 會 clamp）。
+- FILE `--chunk 8160` 直接 `err_write_fail`（裝置端 FILE_CHUNK 上限 4,096）。
+- `uart0 rx.region` 由 4,128 加到 8,256：FILE／OTA 冇改善 → 已還原 4,128。
+- 所以「更大 chunk」要改 firmware 先有意義；現階段 4 KB 已經係上限。
+
+**廣播／碰撞**（`nc4_identify.py --rounds 5`，4 塊同時回）：4 個節點 2 輪搵齊、
+重複回覆 4 個（去重）、**冇漏**；1 個 master ＋ 3 個 slave 的 jitter/backoff 正常。
+
+**定案**：四塊統一 **3 Mbps**（RTT Master 4.9 ms、Slave 7.9–8.1 ms；OTA 44.9 KB/s、
+每塊 ~20 s）。新 project preset 已改 3 Mbps。master `uart0` 最後一次 OTA 後
+236 幀／732,837 B／`drops=0`。
+
+**未做**：4 Mbps 的卡死根因（RX 路徑／轉寄鎖？）；更大 chunk 要改 firmware caps；
+並行 OTA（半雙工一定串行）。
+
+### 7.581 2026-12-05（baud 慣例定案：config 決定，預設 9600／一般 115200；提速係手動技巧）
+
+**用家定案**：波特率一律**由 config 決定**（`hardware.json` 的 `UART.list[].baudrate`），
+同 NC4 協議無關。慣例：**冇寫 = 9600（真正預設）** → **一般部署 115200** →
+特殊情況（大批傳輸前）**用戶手動調高**，完成後改返。mp 的 `0x1403–0x1408 SPEED_*`
+**唔遷移**（嗰個係實驗指令，唔係協議功能）。
+
+**改動**
+
+- `nc_cfg_load.c`：UART `baudrate` 缺席時的預設 **115200 → 9600**（警告文字同步更新）；
+  host test `cfgstruct_test` 對應改成 9600。
+- `ports/project/S3/ESP32-S3-SuperMini-SP485/data/config/hardware.json`：預設 baud
+  **3 Mbps → 115200**（註解寫明慣例＋手動提速）。
+- 四塊板（Master 0001＋Slave 0011/0012/0013）嘅 live `hardware.json` 全部改回
+  **115200** 並重開機；`status sys` 四塊都答（cid／up 正常）。
+- `docs/01_protocol/command-matrix.md`：P1 由「遷移 SPEED_*」改成「非協議，唔遷移」；
+  下一步改為 P0（配對）→ P2（file／ota 補齊）。
+- project README／lab README 的 baud 段落改成慣例＋提速技巧（3 Mbps 上限、4 Mbps 邊緣、5 Mbps 掉幀）。
+
+**影響**：115200 下 OTA 會慢（線速 11.5 KB/s，712 KB 約 80 s／塊）；要大批傳輸就
+先手動改 3 Mbps（44.9 KB/s，~20 s／塊），做完改返 115200。
+
+**未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。
+
+### 7.582 2026-12-05（手動提速流程驗證：41.7 s 上 3 Mbps、OTA 44.9 KB/s、39.8 s 回落）
+
+**做法**：新增 `modules/lab/sp485_lab/baud.py`（改四塊的 `hardware.json` baudrate，
+Slave 先、Master 最後，逐塊驗證）。流程：115200 → 3 Mbps → OTA → 115200。
+
+| 步驟 | 數值 |
+|---|---|
+| 115200→3 Mbps（4 塊） | **26.4 s**（初次 41.7 s 係工具 2.5 s settle 造成，已修） |
+| 3 Mbps→115200 | **24.8 s** |
+| OTA 712 KB @3 Mbps | **15.8 s WRITE／44.9 KB/s**（總 20.0 s） |
+| OTA 712 KB @115200 | **78.7 s WRITE／9.0 KB/s**（總 84.8 s） |
+| RTT @3 Mbps | Master 4.0 ms、Slave 7.8–8.3 ms |
+
+**成本效益**：切換雙程 ~51 s；1 塊邊際（84.8 vs 71），2 塊以上值，4 塊 339 s vs 131 s。
+**結論**：baud 提速維持「手動技巧」，唔入協議；多塊／大批傳輸前用 `baud.py` 一次過切。
+
+**未做**：P0 配對語意（master_mac／role／pair_claimed／`status node`）。
+
+### 7.583 2026-12-05（反省＋更正：切換時間、並行 OTA、USB 上限）
+
+**1）切換時間我之前量錯**：41.7 s／39.8 s 主要係 `nc4_file.py` 每次開埠硬睡 **2.5 s**
+（每次 get／put 各一次）。加 `--settle` 選項（預設不變 2.5 s，批量工具用 0.5 s）＋
+GET/PUT 各重試 3 次之後，四塊切換實測 **26.4 s（上）／24.8 s（落）** ≈ 每塊 6 s：
+get＋put 設定 ~1.5 s、reboot ~1 s、驗證 ~1 s，另加 identify ~4 s。
+要 1–2 s／塊，就要 **runtime 改 baud（唔 reboot、唔寫檔）**——呢個唔屬 NC4 協議，
+同「手動提速」同一定位（將來可以喺 firmware 用非協議入口做，例如 UI／console）。
+
+**2）並行 OTA 唔通（實測）**：3 塊 Slave 同時 OTA（3 Mbps）→ 1 塊成功（22 s）、
+另外 2 塊 0.6 s／2.6 s 失敗；單獨重跑即刻成功。原因唔係帶寬，係**分唔到 ACK**：
+- Slave 回覆的 ADDR 一律係 master `0x0001`（`master_cid`），而 Master 又將 uart0 所有幀
+  原樣轉 USB → 三個 OTA 工具都收到所有 ACK；
+- `OTA_ACK(0x2204)` payload 只有 `offset`＋`written`，**冇 sender cid／session id**，
+  主機無從分辨邊個 ACK 屬於邊塊；
+- 半雙工總線亦冇真正並行空間。
+  要並行就要改協議（ACK 帶 sender／session）或者 Master 做 hub 分揀——今日做唔到，
+  所以 **OTA 仍然係逐塊序列**。
+
+**3）真正上限係 Master 的 USB，唔係 UART，亦唔係 flash**：
+- OTA **直上 Master**（USB→flash，唔經 UART）：**12.2 s／58.4 KB/s**。
+- 經橋接：3 Mbps 44.9、4.5 Mbps 47.3 → 再加 baud 只會貼近 USB 上限。
+- 所以「實際速度限制在寫入」呢點要修正：**寫入（flash）≥58 KB/s，唔係瓶頸**；
+  瓶頸係 USJ 那條 USB（歷史量測 ~55 KB/s）＋轉寄的固定成本。
+- 推論：就算 UART 可以再快，OTA 最多 ~58 KB/s；3 Mbps 已經用到 77%。
+
+**4）成本效益（用實測重算）**：切換雙程 51 s；1 塊 84.8 vs 71 s（邊際）；
+4 塊 339 s vs 131 s（抵）。若將來有 1–2 s 的 runtime 切換，任何情況都值得。
+
+**未做**：P0 配對語意。
 **未做**：另外 2 塊 Slave（`0x0012`／`0x0013`）未接；4 塊同時在線的總線壓力／碰撞測試。
 
-### 7.579 2026-12-04（新板 Waveshare ESP32-P4-NANO：有線 5.9／Wi-Fi 2.33 MB/s，C6 舊 firmware 要先 patch staging）
+### 7.584 2026-12-04（新板 Waveshare ESP32-P4-NANO：有線 5.9／Wi-Fi 2.33 MB/s，C6 舊 firmware 要先 patch staging）
 
 **新板**：`ports/hardware/P4/ESP32-P4-NANO/` ＋同名 project。P4 **rev v1.3（pre-rev3）**、
 16 MB flash、32 MB HEX PSRAM、IP101 100M、板載 **ESP32-C6-MINI**（ESP-Hosted／SDIO）。
@@ -18055,3 +18231,36 @@ S3 的 32.8 KB 是 S3 自己（native Wi-Fi／無 PSRAM）的取捨，不是 P4 
 
 **未做**：主機改有線重測 ETH 真正上限；更新 C6 slave fw（教學已寫）；
 USB OTG（HS 49/50 與 ETH REF_CLK 50 衝突，FS 26/27 未核對）；TF 卡；雙向同時；>8K 幀。
+
+### 7.585 2026-12-05（S3：nc_hw 有幾多用幾多＋Wi-Fi runtime 閘；Wi-Fi 成本與 PSRAM 頻寬實測）
+
+**改動**
+
+1. **`nc_hw` 動態化**（`components/sys/hw/nc_hw.c`）：`s_res[32]`（552 B/格）→ 一個 owner 一個
+   node（32 B＋`2×snap_max`）；`s_claim[64]`（56 B/條）→ 開機倍增、B08 `nc_hw_freeze()` 收縮並關閘；
+   名字只存指標。API：`nc_hw_init(claim_cap)`／`nc_hw_register(name, snap_max)`／`nc_hw_freeze()`。
+2. **net-lines Wi-Fi runtime 閘**（`components/bus/bus_net/nc_net_lines.*`）：`nc_net_lines_wifi_ready()`；
+   編譯咗 Wi-Fi 但 `enable=0`／init 失敗 → `start` 跳過 wifi 線（以前會喺冇 lwIP 時 bind → assert → boot loop）。
+
+**量測（N16R8 16 MB／8 MB octal、IDF v6.1.1）**
+
+| 項目 | 數字 |
+|---|---|
+| `.bss`（N16R8／SuperMini Textkit） | 95,344→**74,112**／110,176→**88,944**（**−21,232**） |
+| 上板 `h_int`（改前→改後，up 4 s） | 227,907 → **248,903**（**+20,996**）；runtime 實付 ~236 B |
+| Wi-Fi 靜態（編入、`enable=0`） | 190,091（−58,812） |
+| Wi-Fi 連線、閒置 | **101,415–101,687**（runtime −88,676） |
+| Wi-Fi 連線 | `MT3600BE` ch6 40 MHz、`192.168.8.194`、RSSI −7～−29 |
+| NC4 over Wi-Fi TCP RTT ×100 | p50 **7.54**／p95 19.28／max 26.91 ms；pipelined 500 條 195.8 req/s |
+| 命令路徑 bulk | 1 KB 158–207 fps（0.16–0.21 MB/s）／4 KB 86 fps／8 KB 0.30–0.35 MB/s |
+| `status mem` 放置 | Wi-Fi 三線＋回覆幀 **全 PSRAM**（82,050＋5,230）；internal 只 usb 4,128／uart 1,024／nctx 1,280 |
+| 細 buffer 實驗（4 KB region＋2×2 KB） | buf total 94,736→**32,206**（全 PSRAM）；RTT 7.16 ms、bulk 207 fps（唔變差） |
+| SRAM vs PSRAM（`mem:"sram"` tcp1） | RTT 7.23 ms（≈）；bulk **245 fps（+18%）**；代價 8,484 B internal |
+| PSRAM 頻寬（0xF01C／0xF01D） | memset **34**／read **40**／copy **22** MB/s；整幀 13、8 KB 分塊 17；raw 上限 160 |
+
+**限制**：今日全部係命令路徑（decode 綁死），純流量要 `0xF040`；tests＋Wi-Fi 會撞死（lab ESP-NOW boot
+hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi-Fi 有 170,263）。`make.py flash`
+唔帶 `--tests` 會靜靜重編 release（builder 已註明）。一次 8 KB flood 卡住連線後 `h_int` 跌到 44.2 KB
+並維持、重啟回復，重跑冇重現（疑 lwIP pbuf／`TCP_WND=65,535`）。
+
+完整數據／推導／預算：[`s3-wifi-budget-2026-12-05.md`](../03_notes/s3-wifi-budget-2026-12-05.md)。

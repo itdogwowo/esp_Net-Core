@@ -56,12 +56,12 @@
     "list": []
   },
   "UART": {
-    "_comment": "SP485：UART1，115200 是保底；實測 921600／3 Mbps 都通（見 project README）。",
+    "_comment": "SP485：UART1，baudrate 由 config 決定（跟協議無關）。慣例：真正預設 9600、一般部署 115200（本 project 預設）；大批資料傳輸前用戶可以手動調高（實測 3 Mbps 穩定、44.9 KB/s；4 Mbps 邊緣、5 Mbps 會掉幀），完成後改返 115200。",
     "enable": 1,
     "list": [
       {
         "id": 1,
-        "baudrate": 921600,
+        "baudrate": 115200,
         "rxbuf": 16384,
         "txbuf": 16384,
         "en_settle_ms": 1,

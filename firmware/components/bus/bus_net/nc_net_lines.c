@@ -152,6 +152,7 @@ static nl_line_t s_lines[NET_MAX_LINES];
 static size_t s_nlines;
 static bool s_declared;
 static bool s_started;
+static bool s_wifi_ready;   // main 在 nc_wifi_boot() 之後設定（runtime 閘）
 static char s_selftest_host[32];
 static nc_net_decoder_fn s_get_decoder;
 
@@ -876,6 +877,14 @@ esp_err_t nc_net_lines_declare(nc_net_decoder_fn get_decoder)
     return ESP_OK;
 }
 
+void nc_net_lines_wifi_ready(bool ready)
+{
+    s_wifi_ready = ready;
+    if (!ready) {
+        ESP_LOGW(TAG, "Wi-Fi 未啟動（enable=0／init 失敗）：iface=wifi 的線會被跳過");
+    }
+}
+
 esp_err_t nc_net_lines_start(void)
 {
     if (s_started) {
@@ -883,6 +892,11 @@ esp_err_t nc_net_lines_start(void)
     }
     for (size_t i = 0; i < s_nlines; i++) {
         nl_line_t *ln = &s_lines[i];
+        // runtime 閘：編譯期有 Wi-Fi 但實際未起 → 冇 lwIP，bind 一定 assert。
+        if (ln->cfg->iface == NC_CFG_IFACE_WIFI && !s_wifi_ready) {
+            ESP_LOGW(TAG, "[%s] iface=wifi 但 Wi-Fi 未啟動 → 跳過", ln->cfg->name);
+            continue;
+        }
         if (ln->service == NLS_HTTP) {
             (void)start_http(ln);
             continue;

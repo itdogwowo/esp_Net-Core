@@ -185,7 +185,7 @@ static void check_uart_invert(void)
     ok("冇寫就係預設 0（invert/open_drain）",
        hw2.n_uart == 1 && !hw2.uart[0].invert_tx && !hw2.uart[0].invert_rx &&
        !hw2.uart[0].open_drain && !hw2.uart[0].loopback);
-    ok("冇寫 baudrate → 115200", hw2.n_uart == 1 && hw2.uart[0].baud == 115200);
+    ok("冇寫 baudrate → 9600（真正預設；通常會寫 115200）", hw2.n_uart == 1 && hw2.uart[0].baud == 9600);
 }
 
 // 真的出廠 resources.json（project preset）：零 invalid／零 unknown，_comment 要認得。

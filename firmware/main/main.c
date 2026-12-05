@@ -4083,7 +4083,9 @@ static esp_err_t ph_hwcheck(void)
 {
     wifi_mode_probe("ph_hwcheck");
     jtag_write((const uint8_t *)"B04\n", 4, esp_timer_get_time() + 200000);
-    (void)nc_hw_init();
+    // 容量＝有幾多用幾多：這裡只開帳本（claim 表按需倍增），
+    // B08 之後 nc_hw_freeze() 收縮到實際條數。
+    (void)nc_hw_init(0);
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
     if (hw != NULL) {
         for (uint8_t i = 0; i < hw->n_sdio; i++) {
@@ -4305,6 +4307,8 @@ static esp_err_t ph_commit(void)
 
     // Wi-Fi 已移到 B10（ph_channels）：S3 的 Wi-Fi init crash 若在 B07 發生，
     // USB/log（B09）未起，會完全靜默；移到 USB/log 之後先可以見到 crash/panic。
+    // net lines／Wi-Fi driver 亦搬 B10；B10 先 nc_wifi_boot()，再 net lines declare，
+    // 然後 nc_net_lines_wifi_ready()（main 的 runtime 閘）。
     nc4_diag_set_active_decoder(s_decoder[0]);
     nc4_diag_run_boot_hook();               // lab 組件自行 boot（release 為 no-op）
     return ESP_OK;
@@ -4322,6 +4326,10 @@ static esp_err_t ph_start(void)
     // ④ 元件自註冊的 post-start（例如測試能力 ncm：載入 .nct / .nce 並 attach）。
     //    必須喺 start_all 之後：attach 會插入 registry，唔可以同 start_all 同時走。
     nc_task_post_run();
+
+    // ⑤ resource／claim 帳本收口：開機期間按需倍增，這裡收縮到實際條數並關閘。
+    //    之後再有 register／claim = 程式 bug（要大聲），因為「加減＝改 config ＋重啟」。
+    nc_hw_freeze();
 
     {
         nc_task_ledger(s_boot_txt, sizeof(s_boot_txt));
@@ -4440,6 +4448,9 @@ static esp_err_t ph_channels(void)
     // ── Wi-Fi：兩道閘（編譯期 CONFIG_NETCORE_WIFI ＋ network.json wifi.enable）──
     // 放在 B10（USB/log 之後）：S3 的 Wi-Fi init crash 之前 log 未起會靜默。
     nc_wifi_boot();
+    // 編譯咗 Wi-Fi 唔等於起咗：enable=0／init 失敗時 iface=wifi 的線要跳過，
+    // 否則 start 會喺冇 lwIP 的情況下 bind → assert → boot loop（main 的 runtime 閘）。
+    nc_net_lines_wifi_ready(nc_wifi_used());
     // net lines 亦搬來 B10：原本 B07 的 net lines 會先 init Wi-Fi（S3 native
     // Wi-Fi 在 B09 log 之前 crash）。順序：Wi-Fi 先 init，net lines 再宣告。
     if (nc_net_lines_enabled()) {

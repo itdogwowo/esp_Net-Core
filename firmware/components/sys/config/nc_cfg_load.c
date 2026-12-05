@@ -841,7 +841,9 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         memset(&e, 0, sizeof(e));
         e.enable = true;
         e.id = (uint8_t)get_int(it, "id", 1, 0, 2, st);
-        e.baud = (uint32_t)get_int(it, "baudrate", 115200, 300, 5000000, st);
+        // 協定／設定的真正預設 = 9600（最保守）；一般部署通常寫 115200。
+        // 特殊情況（大批資料傳輸前）由用戶手動把 baudrate 調高，唔關協議事。
+        e.baud = (uint32_t)get_int(it, "baudrate", 9600, 300, 5000000, st);
         e.rxbuf = (uint32_t)get_int(it, "rxbuf", 16384, 256, 65536, st);
         e.txbuf = (uint32_t)get_int(it, "txbuf", 16384, 256, 65536, st);
         e.tx = get_pin_opt(g, "tx", st);
@@ -864,8 +866,8 @@ static void apply_uart(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t 
         // 食預設——尤其 invert_tx：AO3400 把 TX 反相，冇 1 就收唔到。
         const unsigned uidx = (unsigned)out->n_uart;
         if (item(it, "baudrate") == NULL) {
-            ESP_LOGW(TAG, "UART[%u]：冇寫 baudrate → 用預設 115200；單線半雙工通常 "
-                          "921600（只認 \"baudrate\"，\"baud\" 會被忽略）", uidx);
+            ESP_LOGW(TAG, "UART[%u]：冇寫 baudrate → 用預設 9600（通常會寫 115200；"
+                          "大批傳輸可以手動調高）；只認 \"baudrate\"，\"baud\" 會被忽略", uidx);
         }
         if (item(it, "invert_tx") == NULL && item(it, "invert_rx") == NULL) {
             ESP_LOGW(TAG, "UART[%u]：冇寫 invert_tx/invert_rx → 預設 0；如果硬體有反相 "
