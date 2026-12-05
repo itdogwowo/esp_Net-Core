@@ -18573,3 +18573,33 @@ descriptor 熱載入、舊專案 9 個控制器表移植。
 **未做（P2/P3）**：stage 由 config 揀、γ／dither／invert／overlay 合成、async SPI DMA（DMA 完成才還格）、
 full-frame／frame pacing／延遲量測、顯示 render 同 pixel render 共用節奏。
 文件：[`display-pipeline.md`](../03_notes/display-pipeline.md)、[`display-pipeline-plan.md`](display-pipeline-plan.md)。
+
+### 7.593 2026-12-06（Display P2-a：效果器庫一次過建齊——11 個 stage＋53 項 host test）
+
+**背景**：用家要去睡，指示「所有你想得到的東西一次建立一次，之後我再思考怎樣組合、怎樣配置」。
+今輪把顯示 stage 由 2 個（fmt／brightness）擴充成完整效果庫；**全部 in-place、只食 buffer**，
+之後由 config 揀鏈（未做配置）。
+
+**新增 stage（`display_pipeline/nc_disp_stage`）**
+| stage | 參數 | 實作 |
+|---|---|---|
+| `brightness` | percent 0–100 | 每通道 5/6/5 LUT |
+| `gamma` | gamma×100（0.2–3.0）、brightness | `pow()` 曲線→LUT |
+| `contrast` | percent | 以中點 (16,32,16) 擴張／壓縮 |
+| `gain` | r/g/b percent | 每通道增益（tint 亦用此） |
+| `posterize` | step（5-bit 單位） | 色階量化 |
+| `invert` | — | RGB565 xor，尊重 LE/BE |
+| `fill` | RGB565 | 全 tile 填色 |
+| `border` | 色／寬／畫面 w,h | 只畫掂到畫面邊緣嘅 tile（tile 局部亦正確） |
+| `overlay` | src/w/h/x/y/fmt/alpha | RGB565 alpha 混合＋view-space clip |
+| `checksum` | — | 逐 byte 加總＋frames（debug／驗 buffer） |
+
+**驗證**
+- `disp_pipeline_test` 由 32 → **53 項全 PASS**：gamma identity／變暗、contrast 0→中灰、gain 50%、
+  posterize step8→0xC718、invert（LE/BE）、fill、border 角落／內側、overlay 覆蓋／clip／alpha128、
+  checksum sum／frames、fmt→invert 鏈。
+- firmware build ✔（+48 B；stage 庫未用嘅由 linker gc 掉）；真機行為不變（仍然 fmt＋brightness100）。
+- run_all 仍 36 支（同一支 test 擴充）。
+
+**未做**：config（driver.json `TFT.pipeline` 揀 stage／slots／tile 行數）——下一輪；
+overlay 嘅 layer 來源（目前 API 傳 pointer；之後可以接 UI 圖層／OSD）。

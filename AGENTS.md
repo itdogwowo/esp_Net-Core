@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **36 支**；Display P1：LED 式緩衝管線（tile 環＋stage 效果器鏈＋renderer 只認 buffer）已上板，見 §7.592、docs/03_notes/display-pipeline.md）
+> **最後更新**：2026-12-06（host test **36 支**；Display P2-a：效果器庫 11 個 stage 建齊（host 53 項），等 config 揀鏈，見 §7.593、docs/03_notes/display-pipeline.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1241,6 +1241,7 @@ commit message 說明。
 | 2026-12-06 | **Display R1：面板文件化（descriptor JSON）＋`display_renderer` 統一總線**：`ports/_panels/ST7789.json`（transport／panel 模式／madctl/colmod／regs／init／variants／display）、`tools/panel_check.py`（schema gate）＋`tools/panel_pack.py`（build 打包內嵌）、`display_renderer`（nc_renderer.c／nc_renderer_panel.c／bus_spi.c；descriptor↔backend 交叉核對、FAT `/data/panels/<ID>.json` 覆蓋 fallback）、`display_task` 改用 renderer、移除 `drv_tft`；`panel_test` 24/24、`renderer_test` 50/50（mock backend／HAL 驗 init/window/draw／交叉核對）。實測：src=fat 改 color_format → status `fmt` 1→0；刪檔 reboot 回復 embed；status §7.589、docs/03_notes/tft-display.md | lead（AI） |
 | 2026-12-06 | **Display R2：I80 backend 入同一 renderer＋TFT bus_kind config 鏈**：`drv_i80` 加 `tx_param`（cmd 相位、可 0 param）＋install 用 cfg cs/cmd_bits/dc_levels；`bus_i80.c` 分 chunk／RAMWR 前導／同步等 slot_done；`nc_tft_cfg_t.bus_kind`＋wiring `TFT.bus.type` spi/i80＋cfg_load／portgen／board.py；`ST7796.json` I80 descriptor；`panel_check` i80 規則；renderer_test 71/71、新 i80_backend_test 22/22、run_all 35 支。真機 SPI 回歸 draws=6 fail=0；I80 未實機（冇面板）。status §7.591 | lead（AI） |
 | 2026-12-06 | **Display P1：LED 式緩衝管線（上板）**：`display_pipeline`——`nc_disp_q` tile 環（SPSC／FIFO／背壓、header 32 B＋payload）、`nc_disp_stage` 效果器契約（fmt／brightness LUT、in-place）、`nc_disp_pipeline` glue；display_task 兩 loop（LVGL 生產／輸出消費），renderer 改 `submit(buffer＋rect＋format)`、唔再轉格式；status `pipe{}`。build 1,404,832 B、host 36 支（dispPipeline 32/32、renderer 72/72、i80 22/22）、真機 draws=12 fail=0 drops=0、動態頁 fps=1。status §7.592 | lead（AI） |
+| 2026-12-06 | **Display P2-a：效果器庫建齊**：`nc_disp_stage` 11 個 stage（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum），全部 in-place、尊重 LE/BE、只食 buffer；disp_pipeline_test 32→53 項全 PASS；firmware build +48 B、真機行為不變；下一步 config 揀鏈（TFT.pipeline）。status §7.593 | lead（AI） |
 
 
 ---

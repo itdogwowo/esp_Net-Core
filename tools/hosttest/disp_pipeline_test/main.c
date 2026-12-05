@@ -149,11 +149,107 @@ static void test_stages(void)
        f.fmt == NC_DISP_FMT_RGB565_BE && chain[0] == 0x84 && chain[1] == 0x10);
 }
 
+
+// ── 擴充效果庫測試（gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum）──
+static uint16_t be16(const uint8_t *p) { return (uint16_t)((p[0] << 8) | p[1]); }
+
+static void test_more_stages(void)
+{
+    printf("· 效果庫：gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum\n");
+    nc_disp_stage_t st;
+    nc_disp_frame_t f = { .bytes = 2, .fmt = NC_DISP_FMT_RGB565_BE, .w = 1, .h = 1,
+                          .x = 0, .y = 0 };
+
+    nc_disp_stage_gamma(&st, 220, 100);
+    ok("gamma 220 名", strcmp(st.name, "gamma") == 0);
+    uint8_t g[2] = { 0x84, 0x10 };
+    ok("gamma 220 中灰變暗", nc_disp_stage_run(&st, &f, g) && be16(g) < 0x8410 && be16(g) > 0);
+    nc_disp_stage_gamma(&st, 100, 100);
+    uint8_t id[2] = { 0x84, 0x10 };
+    ok("gamma 100 = identity", nc_disp_stage_run(&st, &f, id) && be16(id) == 0x8410);
+
+    nc_disp_stage_contrast(&st, 0);
+    uint8_t c0[2] = { 0xFF, 0xFF };
+    ok("contrast 0 → 中灰 0x8410", nc_disp_stage_run(&st, &f, c0) && be16(c0) == 0x8410);
+    nc_disp_stage_contrast(&st, 200);
+    uint8_t c2[2] = { 0xFF, 0xFF };
+    ok("contrast 200 白仍然白", nc_disp_stage_run(&st, &f, c2) && be16(c2) == 0xFFFF);
+
+    nc_disp_stage_gain(&st, 50, 50, 50);
+    uint8_t gn[2] = { 0xFF, 0xFF };
+    ok("gain 50% 白 → 0x8410", nc_disp_stage_run(&st, &f, gn) && be16(gn) == 0x8410);
+
+    nc_disp_stage_posterize(&st, 8);
+    uint8_t po[2] = { 0xFF, 0xFF };
+    ok("posterize step 8 → 0xC718", nc_disp_stage_run(&st, &f, po) && be16(po) == 0xC718);
+
+    nc_disp_stage_invert(&st);
+    uint8_t inv[2] = { 0x12, 0x34 };
+    ok("invert 0x1234 → 0xEDCB", nc_disp_stage_run(&st, &f, inv) && be16(inv) == 0xEDCB);
+    uint8_t inv_le[2] = { 0x34, 0x12 };      // LE 0x1234
+    f.fmt = NC_DISP_FMT_RGB565_LE;
+    ok("invert 尊重 LE", nc_disp_stage_run(&st, &f, inv_le) &&
+       be16((uint8_t[]){inv_le[1], inv_le[0]}) == 0xEDCB);
+    f.fmt = NC_DISP_FMT_RGB565_BE;
+
+    nc_disp_stage_fill(&st, 0xF800);
+    uint8_t fill[6] = { 0, 0, 0, 0, 0, 0 };
+    nc_disp_frame_t f2 = { .bytes = 6, .fmt = NC_DISP_FMT_RGB565_BE, .w = 3, .h = 1 };
+    ok("fill 全部 0xF800", nc_disp_stage_run(&st, &f2, fill) &&
+       be16(&fill[0]) == 0xF800 && be16(&fill[4]) == 0xF800);
+
+    // border：8×8 畫面，左上 4×4 tile、1 px 邊框 → 只有 vx<1 或 vy<1 被畫
+    nc_disp_stage_border(&st, 0x001F, 1, 8, 8);
+    uint8_t bd[4 * 4 * 2];
+    memset(bd, 0, sizeof(bd));
+    nc_disp_frame_t f3 = { .bytes = sizeof(bd), .fmt = NC_DISP_FMT_RGB565_BE,
+                           .x = 0, .y = 0, .w = 4, .h = 4 };
+    ok("border 執行", nc_disp_stage_run(&st, &f3, bd));
+    ok("border 角落畫到", be16(&bd[0]) == 0x001F);
+    ok("border 內側唔畫", be16(&bd[(1 * 4 + 1) * 2]) == 0x0000);
+
+    // overlay：4×2 frame，layer 2×2 at (1,0)，alpha 255
+    static const uint8_t layer[2 * 2 * 2] = { 0xF8, 0x00, 0xF8, 0x00,
+                                              0xF8, 0x00, 0xF8, 0x00 };
+    nc_disp_stage_overlay(&st, layer, 2, 2, 1, 0, NC_DISP_FMT_RGB565_BE, 255);
+    uint8_t ov[4 * 2 * 2];
+    memset(ov, 0, sizeof(ov));
+    nc_disp_frame_t f4 = { .bytes = sizeof(ov), .fmt = NC_DISP_FMT_RGB565_BE,
+                           .x = 0, .y = 0, .w = 4, .h = 2 };
+    ok("overlay 執行", nc_disp_stage_run(&st, &f4, ov));
+    ok("overlay 覆蓋 (1,0)", be16(&ov[(0 * 4 + 1) * 2]) == 0xF800);
+    ok("overlay clip 唔影響 (0,0)", be16(&ov[0]) == 0x0000);
+    nc_disp_stage_overlay(&st, layer, 2, 2, 1, 0, NC_DISP_FMT_RGB565_BE, 128);
+    uint8_t ov2[4 * 2 * 2];
+    memset(ov2, 0, sizeof(ov2));
+    ok("overlay alpha 128", nc_disp_stage_run(&st, &f4, ov2) &&
+       be16(&ov2[(0 * 4 + 1) * 2]) == 0x7800);
+
+    nc_disp_stage_checksum(&st);
+    uint8_t ck[4] = { 1, 2, 3, 4 };
+    nc_disp_frame_t f5 = { .bytes = 4 };
+    ok("checksum sum=10", nc_disp_stage_run(&st, &f5, ck) &&
+       nc_disp_stage_checksum_value(&st) == 10);
+    ok("checksum frames=1", st.p.checksum.frames == 1);
+    ok("checksum name", strcmp(nc_disp_stage_name(&st), "checksum") == 0);
+
+    // 鏈：fmt(LE→BE) → invert，順序要一致
+    nc_disp_stage_t a, b;
+    nc_disp_stage_fmt(&a, NC_DISP_FMT_RGB565_BE);
+    nc_disp_stage_invert(&b);
+    nc_disp_frame_t f6 = { .bytes = 2, .fmt = NC_DISP_FMT_RGB565_LE };
+    uint8_t chain[2] = { 0x34, 0x12 };       // LE 0x1234
+    ok("chain fmt→invert", nc_disp_stage_run(&a, &f6, chain) &&
+       nc_disp_stage_run(&b, &f6, chain) && f6.fmt == NC_DISP_FMT_RGB565_BE &&
+       be16(chain) == 0xEDCB);
+}
+
 int main(void)
 {
-    printf("disp_pipeline_test — 顯示 tile 環＋stage\n");
+    printf("disp_pipeline_test — 顯示 tile 環＋stage 效果庫\n");
     test_ring();
     test_stages();
+    test_more_stages();
     printf("—— %d/%d\n", checks - fails, checks);
     return fails == 0 ? 0 : 1;
 }

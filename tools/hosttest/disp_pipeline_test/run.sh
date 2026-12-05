@@ -10,5 +10,5 @@ cc -std=c11 -Wall -Wextra -Werror \
    "$ROOT/tools/hosttest/disp_pipeline_test/main.c" \
    "$ROOT/firmware/components/display/display_pipeline/src/nc_disp_q.c" \
    "$ROOT/firmware/components/display/display_pipeline/src/nc_disp_stage.c" \
-   -o "$OUT/disp_pipeline_test"
+   -lm -o "$OUT/disp_pipeline_test"
 "$OUT/disp_pipeline_test"

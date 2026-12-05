@@ -59,7 +59,25 @@ typedef struct nc_disp_stage {
 - 可以改 `f->fmt`（格式轉換 stage）；處理完只係「交下一層」——下一層再係同樣介面。
 - 新增效果＝新增一個 `process` ＋ 一條 `nc_disp_stage_t`（之後由 config 揀，見計劃 P2）。
 
-內建：`nc_disp_stage_fmt(target_fmt)`、`nc_disp_stage_brightness(0..100)`（per-channel LUT，100=no-op）。
+### 內建效果庫（2026-12-06 一次過建齊；等 config 揀鏈）
+
+| stage | 初始化 | 作用 | host test |
+|---|---|---|---|
+| `fmt` | `nc_disp_stage_fmt(target)` | RGB565 LE↔BE，更新 `f->fmt` | ✔ |
+| `brightness` | `nc_disp_stage_brightness(%)` | 每通道 LUT 亮度（100=no-op） | ✔ |
+| `gamma` | `nc_disp_stage_gamma(γ×100, 亮度%)` | pow 曲線（γ 0.2..3.0） | ✔ |
+| `contrast` | `nc_disp_stage_contrast(%)` | 對比（100=原值） | ✔ |
+| `gain` | `nc_disp_stage_gain(r%,g%,b%)` | 每通道增益（tint 都靠佢） | ✔ |
+| `posterize` | `nc_disp_stage_posterize(step)` | 色階量化（5-bit 單位） | ✔ |
+| `invert` | `nc_disp_stage_invert()` | RGB565 xor（唔理 LE/BE） | ✔ |
+| `fill` | `nc_disp_stage_fill(565色)` | 全 tile 填色（除錯／底色） | ✔ |
+| `border` | `nc_disp_stage_border(色,寬,畫面w,h)` | 畫面邊框（只畫掂到邊緣嘅 tile） | ✔ |
+| `overlay` | `nc_disp_stage_overlay(src,w,h,x,y,fmt,alpha)` | RGB565 layer alpha 混合＋clip | ✔ |
+| `checksum` | `nc_disp_stage_checksum()` | 逐 byte 加總（驗 buffer／debug） | ✔ |
+
+全部 in-place、尊重 frame 的 `fmt`、唔准 malloc／IO／改幾何。測試：`disp_pipeline_test` 53/53。
+**未配置化**：現時 display_task 固定 `fmt`＋`brightness(100%)`；下一步（P2）由 `driver.json:TFT.pipeline`
+揀 stage 鏈／slots／tile 行數（到時可以任意組合上面呢批效果）。
 
 ## 4. Renderer 只認 buffer
 
