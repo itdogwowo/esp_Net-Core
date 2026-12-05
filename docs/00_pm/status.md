@@ -18741,7 +18741,7 @@ A=41／B=42、confirm=2（encC）、back=1（btn）。今輪把 ENC 由「wiring
   `page.home` action（dev action / 將來 UI 都可以用）；status `input.longs`。
 - **validator／baseline**：theme_dark 入 baseline；`page.home` action 入 actions.json。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `5dfc279`／app `47f55ec3`）**
 - boot：`theme=traework`、9 頁 errors=0、`input.longs=0`。
 - 上傳 `/ui/theme.json`（dark）→ 1 秒內：`theme=traework-dark`、errors=0、draws 12→24、
   puts/cons 24、drops=0（真 dark 畫面）。
