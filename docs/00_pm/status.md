@@ -19098,7 +19098,7 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 - validator：chart type／source 必須已登記且非 str／items、points≥2；preview 畫 grid＋曲線佔位。
 - baseline 17→18 檔（pages/system.json）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `060ec88`／app `68df27fd`）**
 - boot：pages=11、launcher nav=10、errors=0。
 - `page.enter system`：nav=1（back）、widgets=3、history=1、errors=0、draws 59。
 - 停留 6 秒：draws 59→125（chart 每 20 tick 推 sample＋invalidate）、drops=0、
