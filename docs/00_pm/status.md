@@ -18851,7 +18851,7 @@ overlay、async DMA。
   兩次 `osd.toggle`）會被 skip；改成只靠 mtime／size。
 - **host test**：disp_pipeline 加 3 項（唔重疊 no-op／關閉 no-op／tile offset 交集）→ 56/56。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `681858a`／app `eac06ded`）**
 - boot：`osd=0 osd_n=0`、`stages=fmt,brightness,overlay`、errors=0、draws 12。
 - `osd.toggle` → `osd=1 osd_n=5`、draws 60、fps 11、stage_us 2364／out_us 4155、errors=0。
 - 再 `osd.toggle` → `osd=0 osd_n=7`、draws 96、errors=0（舊 bar 已清）。
