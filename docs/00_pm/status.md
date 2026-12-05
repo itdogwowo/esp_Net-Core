@@ -19026,7 +19026,7 @@ async DMA。
 - 非阻塞（同 §7.607／§7.608 同一原因：同步會塞 UI loop → TWDT）。
 - `tools/ui_soak.py` 加 `--kind input`（poll left counter、比對 fails/errors/drops/rst/heap/PSRAM）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `0a098ca`／app `b905568e`）**
 - `test.input 40`（40 輪 = 160 steps）：fails=0、errors=0、drops=0、rst 1→1、
   heap 98,859→98,511（Δ−348 B）、PSRAM Δ0、約 25 s；完成後 page=launcher。
 - `ui_soak.py --kind input --cycles 40` PASS。
