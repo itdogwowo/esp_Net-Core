@@ -18830,3 +18830,32 @@ items provider＋list widget，令頁面清單由資料生成，並加 dev 輸�
 
 **未做**：list 動態更新（items provider 目前開機靜態；FAT page 新增 meta 要 rebuild）；
 overlay、async DMA。
+
+### 7.602 2026-12-06（OSD overlay 圖層：pipeline overlay stage＋雙緩衝 bar；真機開關驗）
+
+**背景**：之前 overlay stage 只係 host test 有，未接真 UI。今輪做 OSD 圖層：UI 側畫一條
+狀態 bar，output 時由 pipeline overlay stage 合成，demonstrate「第二 layer 經效果器鏈」。
+順手修 dev action watcher 一個會 skip 重複 action 嘅 bug。
+
+**實作**
+- **stage 鏈**：`build_stage_chain()` 兩條 path 都喺鏈尾 append `overlay` stage（alpha 0 = no-op），
+  `pipe.stages` 會顯示 `...,overlay`；stage pool +1 位（8 config + overlay）。
+- **overlay stage 優化**：先計 tile∩layer 交集，只掃交集像素；完全唔重疊 → 回 true no-op。
+  `src=NULL`／alpha=0 亦係 no-op（唔再當錯誤）。
+- **OSD 雙緩衝**（display_task）：2×320×18 RGB565 internal（≈11.5 KB）；每秒畫
+  free-heap／brightness／fps 三條 bar → 寫非 active buffer → swap → 更新 stage params；
+  UI 每秒 `lv_obj_invalidate()` 令靜態頁都重新 flush，OSD 先會真上屏。
+- **API/action**：`nc_display_osd_toggle/enabled/updates`；action `osd.toggle`；
+  `status display.osd/osd_n`；toggle ON/OFF 都 invalidate 一次（舊 bar 即走）。
+- **bug fix（dev action watcher）**：之前用內容字串去重，同一個 action 連續觸發（例：
+  兩次 `osd.toggle`）會被 skip；改成只靠 mtime／size。
+- **host test**：disp_pipeline 加 3 項（唔重疊 no-op／關閉 no-op／tile offset 交集）→ 56/56。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：`osd=0 osd_n=0`、`stages=fmt,brightness,overlay`、errors=0、draws 12。
+- `osd.toggle` → `osd=1 osd_n=5`、draws 60、fps 11、stage_us 2364／out_us 4155、errors=0。
+- 再 `osd.toggle` → `osd=0 osd_n=7`、draws 96、errors=0（舊 bar 已清）。
+- 清 /ui/action；drops=0。
+
+**未做**：OSD 文字（要 LVGL canvas 或 bitmap font；今次係 bars）、config 開關（目前 dev action）、
+async DMA。

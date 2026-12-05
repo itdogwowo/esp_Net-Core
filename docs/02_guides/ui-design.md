@@ -168,3 +168,10 @@ python3 tools/ui_spec.py check-baseline
   咁驗證 focus／list 導覽。
 - 實測：launcher nav=8；`ui.confirm`（focus0）→ pixel_controller（nav=6、history=1）；
   `ui.back` → launcher（nav=8、history=0）；`ui.rotate 2`＋confirm → pixel_lab_pca。errors=0。
+
+## 13. OSD overlay（2026-12-06）
+
+- `osd.toggle` action（dev `/ui/action` 可用）：ON 後畫面頂部有 18 px OSD bar，
+  三條進度（free heap／brightness／fps）由 pipeline 嘅 overlay stage 合成；OFF 即清。
+- `status display.osd/osd_n`；pipeline `stages` 字串尾會多 `overlay`。
+- OSD 係獨立 layer（UI 側雙緩衝），同 page 內容無關；page 切換／熱載入都唔影響。

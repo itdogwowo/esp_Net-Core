@@ -43,6 +43,10 @@
     "ui.back": {
       "desc": "模擬返回鍵（edit 先退出）",
       "args": []
+    },
+    "osd.toggle": {
+      "desc": "開／關 OSD overlay 圖層（heap/亮度/fps 三條 bar 經 pipeline overlay stage 合成）",
+      "args": []
     }
   }
 }

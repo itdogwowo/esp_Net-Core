@@ -21,6 +21,12 @@ esp_err_t nc_display_settings_init(uint8_t default_percent);
 esp_err_t nc_display_brightness_apply(uint8_t percent, bool persist);
 uint8_t   nc_display_brightness_get(void);
 
+// OSD overlay（pipeline 第二 layer）：UI 側畫一條狀態 bar，output 時經 overlay stage
+// 混合到每 tile。toggle 回傳新狀態；未啟用時 stage no-op（alpha 0）。
+bool nc_display_osd_toggle(void);
+bool nc_display_osd_enabled(void);
+uint32_t nc_display_osd_updates(void);
+
 #ifdef __cplusplus
 }
 #endif

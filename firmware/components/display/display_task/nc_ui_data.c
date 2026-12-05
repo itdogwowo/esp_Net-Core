@@ -351,6 +351,14 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_osd_toggle(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    const bool on = nc_display_osd_toggle();
+    ESP_LOGI(TAG, "action osd.toggle → %s", on ? "ON" : "OFF");
+}
+
 static void act_ui_rotate(const char *arg)
 {
     s_events++;
@@ -396,6 +404,7 @@ static const ui_action_t k_actions[] = {
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },
+    { "osd.toggle",  act_osd_toggle },
     { "ui.rotate",   act_ui_rotate },
     { "ui.confirm",  act_ui_confirm },
     { "ui.back",     act_ui_back },

@@ -135,3 +135,19 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
   失敗先用 GPIO 開／關（log 明示 `pwm=0`）。`driver.json:TFT.brightness` 0–100 開機預設。
 - API：`nc_renderer_set_brightness(%)`／`brightness()`／`pwm_backlight()`；
   `status display.bright`／`pwm`。UI slider（`disp.brightness`＋`brightness.set`）即時調。
+
+## 8. OSD overlay 圖層（2026-12-06）
+
+- pipeline stage 鏈尾永遠有一條 `overlay` stage（alpha 0 = no-op；`pipe.stages` 會顯示）。
+  UI 側（display_task）用 **雙緩衝** 畫 OSD bar：RGB565 320×18，每秒 redraw，
+  寫非 active buffer → swap → 更新 stage src pointer（stage 讀 old buffer 都仍然 valid）。
+- OSD 內容：三條 bar（green=free internal heap / yellow=brightness / blue=fps）。
+  UI 每秒 `lv_obj_invalidate()` 令靜態頁都會重新 flush，OSD 先會真上屏。
+- `nc_display_osd_toggle()`（action `osd.toggle`）：ON 時 lazy 配 2×buffer（≈11.5 KB internal）；
+  OFF 時 alpha=0＋invalidate 清走舊 bar。`status display.osd/osd_n`。
+- overlay stage 已優化：先計 tile∩layer 交集，只掃交集像素；完全唔重疊 → 直接真（成本近乎零）。
+- host：disp_pipeline_test 加 3 項（唔重疊 no-op／關閉 no-op／tile offset 交集）→ 56/56。
+- 真機：boot `osd=0 osd_n=0 stages=fmt,brightness,overlay`；`osd.toggle`→`osd=1 osd_n=5`、
+  draws 60、errors=0；再 toggle→`osd=0 osd_n=7`、draws 96、errors=0。
+- 順手修 dev action watcher：之前用「內容字串」去重，同一個 action 連續叫人做會 skip；
+  改成只靠 mtime／size（同一 action 可以連續觸發，例：兩次 osd.toggle）。

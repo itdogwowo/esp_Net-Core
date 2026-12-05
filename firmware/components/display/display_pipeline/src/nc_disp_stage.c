@@ -283,23 +283,43 @@ static uint16_t blend565(uint16_t dst, uint16_t src, uint8_t alpha)
 
 static bool process_overlay(nc_disp_stage_t *st, nc_disp_frame_t *f, uint8_t *payload)
 {
-    if (st == NULL || f == NULL || payload == NULL || st->p.overlay.src == NULL ||
-        st->p.overlay.w == 0 || st->p.overlay.h == 0) {
+    if (st == NULL || f == NULL || payload == NULL) {
         return false;
+    }
+    // alpha 0 或 src NULL = OSD 關閉：no-op（唔可以回 false，否則 pipeline 會當失敗）。
+    if (st->p.overlay.src == NULL || st->p.overlay.alpha == 0 ||
+        st->p.overlay.w == 0 || st->p.overlay.h == 0) {
+        return true;
     }
     const int32_t ox = st->p.overlay.x;
     const int32_t oy = st->p.overlay.y;
-    for (uint32_t ty = 0; ty < f->h; ty++) {
-        for (uint32_t tx = 0; tx < f->w; tx++) {
-            const int32_t vx = (int32_t)f->x + (int32_t)tx;
-            const int32_t vy = (int32_t)f->y + (int32_t)ty;
-            const int32_t sx = vx - ox;
-            const int32_t sy = vy - oy;
-            if (sx < 0 || sy < 0 || sx >= (int32_t)st->p.overlay.w ||
-                sy >= (int32_t)st->p.overlay.h) {
-                continue;
-            }
-            uint8_t *d = payload + (ty * f->w + tx) * 2u;
+    // 先計交集（tile 座標），只掃有 overlap 的像素；大部分 tile 完全唔重疊 → 近乎零成本。
+    int32_t x0 = 0, y0 = 0;
+    int32_t x1 = (int32_t)f->w, y1 = (int32_t)f->h;
+    const int32_t lx0 = ox - (int32_t)f->x;            // overlay 左上喺 tile 座標
+    const int32_t ly0 = oy - (int32_t)f->y;
+    const int32_t lx1 = lx0 + (int32_t)st->p.overlay.w;
+    const int32_t ly1 = ly0 + (int32_t)st->p.overlay.h;
+    if (lx0 > x0) {
+        x0 = lx0;
+    }
+    if (ly0 > y0) {
+        y0 = ly0;
+    }
+    if (lx1 < x1) {
+        x1 = lx1;
+    }
+    if (ly1 < y1) {
+        y1 = ly1;
+    }
+    if (x0 >= x1 || y0 >= y1) {
+        return true;        // 完全唔重疊
+    }
+    for (int32_t ty = y0; ty < y1; ty++) {
+        for (int32_t tx = x0; tx < x1; tx++) {
+            const int32_t sx = tx - lx0;
+            const int32_t sy = ty - ly0;
+            uint8_t *d = payload + ((uint32_t)ty * f->w + (uint32_t)tx) * 2u;
             const uint16_t s = rd565(st->p.overlay.src +
                                      ((uint32_t)sy * st->p.overlay.w + (uint32_t)sx) * 2u,
                                      st->p.overlay.fmt);

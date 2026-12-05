@@ -155,7 +155,6 @@ static uint32_t  s_start_mtime;
 static long      s_start_size;
 static uint32_t  s_action_mtime;
 static long      s_action_size;
-static char      s_action_last[64];           // 上次執行內容（避免每 tick 重複）
 static char      s_history[8][24];               // page 返回棧
 static int       s_history_n;
 
@@ -1586,8 +1585,9 @@ void nc_ui_tick(uint32_t now_ms)
             ((uint32_t)st.st_mtime != s_action_mtime || (long)st.st_size != s_action_size)) {
             char line[64];
             action_watch_snapshot();
-            if (read_action_file(line, sizeof(line)) && strcmp(line, s_action_last) != 0) {
-                snprintf(s_action_last, sizeof(s_action_last), "%s", line);
+            // 只靠 mtime／size 判斷「有人寫過」；同一個 action 可以連續叫人做
+            // （例如兩次 osd.toggle），唔可以比對內容。
+            if (read_action_file(line, sizeof(line))) {
                 char *sp = strchr(line, ' ');
                 const char *arg = NULL;
                 if (sp != NULL) {

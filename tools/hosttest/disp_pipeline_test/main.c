@@ -225,6 +225,28 @@ static void test_more_stages(void)
     ok("overlay alpha 128", nc_disp_stage_run(&st, &f4, ov2) &&
        be16(&ov2[(0 * 4 + 1) * 2]) == 0x7800);
 
+    // 唔重疊／關閉 = no-op；tile 有 offset 時只掃交集
+    uint8_t ov3[4 * 2 * 2];
+    memset(ov3, 0x11, sizeof(ov3));
+    nc_disp_stage_overlay(&st, layer, 2, 2, 10, 10, NC_DISP_FMT_RGB565_BE, 255);
+    uint8_t ov3_before[sizeof(ov3)];
+    memcpy(ov3_before, ov3, sizeof(ov3));
+    ok("overlay 完全唔重疊 = no-op（回 true）",
+       nc_disp_stage_run(&st, &f4, ov3) && memcmp(ov3, ov3_before, sizeof(ov3)) == 0);
+    nc_disp_stage_overlay(&st, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_BE, 0);
+    ok("overlay 關閉（src=NULL） = no-op",
+       nc_disp_stage_run(&st, &f4, ov3) && memcmp(ov3, ov3_before, sizeof(ov3)) == 0);
+    // frame 喺 (8,8)，overlay 2×2 喺 (9,9)：只有 tile 內 (1,1) 一點
+    nc_disp_stage_overlay(&st, layer, 2, 2, 9, 9, NC_DISP_FMT_RGB565_BE, 255);
+    uint8_t ov4[4 * 2 * 2];
+    memset(ov4, 0, sizeof(ov4));
+    nc_disp_frame_t f4off = { .bytes = sizeof(ov4), .fmt = NC_DISP_FMT_RGB565_BE,
+                              .x = 8, .y = 8, .w = 4, .h = 2 };
+    ok("overlay tile offset 交集計啱",
+       nc_disp_stage_run(&st, &f4off, ov4) &&
+       be16(&ov4[((1 * 4) + 1) * 2]) == 0xF800 &&
+       be16(&ov4[0]) == 0x0000);
+
     nc_disp_stage_checksum(&st);
     uint8_t ck[4] = { 1, 2, 3, 4 };
     nc_disp_frame_t f5 = { .bytes = 4 };
