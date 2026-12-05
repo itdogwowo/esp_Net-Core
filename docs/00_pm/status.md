@@ -18978,7 +18978,7 @@ OSD 文字、async DMA。
   令 size 一定變，避 FAT mtime 低解像度）→ poll status → 比對 fails/errors/drops/rst/heap，
   印 PASS/FAIL。實測 `--cycles 2` PASS（Δheap +124 B）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `abd8d79`／app `adc11b74`）**
 - 20 輪＝200 頁：selftest_pages 200、fails 0、errors 0、page 還原 launcher、
   heap 98,923 → 98,503 B（Δ−420）、rst 1→1（冇 reboot）。
 - 50 輪＝500 頁（累計 700）：fails 0、errors 0、drops 0、heap 98,471 B、rst 不變、約 57 s。
