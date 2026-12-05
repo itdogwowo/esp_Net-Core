@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：11 頁＋items/list＋chart＋旋鈕模擬／edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋非阻塞 pages/theme/fonts/input/OSD/slider soak，見 §7.595–§7.612）
+> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.613）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1260,6 +1260,7 @@ commit message 說明。
 | 2026-12-06 | **OSD 開關 soak＋設定頁按鈕（真機驗）**：OSD OFF 改為釋放 buffer／top layer（省 ~23 KB heap）；`osd.toggle_volatile`＋`test.osd N` 非阻塞 soak；設定頁加「OSD 顯示」button（nav4）。真機 40 次開關：fails0 errors0 rst 不變、heap Δ−108 B、PSRAM Δ0、settings nav=4 widgets=10 errors=0。status §7.610 | lead（AI） |
 | 2026-12-06 | **slider edit soak（真機驗）**：`test.slider N` 非阻塞（control_panel→confirm→±5→退出），soak 期間 `brightness.set` 用 volatile 唔寫 NVS；status `selftest_slider*`；ui_soak --kind slider（順手修工具「未開始就當完成」race）。實測 23 次 fails0、brightness 保持 40%、reboot NVS 仍 40%、PSRAM Δ0、rst 不變。status §7.611 | lead（AI） |
 | 2026-12-06 | **chart widget＋第 11 頁 system（真機驗）**：新 widget `chart`（LVGL line chart、source=數值 binding key、div/points/range_max、每 update 推 sample）；新頁 system（heap 歷史＋節拍／開機秒）自動入 launcher；validator／preview 支援。真機：pages=11、launcher nav=10、page.enter system nav=1 widgets=3 errors=0、draws 59→125（chart 持續更新）、drops=0。status §7.612 | lead（AI） |
+| 2026-12-06 | **探索性建置收尾**：`docs/00_pm/ui-feature-matrix.md` 總覽（11 頁／widget／items／chart／輸入模型／熱載入＋NVS 矩陣／工具／未做）；最後 smoke＋quick soak（input3/osd3 PASS、清 dev 檔）；fw=060ec88 app=68df27fd、pages11 nav10 errors0 drops0。status §7.613 | lead（AI） |
 
 
 ---

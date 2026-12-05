@@ -19106,3 +19106,24 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 - `ui.back` → launcher（nav=10、errors=0）；ui_spec 11 頁 0 error；清 /ui/action。
 
 **未做**：chart 多 series／時間軸 label、list runtime refresh、async DMA。
+
+### 7.613 2026-12-06（探索性建置收尾：11 頁＋總覽文件＋最後 smoke／soak）
+
+**背景**：由 2026-12-06 凌晨起按「把所有想得到的東西一次建立」做咗一輪探索性建置／測試；
+今輪收尾：寫總覽文件、跑最後一輪 on-board smoke＋quick soak、確認板狀態乾淨。
+
+**新增文件**
+- `docs/00_pm/ui-feature-matrix.md`：11 頁總表、widget／items／chart、輸入模型、
+  熱載入／NVS 矩陣、驗證工具、實測數字、未做清單；`docs/README.md` 加索引。
+
+**最後 on-board smoke（fw `060ec88`／app `68df27fd`）**
+- reboot 後：pages=11、launcher nav=10、theme=traework/light、font embed/embed、bright=100、
+  osd=0、input.en=1、errors=0、drops=0、heap 97,467 B、PSRAM 8,242,544 B、pipeline
+  `fmt,brightness,overlay`。
+- quick soak：`input 3` PASS（heap Δ−412 B、rst 不變）；`osd 3` PASS（volatile，最後手動
+  toggle 回 OFF，heap 97,043 B）；清 `/ui/action`。
+- `ui_spec 11 頁 0 error`、baseline 18 檔、`run_all 37 支`、`board check 0 error`。
+
+**已知未做（留俾用家之後決定）**
+- async DMA（P3）、list runtime refresh、chart 多 series／時間軸、pixel／ESP-NOW 子系統實作、
+  config 熱重載（pipeline／TFT 幾何仍要 reboot）、touch（硬體冇）。
