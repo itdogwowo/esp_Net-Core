@@ -19050,7 +19050,7 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
   back 150–184）；nav=4。
 - 文件／actions／baseline 更新。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `d05a89e`／app `ad931647`）**
 - `test.osd 40`：40 次開關、fails=0、errors=0、rst 1→1、**heap 98,859→98,751（Δ−108 B）**、
   PSRAM 8,242,544（Δ0）、約 3 s；完結 OSD off。
 - 對比：未釋放版本同樣 40 次後 heap Δ−24,256 B（buffer＋layer 長留）；修正後幾乎全還。
