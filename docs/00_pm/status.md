@@ -18631,3 +18631,41 @@ P2-a 建好 11 個 stage；今輪把「怎樣組合」做成 config：`driver.js
 
 **未做**：overlay 的 layer 來源（現時 API 傳 pointer；之後接 UI 圖層／OSD）；
 stage 熱載入（現時 reboot 生效，因為 tile_lines 影響 LVGL buffer 配置）。
+
+### 7.595 2026-12-06（UI 多頁：9 頁設計＋page packer＋多頁 runtime；真機逐頁切換驗證）
+
+**背景**：用家「或許你可以試試八七頁都做齊」。今輪把舊專案 registry 嘅頁面一次過做成
+JSON 設計頁（launcher＋8 頁），並把 runtime 由單頁升級做多頁導覽。
+
+**實作**
+- **頁面**（`ui_design/pages/`，全部 validator PASS）：
+  - `launcher`（8 個功能卡，`{"action":"page.enter","arg":...}`）
+  - `settings`（真數據，原有）
+  - `control_panel`／`pixel_controller`／`pixel_lab_rgb`／`pixel_lab_apa`／`pixel_lab_pca`／
+    `now_setting`／`remote`（設計版；子系統未編 → 頁面老實寫「未啟用（設計版）」，
+    用 `pixel.available` 等 key，唔造假數據）
+  - 每頁有頭／返回 button（`page.back`）、banner、卡片；320×240 幾何＋字型覆蓋全部 validator PASS。
+- **`tools/ui_page_pack.py`**：`project.json pages[]` → `nc_ui_pages_gen.c`（id→JSON 表＋start page）；
+  display_task CMake 自動生成（script mode guard）；**加頁＝加 JSON＋project.json 一行**，唔使改 CMake／C。
+- **runtime（nc_ui_spec）**：單頁 → 多頁
+  - `nc_ui_load_page(id)`：FAT `/data/ui/pages/<id>.json` → 舊 `/data/ui/page.json`（settings 相容）→ 內嵌 pack；
+  - 開機頁：FAT `/data/ui/start`（純文字，dev）→ `project.start`；
+  - action 支援 arg：`on_press` 可以係 `{"action":"page.enter","arg":"x"}`；`page.enter`／`page.back`
+    有 history（8 層）；`nc_ui_exit()` = back；
+  - 熱載入：watch 當前頁 FAT 路徑 mtime；`/data/ui/start` 有變 → 1 秒內切頁（dev／自動化用）；
+  - `nc_ui_data` 新 key：`ui.page`／`net.links`／`pixel.available`／`now.available`／
+    `pca.available`／`remote.available`；action 簽名加 arg。
+- **validator**：`on_press/on_change/on_confirm` 接受字串或 `{action,arg}`；`page.enter` arg 要係
+  已存在 page（延後到全部 page 載入後驗）；button radius token／preview 修正；缺字修正（設計稿→設計版等）。
+
+**驗證**
+- `ui_spec.py check`：**9 page(s)、0 error、0 warning**；baseline 更新；9 頁 PNG preview（真機字型）。
+- host：run_all 36 支；cfgstruct 243/243；board/preset gates PASS。
+- 真機（fw 本 commit）：開機 `page=launcher widgets=8 errors=0`；用 FAT `/ui/start` 逐頁切換
+  settings／control_panel／pixel_controller／pixel_lab_rgb／pixel_lab_apa／pixel_lab_pca／
+  now_setting／remote → **全部 errors=0、widgets/bind 正確**；返回 launcher；`pipe cons=137 drops=0`。
+  清 `/ui/start`＋reboot 回復 launcher。
+
+**未做**：旋鈕輸入（ENC 41/42＋btn GPIO1 有接，但 driver／event mapping 未做；所以暫時用
+`/ui/start` dev 檔切頁做自動化）；`items` binding；頁面內容要等子系統（pixel／ESP-NOW）移植後接真數據。
+

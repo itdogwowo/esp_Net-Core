@@ -1,0 +1,186 @@
+{
+  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "version": 1,
+  "meta": {
+    "id": "now_setting",
+    "title": "ESP-NOW 設定",
+    "icon": "sensors",
+    "desc": "頻道·加密·已選節點",
+    "order": 5,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "ESP-NOW 設定",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "設計版 · ESP-NOW 未編",
+        "x": 14,
+        "y": 30,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 250,
+        "y": 8,
+        "w": 58,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
+      },
+      {
+        "type": "obj",
+        "id": "banner",
+        "x": 12,
+        "y": 52,
+        "w": 296,
+        "h": 24,
+        "style": {
+          "bg": "danger_bg",
+          "radius": "card",
+          "border": 0,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "ESP-NOW 子系統未啟用",
+            "x": 10,
+            "y": 3,
+            "font": "zh",
+            "color": "danger"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "now_ch",
+        "x": 12,
+        "y": 84,
+        "w": 296,
+        "h": 44,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "頻道",
+            "x": 10,
+            "y": 6,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "text": "—（未接）",
+            "x": 10,
+            "y": 24,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "now_sw_card",
+        "x": 12,
+        "y": 134,
+        "w": 296,
+        "h": 44,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "啟用 ESP-NOW",
+            "x": 10,
+            "y": 12,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "switch",
+            "id": "now_sw",
+            "x": 236,
+            "y": 10,
+            "w": 44,
+            "h": 24,
+            "color": "primary",
+            "track": "track",
+            "knob": "surface",
+            "checked": false
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "now_enc_card",
+        "x": 12,
+        "y": 184,
+        "w": 296,
+        "h": 40,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "加密傳輸",
+            "x": 10,
+            "y": 10,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "switch",
+            "id": "enc_sw",
+            "x": 236,
+            "y": 8,
+            "w": 44,
+            "h": 24,
+            "color": "primary",
+            "track": "track",
+            "knob": "surface",
+            "checked": false
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "back",
+      "kind": "button"
+    }
+  ],
+  "update": {
+    "every": 20
+  }
+}

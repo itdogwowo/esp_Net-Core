@@ -1,7 +1,9 @@
 // nc_ui_spec.c — JSON spec → LVGL（設計層解釋器）。
 //
 // 輸入（優先次序）：
-//   page ：FAT `/data/ui/page.json`（熱載入）→ 內嵌 `ui_design/pages/settings.json`
+//   pages：FAT `/data/ui/pages/<id>.json`（熱載入）→ 內嵌 `ui_design/pages/*.json` pack；
+//          開機頁 = FAT `/data/ui/start`（純文字 id）→ project.json 的 start／pages[0]。
+//          舊 `/data/ui/page.json` 仍然支援（當係 settings 頁覆蓋，dev 相容）。
 //   theme：FAT `/data/ui/theme.json` → 內嵌 `ui_design/theme.json`
 //   icons：FAT `/data/ui/icons.json` → 內嵌 `ui_design/icons.json`
 //   fonts：內嵌 `ui_design/fonts/*.bin`（M2 固定；字型檔大，熱載入另議）
@@ -23,12 +25,16 @@
 #include "esp_log.h"
 #include "lvgl.h"
 #include "nc_ui_data.h"
+#include "nc_ui_pages_gen.h"
 
 static const char *TAG = "ui_spec";
 
-#define UI_PAGE_PATH  "/data/ui/page.json"
-#define UI_THEME_PATH "/data/ui/theme.json"
-#define UI_ICONS_PATH "/data/ui/icons.json"
+#define UI_PAGE_PATH   "/data/ui/page.json"        // 舊：settings 頁覆蓋（dev 相容）
+#define UI_PAGES_DIR   "/data/ui/pages"            // <id>.json（熱載入）
+#define UI_START_PATH  "/data/ui/start"            // 純文字 page id（dev 熱切頁）
+#define UI_THEME_PATH  "/data/ui/theme.json"
+#define UI_ICONS_PATH  "/data/ui/icons.json"
+#define UI_PAGE_PATH_MAX 64
 
 #define UI_MAX_WIDGETS  64
 #define UI_MAX_BINDINGS 24
@@ -36,11 +42,12 @@ static const char *TAG = "ui_spec";
 #define UI_MAX_COLORS   20
 #define UI_MAX_NUMS     10
 #define UI_MAX_ICONS    80
-#define UI_ID_MAX       20
+#define UI_ID_MAX       32
+#define UI_PAGE_ID_MAX  24
 #define UI_KEY_MAX      32
 #define UI_FMT_MAX      56
 #define UI_ARG_MAX      4
-#define UI_NAME_MAX     16
+#define UI_NAME_MAX     24
 #define UI_BUF_MAX      (24 * 1024)   // page.json 上限；超過就明示拒絕
 
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
@@ -48,8 +55,6 @@ extern const uint8_t _binary_ui_theme_json_start[];
 extern const uint8_t _binary_ui_theme_json_end[];
 extern const uint8_t _binary_ui_icons_json_start[];
 extern const uint8_t _binary_ui_icons_json_end[];
-extern const uint8_t _binary_ui_page_settings_json_start[];
-extern const uint8_t _binary_ui_page_settings_json_end[];
 extern const uint8_t _binary_ui_font_zh_bin_start[];
 extern const uint8_t _binary_ui_font_zh_bin_end[];
 extern const uint8_t _binary_ui_font_icon_bin_start[];
@@ -126,6 +131,20 @@ static bool      s_inited;
 static uint32_t  s_last_watch_ms;
 static uint32_t  s_fat_mtime;
 static long      s_fat_size;
+static char      s_fat_path[UI_PAGE_PATH_MAX];   // 現時 page 的 FAT 路徑（"" = 內嵌）
+static uint32_t  s_start_mtime;
+static long      s_start_size;
+static char      s_history[8][24];               // page 返回棧
+static int       s_history_n;
+
+// 具名 action 綁定（可以有 arg，例如 page.enter "settings"）
+#define UI_MAX_ACTION_BINDS 24
+typedef struct {
+    int  idx;
+    char arg[UI_ID_MAX];
+} ui_action_bind_t;
+static ui_action_bind_t s_action_binds[UI_MAX_ACTION_BINDS];
+static int s_n_action_binds;
 
 // ───────────────────────── 工具 ─────────────────────────
 
@@ -563,16 +582,46 @@ static void action_event_cb(lv_event_t *e)
     if (s_apply_guard) {
         return;
     }
-    const int idx = (int)(intptr_t)lv_event_get_user_data(e);
-    if (idx > 0) {
-        nc_ui_action_call(idx - 1);
+    const ui_action_bind_t *b = (const ui_action_bind_t *)lv_event_get_user_data(e);
+    if (b != NULL && b->idx >= 0) {
+        nc_ui_action_call(b->idx, (b->arg[0] != '\0') ? b->arg : NULL);
     }
 }
 
-static void attach_action(lv_obj_t *obj, const char *name, lv_event_code_t code,
+// spec 的 on_press／on_change 可以係：
+//   "page.enter"                                   → 無 arg
+//   { "action":"page.enter", "arg":"settings" }    → 有 arg
+static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code,
                           const char *where)
 {
+    if (spec == NULL) {
+        return;
+    }
+    const char *name = NULL;
+    const char *arg = NULL;
+    if (cJSON_IsString(spec)) {
+        name = spec->valuestring;
+    } else if (cJSON_IsObject(spec)) {
+        name = jstr(spec, "action");
+        arg = jstr(spec, "arg");
+    } else {
+        ESP_LOGE(TAG, "%s：action 要字串或 {action,arg}", where);
+        s_errors++;
+        return;
+    }
     if (name == NULL) {
+        ESP_LOGE(TAG, "%s：action 缺 name", where);
+        s_errors++;
+        return;
+    }
+    if (arg != NULL && strlen(arg) >= UI_ID_MAX) {
+        ESP_LOGE(TAG, "%s：action arg 太長", where);
+        s_errors++;
+        return;
+    }
+    if (s_n_action_binds >= UI_MAX_ACTION_BINDS) {
+        ESP_LOGE(TAG, "%s：action 綁定超過 %d 個", where, UI_MAX_ACTION_BINDS);
+        s_errors++;
         return;
     }
     const int idx = nc_ui_action_find(name);
@@ -581,7 +630,12 @@ static void attach_action(lv_obj_t *obj, const char *name, lv_event_code_t code,
         s_errors++;
         return;
     }
-    lv_obj_add_event_cb(obj, action_event_cb, code, (void *)(intptr_t)(idx + 1));
+    ui_action_bind_t *b = &s_action_binds[s_n_action_binds++];
+    b->idx = idx;
+    if (arg != NULL) {
+        snprintf(b->arg, sizeof(b->arg), "%s", arg);
+    }
+    lv_obj_add_event_cb(obj, action_event_cb, code, b);
 }
 
 // ───────────────────────── 建 widget ─────────────────────────
@@ -707,6 +761,11 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_obj_set_size(o, jint(node, "w", 100), jint(node, "h", 40));
         apply_obj_style(o, node);
         lv_obj_set_scrollable(o, false);
+        const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
+        if (on_press != NULL) {
+            lv_obj_set_clickable(o, true);
+            attach_action(o, on_press, LV_EVENT_CLICKED, where);
+        }
         remember_widget(o, node);
         build_children(node, o, where);
         return o;
@@ -734,7 +793,8 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
                 add_bind(sw, BIND_CHECKED, spec, where);
             }
         }
-        attach_action(sw, jstr(node, "on_change"), LV_EVENT_VALUE_CHANGED, where);
+        attach_action(sw, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
+                      LV_EVENT_VALUE_CHANGED, where);
         return sw;
     }
     if (strcmp(type, "bar") == 0) {
@@ -794,10 +854,17 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_obj_t *lb = lv_label_create(btn);
         lv_label_set_text(lb, jstr(node, "text") ? jstr(node, "text") : "");
         lv_obj_set_style_text_font(lb, resolve_font(jstr(node, "font")), 0);
-        lv_obj_set_style_text_color(lb, lv_color_white(), 0);
+        lv_color_t fg = lv_color_white();
+        if (kind != NULL && strcmp(kind, "secondary") == 0) {
+            fg = resolve_color("text", "text");
+        } else if (kind != NULL && strcmp(kind, "danger") == 0) {
+            fg = resolve_color("danger", "danger");
+        }
+        lv_obj_set_style_text_color(lb, fg, 0);
         lv_obj_center(lb);
         remember_widget(btn, node);
-        attach_action(btn, jstr(node, "on_press"), LV_EVENT_CLICKED, where);
+        attach_action(btn, cJSON_GetObjectItemCaseSensitive(node, "on_press"),
+                      LV_EVENT_CLICKED, where);
         return btn;
     }
 
@@ -923,35 +990,120 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     return s_nwidgets > 0;
 }
 
-static bool load_embedded_page(void)
+static const nc_ui_page_src_t *find_page_src(const char *id)
 {
-    return build_page((const char *)_binary_ui_page_settings_json_start,
-                      emb_len(_binary_ui_page_settings_json_start,
-                              _binary_ui_page_settings_json_end),
-                      "embed", false);
+    size_t n = 0;
+    const nc_ui_page_src_t *all = nc_ui_pages_all(&n);
+    for (size_t i = 0; i < n; i++) {
+        if (strcmp(all[i].id, id) == 0) {
+            return &all[i];
+        }
+    }
+    return NULL;
 }
 
-static bool load_fat_page(void)
+// /data/ui/start：純文字 page id（dev 熱切頁；有就優先過 project start）。
+static bool read_start_file(char *out, size_t cap)
 {
-    struct stat st;
-    if (stat(UI_PAGE_PATH, &st) != 0) {
+    FILE *f = fopen(UI_START_PATH, "rb");
+    if (f == NULL) {
         return false;
     }
+    char buf[UI_ID_MAX];
+    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    size_t len = strcspn(buf, "\r\n \t");
+    if (len == 0 || len >= cap) {
+        return false;
+    }
+    memcpy(out, buf, len);
+    out[len] = '\0';
+    return true;
+}
+
+static void start_watch_snapshot(void)
+{
+    struct stat st;
+    if (stat(UI_START_PATH, &st) == 0) {
+        s_start_mtime = (uint32_t)st.st_mtime;
+        s_start_size = (long)st.st_size;
+    } else {
+        s_start_mtime = 0;
+        s_start_size = 0;
+    }
+}
+
+static bool load_page_from_fat(const char *id)
+{
+    char path[UI_PAGE_PATH_MAX];
+    snprintf(path, sizeof(path), "%s/%s.json", UI_PAGES_DIR, id);
+    struct stat st;
+    if (stat(path, &st) != 0) {
+        return false;   // 冇 FAT 覆蓋
+    }
     size_t len = 0;
-    char *buf = read_file(UI_PAGE_PATH, UI_BUF_MAX, &len);
+    char *buf = read_file(path, UI_BUF_MAX, &len);
     if (buf == NULL) {
-        ESP_LOGE(TAG, "%s 讀唔到（>%u B？）", UI_PAGE_PATH, (unsigned)UI_BUF_MAX);
+        ESP_LOGE(TAG, "%s 讀唔到（>%u B？）", path, (unsigned)UI_BUF_MAX);
         s_errors++;
         return false;
     }
     const bool ok = build_page(buf, len, "fat", true);
     free(buf);
     if (ok) {
+        snprintf(s_fat_path, sizeof(s_fat_path), "%s", path);
         s_fat_mtime = (uint32_t)st.st_mtime;
         s_fat_size = (long)st.st_size;
         s_reloads++;
     }
     return ok;
+}
+
+static bool load_page_embedded(const char *id)
+{
+    const nc_ui_page_src_t *src = find_page_src(id);
+    if (src == NULL) {
+        ESP_LOGE(TAG, "內嵌 pack 冇 page %s（ui_design/project.json pages[]）", id);
+        s_errors++;
+        return false;
+    }
+    if (!build_page(src->json, src->len, "embed", false)) {
+        return false;
+    }
+    s_fat_path[0] = '\0';
+    return true;
+}
+
+// 載入指定 page：FAT pages/<id>.json → 舊 /data/ui/page.json（只當 settings 覆蓋）→ 內嵌 pack。
+static bool load_page_any(const char *id)
+{
+    if (id == NULL || id[0] == '\0') {
+        return false;
+    }
+    if (load_page_from_fat(id)) {
+        return true;
+    }
+    if (strcmp(id, "settings") == 0) {
+        struct stat st;
+        if (stat(UI_PAGE_PATH, &st) == 0) {
+            size_t len = 0;
+            char *buf = read_file(UI_PAGE_PATH, UI_BUF_MAX, &len);
+            if (buf != NULL) {
+                const bool ok = build_page(buf, len, "fat", true);
+                free(buf);
+                if (ok) {
+                    snprintf(s_fat_path, sizeof(s_fat_path), "%s", UI_PAGE_PATH);
+                    s_fat_mtime = (uint32_t)st.st_mtime;
+                    s_fat_size = (long)st.st_size;
+                    s_reloads++;
+                    return true;
+                }
+                ESP_LOGW(TAG, "舊 %s 載入失敗 → 用內嵌", UI_PAGE_PATH);
+            }
+        }
+    }
+    return load_page_embedded(id);
 }
 
 // ───────────────────────── 對外 ─────────────────────────
@@ -974,20 +1126,86 @@ bool nc_ui_init(void)
     return true;
 }
 
+int nc_ui_load_page(const char *id)
+{
+    if (!s_inited && !nc_ui_init()) {
+        return 0;
+    }
+    if (!load_page_any(id)) {
+        return 0;
+    }
+    return s_nwidgets;
+}
+
 int nc_ui_load(void)
 {
     if (!s_inited && !nc_ui_init()) {
         return 0;
     }
-    if (load_fat_page()) {
-        ESP_LOGI(TAG, "spec 來源：FAT %s（熱載入）", UI_PAGE_PATH);
-        return s_nwidgets;
+    char id[UI_ID_MAX];
+    if (!read_start_file(id, sizeof(id))) {
+        snprintf(id, sizeof(id), "%s", nc_ui_start_page());
     }
-    ESP_LOGI(TAG, "spec 來源：內嵌 ui_design/pages/settings.json");
-    if (load_embedded_page()) {
-        return s_nwidgets;
+    start_watch_snapshot();
+    ESP_LOGI(TAG, "UI start page：%s（FAT %s %s）", id, UI_START_PATH,
+             s_start_size > 0 ? "有" : "冇");
+    const int n = nc_ui_load_page(id);
+    if (n == 0) {
+        ESP_LOGE(TAG, "載入 start page %s 失敗", id);
     }
-    return 0;
+    return n;
+}
+
+bool nc_ui_page_enter(const char *id)
+{
+    if (id == NULL || id[0] == '\0') {
+        ESP_LOGE(TAG, "page.enter：冇 page id");
+        return false;
+    }
+    if (strcmp(id, s_page_id) == 0) {
+        return true;
+    }
+    char prev[UI_PAGE_ID_MAX];
+    snprintf(prev, sizeof(prev), "%s", s_page_id);
+    const int n = nc_ui_load_page(id);
+    if (n <= 0) {
+        ESP_LOGE(TAG, "page.enter %s 失敗（保留目前頁）", id);
+        return false;
+    }
+    if (prev[0] != '\0' && s_history_n < (int)(sizeof(s_history) / sizeof(s_history[0]))) {
+        snprintf(s_history[s_history_n], sizeof(s_history[0]), "%s", prev);
+        s_history_n++;
+    }
+    ESP_LOGI(TAG, "page：%s → %s（history %d）", prev, id, s_history_n);
+    return true;
+}
+
+bool nc_ui_page_back(void)
+{
+    if (s_history_n <= 0) {
+        return false;
+    }
+    char id[UI_PAGE_ID_MAX];
+    snprintf(id, sizeof(id), "%s", s_history[--s_history_n]);
+    const int n = nc_ui_load_page(id);
+    if (n <= 0) {
+        ESP_LOGE(TAG, "page.back %s 失敗", id);
+        return false;
+    }
+    ESP_LOGI(TAG, "page.back → %s（history %d）", id, s_history_n);
+    return true;
+}
+
+const char *nc_ui_page_current(void)
+{
+    return s_page_id;
+}
+
+int nc_ui_page_count(void)
+{
+    size_t n = 0;
+    (void)nc_ui_pages_all(&n);
+    return (int)n;
 }
 
 void nc_ui_request_reload(void)
@@ -1003,22 +1221,30 @@ void nc_ui_tick(uint32_t now_ms)
     s_tick++;
     if (s_reload_req) {
         s_reload_req = false;
-        ESP_LOGI(TAG, "熱載入：ui.reload action");
-        if (!load_fat_page()) {
-            ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
+        ESP_LOGI(TAG, "熱載入：ui.reload action（page %s）", s_page_id);
+        if (!load_page_any(s_page_id)) {
+            ESP_LOGW(TAG, "page %s 重新載入失敗 → 保留目前畫面", s_page_id);
         }
     } else if (now_ms - s_last_watch_ms >= 1000u) {
         s_last_watch_ms = now_ms;
+        // (1) 現時 page 的 FAT 覆蓋有變 → 熱載入同一頁
         struct stat st;
-        if (stat(UI_PAGE_PATH, &st) == 0) {
-            if ((uint32_t)st.st_mtime != s_fat_mtime || (long)st.st_size != s_fat_size) {
-                ESP_LOGI(TAG, "熱載入：%s 有變（mtime %u→%u size %ld→%ld）",
-                         UI_PAGE_PATH, (unsigned)s_fat_mtime, (unsigned)st.st_mtime,
-                         s_fat_size, (long)st.st_size);
-                if (!load_fat_page()) {
-                    ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
-                }
+        if (s_fat_path[0] != '\0' && stat(s_fat_path, &st) == 0 &&
+            ((uint32_t)st.st_mtime != s_fat_mtime || (long)st.st_size != s_fat_size)) {
+            ESP_LOGI(TAG, "熱載入：%s 有變", s_fat_path);
+            if (!load_page_any(s_page_id)) {
+                ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
             }
+        }
+        // (2) /data/ui/start 有變 → 切換 page（dev／自動化測試用）
+        if (stat(UI_START_PATH, &st) == 0 &&
+            ((uint32_t)st.st_mtime != s_start_mtime || (long)st.st_size != s_start_size)) {
+            char id[UI_ID_MAX];
+            if (read_start_file(id, sizeof(id)) && strcmp(id, s_page_id) != 0) {
+                ESP_LOGI(TAG, "FAT %s 要求切去 page %s", UI_START_PATH, id);
+                (void)nc_ui_page_enter(id);
+            }
+            start_watch_snapshot();
         }
     }
     if (s_update_every > 0 && (s_tick % (uint32_t)s_update_every) == 0) {
@@ -1058,7 +1284,7 @@ void nc_ui_confirm(void)
 
 bool nc_ui_exit(void)
 {
-    return false;   // 單頁；多頁導覽 M3
+    return nc_ui_page_back();
 }
 
 void nc_ui_stat(nc_ui_stat_t *out)
@@ -1074,6 +1300,8 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->widgets = s_nwidgets;
     out->bindings = s_nbinds;
     out->nav = s_nnav;
+    out->pages = nc_ui_page_count();
+    out->history = s_history_n;
     out->reloads = s_reloads;
     out->errors = s_errors;
     out->loads = s_loads;

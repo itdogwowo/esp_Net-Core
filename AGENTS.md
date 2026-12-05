@@ -416,7 +416,7 @@ esp_Net-Core/
 │  ├─ project/<chip>/<board>/    project.json＋data/config＋data/pixel
 │  ├─ presets/                   中央示範設定（唔綁板；S3 有／冇 PSRAM 兩版＋STATUS.md 生成快照）
 │  └─ _profiles/                 能力碎片（eth-rmii、nc4-ws…）
-├─ ui_design/                UI 設計層（JSON spec＋真機字型＋theme；同 C 實作分離）
+├─ ui_design/                UI 設計層（JSON spec＋真機字型＋theme；9 頁／多頁導覽；同 C 實作分離）
 ├─ tools/                    主機工具（nc4.py、ota.py、layout_bench.py、ui_spec.py、hosttest/…）
 ├─ web_tools/                ESP WebMaster（REST／WS／檔案／OTA）
 ├─ modules/                  外掛 .nct／.nce ＋ lab/ 一次性實驗
@@ -1243,6 +1243,7 @@ commit message 說明。
 | 2026-12-06 | **Display P1：LED 式緩衝管線（上板）**：`display_pipeline`——`nc_disp_q` tile 環（SPSC／FIFO／背壓、header 32 B＋payload）、`nc_disp_stage` 效果器契約（fmt／brightness LUT、in-place）、`nc_disp_pipeline` glue；display_task 兩 loop（LVGL 生產／輸出消費），renderer 改 `submit(buffer＋rect＋format)`、唔再轉格式；status `pipe{}`。build 1,404,832 B、host 36 支（dispPipeline 32/32、renderer 72/72、i80 22/22）、真機 draws=12 fail=0 drops=0、動態頁 fps=1。status §7.592 | lead（AI） |
 | 2026-12-06 | **Display P2-a：效果器庫建齊**：`nc_disp_stage` 11 個 stage（fmt／brightness／gamma／contrast／gain／posterize／invert／fill／border／overlay／checksum），全部 in-place、尊重 LE/BE、只食 buffer；disp_pipeline_test 32→53 項全 PASS；firmware build +48 B、真機行為不變；下一步 config 揀鏈（TFT.pipeline）。status §7.593 | lead（AI） |
 | 2026-12-06 | **Display P2-b：stage 鏈配置化（真機驗）**：`TFT.pipeline{slots,tile_lines,stages[]}` → cfg struct／parser（未知 stage 記 invalid+errors）／display_task.build_stage_chain；FAT `/config/driver.json` 覆蓋＋reboot 即換鏈；status `pipe.lines/stages`。實測 5-stage 鏈（fmt/brightness80/gamma220/contrast110/checksum）slots2/tile16、waits4/drops0、UI errors=0；刪檔回復預設。status §7.594 | lead（AI） |
+| 2026-12-06 | **UI 多頁 P2（真機逐頁驗）**：`ui_design/pages/` 9 頁（launcher＋控制面板／Pixel／3 個 lab／ESP-NOW／remote／settings）；`tools/ui_page_pack.py` build 打包內嵌；runtime 多頁（FAT pages/<id>.json → 內嵌 pack、`/ui/start` dev 熱切、`page.enter/back`＋history、validator 支援 action arg）；未接子系統頁老實標「未啟用」＋availability keys。真機：開機 launcher errors=0，逐頁切換 8 頁全部 errors=0、pipe drops=0；ui_spec 9 頁 0 error。status §7.595 | lead（AI） |
 
 
 ---

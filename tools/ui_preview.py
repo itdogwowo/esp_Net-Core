@@ -194,7 +194,10 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
     if ntype == "button":
         w, h = int(W or 80), int(H or 32)
         kind = node.get("kind", "primary")
-        radius = int(node.get("radius", (ui.theme.get("radii") or {}).get("button", 8)))
+        rv = node.get("radius", (ui.theme.get("radii") or {}).get("button", 8))
+        if isinstance(rv, str):
+            rv = (ui.theme.get("radii") or {}).get(rv, 8)
+        radius = int(rv)
         text = _text_of(ui, node)
         if kind == "primary":
             bg, fg = _color(ui, "primary"), (255, 255, 255)

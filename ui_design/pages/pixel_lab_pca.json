@@ -1,0 +1,178 @@
+{
+  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "version": 1,
+  "meta": {
+    "id": "pixel_lab_pca",
+    "title": "PixelLab PWM",
+    "icon": "gauge",
+    "desc": "PCA9685 16 通道",
+    "order": 3,
+    "accent": "warning"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "PixelLab PWM",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "設計版 · 未接子系統",
+        "x": 14,
+        "y": 30,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 250,
+        "y": 8,
+        "w": 58,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
+      },
+      {
+        "type": "obj",
+        "id": "banner",
+        "x": 12,
+        "y": 52,
+        "w": 296,
+        "h": 24,
+        "style": {
+          "bg": "danger_bg",
+          "radius": "card",
+          "border": 0,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "硬體未連接（設計版）",
+            "x": 10,
+            "y": 3,
+            "font": "zh",
+            "color": "danger"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "lab0",
+        "x": 12,
+        "y": 84,
+        "w": 296,
+        "h": 36,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "目標",
+            "x": 10,
+            "y": 8,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "text": "—",
+            "x": 150,
+            "y": 8,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "lab1",
+        "x": 12,
+        "y": 124,
+        "w": 296,
+        "h": 36,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "通道",
+            "x": 10,
+            "y": 8,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "text": "—",
+            "x": 150,
+            "y": 8,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "lab2",
+        "x": 12,
+        "y": 164,
+        "w": 296,
+        "h": 36,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "PWM 頻率",
+            "x": 10,
+            "y": 8,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "text": "—",
+            "x": 150,
+            "y": 8,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "back",
+      "kind": "button"
+    }
+  ],
+  "update": {
+    "every": 20
+  }
+}

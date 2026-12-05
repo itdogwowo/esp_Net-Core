@@ -37,7 +37,12 @@ ui_design/
 │  ├─ zh_hant_16.bin   真機中文字型（lv_font_conv --no-compress，lineH 19）
 │  └─ icons_16.bin     真機 icon 字型（94 碼點）
 ├─ pages/
-│  └─ settings.json    pilot 頁（版面 1:1 舊 settings.py；數據 key 已對齊新 firmware）
+│  ├─ launcher.json      開機頁（8 個功能卡片 → page.enter）
+│  ├─ settings.json      系統設定（真數據）
+│  ├─ control_panel.json 控制面板（設計版：顯示框架未編）
+│  ├─ pixel_controller.json／pixel_lab_{rgb,apa,pca}.json（設計版）
+│  ├─ now_setting.json   ESP-NOW 設定（設計版）
+│  └─ remote.json        遠端遙控（設計版）
 └─ baseline.json    設計基線（sha256；`ui_spec.py baseline` 生成，CI 防漂移）
 ```
 

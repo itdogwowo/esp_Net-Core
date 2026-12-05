@@ -12,7 +12,7 @@
 extern "C" {
 #endif
 
-#define NC_UI_MAX_ACTIONS  8
+#define NC_UI_MAX_ACTIONS  12
 #define NC_UI_MAX_BIND_KEYS 16
 
 // 開機一次：讀 /data/config/network.json（缺檔用預設）＋登記 action。
@@ -24,9 +24,9 @@ bool nc_ui_key_u32(const char *key, uint32_t *out);
 bool nc_ui_key_bool(const char *key, bool *out);
 bool nc_ui_key_known(const char *key);
 
-// 具名 action：-1 = 未知（spec load 時要拒絕）。
+// 具名 action：-1 = 未知（spec load 時要拒絕）。arg 可以 NULL（page.enter 要 arg）。
 int  nc_ui_action_find(const char *name);
-void nc_ui_action_call(int idx);
+void nc_ui_action_call(int idx, const char *arg);
 const char *nc_ui_action_name(int idx);
 int  nc_ui_action_count(void);
 

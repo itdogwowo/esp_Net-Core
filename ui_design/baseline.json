@@ -9,14 +9,30 @@
     "h": 240
   },
   "pages": [
+    "control_panel",
+    "launcher",
+    "now_setting",
+    "pixel_controller",
+    "pixel_lab_apa",
+    "pixel_lab_pca",
+    "pixel_lab_rgb",
+    "remote",
     "settings"
   ],
   "files": {
-    "project.json": "cfc8f0744bd29c1b6c314897b3b34aa959108e055307c05bde4b571bf214b894",
+    "project.json": "dce1c6fcf11ee270ff4a041ba35da060af69daa30ee8e975113bcf2ae093fc1b",
     "theme.json": "501109ed0d4a68cf9e39dcf252ad63663ebcbd4b1bf6b73147f920be0ce0ca3a",
     "icons.json": "1fabb5e576888b06d25d707a7f084b5d3fda7290d89bd234577aa0647e9903b0",
-    "actions.json": "ca9e1ac941fa72fb5f8d896915f9df3d2e3eaddcf5e1ee45d8a01477c773f344",
-    "bindings.json": "429ab56328a389081a5021452697d679be90a2993ec3ba6410fb933b9443643f",
+    "actions.json": "ba6a1ba261b3731f5b9a868e57f1184d0f9ac61e484a65c14ddaf142c31ffabe",
+    "bindings.json": "1e004f4f1b7824ae760982ffa4be7b5153573cac222715177e2bc122f7b6d4af",
+    "pages/control_panel.json": "04fe284d7f62d6605ae2e561b4e361cc64c1a93d7b352b9dadaaf3c05ec083a9",
+    "pages/launcher.json": "26abc5ea8e0628672bff0ec224bef024075e6d218ab56bbe5fc2562c1ab4d87d",
+    "pages/now_setting.json": "a8b29e4d7e0adf8571b3f1b9aed401b16f4ab24eade84f34d4abe81beeb78599",
+    "pages/pixel_controller.json": "1ccce3367830ce9a6da7aa74d8c0785886ee624282a4f38684b936801207feeb",
+    "pages/pixel_lab_apa.json": "40a7047582c3c6ac39b32d213884150b2035beb76558d428aa8e13fb48106e4f",
+    "pages/pixel_lab_pca.json": "5416063178c696f043f0b3e0f4c3f263c0e249edd2cbdd8937b444c6b3d37494",
+    "pages/pixel_lab_rgb.json": "510a2f2e7f38df91af4abf41f7f344d724bb1c81532fd7a887b1010897287c3c",
+    "pages/remote.json": "e86be5e6332012e169418a17b98933aa3e131aa527b927fdf324f7bf0fdd99b2",
     "pages/settings.json": "3f1b11a4454c9518952ff616067f8168563df6933a3405a8a4ef758d9b46c7ab"
   },
   "fonts": {

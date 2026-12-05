@@ -117,6 +117,7 @@ class UiDesign:
         self.bindings: dict[str, dict] = {}
         self.fonts: dict[str, BinFont] = {}
         self.pages: dict[str, dict] = {}
+        self._pending_page_args: list[tuple[str, str, str]] = []
         self._load()
 
     # ── 載入 ──
@@ -198,6 +199,11 @@ class UiDesign:
             page["_path"] = self._rel(path)
             self.pages[pid] = page
             self._check_page(page)
+
+        # page.enter 的 arg 要係已存在 page（延後到全部 page 載入完）
+        for path, ak, arg in self._pending_page_args:
+            if arg not in self.pages:
+                rep.err(path, f"{ak} page.enter arg={arg!r} 不在 pages")
 
     # ── theme ──
 
@@ -335,9 +341,27 @@ class UiDesign:
             # 綁定／行為
             self._check_bind(node.get("bind"), path)
             for ak in ("on_change", "on_press", "on_confirm"):
-                if ak in node:
-                    if node[ak] not in self.actions:
-                        rep.err(path, f"{ak}={node[ak]!r} 不在 actions.json")
+                if ak not in node:
+                    continue
+                spec = node[ak]
+                if isinstance(spec, str):
+                    if spec not in self.actions:
+                        rep.err(path, f"{ak}={spec!r} 不在 actions.json")
+                elif isinstance(spec, dict):
+                    name = spec.get("action")
+                    arg = spec.get("arg")
+                    if name not in self.actions:
+                        rep.err(path, f"{ak}.action={name!r} 不在 actions.json")
+                    elif name == "page.enter":
+                        if not isinstance(arg, str) or not arg:
+                            rep.err(path, f"{ak} page.enter 要 arg=page id")
+                        else:
+                            # 頁面可能仲未載入（launcher 通常第一個）→ 全部載完先驗
+                            self._pending_page_args.append((path, ak, arg))
+                    elif arg is not None and not isinstance(arg, str):
+                        rep.err(path, f"{ak}.arg 要係字串")
+                else:
+                    rep.err(path, f"{ak} 要係字串或 {{action,arg}}")
 
             # 幾何越界 + label 爆框
             w = node.get("w")

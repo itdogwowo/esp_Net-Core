@@ -61,6 +61,42 @@
       "source": "network.json:hostname",
       "sample": "—",
       "desc": "主機名"
+    },
+    "net.links": {
+      "type": "u32",
+      "source": "system.json links enable 數",
+      "sample": "0",
+      "desc": "已啟用 link 數"
+    },
+    "ui.page": {
+      "type": "str",
+      "source": "UI runtime 當前 page id",
+      "sample": "launcher",
+      "desc": "當前頁面"
+    },
+    "pixel.available": {
+      "type": "bool",
+      "source": "本 project 有冇編 pixel 子系統",
+      "sample": "0",
+      "desc": "Pixel 子系統可用（本 firmware 0）"
+    },
+    "now.available": {
+      "type": "bool",
+      "source": "本 project 有冇編 ESP-NOW",
+      "sample": "0",
+      "desc": "ESP-NOW 可用（本 firmware 0）"
+    },
+    "pca.available": {
+      "type": "bool",
+      "source": "本 project 有冇編 PCA9685",
+      "sample": "0",
+      "desc": "PCA9685 可用（本 firmware 0）"
+    },
+    "remote.available": {
+      "type": "bool",
+      "source": "本 project 有冇編 remote 子系統",
+      "sample": "0",
+      "desc": "Remote 可用（本 firmware 0）"
     }
   }
 }

@@ -1,0 +1,417 @@
+{
+  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "version": 1,
+  "meta": {
+    "id": "launcher",
+    "title": "ESP32-S3 控制面板",
+    "icon": "layout-dashboard",
+    "desc": "設計稿 · 8 個功能頁",
+    "order": 0,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "ESP32-S3 控制面板",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "設計版 · 8 個功能頁",
+        "x": 14,
+        "y": 30,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "obj",
+        "id": "card_pixel_controller",
+        "x": 12,
+        "y": 48,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "pixel_controller"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "sliders-horizontal",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "Pixel 控制",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "模式清單",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_control_panel",
+        "x": 166,
+        "y": 48,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "control_panel"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "sliders-horizontal",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "控制面板",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "模式·亮度·計時",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_pixel_lab_pca",
+        "x": 12,
+        "y": 94,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "pixel_lab_pca"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "gauge",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "PixelLab PWM",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "16 通道",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_pixel_lab_rgb",
+        "x": 166,
+        "y": 94,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "pixel_lab_rgb"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "lightbulb",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "PixelLab RGB",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "WS2812",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_pixel_lab_apa",
+        "x": 12,
+        "y": 140,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "pixel_lab_apa"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "zap",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "PixelLab APA",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "APA102",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_remote",
+        "x": 166,
+        "y": 140,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "remote"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "wifi",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "遠端遙控",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "link 狀態·配對",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_now_setting",
+        "x": 12,
+        "y": 186,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "now_setting"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "sensors",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "ESP-NOW 設定",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "頻道·加密·節點",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "card_settings",
+        "x": 166,
+        "y": 186,
+        "w": 148,
+        "h": 42,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "on_press": {
+          "action": "page.enter",
+          "arg": "settings"
+        },
+        "children": [
+          {
+            "type": "icon",
+            "glyph": "settings",
+            "x": 10,
+            "y": 12,
+            "color": "primary"
+          },
+          {
+            "type": "label",
+            "text": "系統設定",
+            "x": 32,
+            "y": 2,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "網路·裝置資訊",
+            "x": 32,
+            "y": 22,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "card_pixel_controller",
+      "kind": "button"
+    },
+    {
+      "id": "card_control_panel",
+      "kind": "button"
+    },
+    {
+      "id": "card_pixel_lab_pca",
+      "kind": "button"
+    },
+    {
+      "id": "card_pixel_lab_rgb",
+      "kind": "button"
+    },
+    {
+      "id": "card_pixel_lab_apa",
+      "kind": "button"
+    },
+    {
+      "id": "card_remote",
+      "kind": "button"
+    },
+    {
+      "id": "card_now_setting",
+      "kind": "button"
+    },
+    {
+      "id": "card_settings",
+      "kind": "button"
+    }
+  ],
+  "update": {
+    "every": 20
+  }
+}

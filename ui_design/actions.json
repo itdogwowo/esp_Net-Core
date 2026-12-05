@@ -1,5 +1,5 @@
 {
-  "_comment": "具名 action 註冊表：JSON spec 只可以引用呢啲名，唔可以內嵌程式碼。C 側要實作同名 function 先算數（runtime 開機註冊；缺 action 大聲報錯，唔准靜默）。args 用字面值或 state binding。",
+  "_comment": "具名 action 註冊表：JSON spec 只可以引用呢啲名，唔可以內嵌程式碼。on_press 可以係 \"name\" 或 {\"action\":\"name\",\"arg\":\"...\"}（page.enter 要 arg）。",
   "version": 1,
   "actions": {
     "wifi.toggle": {
@@ -7,13 +7,17 @@
       "args": []
     },
     "page.enter": {
-      "desc": "進入指定 page（arg0 = page id）",
+      "desc": "進入指定 page（arg = page id）",
       "args": [
         "page"
       ]
     },
     "ui.reload": {
-      "desc": "重新載入 FAT /data/ui/page.json（開發用熱載入）",
+      "desc": "重新載入當前 page 的 FAT 覆蓋（開發用熱載入）",
+      "args": []
+    },
+    "page.back": {
+      "desc": "返回上一頁（history 空 = root）",
       "args": []
     }
   }

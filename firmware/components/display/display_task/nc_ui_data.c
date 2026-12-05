@@ -128,6 +128,22 @@ static bool key_str(const char *key, char *out, size_t cap)
         snprintf(out, cap, "%s", s_hostname);
         return true;
     }
+    if (strcmp(key, "ui.page") == 0) {
+        snprintf(out, cap, "%s", nc_ui_page_current());
+        return true;
+    }
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    if (strcmp(key, "net.links") == 0) {
+        snprintf(out, cap, "%u", sys ? (unsigned)sys->n_links : 0u);
+        return true;
+    }
+    // 本 project（Control-Panel-F 正式項目）未編 pixel／ESP-NOW／PCA9685 子系統；
+    // 頁面可以老實顯示「未啟用」，唔會造假數據。
+    if (strcmp(key, "pixel.available") == 0 || strcmp(key, "now.available") == 0 ||
+        strcmp(key, "pca.available") == 0 || strcmp(key, "remote.available") == 0) {
+        snprintf(out, cap, "0");
+        return true;
+    }
     return false;
 }
 
@@ -163,7 +179,8 @@ bool nc_ui_key_bool(const char *key, bool *out)
 static const char *const k_keys[] = {
     "sys.fw", "sys.idf", "sys.heap", "sys.uptime", "sys.frame_ms",
     "dev.id", "dev.mac",
-    "net.wifi.enable", "net.wifi.ssid", "net.hostname",
+    "net.wifi.enable", "net.wifi.ssid", "net.hostname", "net.links",
+    "ui.page", "pixel.available", "now.available", "pca.available", "remote.available",
 };
 
 bool nc_ui_key_known(const char *key)
@@ -179,11 +196,12 @@ bool nc_ui_key_known(const char *key)
 // ───────────────────────── 具名 action ─────────────────────────
 typedef struct {
     const char *name;
-    void (*fn)(void);
+    void (*fn)(const char *arg);
 } ui_action_t;
 
-static void act_wifi_toggle(void)
+static void act_wifi_toggle(const char *arg)
 {
+    (void)arg;
     s_wifi_override = true;
     s_wifi_enable = s_wifi_enable ? 0 : 1;
     s_events++;
@@ -191,23 +209,40 @@ static void act_wifi_toggle(void)
              s_wifi_enable);
 }
 
-static void act_ui_reload(void)
+static void act_ui_reload(const char *arg)
 {
+    (void)arg;
     nc_ui_request_reload();
     s_events++;
-    ESP_LOGI(TAG, "action ui.reload：下一個 tick 重載 FAT spec");
+    ESP_LOGI(TAG, "action ui.reload：下一個 tick 重載當前 page");
 }
 
-static void act_page_enter(void)
+static void act_page_enter(const char *arg)
 {
     s_events++;
-    ESP_LOGI(TAG, "action page.enter（多頁導覽 M3 才實作）");
+    if (arg == NULL || arg[0] == '\0') {
+        ESP_LOGE(TAG, "action page.enter：spec 要寫 arg（page id）");
+        return;
+    }
+    if (!nc_ui_page_enter(arg)) {
+        ESP_LOGE(TAG, "action page.enter %s 失敗", arg);
+    }
+}
+
+static void act_page_back(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    if (!nc_ui_page_back()) {
+        ESP_LOGI(TAG, "action page.back：已經係 root page");
+    }
 }
 
 static const ui_action_t k_actions[] = {
     { "wifi.toggle", act_wifi_toggle },
     { "ui.reload",   act_ui_reload },
     { "page.enter",  act_page_enter },
+    { "page.back",   act_page_back },
 };
 
 int nc_ui_action_find(const char *name)
@@ -223,12 +258,12 @@ int nc_ui_action_find(const char *name)
     return -1;
 }
 
-void nc_ui_action_call(int idx)
+void nc_ui_action_call(int idx, const char *arg)
 {
     if (idx < 0 || idx >= (int)(sizeof(k_actions) / sizeof(k_actions[0]))) {
         return;
     }
-    k_actions[idx].fn();
+    k_actions[idx].fn(arg);
 }
 
 const char *nc_ui_action_name(int idx)

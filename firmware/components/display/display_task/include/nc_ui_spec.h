@@ -20,12 +20,14 @@ extern "C" {
 
 typedef struct {
     bool     loaded;        // 有 page 生效
-    bool     from_fat;      // 用 FAT /data/ui/page.json（否則內嵌）
-    const char *page_id;    // "settings"（指向 runtime 內部字串）
+    bool     from_fat;      // 用 FAT 覆蓋（否則內嵌 pack）
+    const char *page_id;    // "launcher"／"settings"…（runtime 內部字串）
     const char *src;        // "fat"／"embed"
     int      widgets;
     int      bindings;
     int      nav;
+    int      pages;         // 內嵌 pack 有幾多頁
+    int      history;       // page 返回棧深度
     uint32_t reloads;
     uint32_t errors;
     uint32_t loads;
@@ -33,8 +35,17 @@ typedef struct {
 
 // 一次性 init：theme／icons／字型（內嵌；FAT 有就用 FAT）。
 bool nc_ui_init(void);
-// 由 FAT（`/data/ui/page.json`）或內嵌預設建頁；回 widget 數，0 = 失敗（呼叫端要 fallback）。
+// 開機載入 start page：FAT `/data/ui/start`（純文字 page id，dev 用）→
+// 內嵌 pack 的 project start page。回 widget 數，0 = 失敗（呼叫端要 fallback）。
 int  nc_ui_load(void);
+// 直接載入指定 page（FAT `/data/ui/pages/<id>.json` → 內嵌 pack）；0 = 失敗。
+int  nc_ui_load_page(const char *id);
+
+// 多頁導覽（action `page.enter`／`page.back` 用；UI 只可以由 display task 呼叫）。
+bool nc_ui_page_enter(const char *id);
+bool nc_ui_page_back(void);
+const char *nc_ui_page_current(void);
+int  nc_ui_page_count(void);
 // 每 loop tick：套 bindings（每 page.update.every 次）／監測 FAT 熱載入。
 void nc_ui_tick(uint32_t now_ms);
 // 要求下一個 tick 重載（例如來自 action／開發指令）。

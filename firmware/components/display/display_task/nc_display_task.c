@@ -705,7 +705,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
-        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"widgets\":%d,"
+        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"pages\":%d,"
+        "\"history\":%d,\"widgets\":%d,"
         "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
         (unsigned)nc_renderer_view_width(),
@@ -721,6 +722,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)pst.out_avg_us, (unsigned)s_pipe_fail,
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-",
+        ust.pages, ust.history,
         ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,
         (unsigned)nc_ui_data_events());
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;

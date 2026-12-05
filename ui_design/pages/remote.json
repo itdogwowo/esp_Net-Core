@@ -1,0 +1,180 @@
+{
+  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "version": 1,
+  "meta": {
+    "id": "remote",
+    "title": "遠端遙控",
+    "icon": "wifi",
+    "desc": "link 狀態·配對",
+    "order": 4,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "bg"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "遠端遙控",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "text"
+      },
+      {
+        "type": "label",
+        "text": "設計版 · Remote 未編",
+        "x": 14,
+        "y": 30,
+        "font": "zh",
+        "color": "text3"
+      },
+      {
+        "type": "button",
+        "id": "back",
+        "x": 250,
+        "y": 8,
+        "w": 58,
+        "h": 26,
+        "kind": "secondary",
+        "radius": "button",
+        "text": "返回",
+        "font": "zh",
+        "on_press": "page.back"
+      },
+      {
+        "type": "obj",
+        "id": "banner",
+        "x": 12,
+        "y": 52,
+        "w": 296,
+        "h": 24,
+        "style": {
+          "bg": "danger_bg",
+          "radius": "card",
+          "border": 0,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Remote 子系統未啟用",
+            "x": 10,
+            "y": 3,
+            "font": "zh",
+            "color": "danger"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "link_card",
+        "x": 12,
+        "y": 84,
+        "w": 296,
+        "h": 44,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "已啟用 link",
+            "x": 10,
+            "y": 4,
+            "font": "zh",
+            "color": "text2"
+          },
+          {
+            "type": "label",
+            "x": 10,
+            "y": 24,
+            "font": "zh",
+            "color": "text",
+            "bind": {
+              "text": "state:net.links"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "pair_card",
+        "x": 12,
+        "y": 134,
+        "w": 144,
+        "h": 40,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "配對",
+            "x": 10,
+            "y": 10,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "—",
+            "x": 10,
+            "y": 24,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "cast_card",
+        "x": 160,
+        "y": 134,
+        "w": 148,
+        "h": 40,
+        "style": {
+          "bg": "surface",
+          "radius": "card",
+          "border": 1,
+          "border_color": "border"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "廣播",
+            "x": 10,
+            "y": 10,
+            "font": "zh",
+            "color": "text"
+          },
+          {
+            "type": "label",
+            "text": "—",
+            "x": 10,
+            "y": 24,
+            "font": "zh",
+            "color": "text3"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "back",
+      "kind": "button"
+    }
+  ],
+  "update": {
+    "every": 20
+  }
+}
