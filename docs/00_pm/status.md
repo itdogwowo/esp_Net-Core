@@ -19073,7 +19073,7 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 - **工具 race fix**：`ui_soak.py` 上傳 `/ui/action` 後即刻 poll 可能見到 left=0（未開始）就當完成；
   改成先等「left>0 或 count 增加」（最多 8 s），完成後再檢查 count delta 最少等於預期。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `9f65ee2`／app `36e4ed28`）**
 - 先 `brightness.set 40` 寫入 NVS；跑 `test.slider 20`（第一次工具 race，只做 17 次就 reboot
   中斷，已修工具）→ 再跑 3 次：`slider=23`、fails=0、errors=0、left=0、PSRAM Δ0、
   heap Δ−20 B、rst 不變。
