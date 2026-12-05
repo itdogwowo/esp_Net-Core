@@ -18518,7 +18518,7 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
     data 內容、tx_param／submit 失敗、DMA timeout、參數驗證 → **22/22**。
   - run_all **35 支全綠**。
 
-**驗證（Control-Panel-F＝SPI，I80 只到 compile／host；fw `f66d5a3-dirty`／app `5c5faa71`）**
+**驗證（Control-Panel-F＝SPI，I80 只到 compile／host；fw `3c3cccf`／app `e4635b5c`）**
 
 | 閘門 | 結果 |
 |---|---|
