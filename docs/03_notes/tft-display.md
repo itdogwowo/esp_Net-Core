@@ -110,6 +110,9 @@ nc_renderer_write_pixels(buf, bytes);            // RAMWR＋資料（partial flu
 - **I80（R2 ✔）**：`bus_i80.c` 把 pixels 分 `slot_bytes` chunk、首 chunk 帶 RAMWR、
   逐 chunk 等 `slot_done`（1 s timeout）；cmd 走 `nc_i80_drv_tx_param`（同步、可 0 param）。
 - **未做**：RGB/DSI（R3）、read-ID 自動選型號、I80 真機面板。
+- **緩衝管線（2026-12-06 P1 ✔）**：LVGL flush 只 copy 入 tile 環（3 格），獨立輸出 loop 跑
+  stage 鏈（fmt／brightness）再 `nc_renderer_submit(buffer)`；renderer 唔再識 LVGL、唔再轉格式。
+  見 [`display-pipeline.md`](display-pipeline.md)、status §7.592。
 
 ---
 

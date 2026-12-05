@@ -91,6 +91,15 @@ static void reset(void)
     memset(s_rec, 0, sizeof(s_rec));
 }
 
+static esp_err_t submit_frame(int x, int y, int w, int h, uint8_t fmt, const void *px)
+{
+    nc_renderer_frame_t f = {
+        .pixels = px, .x = (uint16_t)x, .y = (uint16_t)y,
+        .w = (uint16_t)w, .h = (uint16_t)h, .format = fmt,
+    };
+    return nc_renderer_submit(&f);
+}
+
 static const rec_t *find_cmd(uint8_t cmd)
 {
     for (int i = 0; i < s_nrec; i++) {
@@ -227,17 +236,19 @@ static void test_mode_overrides(void)
     ok("invert=1 → 0x21", find_cmd(0x21) != NULL && find_cmd(0x20) == NULL);
 }
 
-static void test_draw(void)
+static void test_submit(void)
 {
-    printf("· draw：window／RAMWR／RGB565 LE→BE\n");
+    printf("· submit：renderer 只認 buffer（唔再 swap／轉格式）\n");
     nc_renderer_uninstall();
     reset();
     ok("install", install(1, true, -1, -1, -1, -1) == ESP_OK);
     ok("init", nc_renderer_init() == ESP_OK);
     reset();
 
-    uint8_t px[8] = { 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0xDE, 0xF0 };
-    ok("draw 2×2 @(2,3)", nc_renderer_draw_bitmap(2, 3, 2, 2, px) == ESP_OK);
+    // stage 已經轉好 BE；renderer 要原封不動送出。
+    uint8_t px[8] = { 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE };
+    ok("submit 2×2 @(2,3)",
+       submit_frame(2, 3, 2, 2, NC_RENDER_FMT_RGB565_BE, px) == ESP_OK);
     const rec_t *caset = find_cmd(0x2A);
     ok("CASET 2..3", caset != NULL && caset->n == 4 &&
                      caset->data[1] == 0x02 && caset->data[3] == 0x03);
@@ -246,11 +257,14 @@ static void test_draw(void)
                      raset->data[1] == 0x03 && raset->data[3] == 0x04);
     const rec_t *pix = find_pixels();
     ok("RAMWR 0x2C＋8 B", pix != NULL && pix->cmd == 0x2C && pix->bytes == 8);
-    ok("BE swap：0x34,0x12,0x78,0x56", pix != NULL && pix->px[0] == 0x34 &&
+    ok("buffer 原封不動（唔 swap）", pix != NULL && pix->px[0] == 0x34 &&
        pix->px[1] == 0x12 && pix->px[2] == 0x78 && pix->px[3] == 0x56);
     ok("draws=1／pixels=4", nc_renderer_draws() == 1 && nc_renderer_pixels() == 4);
     ok("fail=0", nc_renderer_fail() == 0);
-    ok("越界 window 會被拒", nc_renderer_draw_bitmap(319, 239, 2, 2, px) != ESP_OK);
+    ok("越界 window 會被拒",
+       submit_frame(319, 239, 2, 2, NC_RENDER_FMT_RGB565_BE, px) != ESP_OK);
+    ok("格式唔配（LE 對 BE panel）→ 拒絕",
+       submit_frame(0, 0, 1, 1, NC_RENDER_FMT_RGB565_LE, px) == ESP_ERR_INVALID_ARG);
 }
 
 static void test_backend_match(void)
@@ -310,10 +324,11 @@ static void test_i80(void)
     ok("RASET 0..479", raset != NULL && raset->n == 4 &&
                        raset->data[2] == 0x01 && raset->data[3] == 0xDF);
     reset();
-    uint8_t px[4] = { 0xAB, 0xCD, 0x12, 0x34 };
-    ok("draw 1×2 @(5,6)", nc_renderer_draw_bitmap(5, 6, 1, 2, px) == ESP_OK);
+    uint8_t px[4] = { 0xCD, 0xAB, 0x34, 0x12 };
+    ok("submit 1×2 @(5,6)",
+       submit_frame(5, 6, 1, 2, NC_RENDER_FMT_RGB565_BE, px) == ESP_OK);
     const rec_t *pix = find_pixels();
-    ok("RAMWR 0x2C＋4 B、BE swap",
+    ok("RAMWR 0x2C＋4 B、buffer 原封不動",
        pix != NULL && pix->cmd == 0x2C && pix->bytes == 4 &&
        pix->px[0] == 0xCD && pix->px[1] == 0xAB);
     ok("draws／pixels 統計", nc_renderer_draws() == 1 && nc_renderer_pixels() == 2);
@@ -329,7 +344,7 @@ int main(void)
 
     test_install_and_init();
     test_mode_overrides();
-    test_draw();
+    test_submit();
     test_backend_match();
     test_i80();
 

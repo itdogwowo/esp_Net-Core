@@ -50,8 +50,15 @@ bool      nc_renderer_ready(void);
 esp_err_t nc_renderer_init(void);
 esp_err_t nc_renderer_backlight(bool on);
 
-// 送一張圖（pixels 會被就地轉成 panel color_format；LVGL buffer 可變）。
-esp_err_t nc_renderer_draw_bitmap(int x, int y, int w, int h, void *pixels);
+// 渲染器只認「一塊已經處理好嘅 buffer」：rect＋format＋像素指標。
+// format 一定要等於 panel descriptor 要求（stage 負責轉）；唔配就拒絕（唔會靜默轉）。
+typedef struct {
+    const void *pixels;
+    uint16_t    x, y, w, h;
+    uint8_t     format;      // nc_render_fmt_t
+} nc_renderer_frame_t;
+
+esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
 
 // 分開版：set_window（view 座標，renderer 加 offset）＋寫像素（RAMWR＋資料）。
 esp_err_t nc_renderer_set_window(int x0, int y0, int x1, int y1);

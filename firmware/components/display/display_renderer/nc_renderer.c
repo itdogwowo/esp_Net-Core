@@ -422,36 +422,37 @@ esp_err_t nc_renderer_write_pixels(const void *pixels, size_t bytes)
     return ESP_OK;
 }
 
-// LVGL buffer = native RGB565 LE；panel 要 BE 就就地 swap（LVGL buffer 可變）。
-static void rgb565_swap(uint8_t *p, size_t px)
-{
-    for (size_t i = 0; i + 1 < px * 2u; i += 2) {
-        const uint8_t t = p[i];
-        p[i] = p[i + 1];
-        p[i + 1] = t;
-    }
-}
-
-esp_err_t nc_renderer_draw_bitmap(int x, int y, int w, int h, void *pixels)
+esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
 {
     if (!s_r.ready || !s_r.inited) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (pixels == NULL || w <= 0 || h <= 0) {
+    if (frame == NULL || frame->pixels == NULL || frame->w == 0 || frame->h == 0) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (s_r.panel.color_format == NC_PANEL_FMT_RGB888) {
-        set_err("RGB888 panel 未支援（LVGL RGB565）");
-        return ESP_ERR_NOT_SUPPORTED;
+    // 色彩格式係 stage 的責任；renderer 唔轉，唔配就大聲拒絕。
+    if (frame->format != s_r.panel.color_format) {
+        s_r.fail++;
+        set_err("format %u 唔係 panel %u（stage 未轉？）",
+                (unsigned)frame->format, (unsigned)s_r.panel.color_format);
+        ESP_LOGE(TAG, "%s", s_r.last_err);
+        return ESP_ERR_INVALID_ARG;
     }
-    if (s_r.panel.color_format == NC_PANEL_FMT_RGB565_BE) {
-        rgb565_swap((uint8_t *)pixels, (size_t)w * (size_t)h);
+    if (frame->x + frame->w > s_r.view_w || frame->y + frame->h > s_r.view_h) {
+        s_r.fail++;
+        set_err("frame (%u,%u %ux%u) 超出 %ux%u", (unsigned)frame->x,
+                (unsigned)frame->y, (unsigned)frame->w, (unsigned)frame->h,
+                (unsigned)s_r.view_w, (unsigned)s_r.view_h);
+        return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t e = nc_renderer_set_window(x, y, x + w - 1, y + h - 1);
+    esp_err_t e = nc_renderer_set_window(frame->x, frame->y,
+                                         frame->x + frame->w - 1,
+                                         frame->y + frame->h - 1);
     if (e != ESP_OK) {
         return e;
     }
-    return nc_renderer_write_pixels(pixels, (size_t)w * (size_t)h * 2u);
+    return nc_renderer_write_pixels(frame->pixels,
+                                    (size_t)frame->w * (size_t)frame->h * 2u);
 }
 
 uint16_t nc_renderer_raw_width(void)  { return s_r.raw_w; }

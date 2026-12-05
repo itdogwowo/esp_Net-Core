@@ -18530,3 +18530,46 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
 **未做／下一步**：R3 RGB／DSI backend（P4 等）、read-ID 自動選型號、I80 真機面板驗證
 （要有面板＋8/16 data＋WR／DC 接線；屆時只改 `wiring.json:TFT.bus`＋`I80.list`，唔使改 C）、
 descriptor 熱載入、舊專案 9 個控制器表移植。
+
+### 7.592 2026-12-06（Display P1：LED 式緩衝管線——LVGL flush 只入環、stage 效果器鏈、renderer 只認 buffer；已上板）
+
+**背景**：用家定案「參考 LED 做法，完全透過緩衝區傳遞，分幾層渲染，renderer 只需要知道傳遞過來的
+緩衝，其他處理像效果器一樣處理完傳遞過去」。之前（R1/R2）LVGL flush 係直接 `nc_renderer_draw_bitmap`
+同步出 panel，renderer 仲負責 byte swap；今輪改成 buffer 管線。
+
+**實作**
+- **`components/display/display_pipeline/`**（新 component）：
+  - `nc_disp_q`（純 C）：tile 環——header 32 B（seq／ts／x/y/w/h/stride/fmt/bytes）＋payload
+    offset 64；SPSC、嚴格 FIFO、seq 由 1 遞增；環滿唔覆蓋、`begin` 回 NULL；`commit` 發布。
+  - `nc_disp_stage`（純 C）：效果器契約——只收 `(frame,payload)`、in-place、唔准 malloc／IO／改幾何；
+    builtin `fmt`（RGB565 LE↔BE＋更新 f->fmt）、`brightness`（per-channel LUT，100%=no-op）。
+  - `nc_disp_pipeline`（IDF glue）：配置環（3 格 × 12,864 B internal DMA；OOM 先 fallback PSRAM＋log）、
+    生產者背壓（200 ms deadline）、stage 逐個計時、帳面（puts／cons／drops／waits／fill／stage_us／out_us）。
+- **display_task**：LVGL flush 只 `copy + commit`（另加 fallback：管線建唔到先同步直送，明示 status）；
+  新增第二個 loop `display_out`（prio 6、stack 4096）＝消費者 `next → run_stages →
+  nc_renderer_submit → release`，commit 用 task notify 叫醒；UI loop（5 ms）同輸出 loop 重疊。
+- **renderer**：`nc_renderer_draw_bitmap()` 移除，改 `nc_renderer_submit(const nc_renderer_frame_t*)`
+  （buffer＋rect＋format）；**唔再 swap／轉格式**；format 同 panel descriptor 唔配 → `INVALID_ARG`。
+- **status display** 加 `pipe{en,slots,payload,puts,cons,drops,waits,fill,stage_us,out_us,fail}`。
+
+**驗證（Control-Panel-F、ST7789；fw `bcc8eef-dirty`／app `868dcae0`）**
+
+| 閘門 | 結果 |
+|---|---|
+| build | ✔ **1,404,832 B**、0 warning |
+| host | 新 `disp_pipeline_test 32/32`（環 FIFO／背壓／重入、fmt／brightness／鏈）；`renderer_test 72/72`（submit 語義、格式唔配拒絕）；`i80_backend_test 22/22`；run_all **36 支** |
+| 靜態頁 | `pipe.en=1 slots=3 payload=12800；puts=12 cons=12 drops=0 waits=0 fail=0`；`draws=12 px=76800 fail=0`；stage avg **150 µs**／tile、out avg **1,935 µs**／tile |
+| 動態頁（FAT 熱載入 uptime binding） | `fps=1`、puts／cons 逐幀同步增加、`drops=0`、ui errors=0（證明 UI 生產／輸出重疊真實運行） |
+| 資源 | heap **100,863 B**（LVGL buffer 25.6 KB＋tile ring 38.6 KB）、bss 90,960 B；LVGL partial 20 行 |
+| 回歸 | 中文 settings 頁正常；刪 `/ui/page.json`＋reboot 回復 embed；`status` 全 key 正常 |
+
+**踩過的坑**
+- 加第二個 loop 只改 `s_loops[]`、漏改 task `.nloops=1` → 只有生產者 loop，環即刻滿、
+  真機 log `顯示環滿`；改 `sizeof(s_loops)` 後正常（呢個坑一定要由 status／log 抓，靜態睇 code 好易漏）。
+- LVGL partial mode 會 `layer_reshape_draw_buf`（stride = area 寬），所以 flush callback 可以線性 copy；
+  之前擔心「area 窄過 display 寬」嘅 stride 問題唔存在。
+- renderer 唔再轉格式 → stage 一定要喺 submit 前轉好；renderer 會驗 format，唔配就大聲拒絕。
+
+**未做（P2/P3）**：stage 由 config 揀、γ／dither／invert／overlay 合成、async SPI DMA（DMA 完成才還格）、
+full-frame／frame pacing／延遲量測、顯示 render 同 pixel render 共用節奏。
+文件：[`display-pipeline.md`](../03_notes/display-pipeline.md)、[`display-pipeline-plan.md`](display-pipeline-plan.md)。

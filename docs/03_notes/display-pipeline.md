@@ -1,0 +1,97 @@
+# 顯示緩衝管線（LED 式「buffer 層層傳遞＋效果器」）— 2026-12-06 P1 落地
+
+> 用家定案：「參考 LED 的做法，完全透過緩衝區來傳遞，也是分開幾層來完成渲染，
+> 只需要知道傳遞過來的緩衝就可以了，其他處理應該像效果器一樣處理完後傳遞過去。」
+> 計劃／里程碑：[`docs/00_pm/display-pipeline-plan.md`](../00_pm/display-pipeline-plan.md)。
+
+## 0. TL;DR
+
+```
+LVGL flush（partial 20 行、draw buf 已按 area 重排）
+   │ copy 到 tile slot（唔出 panel）
+   ▼
+nc_disp_q：3 格 SPSC 環（header 32 B＋payload 12.8 KB；seq／FIFO／背壓）
+   │ 獨立 loop 消費
+   ▼
+stage 鏈（in-place、只收 buffer）：
+   · stage.fmt          RGB565 LE → panel descriptor 格式（ST7789 → BE）
+   · stage.brightness   γ／亮度 LUT（100% = no-op；效果器示範）
+   ▼
+nc_renderer_submit({pixels, x,y,w,h, format})
+   │ renderer 只認 buffer＋rect＋format；格式唔配就拒絕
+   ▼
+ST7789
+```
+
+## 1. 三層責任
+
+| 層 | 檔案 | 知咩 | 唔知咩 |
+|---|---|---|---|
+| UI 生產 | `display_task/nc_display_task.c`（`display` loop） | LVGL、UI spec | panel／總線／stage 實作 |
+| 緩衝／效果 | `display_pipeline/`（`nc_disp_q.c`、`nc_disp_stage.c`、`nc_disp_pipeline.c`） | tile buffer、seq、stage 鏈 | LVGL、panel descriptor、總線 |
+| 輸出 | `display_renderer/nc_renderer.c`（`display_out` loop） | buffer＋rect＋format；descriptor regs／window／背光 | LVGL、stage、UI |
+
+- **UI loop**＝生產者：flush callback 只做 `copy + commit`，之後即刻 `lv_display_flush_ready`。
+- **輸出 loop**＝消費者：`next → run_stages → nc_renderer_submit → release`；與 UI 重疊（同一 task 兩個 FreeRTOS loop）。
+- **renderer 唔再 swap／轉格式**：`nc_renderer_submit()` 只收已處理好嘅 buffer；`format` 同 panel
+  descriptor 唔配就 `ESP_ERR_INVALID_ARG`（唔會靜默轉）。
+
+## 2. 環（`nc_disp_q`）語義（同 LED `nc_pixel_q` 對齊）
+
+- 一格 = header（`seq/ts/x/y/w/h/stride/fmt/bytes`，32 B）＋payload（offset 64；12,800 B）。
+- **SPSC、嚴格 FIFO**：seq 由 1 單調遞增；consumer 一定要逐格取（唔會跳格）。
+- **環滿＝背壓**：`pipeline_begin()` 會等（200 ms deadline）；timeout 回 NULL → 呼叫端大聲報錯
+  ＋計 `drops`（唔可以靜默丟格，同 LED 2026-12-01 用家定案一致）。
+- 單一生產者／單一消費者，狀態用 atomic；commit 會 `xTaskNotifyGive` 輸出 loop（5 ms 安全網）。
+
+## 3. Stage 契約（同 LED 效果器同一精神）
+
+```c
+typedef struct nc_disp_stage {
+    const char *name;
+    bool (*process)(nc_disp_stage_t *st, nc_disp_frame_t *f, uint8_t *payload);
+    ...
+} nc_disp_stage_t;
+```
+
+- 只收 `(frame, payload)`；payload = `f->bytes`；**in-place**。
+- 唔准：`malloc`、IO（log／driver／FS）、開 task、改幾何（x/y/w/h）。
+- 可以改 `f->fmt`（格式轉換 stage）；處理完只係「交下一層」——下一層再係同樣介面。
+- 新增效果＝新增一個 `process` ＋ 一條 `nc_disp_stage_t`（之後由 config 揀，見計劃 P2）。
+
+內建：`nc_disp_stage_fmt(target_fmt)`、`nc_disp_stage_brightness(0..100)`（per-channel LUT，100=no-op）。
+
+## 4. Renderer 只認 buffer
+
+```c
+typedef struct {
+    const void *pixels;
+    uint16_t    x, y, w, h;
+    uint8_t     format;     // nc_render_fmt_t
+} nc_renderer_frame_t;
+esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame);
+```
+
+`submit` = 驗 format／邊界 → `CASET/RASET` → `RAMWR`＋像素；panel 語義仍然由 descriptor 決定。
+`nc_renderer_draw_bitmap()` 已移除（舊路徑）；LVGL 唔再直接 call renderer。
+
+## 5. P1 實測（Control-Panel-F、ST7789 320×240、fw `bcc8eef-dirty`／app `868dcae0`）
+
+| 項目 | 結果 |
+|---|---|
+| build | 1,404,832 B、0 warning |
+| host | `disp_pipeline_test 32/32`（環 FIFO／背壓／重入、stage fmt／brightness／鏈）＋`renderer_test 72/72`＋`i80_backend_test 22/22`；run_all 36 支 |
+| 靜態頁 | `pipe.en=1 slots=3 payload=12800；puts=12 cons=12 drops=0 waits=0 fail=0`；`draws=12 px=76800 fail=0`；stage avg 150 µs／tile、out avg 1,935 µs／tile |
+| 動態頁（熱載入 uptime binding） | `fps=1`、puts／cons 每幀同步增加、drops=0；UI `errors=0` |
+| 資源 | heap 100,863 B（LVGL buffer 25.6 KB＋tile ring 38.6 KB）、bss 90,960 B；LVGL partial 20 行 |
+| 回歸 | 中文 settings 頁正常；刪 FAT page＋reboot 回復 embed |
+
+**教訓**：新增第二個 loop 要改 `.nloops`（原本 hardcode 1）——否則只有生產者 loop、環即刻滿、
+所有 tile 被丟（今次真機 log `顯示環滿` 即刻抓到）。
+
+## 6. 未做（P2／P3）
+
+- stage 由 config 揀（現在固定 fmt＋brightness 100%）、γ／dither／invert 效果、overlay 合成層。
+- async SPI DMA：submit 返嚟即刻 release（同步）；下一步 DMA 完成才還格（多格 flight）。
+- full-frame 模式（完全無撕裂）、frame pacing、fps／latency 量測。
+- 顯示 render 與 pixel render 共用節拍／背壓策略。

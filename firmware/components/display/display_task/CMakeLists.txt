@@ -9,7 +9,7 @@ idf_component_register(
     SRCS "nc_display_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
     INCLUDE_DIRS "include"
     REQUIRES task hw config log
-    PRIV_REQUIRES display_renderer esp_timer esp_app_format lvgl__lvgl espressif__cjson
+    PRIV_REQUIRES display_renderer display_pipeline esp_timer esp_app_format lvgl__lvgl espressif__cjson
     # 任務用 constructor 自我登記（NC_TASK_AUTO_REG）；唔用 WHOLE_ARCHIVE 會被
     # linker 當冇人引用而丟掉 —— 開機就冇 display 任務（而且 size 一樣，好易漏）。
     WHOLE_ARCHIVE
