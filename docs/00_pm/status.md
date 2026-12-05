@@ -18767,7 +18767,7 @@ async DMA。長按實際手感要用家試。
   累積超過 `UI_MAX_ACTION_BINDS=24` 後 launcher 8 個卡全部報錯（就係之前 font reload 見到
   每次都 +8 errors 的 root cause）。已喺 `page_reset()` 清零（舊 widget 已刪，綁定表可重用）。
 
-**真機驗證（Control-Panel-F、fw 本 commit）**
+**真機驗證（Control-Panel-F、fw `9d8896f`／app `212ddcc0`）**
 - boot：embed/embed、errors=0。
 - 上傳 zh 138,720 B → `font=fat/embed`、errors=0、draws↑；再上傳 icon → `fat/fat`、errors=0。
 - 刪兩顆 → `embed/embed`、errors=0；reboot 仍 embed/embed、errors=0。
