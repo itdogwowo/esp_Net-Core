@@ -24,6 +24,8 @@ typedef struct {
     const char *page_id;    // "launcher"／"settings"…（runtime 內部字串）
     const char *src;        // "fat"／"embed"
     const char *theme;      // 現時 theme id（"traework"／"traework-dark"…）
+    const char *font_zh;    // "fat"／"embed"
+    const char *font_icon;  // "fat"／"embed"
     int      widgets;
     int      bindings;
     int      nav;

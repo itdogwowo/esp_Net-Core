@@ -140,3 +140,15 @@ python3 tools/ui_spec.py check-baseline
   刪檔 → 回復 `traework`。
 - `page.home` action／長按返回鍵（≥700 ms）＝清 history、回 start page；
   `status display.input.longs` 計長按次數。
+
+## 11. 字型熱載入（2026-12-06）
+
+- FAT `/ui/fonts/zh_hant_16.bin`、`/ui/fonts/icons_16.bin` 有就用（開機讀）；runtime 每秒睇
+  mtime／size，有變、出現、刪除 → 重建 LVGL binfont＋rebuild 當前頁（失敗保留舊字型）。
+- 做法：讀檔入 buffer → `lv_binfont_create_ex`（static glyph load）→ free buffer；新字型
+  成功先 swap，rebuild 後才 `lv_binfont_destroy` 舊字型（順序錯會 UAF）。
+- `status display.ui.font`：`"zh/icon"` 來源，例 `embed/embed` → `fat/fat`。
+- 實測：上傳兩顆字型 → `font=fat/fat`、errors=0、draws↑；刪除 → `embed/embed`、errors=0；
+  重開機仍按 FAT 有冇檔決定來源。
+  （同時修好：`page_reset()` 冇重設 `s_n_action_binds`，多次 rebuild 後 action 綁定表爆 24 條
+  會令 launcher 8 個卡全部報錯——8 個 error 就係呢個 bug。）

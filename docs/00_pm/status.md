@@ -18751,3 +18751,28 @@ A=41／B=42、confirm=2（encC）、back=1（btn）。今輪把 ENC 由「wiring
 
 **未做**：字型熱載入（fonts 仍內嵌；`.bin` 大，另議）；亮度持久化；`items` binding；
 async DMA。長按實際手感要用家試。
+
+### 7.599 2026-12-06（字型熱載入：FAT `.bin` → binfont＋rebuild；順手修 action 綁定累積 bug）
+
+**背景**：theme／icons 已熱載入，但字型仍內嵌（換字型要 rebuild）。今輪令
+`/data/ui/fonts/*.bin` 可以熱載入；測試期間發現並修好一個潛伏 bug（action 綁定表累積）。
+
+**實作**
+- `create_font()`：先試 FAT `/ui/fonts/{zh_hant_16,icons_16}.bin`（讀入 buffer → `lv_binfont_create_ex`
+  static load → free buffer），冇就用內嵌；記 `from_fat`。
+- `reload_fonts_and_page()`：建新 zh／icon → 成功先 swap 指標 → `load_page_any(當前頁)` rebuild →
+  才 `lv_binfont_destroy()` 舊字型（順序錯會 use-after-free）；失敗保留舊字型＋snapshot 防每秒重試。
+- tick 每秒 watch 兩個字型檔（有變／出現／刪除）；`status display.ui.font = "zh/icon"`（fat／embed）。
+- **bug fix**：`page_reset()` 冇重設 `s_n_action_binds`；每次 page rebuild 都再綁 action，
+  累積超過 `UI_MAX_ACTION_BINDS=24` 後 launcher 8 個卡全部報錯（就係之前 font reload 見到
+  每次都 +8 errors 的 root cause）。已喺 `page_reset()` 清零（舊 widget 已刪，綁定表可重用）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：embed/embed、errors=0。
+- 上傳 zh 138,720 B → `font=fat/embed`、errors=0、draws↑；再上傳 icon → `fat/fat`、errors=0。
+- 刪兩顆 → `embed/embed`、errors=0；reboot 仍 embed/embed、errors=0。
+- 期間字型檔上傳中（partial file）watcher 會嘗試 reload，失敗保留舊字型，冇 crash。
+- 另：pixel_lab_rgb 頁面測 zh FAT reload errors=0（隔離證實 8 errors 只係 launcher 8 卡 × 綁定爆表）。
+
+**未做**：亮度持久化、items binding、async DMA；字型熱載入嘅記憶體峰值（zh buffer 138KB PSRAM）
+未做長時間 soak。

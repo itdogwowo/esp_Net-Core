@@ -35,6 +35,9 @@ static const char *TAG = "ui_spec";
 #define UI_ACTION_PATH "/data/ui/action"           // 純文字 "action [arg]"（dev 觸發 action）
 #define UI_THEME_PATH  "/data/ui/theme.json"
 #define UI_ICONS_PATH  "/data/ui/icons.json"
+#define UI_FONT_ZH_PATH    "/data/ui/fonts/zh_hant_16.bin"
+#define UI_FONT_ICON_PATH  "/data/ui/fonts/icons_16.bin"
+#define UI_FONT_MAX_BYTES  (256u * 1024u)
 #define UI_PAGE_PATH_MAX 64
 
 #define UI_MAX_WIDGETS  64
@@ -137,6 +140,12 @@ static uint32_t  s_theme_mtime;
 static long      s_theme_size;
 static uint32_t  s_icons_mtime;
 static long      s_icons_size;
+static uint32_t  s_font_zh_mtime;
+static long      s_font_zh_size;
+static uint32_t  s_font_icon_mtime;
+static long      s_font_icon_size;
+static bool      s_font_zh_fat;
+static bool      s_font_icon_fat;
 static bool      s_inited;
 static uint32_t  s_last_watch_ms;
 static uint32_t  s_fat_mtime;
@@ -461,33 +470,107 @@ static bool reload_theme_and_page(const char *why)
     return true;
 }
 
-static lv_font_t *create_font(const char *name, const uint8_t *start, const uint8_t *end)
+static lv_font_t *create_font(const char *name, const char *path,
+                              const uint8_t *start, const uint8_t *end, bool *from_fat)
 {
-    // 靜態載入：glyph bitmap 一次過 copy 出來。zh 的 glyf 約 100 KB，
-    // 所以 LVGL 用 libc malloc（大 alloc 由 SPIRAM 承接，見 project sdkconfig.defaults）；
-    // 唔可以用內建 96 KB pool（會爆）。
+    // 靜態載入：glyph bitmap 一次過 copy 出來（zh glyf ~100 KB → libc malloc 落 PSRAM）。
+    // FAT `/data/ui/fonts/*.bin` 有就用 FAT（讀入 buffer 再 create，create 完可 free；
+    // 靜態載入唔會保留 buffer），否則用內嵌。
+    *from_fat = false;
+    size_t len = 0;
+    char *buf = read_file(path, UI_FONT_MAX_BYTES, &len);
+    const void *src = start;
+    size_t src_len = emb_len(start, end);
+    if (buf != NULL) {
+        src = buf;
+        src_len = len;
+        *from_fat = true;
+    }
     lv_binfont_dsc_t dsc;
     memset(&dsc, 0, sizeof(dsc));
-    dsc.buffer = (const void *)start;
-    dsc.buffer_size = (uint32_t)emb_len(start, end);
+    dsc.buffer = src;
+    dsc.buffer_size = (uint32_t)src_len;
     dsc.dynamic_glyph_load = false;
     lv_font_t *f = lv_binfont_create_ex(&dsc);
-    ESP_LOGI(TAG, "binfont %s：%u B → %p（line %d）", name, (unsigned)(end - start),
-             (void *)f, f ? (int)f->line_height : -1);
+    if (buf != NULL) {
+        free(buf);
+    }
+    ESP_LOGI(TAG, "binfont %s：%u B（%s）→ %p（line %d）", name, (unsigned)src_len,
+             *from_fat ? "fat" : "embed", (void *)f, f ? (int)f->line_height : -1);
     return f;
+}
+
+static void font_watch_snapshot(void)
+{
+    struct stat st;
+    s_font_zh_mtime = 0;
+    s_font_zh_size = 0;
+    if (stat(UI_FONT_ZH_PATH, &st) == 0) {
+        s_font_zh_mtime = (uint32_t)st.st_mtime;
+        s_font_zh_size = (long)st.st_size;
+    }
+    s_font_icon_mtime = 0;
+    s_font_icon_size = 0;
+    if (stat(UI_FONT_ICON_PATH, &st) == 0) {
+        s_font_icon_mtime = (uint32_t)st.st_mtime;
+        s_font_icon_size = (long)st.st_size;
+    }
 }
 
 static bool load_fonts(void)
 {
-    s_font_zh = create_font("zh", _binary_ui_font_zh_bin_start, _binary_ui_font_zh_bin_end);
-    s_font_icon = create_font("icon", _binary_ui_font_icon_bin_start,
-                              _binary_ui_font_icon_bin_end);
+    s_font_zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
+                            _binary_ui_font_zh_bin_end, &s_font_zh_fat);
+    s_font_icon = create_font("icon", UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
+                              _binary_ui_font_icon_bin_end, &s_font_icon_fat);
     if (s_font_zh == NULL || s_font_icon == NULL) {
         ESP_LOGE(TAG, "binfont 載入失敗（zh=%p icon=%p）", (void *)s_font_zh,
                  (void *)s_font_icon);
         return false;
     }
+    font_watch_snapshot();
     return true;
+}
+
+// 換新字型＋rebuild 當前頁，成功先 destroy 舊字型（舊 widget 已清）。
+static bool reload_fonts_and_page(const char *why)
+{
+    bool zh_fat = false, icon_fat = false;
+    lv_font_t *zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
+                                _binary_ui_font_zh_bin_end, &zh_fat);
+    lv_font_t *icon = create_font("icon", UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
+                                  _binary_ui_font_icon_bin_end, &icon_fat);
+    if (zh == NULL || icon == NULL) {
+        if (zh != NULL) {
+            lv_binfont_destroy(zh);
+        }
+        if (icon != NULL) {
+            lv_binfont_destroy(icon);
+        }
+        ESP_LOGW(TAG, "字型熱載入失敗（%s）→ 保留舊字型", why);
+        font_watch_snapshot();   // 避免同一壞檔每秒重試
+        return false;
+    }
+    lv_font_t *old_zh = s_font_zh;
+    lv_font_t *old_icon = s_font_icon;
+    s_font_zh = zh;
+    s_font_icon = icon;
+    s_font_zh_fat = zh_fat;
+    s_font_icon_fat = icon_fat;
+    const bool ok = (s_page_id[0] == '\0') ? true : load_page_any(s_page_id);
+    if (!ok) {
+        ESP_LOGW(TAG, "新字型 rebuild page 失敗 → 用新字型再試都冇用，保留現狀");
+    }
+    if (old_zh != NULL) {
+        lv_binfont_destroy(old_zh);
+    }
+    if (old_icon != NULL) {
+        lv_binfont_destroy(old_icon);
+    }
+    font_watch_snapshot();
+    ESP_LOGI(TAG, "字型熱載入：%s（zh %s／icon %s）", why,
+             zh_fat ? "fat" : "embed", icon_fat ? "fat" : "embed");
+    return ok;
 }
 
 // ───────────────────────── binding ─────────────────────────
@@ -1025,6 +1108,7 @@ static void page_reset(void)
     s_nnav = 0;
     s_nav_focus = 0;
     s_edit_obj = NULL;
+    s_n_action_binds = 0;   // 舊 widget 已刪；action 綁定表可以重用（唔清會累積爆 24 條）
 }
 
 static bool build_page(const char *json, size_t len, const char *src, bool from_fat)
@@ -1395,6 +1479,21 @@ void nc_ui_tick(uint32_t now_ms)
                 (void)reload_theme_and_page("icons.json 有變");
             }
         }
+        // (1c) 字型 FAT 有變（或出現／消失）→ 熱載入＋rebuild page
+        {
+            struct stat fst;
+            const bool z_now = (stat(UI_FONT_ZH_PATH, &fst) == 0);
+            const bool z_changed = z_now != (s_font_zh_mtime != 0) ||
+                (z_now && (((uint32_t)fst.st_mtime != s_font_zh_mtime) ||
+                           (long)fst.st_size != s_font_zh_size));
+            const bool i_now = (stat(UI_FONT_ICON_PATH, &fst) == 0);
+            const bool i_changed = i_now != (s_font_icon_mtime != 0) ||
+                (i_now && (((uint32_t)fst.st_mtime != s_font_icon_mtime) ||
+                           (long)fst.st_size != s_font_icon_size));
+            if (z_changed || i_changed) {
+                (void)reload_fonts_and_page("font .bin 有變");
+            }
+        }
         // (2) /data/ui/start 有變 → 切換 page（dev／自動化測試用）
         if (stat(UI_START_PATH, &st) == 0 &&
             ((uint32_t)st.st_mtime != s_start_mtime || (long)st.st_size != s_start_size)) {
@@ -1533,6 +1632,13 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->bindings = s_nbinds;
     out->nav = s_nnav;
     out->theme = s_theme_id;
+    if (s_font_zh != NULL) {
+        out->font_zh = s_font_zh_fat ? "fat" : "embed";
+        out->font_icon = s_font_icon_fat ? "fat" : "embed";
+    } else {
+        out->font_zh = "?";
+        out->font_icon = "?";
+    }
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

@@ -760,7 +760,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
-        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\",\"pages\":%d,"
+        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
+        "\"font\":\"%s/%s\",\"pages\":%d,"
         "\"history\":%d,\"widgets\":%d,"
         "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
@@ -780,6 +781,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)pst.out_avg_us, (unsigned)s_pipe_fail,
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-", s_ui_spec ? ust.theme : "-",
+        s_ui_spec ? ust.font_zh : "-", s_ui_spec ? ust.font_icon : "-",
         ust.pages, ust.history,
         ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,
         (unsigned)nc_ui_data_events());
