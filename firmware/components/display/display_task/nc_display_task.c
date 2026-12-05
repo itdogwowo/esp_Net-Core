@@ -603,6 +603,10 @@ static void display_loop(void *arg)
             if (nc_enc_drv_take_back()) {
                 (void)nc_ui_exit();
             }
+            const uint8_t lng = nc_enc_drv_poll(now);
+            if ((lng & NC_ENC_LONG_BACK) != 0) {
+                (void)nc_ui_home();       // 長按返回鍵 = 回 Home
+            }
         }
         if (next == 0) {
             next = now;
@@ -752,11 +756,11 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"rot\":%u,\"madctl\":%u,\"fmt\":%u,\"qspi\":%u,\"fps\":%u,"
         "\"bright\":%u,\"pwm\":%d,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
-        "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u},"
+        "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
-        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"pages\":%d,"
+        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\",\"pages\":%d,"
         "\"history\":%d,\"widgets\":%d,"
         "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
@@ -768,13 +772,14 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
+        (unsigned)nc_enc_drv_longs(),
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,
         (unsigned)pst.waits, (unsigned)pst.fill, (unsigned)pst.stage_avg_us,
         (unsigned)pst.out_avg_us, (unsigned)s_pipe_fail,
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
-        s_ui_spec ? ust.page_id : "-",
+        s_ui_spec ? ust.page_id : "-", s_ui_spec ? ust.theme : "-",
         ust.pages, ust.history,
         ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,
         (unsigned)nc_ui_data_events());

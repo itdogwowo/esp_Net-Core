@@ -55,7 +55,14 @@ int       nc_enc_drv_take_delta(void);
 bool      nc_enc_drv_take_confirm(void);
 bool      nc_enc_drv_take_back(void);
 
+// 長按（display loop 每 tick 呼叫；按住 ≥700 ms 觸發一次）：
+//   bit0 = confirm 長按、bit1 = back 長按。回傳後 flag 已清。
+#define NC_ENC_LONG_CONFIRM 0x01u
+#define NC_ENC_LONG_BACK    0x02u
+uint8_t   nc_enc_drv_poll(uint32_t now_ms);
+
 // 帳面（status 用；累計，唔會清零）
+uint32_t  nc_enc_drv_longs(void);
 uint32_t  nc_enc_drv_edges(void);
 uint32_t  nc_enc_drv_presses(void);
 

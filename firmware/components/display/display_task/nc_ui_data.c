@@ -258,6 +258,15 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_page_home(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    if (!nc_ui_home()) {
+        ESP_LOGE(TAG, "action page.home 失敗");
+    }
+}
+
 static void act_page_back(const char *arg)
 {
     (void)arg;
@@ -272,6 +281,7 @@ static const ui_action_t k_actions[] = {
     { "ui.reload",   act_ui_reload },
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
+    { "page.home",   act_page_home },
     { "brightness.set", act_brightness_set },
 };
 

@@ -18724,3 +18724,30 @@ A=41／B=42、confirm=2（encC）、back=1（btn）。今輪把 ENC 由「wiring
 
 **未做**：亮度持久化（runtime action 只改 RAM；要重開機保留就寫 config／NVS）；長按手勢；
 `items` binding；async DMA。
+
+### 7.598 2026-12-06（Theme／icons 熱載入＋dark 示範＋長按返回 Home；真機驗）
+
+**背景**：UI 設計層之前只熱載入 page；theme／icons 要 reboot 才換。今輪令 theme／icons 都熱載入，
+並補長按返回鍵回 Home，方便用家起身直接試風格切換。
+
+**實作**
+- **theme／icons 熱載入**：`nc_ui_spec` init 記 FAT mtime；tick 每秒睇 `/data/ui/theme.json`／
+  `/data/ui/icons.json`（有變或出現／消失）→ `load_theme_icons()`＋rebuild 當前 page；
+  parse 失敗保留舊主題（log 明示）。`ui.reload` action 亦改為 full reload（theme＋page）。
+- **status**：`display.ui.theme`（例 `traework`／`traework-dark`）。
+- **dark 示範**：`ui_design/theme_dark.json`（同 schema，只改 13 色）；baseline 收錄（15 檔）。
+- **長按 Home**：`drv_enc` 加 `nc_enc_drv_poll(now)`（按住 ≥700 ms latch confirm／back，
+  bit flags）；UI loop 長按 back → `nc_ui_home()`（清 history、載入 start page）；
+  `page.home` action（dev action / 將來 UI 都可以用）；status `input.longs`。
+- **validator／baseline**：theme_dark 入 baseline；`page.home` action 入 actions.json。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：`theme=traework`、9 頁 errors=0、`input.longs=0`。
+- 上傳 `/ui/theme.json`（dark）→ 1 秒內：`theme=traework-dark`、errors=0、draws 12→24、
+  puts/cons 24、drops=0（真 dark 畫面）。
+- 刪 `/ui/theme.json` → 回復 `theme=traework`、draws 36。
+- dev action `page.enter settings` → page=settings history=1；`page.home` → launcher history=0、errors=0。
+- 清 dev action 檔。
+
+**未做**：字型熱載入（fonts 仍內嵌；`.bin` 大，另議）；亮度持久化；`items` binding；
+async DMA。長按實際手感要用家試。

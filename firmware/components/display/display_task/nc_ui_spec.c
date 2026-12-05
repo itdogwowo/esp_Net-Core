@@ -51,6 +51,9 @@ static const char *TAG = "ui_spec";
 #define UI_NAME_MAX     24
 #define UI_BUF_MAX      (24 * 1024)   // page.json 上限；超過就明示拒絕
 
+// 前置宣告（theme 熱載入會 rebuild 當前 page）
+static bool load_page_any(const char *id);
+
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
 extern const uint8_t _binary_ui_theme_json_end[];
@@ -129,6 +132,11 @@ static uint32_t  s_reloads;
 static uint32_t  s_errors;
 static uint32_t  s_loads;
 static bool      s_reload_req;
+static char      s_theme_id[24];
+static uint32_t  s_theme_mtime;
+static long      s_theme_size;
+static uint32_t  s_icons_mtime;
+static long      s_icons_size;
 static bool      s_inited;
 static uint32_t  s_last_watch_ms;
 static uint32_t  s_fat_mtime;
@@ -313,6 +321,12 @@ static bool parse_theme(const char *json, size_t len)
     s_ncolors = 0;
     s_nradii = 0;
     s_nfonts = 0;
+    const cJSON *tid = cJSON_GetObjectItemCaseSensitive(root, "id");
+    if (cJSON_IsString(tid) && tid->valuestring != NULL) {
+        snprintf(s_theme_id, sizeof(s_theme_id), "%s", tid->valuestring);
+    } else {
+        snprintf(s_theme_id, sizeof(s_theme_id), "?");
+    }
     const cJSON *colors = cJSON_GetObjectItemCaseSensitive(root, "colors");
     const cJSON *it = NULL;
     cJSON_ArrayForEach(it, colors) {
@@ -410,7 +424,41 @@ static bool load_theme_icons(void)
         ok = parse_icons((const char *)_binary_ui_icons_json_start,
                          emb_len(_binary_ui_icons_json_start, _binary_ui_icons_json_end));
     }
+    if (ok) {
+        struct stat st;
+        s_theme_mtime = 0;
+        s_theme_size = 0;
+        if (stat(UI_THEME_PATH, &st) == 0) {
+            s_theme_mtime = (uint32_t)st.st_mtime;
+            s_theme_size = (long)st.st_size;
+        }
+        s_icons_mtime = 0;
+        s_icons_size = 0;
+        if (stat(UI_ICONS_PATH, &st) == 0) {
+            s_icons_mtime = (uint32_t)st.st_mtime;
+            s_icons_size = (long)st.st_size;
+        }
+        ESP_LOGI(TAG, "theme=%s（%s）icons %u 個", s_theme_id,
+                 s_theme_mtime ? "FAT" : "embed", (unsigned)s_nicons);
+    }
     return ok;
+}
+
+// 熱載入 theme／icons：parse 成功先 rebuild 當前 page（失敗保留舊主題／畫面）。
+static bool reload_theme_and_page(const char *why)
+{
+    if (!load_theme_icons()) {
+        ESP_LOGW(TAG, "theme／icons 熱載入失敗（%s）→ 保留舊主題", why);
+        return false;
+    }
+    if (s_page_id[0] != '\0') {
+        if (!load_page_any(s_page_id)) {
+            ESP_LOGW(TAG, "theme 換咗但 page %s rebuild 失敗", s_page_id);
+            return false;
+        }
+    }
+    ESP_LOGI(TAG, "熱載入：%s（theme=%s）", why, s_theme_id);
+    return true;
 }
 
 static lv_font_t *create_font(const char *name, const uint8_t *start, const uint8_t *end)
@@ -1263,6 +1311,18 @@ bool nc_ui_page_enter(const char *id)
     return true;
 }
 
+bool nc_ui_home(void)
+{
+    s_history_n = 0;
+    const int n = nc_ui_load_page(nc_ui_start_page());
+    if (n <= 0) {
+        ESP_LOGE(TAG, "home：載入 start page %s 失敗", nc_ui_start_page());
+        return false;
+    }
+    ESP_LOGI(TAG, "home → %s", nc_ui_start_page());
+    return true;
+}
+
 bool nc_ui_page_back(void)
 {
     if (s_history_n <= 0) {
@@ -1304,10 +1364,7 @@ void nc_ui_tick(uint32_t now_ms)
     s_tick++;
     if (s_reload_req) {
         s_reload_req = false;
-        ESP_LOGI(TAG, "熱載入：ui.reload action（page %s）", s_page_id);
-        if (!load_page_any(s_page_id)) {
-            ESP_LOGW(TAG, "page %s 重新載入失敗 → 保留目前畫面", s_page_id);
-        }
+        (void)reload_theme_and_page("ui.reload action");
     } else if (now_ms - s_last_watch_ms >= 1000u) {
         s_last_watch_ms = now_ms;
         // (1) 現時 page 的 FAT 覆蓋有變 → 熱載入同一頁
@@ -1317,6 +1374,25 @@ void nc_ui_tick(uint32_t now_ms)
             ESP_LOGI(TAG, "熱載入：%s 有變", s_fat_path);
             if (!load_page_any(s_page_id)) {
                 ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
+            }
+        }
+        // (1b) theme／icons FAT 有變（或刪除）→ 熱載入＋rebuild 當前頁
+        struct stat tst;
+        const bool t_now = (stat(UI_THEME_PATH, &tst) == 0);
+        const bool i_now = (stat(UI_ICONS_PATH, &tst) == 0);
+        if (t_now != (s_theme_mtime != 0)) {
+            (void)reload_theme_and_page("theme.json 出現／消失");
+        } else if (t_now && (((uint32_t)tst.st_mtime != s_theme_mtime) ||
+                             (long)tst.st_size != s_theme_size)) {
+            (void)reload_theme_and_page("theme.json 有變");
+        } else {
+            struct stat ist;
+            if (i_now != (s_icons_mtime != 0)) {
+                (void)reload_theme_and_page("icons.json 出現／消失");
+            } else if (i_now && stat(UI_ICONS_PATH, &ist) == 0 &&
+                       (((uint32_t)ist.st_mtime != s_icons_mtime) ||
+                        (long)ist.st_size != s_icons_size)) {
+                (void)reload_theme_and_page("icons.json 有變");
             }
         }
         // (2) /data/ui/start 有變 → 切換 page（dev／自動化測試用）
@@ -1456,6 +1532,7 @@ void nc_ui_stat(nc_ui_stat_t *out)
     out->widgets = s_nwidgets;
     out->bindings = s_nbinds;
     out->nav = s_nnav;
+    out->theme = s_theme_id;
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

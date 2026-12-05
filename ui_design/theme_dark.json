@@ -1,0 +1,36 @@
+{
+  "_comment": "Dark 示範主題（2026-12-06）：同 theme.json 同 schema，只改色；上傳 /ui/theme.json + ui.reload 即換風格。",
+  "id": "traework-dark",
+  "version": "1.0.0",
+  "title": "TraeWork Dark",
+  "colors": {
+    "bg": "0x121316",
+    "surface": "0x1E2024",
+    "border": "0x33363D",
+    "text": "0xE8EAED",
+    "text2": "0xB4B8BF",
+    "text3": "0x8B909A",
+    "primary": "0x4C8DF6",
+    "success": "0x4CCB6D",
+    "warning": "0xF2B84B",
+    "danger": "0xF2685B",
+    "track": "0x2F3339",
+    "focus_bg": "0x243449",
+    "danger_bg": "0x3A2422"
+  },
+  "radii": {
+    "card": 10,
+    "button": 8,
+    "list": 3
+  },
+  "fonts": {
+    "numXL": 28,
+    "numL": 22,
+    "numM": 16,
+    "numS": 12
+  },
+  "focus": {
+    "width": 3,
+    "pad": 3
+  }
+}

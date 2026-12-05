@@ -60,7 +60,7 @@ PCA9685 輸出）。
 
 | 硬體 | 狀態 | 說明 |
 |---|---|---|
-| **旋轉編碼器（A/B＋兩鍵）** | ✅ **driver 就緒（2026-12-06）** | `drv_enc` ISR 解碼；`status display.input` 有 edges／presses；UI 映射：轉→focus、confirm→確認、back→返回 |
+| **旋轉編碼器（A/B＋兩鍵）** | ✅ **driver 就緒（2026-12-06）** | `drv_enc` ISR 解碼；`status display.input` 有 edges／presses；UI 映射：轉→focus／edit 改值、confirm→確認、back→返回、長按 back(≥700ms)→Home |
 | **microSD（SDIO 4-bit）** | ✅ **接得起** | `sd_boot()` 掛 `/sd`；`status storage` 看得到 `mb`／`err`；SD bench `0xF012–0xF019` 可直接量（見 status §7.460） |
 | USB-Serial/JTAG（NC4） | ✅ | `usb.phy = usj-fs` → link kind `usb_jtag`；`tools/nc4.py` 照常使用 |
 | PIN（按鍵／編碼器 push） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 四支腳**已搬去 `TFT.GPIO`**（唔再放 PIN，否則 claim 撞） |

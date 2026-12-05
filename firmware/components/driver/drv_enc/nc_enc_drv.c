@@ -27,6 +27,12 @@ typedef struct {
     atomic_bool      back_hit;
     atomic_uint      edges;
     atomic_uint      presses;
+    atomic_uint      longs;
+    struct {
+        bool     down;
+        bool     fired;
+        uint32_t t0;
+    } btn[2];               // 0 = confirm、1 = back
 } enc_state_t;
 
 static enc_state_t s;
@@ -163,6 +169,39 @@ bool nc_enc_drv_take_confirm(void)
 bool nc_enc_drv_take_back(void)
 {
     return atomic_exchange(&s.back_hit, false);
+}
+
+uint8_t nc_enc_drv_poll(uint32_t now_ms)
+{
+    uint8_t flags = 0;
+    const int pins[2] = { s.confirm, s.back };
+    const uint8_t bit[2] = { NC_ENC_LONG_CONFIRM, NC_ENC_LONG_BACK };
+    for (int i = 0; i < 2; i++) {
+        if (pins[i] < 0 || !s.ready) {
+            continue;
+        }
+        const bool down = (gpio_get_level((gpio_num_t)pins[i]) == 0);
+        if (down) {
+            if (!s.btn[i].down) {
+                s.btn[i].down = true;
+                s.btn[i].fired = false;
+                s.btn[i].t0 = now_ms;
+            } else if (!s.btn[i].fired && (now_ms - s.btn[i].t0) >= 700u) {
+                s.btn[i].fired = true;
+                flags |= bit[i];
+                atomic_fetch_add(&s.longs, 1);
+            }
+        } else {
+            s.btn[i].down = false;
+            s.btn[i].fired = false;
+        }
+    }
+    return flags;
+}
+
+uint32_t nc_enc_drv_longs(void)
+{
+    return atomic_load(&s.longs);
 }
 
 uint32_t nc_enc_drv_edges(void)

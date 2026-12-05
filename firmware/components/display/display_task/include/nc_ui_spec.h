@@ -23,6 +23,7 @@ typedef struct {
     bool     from_fat;      // 用 FAT 覆蓋（否則內嵌 pack）
     const char *page_id;    // "launcher"／"settings"…（runtime 內部字串）
     const char *src;        // "fat"／"embed"
+    const char *theme;      // 現時 theme id（"traework"／"traework-dark"…）
     int      widgets;
     int      bindings;
     int      nav;
@@ -44,6 +45,8 @@ int  nc_ui_load_page(const char *id);
 // 多頁導覽（action `page.enter`／`page.back` 用；UI 只可以由 display task 呼叫）。
 bool nc_ui_page_enter(const char *id);
 bool nc_ui_page_back(void);
+// 回 Home：清 history，載入 project 的 start page（長按返回鍵用）。
+bool nc_ui_home(void);
 const char *nc_ui_page_current(void);
 int  nc_ui_page_count(void);
 // 每 loop tick：套 bindings（每 page.update.every 次）／監測 FAT 熱載入。

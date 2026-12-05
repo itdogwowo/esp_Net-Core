@@ -477,6 +477,7 @@ class UiDesign:
 
     def baseline(self) -> dict:
         files = ["project.json", "theme.json", "icons.json", "actions.json", "bindings.json"]
+        files += [f for f in ("theme_dark.json",) if (self.ui_dir / f).exists()]
         files += [str(p.relative_to(self.ui_dir)) for p in sorted((self.ui_dir / "pages").glob("*.json"))]
         return {
             "version": 1,

@@ -25,6 +25,10 @@
       "args": [
         "value"
       ]
+    },
+    "page.home": {
+      "desc": "回 Home（清 history，載入 start page；長按返回鍵同效）",
+      "args": []
     }
   }
 }

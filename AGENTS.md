@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**；UI＋ENC＋背光：9 頁、旋鈕輸入、slider edit、LEDC 可調背光、dev action hook，見 §7.595–§7.597）
+> **最後更新**：2026-12-06（host test **37 支**；UI＋ENC＋背光＋theme 熱載入：9 頁、旋鈕／slider edit、LEDC 背光、dark theme 熱載入、長按 Home，見 §7.595–§7.598）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1245,6 +1245,7 @@ commit message 說明。
 | 2026-12-06 | **UI 多頁 P2（真機逐頁驗）**：`ui_design/pages/` 9 頁（launcher＋控制面板／Pixel／3 個 lab／ESP-NOW／remote／settings）；`tools/ui_page_pack.py` build 打包內嵌；runtime 多頁（FAT pages/<id>.json → 內嵌 pack、`/ui/start` dev 熱切、`page.enter/back`＋history、validator 支援 action arg）；未接子系統頁老實標「未啟用」＋availability keys。真機：開機 launcher errors=0，逐頁切換 8 頁全部 errors=0、pipe drops=0；ui_spec 9 頁 0 error。status §7.595 | lead（AI） |
 | 2026-12-06 | **ENC 旋鈕輸入（真機 init 驗）**：`nc_enc_cfg_t` typed＋`apply_enc`＋portgen／board／hwcheck claims；`drv_enc`（A/B any-edge ISR 4-state 解碼、按鈕 30ms debounce latch）；display_task 映射 focus／confirm／back；`status display.input`；enc_test 11/11、cfgstruct 247/247、run_all 37 支。真機 input.en=1、9 頁 errors=0。status §7.596 | lead（AI） |
 | 2026-12-06 | **可調背光＋slider edit（真機驗）**：`TFT.brightness` typed；renderer LEDC PWM（fallback GPIO）；slider widget＋旋鈕 edit（confirm 進出、adjust 改值、on_change 傳值）；`brightness.set`／`disp.brightness`；dev `/ui/action` hook。真機 bright=100→40→100、page.enter/back history 正確、errors=0；renderer_test 78/78。status §7.597 | lead（AI） |
+| 2026-12-06 | **Theme/icons 熱載入＋長按 Home（真機驗）**：FAT `/ui/theme.json`／`icons.json` mtime watch→重載＋rebuild page，`ui.reload` 同效；`theme_dark.json` 示範（status `ui.theme`）；`page.home` action＋長按返回鍵 700ms→`nc_ui_home()`；status `input.longs`。真機：traework→dark→traework、errors=0 draws↑；page.enter settings→page.home history 正確。status §7.598 | lead（AI） |
 
 
 ---

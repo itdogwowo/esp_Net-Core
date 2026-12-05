@@ -131,3 +131,12 @@ python3 tools/ui_spec.py check-baseline
   例 `brightness.set 40`／`page.enter remote`／`page.back`；只係開發／測試用。
 - 實測：`brightness.set 40` → `status display.bright=40`（LEDC PWM 真調光）；
   `page.enter remote`／`page.back` → page/history 正確。
+
+## 10. Theme 熱載入／長按 Home（2026-12-06）
+
+- FAT `/ui/theme.json`（或 `/ui/icons.json`）有變／刪除 → 1 秒內重載＋rebuild 當前頁；
+  `ui.reload` action 亦會先重載 theme。`theme_dark.json` 係同 schema 的 dark 示範。
+- 實測：上傳 `theme_dark.json` → `status display.ui.theme=traework-dark`、errors=0、draws 增加；
+  刪檔 → 回復 `traework`。
+- `page.home` action／長按返回鍵（≥700 ms）＝清 history、回 start page；
+  `status display.input.longs` 計長按次數。
