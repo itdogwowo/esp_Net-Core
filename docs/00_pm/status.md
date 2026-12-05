@@ -18321,6 +18321,8 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
 
 **驗證（Control-Panel-F、IDF v6.1.1、macOS）**
 
+環境：`fw=5740c76`（image app `cc73618d`）、`idf=v6.1.1-dirty`（本機 IDF 本體有前次留下的 Kconfig 改動，見 §7.586）、board MAC `68:ee:8f:41:98:30`。
+
 | 閘門 | 結果 |
 |---|---|
 | build | ✔ **1.1 MB**（0x110010，+380 KB vs 716 KB 純 NC4）、0 warning |
