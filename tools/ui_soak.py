@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""UI soak：用 dev /ui/action 叫裝置非阻塞自測（test.pages N），再 poll status 到完成。
+
+用法：
+    python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --cycles 20
+
+為何要非阻塞：同步 200 次 page rebuild 會塞住 UI loop >5 s → task watchdog reboot
+（2026-12-06 實測 rst=6）；固件改成每 tick 1 頁，呢支工具只係排程＋等結果。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def run(cmd: list[str]) -> str:
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode != 0:
+        raise SystemExit(f"command failed: {' '.join(cmd)}\n{p.stdout}\n{p.stderr}")
+    return p.stdout
+
+
+def status_json(port: str, addr: str, what: str) -> dict:
+    out = run([sys.executable, str(ROOT / "tools" / "nc4.py"), "--port", port,
+               "--addr", addr, "status", what])
+    return json.loads(out)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--port", default="/dev/cu.usbmodem11201")
+    ap.add_argument("--addr", default="0x9830")
+    ap.add_argument("--cycles", type=int, default=20)
+    ap.add_argument("--timeout", type=float, default=0, help="秒；0 = cycles×10s")
+    args = ap.parse_args()
+
+    disp0 = status_json(args.port, args.addr, "display")["display"]
+    sys0 = status_json(args.port, args.addr, "sys")["sys"]
+    if disp0["ui"]["selftest_left"] != 0:
+        print("裝置已有自測進行中；等佢完成先再跑")
+        return 1
+    print(f"baseline：heap={sys0['heap']} pages={disp0['ui']['selftest_pages']} "
+          f"errors={disp0['ui']['errors']} rst={sys0['rst']}")
+
+    # 每次加 timestamp 令 action 檔 size 一定變（FAT mtime 解像度低，唔可以靠 mtime）
+    with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False) as f:
+        f.write(f"test.pages {args.cycles}\n# {time.time_ns()}\n")
+        path = f.name
+    run([sys.executable, str(ROOT / "tools" / "nc4_file.py"), "--port", args.port,
+         "--addr", args.addr, "put", path, "/ui/action"])
+    Path(path).unlink(missing_ok=True)
+
+    timeout = args.timeout or max(30.0, args.cycles * 10.0)
+    t0 = time.time()
+    while True:
+        disp = status_json(args.port, args.addr, "display")["display"]
+        left = disp["ui"]["selftest_left"]
+        if left == 0:
+            break
+        if time.time() - t0 > timeout:
+            print(f"timeout（>{timeout:.0f}s）；left={left}")
+            return 1
+        print(f"  {time.time() - t0:5.1f}s  pages={disp['ui']['selftest_pages']} left={left}")
+        time.sleep(2)
+
+    sys1 = status_json(args.port, args.addr, "sys")["sys"]
+    print(f"完成：pages={disp['ui']['selftest_pages']} fails={disp['ui']['selftest_fails']} "
+          f"left={left} errors={disp['ui']['errors']} drops={disp['pipe']['drops']}")
+    print(f"heap：{sys0['heap']} → {sys1['heap']}（Δ{sys1['heap'] - sys0['heap']} B）"
+          f"、rst {sys0['rst']} → {sys1['rst']}")
+    ok = (disp["ui"]["selftest_fails"] == 0 and disp["ui"]["errors"] == 0 and
+          disp["pipe"]["drops"] == 0 and sys0["rst"] == sys1["rst"])
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

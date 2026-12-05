@@ -1056,3 +1056,10 @@ tools/nc4.py --port /dev/cu.usbmodem* raw 0x1801 40006400   # 64 x 100
 - 對照 S3：CDC（FS）1.02 MB/s ＝ FS 上限的 68%；P4 現在 12.29 MB/s ＝ HS 的 20.5%。
   相對效率仍然低，但已經是這套 esp_tinyusb 在單 endpoint 下的極限。
 - 結論：**要更快只有加 endpoint（線性）或者改 driver**；加大封包／buffer 這條路已經走到盡頭。
+## UI rebuild soak（2026-12-06）
+
+- `python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --cycles 20`
+- 經 dev `/ui/action` 排程固件非阻塞自測（每 tick rebuild 一頁），完成後自動比對
+  heap／errors／drops／rst；PASS 要求 fails=0、errors=0、drops=0、rst 不變。
+- 實測 50 輪（累計 700 頁）0 fail、0 error、heap 98,471 B（±<0.5 KB）、rst 不變。
+- 教訓：同步 200 次 rebuild 會 task watchdog reboot（rst=6）；自測必須分散喺 tick。

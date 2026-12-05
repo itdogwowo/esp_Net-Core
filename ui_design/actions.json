@@ -57,6 +57,12 @@
       "args": [
         "mode"
       ]
+    },
+    "test.pages": {
+      "desc": "自測：連續 rebuild 全部頁面 cycles 輪（dev／自動化；status ui.selftest_*）",
+      "args": [
+        "cycles"
+      ]
     }
   }
 }

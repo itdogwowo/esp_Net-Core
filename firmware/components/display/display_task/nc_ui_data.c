@@ -394,6 +394,17 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_test_pages(const char *arg)
+{
+    s_events++;
+    int cycles = (arg != NULL) ? atoi(arg) : 10;
+    if (cycles <= 0) {
+        cycles = 10;
+    }
+    nc_ui_selftest_start(cycles);
+    ESP_LOGI(TAG, "action test.pages %d → 已排程（非阻塞）", cycles);
+}
+
 static void act_theme_toggle(const char *arg)
 {
     (void)arg;
@@ -462,6 +473,7 @@ static const ui_action_t k_actions[] = {
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },
+    { "test.pages",   act_test_pages },
     { "theme.toggle", act_theme_toggle },
     { "theme.set",    act_theme_set },
     { "osd.toggle",  act_osd_toggle },

@@ -207,3 +207,13 @@ python3 tools/ui_spec.py check-baseline
   `lv_obj_scroll_to_view()` 自動滾入視野（launcher 10 頁用）。
 - 實測：pages=10、launcher nav=9；`page.enter ports` nav=5（links1＋routes3＋back）、
   widgets=3、history=1、errors=0；`ui.rotate 8`＋confirm 由 launcher 直接入 ports。
+
+## 17. UI rebuild 自測／soak（2026-12-06）
+
+- dev action `test.pages N`：**非阻塞**自測——每 tick rebuild 一頁，連續 N 輪（全部頁面），
+  完成後還原原本頁；`status ui.selftest_pages/selftest_fails/selftest_left`。
+- 為何非阻塞：同步版 200 次 rebuild 塞住 UI loop >5 s → task watchdog reboot（實測 `rst=6`）。
+  改成每 tick 1 頁後 50 輪（700 頁累計）完成、0 fail、0 error、heap 穩定、`rst` 不變。
+- 工具：`python3 tools/ui_soak.py --port … --addr 0x9830 --cycles 20`
+  （自動上傳 `/ui/action`、poll 到完成、比對 heap/errors/drops/rst，PASS/FAIL）。
+- 呢個 soak 針對 page rebuild（widget／binding／nav／list）；theme／font／OSD 各自有獨立熱載入路徑。

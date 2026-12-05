@@ -30,6 +30,9 @@ typedef struct {
     const char *font_zh;    // "fat"／"embed"
     const char *font_icon;  // "fat"／"embed"
     int      widgets;
+    uint32_t selftest_pages;   // 累計自測載入頁數
+    uint32_t selftest_fails;   // 自測載入失敗次數
+    uint32_t selftest_left;    // 未完成頁數（0 = 冇跑）
     int      bindings;
     int      nav;
     int      pages;         // 內嵌 pack 有幾多頁
@@ -52,6 +55,10 @@ bool nc_ui_page_enter(const char *id);
 bool nc_ui_page_back(void);
 // 回 Home：清 history，載入 project 的 start page（長按返回鍵用）。
 bool nc_ui_home(void);
+
+// 自測（dev／自動化）：非阻塞，每個 tick 只 load 一頁，連續 cycles 輪後還原原本頁。
+// 原因：同步 200 次 rebuild 會阻塞 UI loop >5 s → task watchdog reboot（實測 rst=6）。
+void nc_ui_selftest_start(int cycles);
 
 // ── OSD 設計資料（ui_design/osd.json；FAT /data/ui/osd.json 熱載入）──
 #define NC_UI_OSD_FIELDS_MAX 3

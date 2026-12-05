@@ -141,6 +141,12 @@ static uint32_t  s_reloads;
 static uint32_t  s_errors;
 static uint32_t  s_loads;
 static bool      s_reload_req;
+static uint32_t  s_selftest_pages;
+static uint32_t  s_selftest_fails;
+static int       s_selftest_left;
+static int       s_selftest_idx;
+static int       s_selftest_cycles;
+static char      s_selftest_restore[UI_PAGE_ID_MAX];
 static char      s_theme_id[24];
 static bool      s_theme_dark;          // 內嵌主題選擇：false=light、true=dark
 static uint8_t   s_theme_dark_saved;    // NVS 持久值
@@ -1692,6 +1698,52 @@ bool nc_ui_page_enter(const char *id)
     return true;
 }
 
+void nc_ui_selftest_start(int cycles)
+{
+    size_t n = 0;
+    (void)nc_ui_pages_meta(&n);
+    if (cycles <= 0 || n == 0) {
+        return;
+    }
+    s_selftest_cycles = cycles;
+    s_selftest_idx = 0;
+    s_selftest_left = cycles * (int)n;
+    snprintf(s_selftest_restore, sizeof(s_selftest_restore), "%s",
+             s_page_id[0] ? s_page_id : nc_ui_start_page());
+    ESP_LOGI(TAG, "自測開始：%d 輪 × %u 頁（非阻塞；每 tick 1 頁）", cycles, (unsigned)n);
+}
+
+// 每 tick 做一頁；全部完成先還原原本頁。
+static void selftest_step(void)
+{
+    if (s_selftest_left <= 0) {
+        return;
+    }
+    size_t n = 0;
+    const nc_ui_page_meta_t *meta = nc_ui_pages_meta(&n);
+    if (n == 0) {
+        s_selftest_left = 0;
+        return;
+    }
+    const char *id = meta[s_selftest_idx].id;
+    if (id != NULL && !load_page_any(id)) {
+        s_selftest_fails++;
+    }
+    s_selftest_pages++;
+    s_selftest_left--;
+    s_selftest_idx++;
+    if ((size_t)s_selftest_idx >= n) {
+        s_selftest_idx = 0;
+        s_selftest_cycles--;
+    }
+    if (s_selftest_left <= 0) {
+        (void)load_page_any(s_selftest_restore);
+        ESP_LOGI(TAG, "自測完成：累計 %u 頁、失敗 %u（已還原 %s）",
+                 (unsigned)s_selftest_pages, (unsigned)s_selftest_fails,
+                 s_selftest_restore);
+    }
+}
+
 bool nc_ui_home(void)
 {
     s_history_n = 0;
@@ -1743,6 +1795,7 @@ void nc_ui_tick(uint32_t now_ms)
         return;
     }
     s_tick++;
+    selftest_step();
     if (s_reload_req) {
         s_reload_req = false;
         (void)reload_theme_and_page("ui.reload action");
@@ -1951,6 +2004,9 @@ void nc_ui_stat(nc_ui_stat_t *out)
         out->font_zh = "?";
         out->font_icon = "?";
     }
+    out->selftest_pages = s_selftest_pages;
+    out->selftest_fails = s_selftest_fails;
+    out->selftest_left = (uint32_t)((s_selftest_left > 0) ? s_selftest_left : 0);
     out->pages = nc_ui_page_count();
     out->history = s_history_n;
     out->reloads = s_reloads;

@@ -1157,7 +1157,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
         "\"theme_mode\":\"%s\",\"font\":\"%s/%s\",\"pages\":%d,\"nav\":%d,"
         "\"history\":%d,\"widgets\":%d,"
-        "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
+        "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u,"
+        "\"selftest_pages\":%u,\"selftest_fails\":%u,\"selftest_left\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
         (unsigned)nc_renderer_view_width(),
         (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
@@ -1182,6 +1183,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         s_ui_spec ? ust.font_zh : "-", s_ui_spec ? ust.font_icon : "-",
         ust.pages, ust.nav, ust.history,
         ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,
-        (unsigned)nc_ui_data_events());
+        (unsigned)nc_ui_data_events(), (unsigned)ust.selftest_pages,
+        (unsigned)ust.selftest_fails, (unsigned)ust.selftest_left);
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }

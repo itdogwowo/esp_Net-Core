@@ -18960,3 +18960,30 @@ OSD 文字、async DMA。
 - 清 /ui/action；ui_spec 10 頁 0 error、run_all 37 支、board 0 error。
 
 **未做**：list runtime 更新（config 改要 reboot）、provider 參數化（例如只列某類 link）、async DMA。
+
+### 7.607 2026-12-06（UI rebuild 非阻塞自測＋soak 工具；實測修 task watchdog reboot）
+
+**背景**：想驗證 UI rebuild（page／widget／binding／nav／list）冇漏、冇累積錯誤。最初用
+同步 loop 連續 load_page，結果 **task watchdog reboot**（`rst=6`）——正好證明 soak 有價值。
+
+**事故與修正**
+- 同步版 `test.pages 20`（200 次 load_page）塞住 UI loop >5 s → TWDT reboot；`rst=6`、
+  ram 重開。
+- 改成**非阻塞狀態機**：`nc_ui_selftest_start(N)` 只排程，`nc_ui_tick` 每 tick load 一頁；
+  完成後還原原本頁；累計 counters + `selftest_left`。
+- action `test.pages N`（dev／soak）；status `ui.selftest_pages/fails/left`。
+
+**工具**
+- 新 `tools/ui_soak.py --port … --addr 0x9830 --cycles N`：上傳 `/ui/action`（加 timestamp
+  令 size 一定變，避 FAT mtime 低解像度）→ poll status → 比對 fails/errors/drops/rst/heap，
+  印 PASS/FAIL。實測 `--cycles 2` PASS（Δheap +124 B）。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- 20 輪＝200 頁：selftest_pages 200、fails 0、errors 0、page 還原 launcher、
+  heap 98,923 → 98,503 B（Δ−420）、rst 1→1（冇 reboot）。
+- 50 輪＝500 頁（累計 700）：fails 0、errors 0、drops 0、heap 98,471 B、rst 不變、約 57 s。
+- 期間 draw／page 切換正常；`ui.errors` 保持 0（page_reset 清 action binds 嘅修正有效）。
+- ui_spec 10 頁 0 error；清 /ui/action。
+
+**未做**：theme／font／OSD 熱載入 soak（NVS 寫入要考慮 flash 壽命）；list runtime refresh；
+async DMA。
