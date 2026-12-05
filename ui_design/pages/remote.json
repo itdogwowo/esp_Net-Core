@@ -6,7 +6,7 @@
     "title": "遠端遙控",
     "icon": "wifi",
     "desc": "link 狀態·配對",
-    "order": 4,
+    "order": 5,
     "accent": "success"
   },
   "root": {

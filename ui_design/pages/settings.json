@@ -6,7 +6,7 @@
     "title": "系統設定",
     "icon": "settings",
     "desc": "網路·裝置資訊",
-    "order": 6,
+    "order": 7,
     "accent": "primary"
   },
   "root": {

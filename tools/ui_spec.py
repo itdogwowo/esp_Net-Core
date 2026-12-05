@@ -33,7 +33,7 @@ from ui_fontbin import BinFont  # noqa: E402
 
 DEFAULT_UI_DIR = ROOT / "ui_design"
 
-WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "slider", "bar", "arc", "button"}
+WIDGET_TYPES = {"screen", "obj", "label", "icon", "switch", "slider", "bar", "arc", "button", "list"}
 NAV_KINDS = {"info", "switch", "enum", "slider", "button", "list"}
 BIND_RE = re.compile(r"^[a-z0-9_]+(\.[a-z0-9_]+)+$")
 STATE_RE = re.compile(r"^state:([A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)$")
@@ -319,6 +319,16 @@ class UiDesign:
                     node["w"] = 44
                 if not is_int(node.get("h")):
                     node["h"] = 24
+            if ntype == "list":
+                key = node.get("items")
+                if not isinstance(key, str):
+                    rep.err(path, "list 要 items=<provider>")
+                elif key not in self.bindings:
+                    rep.err(path, f"list items={key!r} 不在 bindings.json")
+                elif (self.bindings.get(key) or {}).get("type") != "items":
+                    rep.err(path, f"list items={key!r} 唔係 type=items")
+                if "row_h" in node and (not is_int(node["row_h"]) or node["row_h"] < 16):
+                    rep.err(path, "list row_h 要 >=16 的整數")
 
             # style token
             style = node.get("style") or {}
@@ -353,7 +363,9 @@ class UiDesign:
                     if name not in self.actions:
                         rep.err(path, f"{ak}.action={name!r} 不在 actions.json")
                     elif name == "page.enter":
-                        if not isinstance(arg, str) or not arg:
+                        if arg is None and ntype == "list":
+                            pass          # list row：arg 由 item.id 帶
+                        elif not isinstance(arg, str) or not arg:
                             rep.err(path, f"{ak} page.enter 要 arg=page id")
                         else:
                             # 頁面可能仲未載入（launcher 通常第一個）→ 全部載完先驗

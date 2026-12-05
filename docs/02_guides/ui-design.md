@@ -154,3 +154,17 @@ python3 tools/ui_spec.py check-baseline
   重開機仍按 FAT 有冇檔決定來源。
   （同時修好：`page_reset()` 冇重設 `s_n_action_binds`，多次 rebuild 後 action 綁定表爆 24 條
   會令 launcher 8 個卡全部報錯——8 個 error 就係呢個 bug。）
+
+## 12. `items` binding／list widget（2026-12-06）
+
+- 新 widget `list`：由 **items provider** 生成列（每列 icon＋title＋chevron），每列自動加入 nav；
+  `on_press` 寫 action 名或 `{action}`，每列自動用 `item.id` 做 arg。
+- Providers（C 側 `nc_ui_data.c`；JSON 只寫名）：
+  - `ui.pages`：build-time page meta（排除 launcher、按 meta.order）；**加頁自動入 launcher**。
+  - `pixel.modes`：示範 provider（Solid/Breath/Wave/Rainbow/Zone）。
+- launcher 已改成 list（8 頁自動生成）；pixel_controller 用 `pixel.modes` list。
+- validator：list 的 `items` 要喺 bindings.json 且 `type=items`；`page.enter` 喺 list 可以冇 arg。
+- 自動化輸入 action：`ui.rotate N`／`ui.confirm`／`ui.back`（dev `/ui/action`）——可以完全冇手
+  咁驗證 focus／list 導覽。
+- 實測：launcher nav=8；`ui.confirm`（focus0）→ pixel_controller（nav=6、history=1）；
+  `ui.back` → launcher（nav=8、history=0）；`ui.rotate 2`＋confirm → pixel_lab_pca。errors=0。

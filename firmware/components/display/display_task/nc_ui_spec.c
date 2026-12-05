@@ -42,7 +42,7 @@ static const char *TAG = "ui_spec";
 
 #define UI_MAX_WIDGETS  64
 #define UI_MAX_BINDINGS 24
-#define UI_MAX_NAV      8
+#define UI_MAX_NAV      12
 #define UI_MAX_COLORS   20
 #define UI_MAX_NUMS     10
 #define UI_MAX_ICONS    80
@@ -741,7 +741,7 @@ static void action_event_cb(lv_event_t *e)
 //   "page.enter"                                   → 無 arg
 //   { "action":"page.enter", "arg":"settings" }    → 有 arg
 static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code,
-                          const char *where, bool pass_value)
+                          const char *where, bool pass_value, const char *item_arg)
 {
     if (spec == NULL) {
         return;
@@ -782,8 +782,9 @@ static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code
     ui_action_bind_t *b = &s_action_binds[s_n_action_binds++];
     b->idx = idx;
     b->pass_value = pass_value;
-    if (arg != NULL) {
-        snprintf(b->arg, sizeof(b->arg), "%s", arg);
+    const char *use_arg = (arg != NULL) ? arg : item_arg;
+    if (use_arg != NULL) {
+        snprintf(b->arg, sizeof(b->arg), "%s", use_arg);
     }
     lv_obj_add_event_cb(obj, action_event_cb, code, b);
 }
@@ -905,6 +906,82 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         remember_widget(lb, node);
         return lb;
     }
+    if (strcmp(type, "list") == 0) {
+        const char *items_key = jstr(node, "items");
+        if (items_key == NULL || !nc_ui_items_known(items_key)) {
+            ESP_LOGE(TAG, "%s：items=%s 唔係已知 provider", where,
+                     items_key ? items_key : "(null)");
+            s_errors++;
+            return NULL;
+        }
+        const int nitems = nc_ui_items_count(items_key);
+        if (nitems <= 0) {
+            ESP_LOGW(TAG, "%s：items %s 有 0 項", where, items_key);
+        }
+        const int w = jint(node, "w", 296);
+        const int row_h = jint(node, "row_h", 24);
+        const int h = jint(node, "h", (nitems > 0 ? nitems : 1) * row_h);
+        lv_obj_t *box = lv_obj_create(parent);
+        lv_obj_set_pos(box, x, y);
+        lv_obj_set_size(box, w, h);
+        apply_obj_style(box, node);
+        lv_obj_set_scrollable(box, false);
+        remember_widget(box, node);
+        const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
+        for (int i = 0; i < nitems; i++) {
+            nc_ui_item_t it;
+            if (!nc_ui_items_get(items_key, i, &it)) {
+                continue;
+            }
+            lv_obj_t *row = lv_obj_create(box);
+            lv_obj_set_pos(row, 0, i * row_h);
+            lv_obj_set_size(row, w, row_h - 2);
+            lv_obj_set_scrollable(row, false);
+            lv_obj_set_style_bg_color(row, resolve_color("surface", "surface"), 0);
+            lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(row, 1, 0);
+            lv_obj_set_style_border_color(row, resolve_color("border", "border"), 0);
+            lv_obj_set_style_radius(row, resolve_radius("list", 3), 0);
+            lv_obj_set_style_pad_all(row, 0, 0);
+            const uint32_t cp = icon_codepoint(it.icon);
+            if (cp != 0) {
+                char utf8[8];
+                utf8_encode(cp, utf8, sizeof(utf8));
+                lv_obj_t *ic = lv_label_create(row);
+                lv_label_set_text(ic, utf8);
+                lv_obj_set_style_text_font(ic, s_font_icon, 0);
+                lv_obj_set_style_text_color(ic, resolve_color("text2", "text2"), 0);
+                lv_obj_set_pos(ic, 8, (row_h - 18) / 2);
+            }
+            lv_obj_t *tt = lv_label_create(row);
+            lv_label_set_text(tt, it.title);
+            lv_obj_set_style_text_font(tt, s_font_zh, 0);
+            lv_obj_set_style_text_color(tt, resolve_color("text", "text"), 0);
+            lv_obj_set_pos(tt, 32, (row_h - 19) / 2);
+            const uint32_t chev = icon_codepoint("chevron-right");
+            if (chev != 0) {
+                char utf8[8];
+                utf8_encode(chev, utf8, sizeof(utf8));
+                lv_obj_t *ch = lv_label_create(row);
+                lv_label_set_text(ch, utf8);
+                lv_obj_set_style_text_font(ch, s_font_icon, 0);
+                lv_obj_set_style_text_color(ch, resolve_color("text3", "text3"), 0);
+                lv_obj_set_pos(ch, w - 26, (row_h - 18) / 2);
+            }
+            if (on_press != NULL) {
+                lv_obj_set_clickable(row, true);
+                attach_action(row, on_press, LV_EVENT_CLICKED, where, false, it.id);
+            }
+            if (s_nnav < UI_MAX_NAV) {
+                s_nav[s_nnav++] = row;
+            } else {
+                ESP_LOGE(TAG, "%s：list nav 超過 %d 行", where, UI_MAX_NAV);
+                s_errors++;
+                break;
+            }
+        }
+        return box;
+    }
     if (strcmp(type, "obj") == 0) {
         lv_obj_t *o = lv_obj_create(parent);
         lv_obj_set_pos(o, x, y);
@@ -914,7 +991,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
         if (on_press != NULL) {
             lv_obj_set_clickable(o, true);
-            attach_action(o, on_press, LV_EVENT_CLICKED, where, false);
+            attach_action(o, on_press, LV_EVENT_CLICKED, where, false, NULL);
         }
         remember_widget(o, node);
         build_children(node, o, where);
@@ -944,7 +1021,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             }
         }
         attach_action(sw, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
-                      LV_EVENT_VALUE_CHANGED, where, false);
+                      LV_EVENT_VALUE_CHANGED, where, false, NULL);
         return sw;
     }
     if (strcmp(type, "slider") == 0) {
@@ -974,7 +1051,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             }
         }
         attach_action(sl, cJSON_GetObjectItemCaseSensitive(node, "on_change"),
-                      LV_EVENT_VALUE_CHANGED, where, true);
+                      LV_EVENT_VALUE_CHANGED, where, true, NULL);
         return sl;
     }
     if (strcmp(type, "bar") == 0) {
@@ -1044,7 +1121,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_obj_center(lb);
         remember_widget(btn, node);
         attach_action(btn, cJSON_GetObjectItemCaseSensitive(node, "on_press"),
-                      LV_EVENT_CLICKED, where, false);
+                      LV_EVENT_CLICKED, where, false, NULL);
         return btn;
     }
 
@@ -1078,7 +1155,7 @@ static void focus_apply(void)
 
 static void load_nav(const cJSON *page)
 {
-    s_nnav = 0;
+    // 唔可以清零：list widget 喺 build 期間已經加咗 row 落 nav（page_reset 已經清過）。
     const cJSON *nav = cJSON_GetObjectItemCaseSensitive(page, "nav");
     const cJSON *it = NULL;
     cJSON_ArrayForEach(it, nav) {

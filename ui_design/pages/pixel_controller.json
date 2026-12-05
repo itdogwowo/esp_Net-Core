@@ -6,7 +6,7 @@
     "title": "Pixel 控制",
     "icon": "sliders-horizontal",
     "desc": "模式清單·可動快捷",
-    "order": 2,
+    "order": 0,
     "accent": "primary"
   },
   "root": {
@@ -54,8 +54,7 @@
         "style": {
           "bg": "danger_bg",
           "radius": "card",
-          "border": 0,
-          "border_color": "border"
+          "border": 0
         },
         "children": [
           {
@@ -69,164 +68,19 @@
         ]
       },
       {
-        "type": "obj",
-        "id": "mode_0",
+        "type": "list",
+        "id": "modes",
         "x": 12,
         "y": 84,
         "w": 296,
-        "h": 30,
+        "row_h": 29,
+        "items": "pixel.modes",
         "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 1,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "01",
-            "x": 10,
-            "y": 5,
-            "font": "numS",
-            "color": "text3"
-          },
-          {
-            "type": "label",
-            "text": "單色",
-            "x": 44,
-            "y": 5,
-            "font": "zh",
-            "color": "text"
-          },
-          {
-            "type": "label",
-            "text": "—（未接）",
-            "x": 220,
-            "y": 5,
-            "font": "zh",
-            "color": "text3"
-          }
-        ]
-      },
-      {
-        "type": "obj",
-        "id": "mode_1",
-        "x": 12,
-        "y": 118,
-        "w": 296,
-        "h": 30,
-        "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 1,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "02",
-            "x": 10,
-            "y": 5,
-            "font": "numS",
-            "color": "text3"
-          },
-          {
-            "type": "label",
-            "text": "呼吸",
-            "x": 44,
-            "y": 5,
-            "font": "zh",
-            "color": "text"
-          },
-          {
-            "type": "label",
-            "text": "—（未接）",
-            "x": 220,
-            "y": 5,
-            "font": "zh",
-            "color": "text3"
-          }
-        ]
-      },
-      {
-        "type": "obj",
-        "id": "mode_2",
-        "x": 12,
-        "y": 152,
-        "w": 296,
-        "h": 30,
-        "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 1,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "03",
-            "x": 10,
-            "y": 5,
-            "font": "numS",
-            "color": "text3"
-          },
-          {
-            "type": "label",
-            "text": "Wave",
-            "x": 44,
-            "y": 5,
-            "font": "numS",
-            "color": "text"
-          },
-          {
-            "type": "label",
-            "text": "—（未接）",
-            "x": 220,
-            "y": 5,
-            "font": "zh",
-            "color": "text3"
-          }
-        ]
-      },
-      {
-        "type": "obj",
-        "id": "mode_3",
-        "x": 12,
-        "y": 186,
-        "w": 296,
-        "h": 30,
-        "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 1,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "04",
-            "x": 10,
-            "y": 5,
-            "font": "numS",
-            "color": "text3"
-          },
-          {
-            "type": "label",
-            "text": "Rainbow",
-            "x": 44,
-            "y": 5,
-            "font": "numS",
-            "color": "text"
-          },
-          {
-            "type": "label",
-            "text": "—（未接）",
-            "x": 220,
-            "y": 5,
-            "font": "zh",
-            "color": "text3"
-          }
-        ]
+          "bg": "bg",
+          "border": 0,
+          "radius": 0,
+          "pad": 0
+        }
       }
     ]
   },

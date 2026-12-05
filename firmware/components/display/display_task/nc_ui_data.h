@@ -13,7 +13,21 @@ extern "C" {
 #endif
 
 #define NC_UI_MAX_ACTIONS  12
+#define NC_UI_ITEM_STR_MAX 24
 #define NC_UI_MAX_BIND_KEYS 16
+
+// ── items provider（list widget 用）──
+// 回傳「設計資料清單」：JSON spec 只寫 provider 名，唔可以內嵌資料。
+typedef struct {
+    char id[NC_UI_ITEM_STR_MAX];     // 穩定 key（例 page id）
+    char title[NC_UI_ITEM_STR_MAX];
+    char desc[NC_UI_ITEM_STR_MAX];
+    char icon[NC_UI_ITEM_STR_MAX];
+} nc_ui_item_t;
+
+bool nc_ui_items_known(const char *key);
+int  nc_ui_items_count(const char *key);                       // -1 = 未知
+bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out);
 
 // 開機一次：讀 /data/config/network.json（缺檔用預設）＋登記 action。
 void nc_ui_data_init(void);

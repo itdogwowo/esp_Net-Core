@@ -6,7 +6,7 @@
     "title": "PixelLab APA",
     "icon": "zap",
     "desc": "APA102 時脈燈鏈",
-    "order": 3,
+    "order": 4,
     "accent": "primary"
   },
   "root": {

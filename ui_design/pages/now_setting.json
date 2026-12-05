@@ -6,7 +6,7 @@
     "title": "ESP-NOW 設定",
     "icon": "sensors",
     "desc": "頻道·加密·已選節點",
-    "order": 5,
+    "order": 6,
     "accent": "primary"
   },
   "root": {

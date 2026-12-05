@@ -75,6 +75,7 @@ ui_design/
 | `switch` | 開關 | — | 預設 44×24；`checked`；`bind.checked` |
 | `bar` | 進度條 | — | `value` 0–100；`track`／`color` |
 | `slider` | 可調 slider（旋鈕 edit） | — | `value` 0–100；`bind.value`；`on_change` 會傳當前值做 arg |
+| `list` | 由 items provider 生成列（每列 icon＋title，自動入 nav） | — | `items`（provider 名）、`row_h`、`on_press`（每列用 item.id 做 arg） |
 | `arc` | 環形 | — | `value`、`line_width` |
 | `button` | 按鈕 | — | `kind`：primary／secondary／danger；文字置中 |
 

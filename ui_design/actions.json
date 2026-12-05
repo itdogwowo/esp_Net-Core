@@ -29,6 +29,20 @@
     "page.home": {
       "desc": "回 Home（清 history，載入 start page；長按返回鍵同效）",
       "args": []
+    },
+    "ui.rotate": {
+      "desc": "模擬旋鈕轉動（arg = ±N；edit 模式改 slider）",
+      "args": [
+        "delta"
+      ]
+    },
+    "ui.confirm": {
+      "desc": "模擬旋鈕按下",
+      "args": []
+    },
+    "ui.back": {
+      "desc": "模擬返回鍵（edit 先退出）",
+      "args": []
     }
   }
 }

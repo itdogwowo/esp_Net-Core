@@ -18801,3 +18801,32 @@ async DMA。長按實際手感要用家試。
 - 清 `/ui/action`；pipeline drops=0、頁面 errors=0。
 
 **未做**：明亮度曲線（gamma）持久化、出廠重置 NVS 指令、items binding、async DMA。
+
+### 7.601 2026-12-06（items binding／list widget：launcher 由 page meta 自動生成；真機模擬輸入驗證）
+
+**背景**：launcher 之前係硬寫 8 張卡，加頁要改 JSON；`items` binding 一直未做。今輪做
+items provider＋list widget，令頁面清單由資料生成，並加 dev 輸入模擬 action 做自動化驗證。
+
+**實作**
+- **page packer**：`tools/ui_page_pack.py` 除 page JSON 表外，生成 `nc_ui_page_meta_t`
+  （id/title/desc/icon/accent/order）＋`nc_ui_pages_meta()`。
+- **items providers**（`nc_ui_data`）：`nc_ui_items_known/count/get`；`ui.pages`（排除 launcher，
+  按 meta.order 排序）／`pixel.modes`（示範 5 個模式）。
+- **list widget**（`nc_ui_spec`）：`{type:"list",id,x,y,w,row_h,items,on_press}`；每列 icon＋title＋
+  chevron、自動加入 nav；on_press 每列自動用 `item.id` 做 arg（page.enter 唔使寫 arg）。
+  修正 `load_nav()` 唔可以清零 `s_nnav`（list build 期間已加 row）。
+- **頁面**：launcher 改成 `ui.pages` list（加頁自動出現）；pixel_controller 改成 `pixel.modes` list。
+- **validator/preview**：list 檢查（items 要喺 bindings.json 且 type=items；page.enter 無 arg 合法）；
+  preview 畫 list（用 page meta／mode 名）。
+- **dev 輸入模擬**：新 action `ui.rotate`（arg=±N）、`ui.confirm`、`ui.back`——/ui/action 檔即可
+  全自動驗證 focus／list 導覽。status 加 `ui.nav`。
+
+**真機驗證（Control-Panel-F、fw 本 commit）**
+- boot：launcher `nav=8`、widgets=1、errors=0（list 由 8 頁生成）。
+- dev action `ui.confirm`（focus row0 = pixel_controller）→ page=pixel_controller、nav=6（5 modes＋back）、
+  history=1、errors=0。
+- `ui.back` → launcher、nav=8、history=0；`ui.rotate 2`＋`ui.confirm` → pixel_lab_pca（nav=1）、errors=0。
+- ui_spec 9 頁 0 error；baseline 15 檔 OK；清 /ui/action。
+
+**未做**：list 動態更新（items provider 目前開機靜態；FAT page 新增 meta 要 rebuild）；
+overlay、async DMA。

@@ -191,6 +191,40 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
         d.arc(box, -90, -90 + int(360 * val / 100), fill=(*fill, 255), width=width)
         return layer, size, size
 
+    if ntype == "list":
+        from PIL import ImageDraw
+        key = node.get("items")
+        w = int(W or 296)
+        row_h = int(node.get("row_h", 24))
+        if key == "ui.pages":
+            entries = sorted(
+                [(pid, p) for pid, p in ui.pages.items() if pid != "launcher"],
+                key=lambda x: ((x[1].get("meta") or {}).get("order", 0), x[0]))
+            rows = [((p.get("meta") or {}).get("title", pid),
+                     (p.get("meta") or {}).get("icon", ""), pid) for pid, p in entries]
+        elif key == "pixel.modes":
+            rows = [(n, "lightbulb", n) for n in ("Solid", "Breath", "Wave", "Rainbow", "Zone")]
+        else:
+            rows = []
+        h = int(H or max(1, len(rows)) * row_h)
+        layer = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        d = ImageDraw.Draw(layer)
+        for i, (title, icon_name, _pid) in enumerate(rows):
+            y = i * row_h
+            _rounded_rect(layer, (0, y, w, y + row_h - 2), 3,
+                          fill=(*_color(ui, "surface"), 255),
+                          outline=_color(ui, "border"), width=1)
+            cp = ui.icons.get(icon_name)
+            f_icon = ui.fonts.get("icon")
+            if cp and f_icon:
+                f_icon.draw(layer, chr(cp), 8, y + (row_h - 18) // 2,
+                            _color(ui, "text2"))
+            f_zh = ui.fonts.get("zh")
+            if f_zh:
+                f_zh.draw(layer, str(title), 32, y + (row_h - 19) // 2,
+                          _color(ui, "text"))
+        return layer, w, h
+
     if ntype == "slider":
         from PIL import ImageDraw
         w, h = int(W or 160), int(H or 16)

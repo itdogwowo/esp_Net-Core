@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
         print("ui_page_pack: project.json 冇 pages[]", file=sys.stderr)
         return 2
 
-    pages: list[tuple[str, str]] = []
+    pages: list[tuple[str, str, dict]] = []
     seen: set[str] = set()
     for rel in rel_pages:
         p = ui / rel
@@ -87,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         seen.add(pid)
         text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
-        pages.append((pid, text))
+        pages.append((pid, text, meta))
 
     start = proj.get("start")
     if isinstance(start, str) and start:
@@ -115,18 +115,28 @@ def main(argv: list[str] | None = None) -> int:
         "// 內嵌 page 表；n 非 NULL 回數量。\n"
         "const nc_ui_page_src_t *nc_ui_pages_all(size_t *n);\n"
         "// project.json 指定的開機頁 id（缺省 = pages[0]）。\n"
-        "const char *nc_ui_start_page(void);\n",
+        "const char *nc_ui_start_page(void);\n\n"
+        "typedef struct {\n"
+        "    const char *id;\n"
+        "    const char *title;\n"
+        "    const char *desc;\n"
+        "    const char *icon;\n"
+        "    const char *accent;\n"
+        "    unsigned    order;\n"
+        "} nc_ui_page_meta_t;\n\n"
+        "// 所有頁面 meta（items provider `ui.pages` 用）。\n"
+        "const nc_ui_page_meta_t *nc_ui_pages_meta(size_t *n);\n",
         encoding="utf-8")
 
     lines = ["// 生成物（tools/ui_page_pack.py）：唔好手改。",
              '#include "nc_ui_pages_gen.h"', ""]
-    for pid, text in pages:
+    for pid, text, _meta in pages:
         var = f"s_page_{c_ident(pid)}"
         lines.append(f"static const char {var}[] = {c_string(text)};")
         lines.append(f"static const unsigned {var}_len = {len(text.encode('utf-8'))}u;")
         lines.append("")
     lines.append("static const nc_ui_page_src_t s_pages[] = {")
-    for pid, _ in pages:
+    for pid, _text, _meta in pages:
         var = f"s_page_{c_ident(pid)}"
         lines.append(f'    {{ "{pid}", {var}, {var}_len }},')
     lines.append("};")
@@ -142,6 +152,24 @@ def main(argv: list[str] | None = None) -> int:
     lines.append("const char *nc_ui_start_page(void)")
     lines.append("{")
     lines.append(f'    return "{start_id}";')
+    lines.append("}")
+    lines.append("static const nc_ui_page_meta_t s_meta[] = {")
+    for pid, _text, meta in pages:
+        title = str(meta.get("title") or pid)
+        desc = str(meta.get("desc") or "")
+        icon = str(meta.get("icon") or "")
+        accent = str(meta.get("accent") or "")
+        order = int(meta.get("order") or 0)
+        lines.append(f'    {{ "{pid}", {c_string(title)}, {c_string(desc)}, '
+                     f'{c_string(icon)}, {c_string(accent)}, {order}u }},')
+    lines.append("};")
+    lines.append("")
+    lines.append("const nc_ui_page_meta_t *nc_ui_pages_meta(size_t *n)")
+    lines.append("{")
+    lines.append("    if (n != NULL) {")
+    lines.append("        *n = sizeof(s_meta) / sizeof(s_meta[0]);")
+    lines.append("    }")
+    lines.append("    return s_meta;")
     lines.append("}")
     (out / "nc_ui_pages_gen.c").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"ui_page_pack: {len(pages)} page(s)（start={start_id}）→ {out}/nc_ui_pages_gen.c")

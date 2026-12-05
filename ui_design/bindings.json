@@ -103,6 +103,18 @@
       "source": "display_renderer backlight PWM",
       "sample": "100",
       "desc": "螢幕背光亮度 0..100"
+    },
+    "ui.pages": {
+      "type": "items",
+      "source": "build-time page meta（排除 launcher，按 order）",
+      "sample": "8",
+      "desc": "功能頁清單（list widget items provider）"
+    },
+    "pixel.modes": {
+      "type": "items",
+      "source": "pixel 模式名（舊專案模式表）",
+      "sample": "5",
+      "desc": "Pixel 模式清單（示範 provider）"
     }
   }
 }

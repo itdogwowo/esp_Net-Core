@@ -19,6 +19,7 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nc_cfg.h"
+#include "nc_ui_pages_gen.h"
 #include "nc_display_settings.h"
 #include "nc_renderer.h"
 #include "nc_ui_spec.h"
@@ -201,6 +202,97 @@ bool nc_ui_key_known(const char *key)
     return false;
 }
 
+// ───────────────────────── items providers ─────────────────────────
+// ui.pages：由 build-time page meta 生成（加頁自動入 launcher；跳過 launcher 自己），
+// 按 meta.order 排序（同舊 launcher 一樣）。
+#define NC_UI_MAX_ITEMS 24
+static int s_page_order[NC_UI_MAX_ITEMS];
+static int s_page_order_n = -1;
+
+static void page_order_build(void)
+{
+    size_t n = 0;
+    const nc_ui_page_meta_t *meta = nc_ui_pages_meta(&n);
+    int cnt = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (meta[i].id != NULL && strcmp(meta[i].id, "launcher") != 0) {
+            s_page_order[cnt++] = (int)i;
+        }
+    }
+    // 按 order（同 order 保持 build 次序）
+    for (int i = 1; i < cnt; i++) {
+        const int key = s_page_order[i];
+        int j = i - 1;
+        while (j >= 0 && meta[s_page_order[j]].order > meta[key].order) {
+            s_page_order[j + 1] = s_page_order[j];
+            j--;
+        }
+        s_page_order[j + 1] = key;
+    }
+    s_page_order_n = cnt;
+}
+
+static const char *const k_pixel_modes[] = { "solid", "breath", "wave", "rainbow", "zone" };
+static const char *const k_pixel_mode_titles[] = { "Solid", "Breath", "Wave", "Rainbow", "Zone" };
+
+static bool items_known(const char *key)
+{
+    return key != NULL && (strcmp(key, "ui.pages") == 0 || strcmp(key, "pixel.modes") == 0);
+}
+
+bool nc_ui_items_known(const char *key)
+{
+    return items_known(key);
+}
+
+int nc_ui_items_count(const char *key)
+{
+    if (!items_known(key)) {
+        return -1;
+    }
+    if (strcmp(key, "ui.pages") == 0) {
+        if (s_page_order_n < 0) {
+            page_order_build();
+        }
+        return s_page_order_n;
+    }
+    return (int)(sizeof(k_pixel_modes) / sizeof(k_pixel_modes[0]));
+}
+
+bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
+{
+    if (out == NULL || idx < 0) {
+        return false;
+    }
+    memset(out, 0, sizeof(*out));
+    if (strcmp(key, "ui.pages") == 0) {
+        if (s_page_order_n < 0) {
+            page_order_build();
+        }
+        if (idx >= s_page_order_n) {
+            return false;
+        }
+        size_t n = 0;
+        const nc_ui_page_meta_t *meta = nc_ui_pages_meta(&n);
+        const nc_ui_page_meta_t *m = &meta[s_page_order[idx]];
+        snprintf(out->id, sizeof(out->id), "%s", m->id ? m->id : "");
+        snprintf(out->title, sizeof(out->title), "%s", m->title ? m->title : m->id);
+        snprintf(out->desc, sizeof(out->desc), "%s", m->desc ? m->desc : "");
+        snprintf(out->icon, sizeof(out->icon), "%s", m->icon ? m->icon : "layout-dashboard");
+        return true;
+    }
+    if (strcmp(key, "pixel.modes") == 0) {
+        if (idx >= (int)(sizeof(k_pixel_modes) / sizeof(k_pixel_modes[0]))) {
+            return false;
+        }
+        snprintf(out->id, sizeof(out->id), "%s", k_pixel_modes[idx]);
+        snprintf(out->title, sizeof(out->title), "%s", k_pixel_mode_titles[idx]);
+        snprintf(out->icon, sizeof(out->icon), "lightbulb");
+        return true;
+    }
+    return false;
+}
+
 // ───────────────────────── 具名 action ─────────────────────────
 typedef struct {
     const char *name;
@@ -259,6 +351,27 @@ static void act_brightness_set(const char *arg)
              nc_renderer_pwm_backlight() ? 1 : 0);
 }
 
+static void act_ui_rotate(const char *arg)
+{
+    s_events++;
+    const int delta = (arg != NULL) ? atoi(arg) : 1;
+    nc_ui_adjust(delta);
+}
+
+static void act_ui_confirm(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    nc_ui_confirm();
+}
+
+static void act_ui_back(const char *arg)
+{
+    (void)arg;
+    s_events++;
+    (void)nc_ui_exit();
+}
+
 static void act_page_home(const char *arg)
 {
     (void)arg;
@@ -283,6 +396,9 @@ static const ui_action_t k_actions[] = {
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },
+    { "ui.rotate",   act_ui_rotate },
+    { "ui.confirm",  act_ui_confirm },
+    { "ui.back",     act_ui_back },
     { "brightness.set", act_brightness_set },
 };
 
