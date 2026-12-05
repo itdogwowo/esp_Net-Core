@@ -1,0 +1,52 @@
+// nc_ui_spec.h — UI runtime：`ui_design/` 的 JSON spec → LVGL widget。
+//
+// 設計↔代碼分離的「解釋器」：
+//   · 設計資料：theme.json／icons.json／pages/*.json（ui_design/，人改）；
+//   · C 只做「解釋」：JSON → LVGL 物件；行為＝具名 action（nc_ui_data.c 註冊）；
+//   · 資料＝具名 binding key（nc_ui_data.c 提供）。
+// 所以改版面／文字／顏色唔使 rebuild：FAT `/data/ui/*.json` 熱載入（mtime 監測），
+// 冇 FAT 檔就用 firmware 內嵌的設計（開機一定有畫面）。
+//
+// 只可以由 display task 呼叫（LVGL 唔係 thread-safe）。
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct {
+    bool     loaded;        // 有 page 生效
+    bool     from_fat;      // 用 FAT /data/ui/page.json（否則內嵌）
+    const char *page_id;    // "settings"（指向 runtime 內部字串）
+    const char *src;        // "fat"／"embed"
+    int      widgets;
+    int      bindings;
+    int      nav;
+    uint32_t reloads;
+    uint32_t errors;
+    uint32_t loads;
+} nc_ui_stat_t;
+
+// 一次性 init：theme／icons／字型（內嵌；FAT 有就用 FAT）。
+bool nc_ui_init(void);
+// 由 FAT（`/data/ui/page.json`）或內嵌預設建頁；回 widget 數，0 = 失敗（呼叫端要 fallback）。
+int  nc_ui_load(void);
+// 每 loop tick：套 bindings（每 page.update.every 次）／監測 FAT 熱載入。
+void nc_ui_tick(uint32_t now_ms);
+// 要求下一個 tick 重載（例如來自 action／開發指令）。
+void nc_ui_request_reload(void);
+
+// 輸入介面（旋鈕未接前先留；M3 接 ENC 後用）。
+void nc_ui_focus_next(int delta);
+void nc_ui_confirm(void);
+bool nc_ui_exit(void);
+
+void nc_ui_stat(nc_ui_stat_t *out);
+
+#ifdef __cplusplus
+}
+#endif

@@ -6,7 +6,9 @@
 > **進度**：設計系統 v1 ✔（`ui_design/`＋`tools/ui_*`，commit `45d2b3c`）；
 > **M1 顯示 ✔ 已上板**（drv_spi／drv_tft／LVGL／display task；1.1 MB、flush_fail=0、45 s soak 零 panic；
 > 見 [status §7.587](status.md) 同 [tft-display.md](../03_notes/tft-display.md)）。
-> 下一步：M1b async flush／輸入＋M2 JSON runtime（§3 T5/T6）。
+> **M2 JSON UI runtime ✔ 已上板**（2026-12-06）：spec 解釋器＋具名 action/binding＋真機 binfont＋
+> FAT `/data/ui/page.json` 熱載入（實測 `src=fat reloads=1 errors=0`）；見 [status §7.588](status.md)。
+> 下一步：M3 多頁＋旋鈕輸入／7 頁移植；M1b async flush（可選效能）。
 > **目標板**：`ports/hardware/S3/ESP32-S3-Control-Panel-F`（ESP32-S3、16 MB flash、8 MB octal PSRAM、ST7789 240×320 SPI、旋轉編碼器、microSD、USB-Serial-JTAG）
 > **目標 project**：`ports/project/S3/ESP32-S3-Control-Panel-F`（由「舊測試 port」升級成正式項目）
 
@@ -245,16 +247,17 @@ esp_err_t nc_tft_wait(uint32_t timeout_ms);
 - [x] 顯示測試頁（色條＋計數器＋FPS）先跑通（英文 demo；中文 M2）
 - 驗收：build 綠；有板就 OTA 見畫面＋FPS。
 
-### T5 — UI（設計先行）— 設計系統 ✔／C runtime 待 M2
+### T5 — UI（設計先行）— 設計系統 ✔／C runtime（pilot）✔
 - [x] `ui_design/`（theme／頁面 JSON／字型／baseline）＋`tools/ui_check.py`
+- [x] UI runtime：`nc_ui_spec.c`＋`nc_ui_data.c`（JSON→LVGL、bindings、actions、熱載入）
 - [ ] `ui_app`：registry／launcher／Nav／theme token／字型載入（bin→`lv_binfont_create`）＋（Q1=B 才）`ui_gen.py`
-- [ ] 頁面：launcher＋settings＋status 先行；7 頁按其餘 task 逐頁
+- [x] 頁面：settings（pilot）已由 JSON 驅動上板；launcher／其餘 6 頁待 M3
 - 驗收：設計 JSON 與 C 版面一致（hash/check）；缺字 0；上板可操作。
 
-### T6 — 正式 project＋驗收（部分 ✔）
+### T6 — 正式 project＋驗收 ✔（M1/M2 上板）
 - [x] project `sdkconfig.defaults`（顯示／LVGL 開關）＋`make.py build … --fresh` 綠
 - [x] `bash tools/hosttest/run_all.sh` 全綠（33 支）（現 31 支＋新增）
-- [x] 上板：面板 init／LVGL／flush／`status display`／45 s soak ✔（畫面目視＋旋鈕屬下一輪）
+- [x] 上板：面板 init／LVGL／flush／JSON UI／熱載入／stable（畫面目視＋旋鈕屬 M3）
 - [x] 文件：`status.md` §7.587、`driver-config.md` TFT 章、`03_notes/tft-display.md`、`config-schema.md` 重生成
 - 驗收：Definition of Done（AGENTS §14.5）。
 

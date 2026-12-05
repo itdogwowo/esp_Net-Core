@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-05（host test **33 支**；Display M1 上板：通用 SPI/QSPI＋ST7789＋LVGL，見 §7.587、docs/03_notes/tft-display.md）
+> **最後更新**：2026-12-06（host test **33 支**；Display M2 上板：JSON UI runtime＋字型＋FAT 熱載入，見 §7.588、docs/02_guides/ui-design.md）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -969,6 +969,8 @@ python3 tools/nc4.py --port <PORT> status mem
 | **用 esptool 直接 flash 之後板子冇 log、唔起**（S3 USB-Serial/JTAG 板） | USJ 的 RTS reset **唔會重新取 boot 腳位** → 晶片停喺 download mode | 用 `tools/flash.sh`（尾段已 `--after watchdog-reset`），或 `python -m esptool … --after watchdog-reset`；拔插電亦得 |
 | `/Volumes/NC-*` 看到但寫入失敗 | FAT 由 host 掛住，device 未接管 | `nc4_file.py claim` 或 release |
 | 9,600 px 量測 OOM | entry／值流太大 | 用 2,400 px 或分兩段量 |
+| **display 任務 level=4 但 `status display.en=0`**／log `安全模式：跳過 display` | boot guard 連續 3 次早崩（常見：main task 3,072 B 爆棧；display on_start 要跑 LVGL／字型／cJSON） | project `sdkconfig.defaults` 加 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`；正常開機 20 s 後 guard 自動清 |
+| **`status`／`nc4.py` 冇回覆但板活住** | 2026-12 FF 廣播政策：STATUS_GET 廣播預設 **DROP**（只有 0x100D 等例外） | 用單播 `--addr 0x<CID>`（例 `--addr 0x9830`） |
 
 ---
 
@@ -1232,6 +1234,7 @@ commit message 說明。
 | 2026-12-05 | **S3 緩衝：`nc_hw` 有幾多用幾多＋Wi-Fi runtime 閘；Wi-Fi 成本與 PSRAM 頻寬實測**：`s_res` 32×552 B → 一 owner 一 node（32 B＋2×snap_max）、claim 開機倍增／B08 `nc_hw_freeze()` 收縮；**`.bss` −21,232 B、上板 `h_int` +20,996 B**。net-lines 加 `nc_net_lines_wifi_ready()`（編譯咗 Wi-Fi 但 `enable=0` → 跳過 wifi 線，避免冇 lwIP 就 bind → boot loop；上板 `enable=0` `h_int 190,091` 冇 loop）。Wi-Fi（N16R8 8 MB octal）連線後 `h_int` **101,415–101,687**、NC4 over Wi-Fi TCP RTT p50 **7.54 ms**；三條 Wi-Fi 線緩衝**已在 PSRAM**（82,050 B），縮到 4 KB region 後 buf 94,736→**32,206**、RTT 唔變；`mem:"sram"` 只快 bulk +18%（245 vs 207 fps）。PSRAM 實測 memset 34／read 40／copy 22 MB/s（raw 160）。限制：tests＋Wi-Fi 撞死（ESP-NOW hook，`h_int 8,027`），純流量要再 gate。status §7.585、note `s3-wifi-budget-2026-12-05.md` | lead（AI） |
 | 2026-12-05 | **合併後清理：S3 Wi-Fi double-init 修正保留、debug scaffold 移除**：`7cda49f` 帶入 lab ESP-NOW boot 停用（B07 搶先 init WiFi → B10 double-init）、`nc_wifi.c` `s_inited` guard、`esp_wifi_init()` 移到 netif 之前、net lines／Wi-Fi 搬 B10；但同時留低 raw USJ debug 寫入（`wifi_mode_probe`／`jtag_write("B01"…"B11")`／`EVT`），同 NC4 回覆爭同一條 USJ TX → `usb0` 完全冇回覆。清理：移除全部 scaffold、B10 次序還原「線先 carve → Wi-Fi → wifi_ready」、project `sdkconfig.defaults` 只留 `NETCORE_WIFI=y`＋`WIFI_REMOTE_ENABLED=n`（`board.py check` 0 error）。實測：NC4 over USB `status` OK、`h_int 101,551`；NC4 over Wi-Fi 30/30、p50 7.31 ms。另：有人改過 IDF 本體 `Kconfig.remote` default，建議還原。status §7.586 | lead（AI） |
 | 2026-12-05 | **Display M1：通用 SPI／QSPI 驅動＋ST7789＋LVGL 首次上板**；`drv_spi` 通用 bus（1/2/4/8 data 自動、cmd／frame 多相位、QSPI opcode）、`drv_tft` panel-agnostic＋ST7789 profile、`display_task`（LVGL 9.6 managed component，NC_DISPLAY gate）、wiring `TFT` 段＋`nc_tft_cfg_t`＋ncportgen／board.py、`status display`、`panel_test`；1.1 MB、0 warning、flush_fail=0、45 s soak 零 panic（§7.587、docs/03_notes/tft-display.md） | lead（AI） |
+| 2026-12-06 | **Display M2：JSON UI runtime＋FAT 熱載入＋真機 binfont（設計↔C 正式分離）**：`nc_ui_spec.c`（spec v1→LVGL；bind/checked/value、on_change→具名 action、nav focus、update.every）＋`nc_ui_data.c`（10 key／3 action）；`ui_design/` theme/icons/page/fonts 以 binary EMBED，FAT `/data/ui/page.json` 每秒 mtime 熱載入；`status display.ui`。實測：src=embed→fat reloads=1 errors=0、bss 87,456 B、h_int 123,631、main stack 8192（3,072 爆棧教訓）。status §7.588、docs/02_guides/ui-design.md | lead（AI） |
 
 
 ---

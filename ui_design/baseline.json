@@ -15,9 +15,9 @@
     "project.json": "cfc8f0744bd29c1b6c314897b3b34aa959108e055307c05bde4b571bf214b894",
     "theme.json": "501109ed0d4a68cf9e39dcf252ad63663ebcbd4b1bf6b73147f920be0ce0ca3a",
     "icons.json": "1fabb5e576888b06d25d707a7f084b5d3fda7290d89bd234577aa0647e9903b0",
-    "actions.json": "921c9d4279f777714581b83233c651872e14e58e02c353e387ca533433125b9b",
-    "bindings.json": "7ab1d4c4fc905a73e62ee50e970673279bc500474e7ca7b33b09e8992170541e",
-    "pages/settings.json": "93be56db08c8a6f8b7fde76d309b1c01ee0fb60017400379c13000e4d57bb046"
+    "actions.json": "ca9e1ac941fa72fb5f8d896915f9df3d2e3eaddcf5e1ee45d8a01477c773f344",
+    "bindings.json": "429ab56328a389081a5021452697d679be90a2993ec3ba6410fb933b9443643f",
+    "pages/settings.json": "3f1b11a4454c9518952ff616067f8168563df6933a3405a8a4ef758d9b46c7ab"
   },
   "fonts": {
     "zh": {

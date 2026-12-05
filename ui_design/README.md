@@ -37,7 +37,7 @@ ui_design/
 │  ├─ zh_hant_16.bin   真機中文字型（lv_font_conv --no-compress，lineH 19）
 │  └─ icons_16.bin     真機 icon 字型（94 碼點）
 ├─ pages/
-│  └─ settings.json    pilot 頁（1:1 舊 settings.py）
+│  └─ settings.json    pilot 頁（版面 1:1 舊 settings.py；數據 key 已對齊新 firmware）
 └─ baseline.json    設計基線（sha256；`ui_spec.py baseline` 生成，CI 防漂移）
 ```
 

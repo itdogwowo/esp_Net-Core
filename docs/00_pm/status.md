@@ -18349,3 +18349,51 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
 **文件**：[`tft-display.md`](../03_notes/tft-display.md)（設計全文）、
 [`driver-config.md`](driver-config.md) §2.5（設定章）、
 [`display-lvgl-plan.md`](display-lvgl-plan.md)（M1b／M2／M3 分期）。
+
+### 7.588 2026-12-06（Display M2：JSON UI runtime＋FAT 熱載入＋真機中文字型；設計↔C 正式分離）
+
+**背景**：M1（§7.587）只係英文 demo 頁；用家定案「設計↔代碼分離」路線（JSON spec＋具名 action／binding）。
+今輪把 `ui_design/` 變成**真 source of truth**：firmware 只做解釋器，改版面／文字／顏色**唔使 rebuild**。
+
+**實作**
+- `components/display/display_task/nc_ui_spec.c`：spec v1 → LVGL 9.6。
+  widget：screen／obj／label／icon／switch／bar／arc／button；style token（theme colors／radii／字級／focus）；
+  bind text（單 key 或 `{fmt,args}` + `state:` 前綴）／checked／value；on_change／on_press → 具名 action；
+  nav 焦點外框；`update.every` 套 bindings 節流；未知 type／token／key／action 大聲報錯（唔靜默）。
+- `nc_ui_data.c`：10 個 binding key（fw／idf／heap／uptime／frame_ms／dev.id／dev.mac／wifi enable／ssid／hostname；
+  network.json 未型別化，UI runtime 自己讀 `/data/config/network.json`）＋3 個 action（`wifi.toggle` 示範、
+  `ui.reload` 熱載入、`page.enter` M3 預留）。
+- 設計資料：`ui_design/{theme,icons,pages}.json`＋兩顆真機 `.bin` 字型以 **binary EMBED** 入 firmware；
+  FAT `/data/ui/page.json` 有就用（**每秒 stat mtime 自動熱載入**），否則內嵌版（新板一定有畫面）。
+- status：`status display` 加 `ui{spec,src,page,widgets,bind,reloads,errors,events}`。
+
+**驗證（Control-Panel-F、IDF v6.1.1、macOS；fw `993bb5e-dirty`、app `58ca7406`）**
+
+| 閘門 | 結果 |
+|---|---|
+| build | ✔ **1.31 MB**（0x14fa70 ＝ 1,376,880 B；M1 1,115,120 → +261,760 B，主要係兩顆字型）、0 warning |
+| boot | B08 594 ms（面板 init＋LVGL＋2 顆 binfont 解析＋JSON UI）；boot 摘要全 ok |
+| 字型 | `binfont zh：138,720 B → line 19`、`icon：8,436 B → line 18`（真機 zh_hant_16／icons_16） |
+| theme／icons | `theme：13 色／3 radius／4 字級／focus 3+3`、`icons：29 個` |
+| spec 載入 | `page settings（embed）：7 widgets、6 bindings、1 nav、update 20 tick、errors 0` |
+| **熱載入** | 上傳 5,390 B `/ui/page.json` → `ui.src=embed reloads=0` **→ `src=fat reloads=1 errors=0`**（1 s 內）；刪檔＋reboot 回復 `src=embed` |
+| 資源 | static bss **87,456 B**（改 CLIB malloc，冇 96 KB LVGL pool）、data 39,691；
+  `h_int 123,631`、PSRAM free 8,242,940（font glyph buffer ~100 KB 落 PSRAM）；
+  display task HWM **1,544/6,144**、main **2,116/8,192** |
+| 穩定度 | reboot 後 up_s 42→53、`rst=3`（software reset）、draws/fail 穩定；冇 panic／WDT |
+
+**今輪踩過／修正的坑**
+1. **main task 3,072 B 爆棧**：display on_start（LVGL＋binfont 解析＋cJSON）喺 main task 跑，
+   3 次 panic → boot guard 入安全模式（`安全模式：跳過 display`）。修：project
+   `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`（3,072→8,192；AGENTS 故障表同類）。
+2. **LVGL builtin malloc pool（96 KB）唔夠放 zh glyph bitmap（~100 KB）** → heap 花式崩（TLSF walk）。
+   修：LVGL 改 `LV_USE_CLIB_MALLOC`（大 alloc 由 PSRAM 承接）、binfont 靜態載入；
+   代價：PSRAM 用 ~129 KB（font），static bss 反而 −86 KB。
+3. **binfont from buffer 要 `LV_USE_FS_MEMFS`**（`LV_FS_MEMFS_LETTER=77`）。
+4. **FILE 指令係 store-relative**：`/data/ui/page.json` 會變 `/data/data/ui/page.json`；
+   正確係 `/ui/page.json`（文件已改正）。
+5. 設計 key 用 `state:` 前綴、runtime 用裸 key（`sys.fw`）→ runtime 已 strip。
+
+**未做**：多頁導覽＋旋鈕輸入（M3，`page.enter`／nav 輸入）、`items` 型 binding、
+theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page）、7 頁舊 UI 移植。
+文件：[`ui-design.md`](../02_guides/ui-design.md)（5 步＋runtime 章）、`ui_design/README.md`。

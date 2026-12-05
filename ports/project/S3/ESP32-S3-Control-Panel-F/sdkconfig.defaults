@@ -6,5 +6,22 @@
 #   · RGB565（預設）；partial 40 行 ×2 buffer 在 nc_display_task 自己配置
 #   · LVGL 內建 malloc 96 KB（UI 物件＋style；不夠會大聲 LV_LOG_ERROR，不會靜默）
 #   · 顯示刷新 16 ms（~60 Hz 上限；實際由 display task 5 ms 節拍驅動）
-CONFIG_LV_MEM_SIZE=98304
+# LVGL malloc 用 libc：zh 字型 glyph bitmap ~100 KB，放 builtin pool 會爆；
+# 大 alloc 由 SPIRAM 承接（SPIRAM_MALLOC_ALWAYSINTERNAL=16384）。
+# CONFIG_LV_USE_BUILTIN_MALLOC is not set
+CONFIG_LV_USE_CLIB_MALLOC=y
 CONFIG_LV_DEF_REFR_PERIOD=16
+
+# UI 設計 theme 的字級角色（numS=12／numM=16／numL=22／numXL=28）→ LVGL 內建 Montserrat
+CONFIG_LV_FONT_MONTSERRAT_12=y
+CONFIG_LV_FONT_MONTSERRAT_16=y
+CONFIG_LV_FONT_MONTSERRAT_22=y
+CONFIG_LV_FONT_MONTSERRAT_28=y
+
+# 真機 binfont（zh_hant_16.bin／icons_16.bin）由內嵌 buffer 載入：LVGL memfs
+CONFIG_LV_USE_FS_MEMFS=y
+CONFIG_LV_FS_MEMFS_LETTER=77
+
+# display 任務的 on_start（面板 init＋LVGL＋binfont＋JSON UI）喺 main task 上面跑；
+# 3,072 B 預設唔夠（font 解析 + cJSON 會爆棧；AGENTS 故障表記錄過同類情形）。
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192

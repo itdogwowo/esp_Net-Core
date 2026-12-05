@@ -1,5 +1,5 @@
 {
-  "_comment": "Pilot 頁：系統設定（1:1 對照 mp_Net-Core slave/ui/lvgl/page/settings.py 同 lvgl-console-ui projects/slave/pages/settings.js）。absolute 座標、320×240、zh 字型。",
+  "_comment": "Pilot 頁：系統設定（版面 1:1 對照舊 settings.py；M2 起數據係新 firmware 真正有的 key，見 bindings.json）。absolute 座標、320×240、zh 字型。",
   "version": 1,
   "meta": {
     "id": "settings",
@@ -80,7 +80,7 @@
         "children": [
           {
             "type": "label",
-            "text": "主機名",
+            "text": "固件",
             "x": 8,
             "y": 10,
             "font": "zh",
@@ -93,7 +93,7 @@
             "font": "zh",
             "color": "text",
             "bind": {
-              "text": "state:sys.hostname"
+              "text": "state:sys.fw"
             }
           }
         ]
@@ -115,7 +115,7 @@
         "children": [
           {
             "type": "label",
-            "text": "Master",
+            "text": "IDF",
             "x": 8,
             "y": 10,
             "font": "zh",
@@ -128,13 +128,7 @@
             "font": "zh",
             "color": "text",
             "bind": {
-              "text": {
-                "fmt": "%s:%s",
-                "args": [
-                  "state:sys.master_IP",
-                  "state:sys.master_port"
-                ]
-              }
+              "text": "state:sys.idf"
             }
           }
         ]

@@ -1,0 +1,263 @@
+// nc_ui_data.c — UI binding keys ＋ 具名 actions（設計↔C 的資料/行為契約）。
+//
+// 原則：
+//   · JSON spec 只可以引用名，冇程式碼 → 熱載入安全；
+//   · 缺 key／缺 action 一律大聲報錯（載入 spec 時就拒絕），唔准靜默；
+//   · 所有值開機讀一次（network.json）或即時衍生（heap/uptime/MAC）；
+//     `wifi.toggle` 只係示範 action（本 project 冇編 Wi-Fi）：改 runtime override，
+//     status／UI 睇得到，log 講清楚。
+#include "nc_ui_data.h"
+
+#include <stdio.h>
+#include <string.h>
+
+#include "cJSON.h"
+#include "esp_app_desc.h"
+#include "esp_log.h"
+#include "esp_mac.h"
+#include "esp_system.h"
+#include "esp_timer.h"
+#include "nc_cfg.h"
+#include "nc_ui_spec.h"
+
+static const char *TAG = "ui_data";
+
+#define NC_UI_NET_STR_MAX 40
+
+static bool     s_init;
+static int      s_wifi_enable;          // network.json wifi.enable
+static bool     s_wifi_override;        // action 改過
+static char     s_wifi_ssid[NC_UI_NET_STR_MAX];
+static char     s_hostname[NC_UI_NET_STR_MAX];
+static uint32_t s_events;
+
+// ───────────────────────── network.json（唔經 typed cfg：network 未型別化）──
+static void load_network_json(void)
+{
+    s_wifi_enable = 0;
+    snprintf(s_wifi_ssid, sizeof(s_wifi_ssid), "—");
+    snprintf(s_hostname, sizeof(s_hostname), "—");
+
+    FILE *f = fopen("/data/config/network.json", "rb");
+    if (f == NULL) {
+        ESP_LOGW(TAG, "冇 /data/config/network.json → Wi-Fi／hostname 用預設");
+        return;
+    }
+    char buf[4096];
+    const size_t n = fread(buf, 1, sizeof(buf) - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    cJSON *root = cJSON_Parse(buf);
+    if (root == NULL) {
+        ESP_LOGW(TAG, "network.json 不是合法 JSON → 用預設");
+        return;
+    }
+    const cJSON *wifi = cJSON_GetObjectItemCaseSensitive(root, "wifi");
+    if (cJSON_IsObject(wifi)) {
+        const cJSON *en = cJSON_GetObjectItemCaseSensitive(wifi, "enable");
+        if (cJSON_IsNumber(en)) {
+            s_wifi_enable = en->valueint ? 1 : 0;
+        }
+        const cJSON *ssid = cJSON_GetObjectItemCaseSensitive(wifi, "ssid");
+        if (cJSON_IsString(ssid) && ssid->valuestring[0] != '\0') {
+            snprintf(s_wifi_ssid, sizeof(s_wifi_ssid), "%s", ssid->valuestring);
+        }
+    }
+    const cJSON *hn = cJSON_GetObjectItemCaseSensitive(root, "hostname");
+    if (cJSON_IsString(hn) && hn->valuestring[0] != '\0') {
+        snprintf(s_hostname, sizeof(s_hostname), "%s", hn->valuestring);
+    }
+    cJSON_Delete(root);
+}
+
+// ───────────────────────── 具名 data key ─────────────────────────
+static bool key_str(const char *key, char *out, size_t cap)
+{
+    if (key == NULL || out == NULL || cap == 0) {
+        return false;
+    }
+    const esp_app_desc_t *app = esp_app_get_description();
+
+    if (strcmp(key, "sys.fw") == 0) {
+        snprintf(out, cap, "%s", app ? app->version : "?");
+        return true;
+    }
+    if (strcmp(key, "sys.idf") == 0) {
+        snprintf(out, cap, "%s", esp_get_idf_version());
+        return true;
+    }
+    if (strcmp(key, "sys.heap") == 0) {
+        snprintf(out, cap, "%u", (unsigned)esp_get_free_heap_size());
+        return true;
+    }
+    if (strcmp(key, "sys.uptime") == 0) {
+        snprintf(out, cap, "%u", (unsigned)(esp_timer_get_time() / 1000000));
+        return true;
+    }
+    if (strcmp(key, "sys.frame_ms") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        snprintf(out, cap, "%u", sys ? (unsigned)sys->frame_interval_ms : 0u);
+        return true;
+    }
+    if (strcmp(key, "dev.id") == 0) {
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        const char *cid = (sys != NULL && sys->cid[0] != '\0') ? sys->cid : "?";
+        snprintf(out, cap, "0x%s", cid);
+        return true;
+    }
+    if (strcmp(key, "dev.mac") == 0) {
+        uint8_t mac[6] = {0};
+        if (esp_read_mac(mac, ESP_MAC_BASE) != ESP_OK) {
+            snprintf(out, cap, "—");
+            return true;
+        }
+        snprintf(out, cap, "%02X:%02X:%02X:%02X:%02X:%02X",
+                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+        return true;
+    }
+    if (strcmp(key, "net.wifi.enable") == 0) {
+        const int v = s_wifi_override ? s_wifi_enable : s_wifi_enable;
+        snprintf(out, cap, "%d", v);
+        return true;
+    }
+    if (strcmp(key, "net.wifi.ssid") == 0) {
+        snprintf(out, cap, "%s", s_wifi_ssid);
+        return true;
+    }
+    if (strcmp(key, "net.hostname") == 0) {
+        snprintf(out, cap, "%s", s_hostname);
+        return true;
+    }
+    return false;
+}
+
+bool nc_ui_key_str(const char *key, char *out, size_t cap)
+{
+    return key_str(key, out, cap);
+}
+
+bool nc_ui_key_u32(const char *key, uint32_t *out)
+{
+    char buf[24];
+    if (!key_str(key, buf, sizeof(buf))) {
+        return false;
+    }
+    *out = (uint32_t)strtoul(buf, NULL, 10);
+    return true;
+}
+
+bool nc_ui_key_bool(const char *key, bool *out)
+{
+    if (strcmp(key, "net.wifi.enable") == 0) {
+        *out = (s_wifi_override ? s_wifi_enable : s_wifi_enable) != 0;
+        return true;
+    }
+    char buf[24];
+    if (!key_str(key, buf, sizeof(buf))) {
+        return false;
+    }
+    *out = (strcmp(buf, "0") != 0 && strcmp(buf, "false") != 0);
+    return true;
+}
+
+static const char *const k_keys[] = {
+    "sys.fw", "sys.idf", "sys.heap", "sys.uptime", "sys.frame_ms",
+    "dev.id", "dev.mac",
+    "net.wifi.enable", "net.wifi.ssid", "net.hostname",
+};
+
+bool nc_ui_key_known(const char *key)
+{
+    for (size_t i = 0; i < sizeof(k_keys) / sizeof(k_keys[0]); i++) {
+        if (strcmp(key, k_keys[i]) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// ───────────────────────── 具名 action ─────────────────────────
+typedef struct {
+    const char *name;
+    void (*fn)(void);
+} ui_action_t;
+
+static void act_wifi_toggle(void)
+{
+    s_wifi_override = true;
+    s_wifi_enable = s_wifi_enable ? 0 : 1;
+    s_events++;
+    ESP_LOGI(TAG, "action wifi.toggle → %d（示範；本 project 冇編 Wi-Fi，只改 UI 值）",
+             s_wifi_enable);
+}
+
+static void act_ui_reload(void)
+{
+    nc_ui_request_reload();
+    s_events++;
+    ESP_LOGI(TAG, "action ui.reload：下一個 tick 重載 FAT spec");
+}
+
+static void act_page_enter(void)
+{
+    s_events++;
+    ESP_LOGI(TAG, "action page.enter（多頁導覽 M3 才實作）");
+}
+
+static const ui_action_t k_actions[] = {
+    { "wifi.toggle", act_wifi_toggle },
+    { "ui.reload",   act_ui_reload },
+    { "page.enter",  act_page_enter },
+};
+
+int nc_ui_action_find(const char *name)
+{
+    if (name == NULL) {
+        return -1;
+    }
+    for (int i = 0; i < (int)(sizeof(k_actions) / sizeof(k_actions[0])); i++) {
+        if (strcmp(k_actions[i].name, name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void nc_ui_action_call(int idx)
+{
+    if (idx < 0 || idx >= (int)(sizeof(k_actions) / sizeof(k_actions[0]))) {
+        return;
+    }
+    k_actions[idx].fn();
+}
+
+const char *nc_ui_action_name(int idx)
+{
+    if (idx < 0 || idx >= (int)(sizeof(k_actions) / sizeof(k_actions[0]))) {
+        return NULL;
+    }
+    return k_actions[idx].name;
+}
+
+int nc_ui_action_count(void)
+{
+    return (int)(sizeof(k_actions) / sizeof(k_actions[0]));
+}
+
+uint32_t nc_ui_data_events(void)
+{
+    return s_events;
+}
+
+void nc_ui_data_init(void)
+{
+    if (s_init) {
+        return;
+    }
+    load_network_json();
+    s_init = true;
+    ESP_LOGI(TAG, "ui data：wifi.en=%d ssid=%s hostname=%s；%d 個 action／%d 個 key",
+             s_wifi_enable, s_wifi_ssid, s_hostname,
+             (int)(sizeof(k_actions) / sizeof(k_actions[0])),
+             (int)(sizeof(k_keys) / sizeof(k_keys[0])));
+}

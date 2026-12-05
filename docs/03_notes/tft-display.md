@@ -160,8 +160,9 @@ CONFIG_LV_DEF_REFR_PERIOD=16
   量 flush／render 重疊前後的 FPS 與 CPU。
 - **輸入**：旋轉編碼器（ENC 段未型別化）＋兩鍵未接；M2 的 UI 要能操作就要補 `drv_enc`／
   GPIO 輪詢 decoder ＋ LVGL indev。
-- **M2**：`ui_design/` JSON spec runtime＋FAT 熱載入（設計／代碼分離正式落地），
-  中文 binfont 由 `ui_design/fonts/*.bin` 嵌入或用 FAT 載入。
+- **M2 ✔（2026-12-06）**：`ui_design/` JSON spec runtime＋FAT `/data/ui/page.json` 熱載入＋真機
+  中文 binfont（內嵌）。實測 `status display.ui`：`src=embed→fat、reloads=1、errors=0`；詳見
+  [status §7.588](../00_pm/status.md) 同 [ui-design.md](../02_guides/ui-design.md)。
 - **面板目視驗證**：顏色次序、方向（rotation 90／MADCTL 0x60）、背光、文字清晰度要人眼確認；
   如果方向相反改 `driver.json TFT.rotation`（0/180/270）即可，唔使改 code。
 - **QSPI**：等 RM67162／SH8601 類硬件到手，照 §2.1 協議上板驗（host test 只驗 profile 表）。

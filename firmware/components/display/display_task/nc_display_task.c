@@ -29,6 +29,8 @@
 #include "nc_task.h"
 #include "nc_tft_drv.h"
 #include "nc_ui_demo.h"
+#include "nc_ui_data.h"
+#include "nc_ui_spec.h"
 
 static const char *TAG = "display";
 
@@ -43,6 +45,7 @@ static uint32_t      s_flush_calls;
 static uint32_t      s_fps;
 static uint32_t      s_last_fps_us;
 static bool          s_started;
+static bool          s_ui_spec;
 
 static uint32_t tick_ms(void)
 {
@@ -178,7 +181,17 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     lv_display_set_buffers(s_disp, s_buf1, s_buf2, buf_bytes,
                            LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(s_disp, flush_cb);
-    nc_ui_demo_build();
+    // UI：設計層（ui_design/ JSON spec）優先；失敗就 fallback 內建 demo 頁（明示，唔靜默）。
+    if (nc_ui_init() && nc_ui_load() > 0) {
+        s_ui_spec = true;
+        nc_ui_stat_t st;
+        nc_ui_stat(&st);
+        ESP_LOGI(TAG, "UI：JSON spec page=%s src=%s %d widgets／%d bindings／%d nav",
+                 st.page_id, st.src, st.widgets, st.bindings, st.nav);
+    } else {
+        ESP_LOGE(TAG, "UI：JSON spec 載入失敗 → fallback demo 頁（ui_design/ 熱載入停用）");
+        nc_ui_demo_build();
+    }
     s_started = true;
     ESP_LOGI(TAG, "顯示就緒：%s %ux%u、LVGL partial %u 行、double buffer %u B",
              nc_tft_profile_name(), (unsigned)w, (unsigned)h,
@@ -214,9 +227,13 @@ static void display_loop(void *arg)
             nc_task_beat();
             continue;
         }
-        lv_timer_handler();
-        nc_ui_demo_tick();
         const uint32_t now = (uint32_t)esp_timer_get_time() / 1000u;
+        lv_timer_handler();
+        if (s_ui_spec) {
+            nc_ui_tick(now);
+        } else {
+            nc_ui_demo_tick();
+        }
         if (s_last_fps_us == 0) {
             s_last_fps_us = now;
         } else if (now - s_last_fps_us >= 1000u) {
@@ -296,15 +313,23 @@ size_t nc_display_status_json(char *buf, size_t cap)
         const int n = snprintf(buf, cap, "\"display\":{\"en\":0}");
         return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
     }
+    nc_ui_stat_t ust;
+    nc_ui_stat(&ust);
     const int n = snprintf(
         buf, cap,
         "\"display\":{\"en\":1,\"profile\":\"%s\",\"w\":%u,\"h\":%u,"
         "\"rot\":%u,\"madctl\":%u,\"qspi\":%u,\"fps\":%u,"
-        "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u}",
+        "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
+        "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"widgets\":%d,"
+        "\"bind\":%d,\"reloads\":%u,\"errors\":%u,\"events\":%u}}",
         nc_tft_profile_name(), (unsigned)nc_tft_view_width(),
         (unsigned)nc_tft_view_height(), (unsigned)nc_tft_rotation(),
         (unsigned)nc_tft_madctl(), nc_tft_qspi() ? 1u : 0u, (unsigned)s_fps,
         (unsigned)nc_tft_draws(), (unsigned)nc_tft_pixels(),
-        (unsigned)nc_tft_fail(), (unsigned)s_flush_fail);
+        (unsigned)nc_tft_fail(), (unsigned)s_flush_fail,
+        s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
+        s_ui_spec ? ust.page_id : "-",
+        ust.widgets, ust.bindings, (unsigned)ust.reloads, (unsigned)ust.errors,
+        (unsigned)nc_ui_data_events());
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }
