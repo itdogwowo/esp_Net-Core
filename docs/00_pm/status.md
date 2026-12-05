@@ -18428,7 +18428,7 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
 | 閘門 | 結果 |
 |---|---|
 | build | ✔ **1,384,336 B（1.32 MB）**、0 warning（vs M2 1,376,880，+7,456 B：renderer 邏輯＋1.7 KB descriptor − drv_tft 表） |
-| host | `panel_test 24/24`；`panel_check PASS`；run_all **33/33 全通過** |
+| host | `panel_test 24/24`；`panel_check PASS`；run_all 全通過（當時 33 支） |
 | boot | `bus_spi: SPI backend 就緒（1 線）` → `renderer: panel ST7789 來自內嵌 pack（1692 B）` → `raw 240x320、rotation 90、UI 320x240、MADCTL 0x60、fmt 1` → `init 完成 variant 0`；B08 **601.82 ms**；main HWM post-boot **2,084／8,192** |
 | status | `en=1 panel=ST7789 src=embed w=320 h=240 rot=90 madctl=96 fmt=1 qspi=0 draws=6 px=76800 fail=0`；`ui spec=1 page=settings 7 widgets 6 bind errors=0` |
 | **FAT 覆蓋** | 上傳 3,471 B `/panels/ST7789.json`（改 `color_format`=RGB565_LE）→ reboot：`src=fat`、**`fmt` 1→0**（同一 firmware，行為由檔案決定）；刪檔＋reboot → `src=embed`、`fmt=1`、`draws=6 fail=0` |
@@ -18455,3 +18455,35 @@ theme／icons／字型熱載入（現時開機讀；`ui.reload` 只重載 page�
 （本板 MISO 冇接）、descriptor 熱載入（現時開機讀）、offset／QSPI 硬件實測、舊專案 9 個控制器表移植。
 文件：[`panel-descriptor-plan.md`](panel-descriptor-plan.md)、[`tft-display.md`](../03_notes/tft-display.md)、
 [`driver-config.md`](../02_guides/driver-config.md) §2.5、`ports/_panels/README.md`。
+
+### 7.590 2026-12-06（Display R1b：renderer 總線無關性 host 驗證——mock backend／mock HAL 50 項）
+
+**背景**：R1（§7.589）只喺真機驗 SPI；但目標②係「所有總線經同一個 renderer」。喺 I80 硬件未到之前，
+     先要證明 renderer **唔依賴 SPI 特性**，否則之後加 backend 只係「似係」通用。做法：host test 用
+     mock backend（實作 `nc_render_bus_ops_t`）＋mock HAL（GPIO／delay stub）直接跑**真**
+     `nc_renderer.c`＋parser＋descriptor pack，逐條核對面板命令。
+
+**實作**
+- `tools/hosttest/renderer_test/`：
+  - `main.c`：mock bus 記錄 cmd／params／pixels；50 項檢查。
+  - `stubs/`：`esp_err.h`／`esp_log.h`／`driver/gpio.h`／`freertos/FreeRTOS.h`／`freertos/task.h`＋
+    `hals.c`（gpio_set_level／vTaskDelay 記帳）。
+  - `run.sh`：先 `panel_check`＋`panel_pack`，再編真 renderer／parser／pack 表＋cJSON；`-Wall -Wextra -Werror`。
+- run_all 加 `renderer_test`（**34 支**）。
+
+**驗證（50/50 PASS）**
+| 類別 | 驗咩 |
+|---|---|
+| install／getters | panel id／src=embed、view 320×240（rotation 90）、MADCTL 0x60、fmt=RGB565_BE、qspi=false |
+| init 序列 | SLPOUT 0x11、MADCTL 0x36=0x60、COLMOD 0x3A=0x55、inversion（invert=0 → 0x20、冇 0x21）、DISPON 0x29、全屏 CASET 0..319／RASET 0..239 |
+| GPIO／delay | RST pin13 最後 high、BL pin10=active(1)、有 GPIO 動作、delay 累計 ≥270 ms |
+| 模式 override | rotation 0 → view 240×320、MADCTL 0x00；BGR → 0x68（0x60|0x08）；init_variant=1 → 展開 0xB2 5 B／B7／BB／C0／C2／C3／C4／C6／D0；invert=1 → 0x21 |
+| draw | 2×2 @(2,3)：CASET 2..3、RASET 3..4、RAMWR 0x2C＋8 B、**LE→BE swap**（0x12,0x34→0x34,0x12）、draws=1／pixels=4、fail=0、越界拒絕 |
+| 交叉核對 | QSPI mock（4 lanes／冇 DC）vs 1-line descriptor → **拒絕**；lanes 唔配 → 拒絕；一致才 install |
+
+**意義**：renderer 對總線嘅唯一假設＝`nc_render_bus_ops_t` 契約（cmd／write_pixels／lanes／has_dc）；
+     SPI 只係其中一個 backend。下一次加 I80 backend 只要實作同一契約＋descriptor `transport.kind=i80`，
+     唔使改 renderer／display_task／LVGL。
+
+**踩過的坑**：`nc_renderer.c` 用 `malloc` 但漏 `<stdlib.h>`（host `-Werror` 直接擋；firmware 靠 transitive
+     include 冇事，證明 host test 有價值）。
