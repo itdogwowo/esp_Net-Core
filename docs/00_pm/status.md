@@ -18552,7 +18552,7 @@ descriptor 熱載入、舊專案 9 個控制器表移植。
   （buffer＋rect＋format）；**唔再 swap／轉格式**；format 同 panel descriptor 唔配 → `INVALID_ARG`。
 - **status display** 加 `pipe{en,slots,payload,puts,cons,drops,waits,fill,stage_us,out_us,fail}`。
 
-**驗證（Control-Panel-F、ST7789；fw `bcc8eef-dirty`／app `868dcae0`）**
+**驗證（Control-Panel-F、ST7789；fw `d0d98c1`／app `40022a4c`）**
 
 | 閘門 | 結果 |
 |---|---|
