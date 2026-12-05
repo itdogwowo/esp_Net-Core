@@ -86,3 +86,36 @@ Wi-Fi 啟動問題的根因與修正，以及 ESP32-P4-WIFI6-DB（板載 ESP32-C
 - `modules/lab/components/test_action/nc_test_action.c`：停用 `nc_test_action_espnow_boot`。
 - `modules/lab/p4_wifi6_db_c5_ota/`：C5 OTA lab（2.9.1 V1、C5 target、DB 腳位、LDO patch）。
 - `ports/project/S3/ESP32-S3-N16R8/sdkconfig.defaults`：S3 Wi-Fi build 設定。
+
+## 4. 後續（同日 19:5x）：清理 debug scaffold，NC4 恢復
+
+第 1 節最後「app 的 USB NC4 `usb0` 完全冇回覆」已查清並修好。
+
+### 根因
+
+- 量測期間加的 debug scaffold **直接寫 USB-Serial-JTAG TX FIFO**：
+  `wifi_mode_probe()`／每階段 `jtag_write("B01"…"B11")`（main.c）、`S0` raw print、
+  以及 `wifi_event_cb` 的 `EVT base=.. id=..`（nc_wifi.c）。
+- S3 的 NC4 回覆同 log 共用同一條 USJ TX；raw 寫入同 NC4 幀互相穿插 → 主機收到爛幀
+  → `沒有收到 STATUS_RSP`。`jtag_write` 的 200 ms deadline 亦會逐階段拖慢 boot。
+
+### 處理
+
+1. 移除全部 debug scaffold（包括 `wifi_mode_probe`、每階段 `jtag_write`、`S0`、`EVT` raw、
+   `init 前後` log）。保留 `ph_usb` 的 USJ PHY mux 修正（RTC domain、軟重啟不清）。
+2. B10 內次序還原：`nc_net_lines_declare()` → `nc_wifi_boot()` → `nc_net_lines_wifi_ready()`
+   （原本「線先、Wi-Fi 後」的不變量；搬 B10 只為 crash 可見性）。
+3. `ports/project/S3/ESP32-S3-N16R8/sdkconfig.defaults` 只留 `CONFIG_NETCORE_WIFI=y`＋
+   `CONFIG_ESP_WIFI_REMOTE_ENABLED=n`，硬體事實交返 `ports/hardware/`（`board.py check` 0 error）。
+
+### 驗證（N16R8、IDF v6.1.1）
+
+- NC4 over USB：`status sys` 正常、`h_int 101,551`。
+- NC4 over Wi-Fi TCP：30/30、RTT p50 7.31 ms；Wi-Fi 連上 `MT3600BE`（RSSI −14）。
+- boot log 乾淨；host test 全綠；`--fresh` build 1.2 MB。
+- 對應 status §7.586。
+
+### 環境
+
+- 另一條線改過 IDF 本體 `components/esp_wifi/remote/Kconfig.remote`（`ESP_WIFI_REMOTE_IN_IDF`
+  default y→n）。repo 層已用 `CONFIG_ESP_WIFI_REMOTE_ENABLED=n` 擋住；建議還原 IDF 改動。

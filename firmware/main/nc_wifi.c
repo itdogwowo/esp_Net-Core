@@ -79,9 +79,6 @@ size_t nc_wifi_cred_json(char *buf, size_t cap)
 #include "esp_event.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
-#if CONFIG_IDF_TARGET_ESP32S3
-#include "hal/usb_serial_jtag_ll.h"
-#endif
 #include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
@@ -324,16 +321,6 @@ size_t nc_wifi_cred_json(char *buf, size_t cap)
 static void wifi_event_cb(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
     (void)arg;
-#if CONFIG_IDF_TARGET_ESP32S3
-    {
-        char b[96];
-        int n = snprintf(b, sizeof(b), "EVT base=%d id=%d\n", (int)base, (int)id);
-        if (n > 0) {
-            usb_serial_jtag_ll_write_txfifo((const uint8_t *)b, (uint32_t)n);
-            usb_serial_jtag_ll_txfifo_flush();
-        }
-    }
-#endif
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = (const wifi_event_sta_disconnected_t *)data;
         s_got_ip = false;
@@ -662,13 +649,8 @@ nc_wifi_state_t nc_wifi_boot(void)
     }
 
     if (!s_inited) {
-        wifi_mode_t m0 = WIFI_MODE_NULL;
-        const esp_err_t gm0 = esp_wifi_get_mode(&m0);
-        ESP_LOGW(TAG, "Wi-Fi STA init 前：s_inited=0 esp_wifi_get_mode=%s mode=%d",
-                 esp_err_to_name(gm0), (int)m0);
         wifi_init_config_t ic = WIFI_INIT_CONFIG_DEFAULT();
         err = esp_wifi_init(&ic);
-        ESP_LOGW(TAG, "Wi-Fi STA init 後：err=%s", esp_err_to_name(err));
         if (err != ESP_OK) {
             goto fail;
         }

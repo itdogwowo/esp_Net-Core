@@ -1,30 +1,12 @@
-# ESP32-S3-N16R8 — 硬體事實（改這裡要重新 build）
-# 對應 board.json；tools/board.py check 會驗證兩者一致。
-# 這塊板子沒有啟用任何能力碎片（no ETH / no WS / no UDP）。
-
-# ── flash（N16R8 = 16 MB）──
-CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
-CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
-CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
-
-# ── PSRAM（N16R8 = Octal 8 MB @ 80 MHz）──
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_SPIRAM_SPEED_80M=y
-
-# ── CPU ──
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
-
-# ── console：bring-up 走 USB-Serial-JTAG ──
-# S3 的 USB-OTG 與它共用同一個 PHY，只能二選一；
-# 要改成 TinyUSB CDC console 時換成 CONFIG_ESP_CONSOLE_USB_CDC=y。
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
-
-# ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
-# 建置開關在 **project 層**：ports/project/<chip>/<board>/sdkconfig.defaults
-#   加 CONFIG_NETCORE_WIFI=y 才會編入（這塊板的 project 目前冇加 → 關）。
-# 執行期再有一層：project/data/config/network.json 的 wifi.enable。
-
+# ESP32-S3-N16R8 — project 層：這塊板「跑什麼」。
+# 硬體事實（flash 16 MB／octal PSRAM 8 MB／USJ console／240 MHz）一律在
+# ports/hardware/S3/ESP32-S3-N16R8/sdkconfig.defaults；project 只覆寫「項目選擇」。
+#
+# 2026-12-05 bring-up：預設把 Wi-Fi 編進映像（第二道閘仍然是 network.json wifi.enable）。
+# 唔想要 Wi-Fi 的 build 就刪咗下面一行，或者用 `make.py build … --no-wifi`。
 CONFIG_NETCORE_WIFI=y
-# CONFIG_ESP_WIFI_REMOTE_ENABLED is not set
-# CONFIG_ESP_WIFI_REMOTE_IN_IDF is not set
+
+# S3 係原生 radio：唔要 esp_wifi_remote（IDF 的 Kconfig.remote 對 S3 default y，
+# 會拉入 remote shim，令 esp_wifi_init 行為同原生路徑唔同）。呢個係 project 層的
+# 選擇，唔使改 IDF 本體。
+CONFIG_ESP_WIFI_REMOTE_ENABLED=n

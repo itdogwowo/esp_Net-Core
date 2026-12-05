@@ -18264,3 +18264,39 @@ hook＋tests 76 KB 靜態 → `h_int 8,027`、STA 連不上；同映像唔編 Wi
 並維持、重啟回復，重跑冇重現（疑 lwIP pbuf／`TCP_WND=65,535`）。
 
 完整數據／推導／預算：[`s3-wifi-budget-2026-12-05.md`](../03_notes/s3-wifi-budget-2026-12-05.md)。
+
+### 7.586 2026-12-05（合併後清理：S3 Wi-Fi double-init 修正留低，debug scaffold 移除；NC4 恢復）
+
+**背景**：`7cda49f`（merge s3-wifi-fix）把另一條線併入 main，帶來真修正與 debug scaffold 兩樣東西：
+- 真修正：lab ESP-NOW boot 停用（B07 搶先 init Wi-Fi → B10 double-init）、`nc_wifi.c` 的
+  `s_inited` guard、`esp_wifi_init()` 移到 `esp_netif_create_default_wifi_*()` 之前、
+  net lines／Wi-Fi 搬 B10（USB/log 之後，crash 不再靜默）、N16R8 project 預設 `CONFIG_NETCORE_WIFI=y`。
+- 但同時留低：`wifi_mode_probe()`×14＋每階段 raw `jtag_write("B01"…"B11")`、`wifi_event_cb`
+  直接寫 USJ FIFO（`EVT base=.. id=..`）、`app_main` 的 `S0` raw print；又把「net lines 先 carve、
+  Wi-Fi 後」次序反轉；project `sdkconfig.defaults` 寫了 8 個硬體事實（`board.py check` 8 錯誤 → build 擋死）。
+
+**後果**：N16R8（USJ console）NC4 `usb0` 完全冇回覆——raw USJ TX 同 NC4 回覆（同一條 USJ）互相穿插；
+`jtag_write` 每階段 200 ms deadline 亦拖慢 boot。
+
+**清理**
+1. 移除全部 debug scaffold（`wifi_mode_probe`／每階段 `jtag_write("Bxx")`／`S0`／`EVT` raw／
+   `init 前後` log）。**保留** `ph_usb` 的 USJ PHY mux 修正（RTCCNTL 在 RTC domain、軟重啟不清，
+   2026-11-13 實測過，係真修正）。
+2. B10 次序還原：`nc_net_lines_declare()` → `nc_wifi_boot()` → `nc_net_lines_wifi_ready()`；
+   搬 B10 的目的（crash 時 USB/log 已起）保留。
+3. `ports/project/S3/ESP32-S3-N16R8/sdkconfig.defaults` 只留 `CONFIG_NETCORE_WIFI=y`＋
+   `CONFIG_ESP_WIFI_REMOTE_ENABLED=n`；硬體事實交返 `ports/hardware/`。`board.py check` **0 error**。
+
+**驗證（N16R8、IDF v6.1.1、`--fresh`）**
+
+| 檢查 | 結果 |
+|---|---|
+| NC4 over USB | `status sys` 正常；`h_int 101,551`、`h_ps 8,288,400` |
+| NC4 over Wi-Fi TCP | **30/30**，RTT p50 **7.31 ms** |
+| Wi-Fi | 連上 `MT3600BE`（RSSI −14）、IP `192.168.8.194` |
+| boot log | 乾淨（冇 raw `B0x`／`EVT`／`W[...]`） |
+| build／host test | 1.2 MB ✔／全綠 |
+
+**環境注意**：另一條線改過 IDF 本體 `components/esp_wifi/remote/Kconfig.remote`
+（`ESP_WIFI_REMOTE_IN_IDF` default y→n）。repo 層已用 `CONFIG_ESP_WIFI_REMOTE_ENABLED=n` 擋住，
+建議還原 IDF 那個改動，避免影響同一部機的其他 IDF 專案。
