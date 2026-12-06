@@ -408,6 +408,9 @@ static void draw_wheel(void)
     if (s_mode_prev) lv_label_set_text(s_mode_prev, MODE_NAMES[prev_idx]);
     if (s_mode_cur) lv_label_set_text(s_mode_cur, MODE_NAMES[s_cursor_mode]);
     if (s_mode_next) lv_label_set_text(s_mode_next, MODE_NAMES[next_idx]);
+    if (s_dot_prev && s_mode_prev) lv_obj_align_to(s_dot_prev, s_mode_prev, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+    if (s_dot_cur && s_mode_cur) lv_obj_align_to(s_dot_cur, s_mode_cur, LV_ALIGN_OUT_LEFT_MID, -8, 0);
+    if (s_dot_next && s_mode_next) lv_obj_align_to(s_dot_next, s_mode_next, LV_ALIGN_OUT_LEFT_MID, -8, 0);
     if (s_dot_prev) lv_obj_set_style_bg_color(s_dot_prev, lv_color_hex(prev_idx == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);
     if (s_dot_cur) lv_obj_set_style_bg_color(s_dot_cur, lv_color_hex(s_cursor_mode == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);
     if (s_dot_next) lv_obj_set_style_bg_color(s_dot_next, lv_color_hex(next_idx == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);

@@ -20503,3 +20503,27 @@ UI loop idle hang 根因。
 **仍缺**
 - 真正舊項目 0x1501 WTT_CTL 遠端指令未實作；目前 brightness.set 仍本地 action。
 - 實體按鈕 GPIO 仍要用家實試。
+
+### 7.670 2026-12-07（圓點跟文字動態對齊；性能數據判讀）
+
+**用家回饋**：圓點位置對不上；選擇框動畫唔夠流暢；問要唔要用多啲 SRAM／分核，
+係性能定緩衝問題。
+
+**圓點對齊（已修）**
+- 之前 dot 用 `align:center + dx` 固定位置，文字長度一變就對唔上。
+- wasm `draw_wheel()` 同 firmware `cp_draw_wheel()` 改：
+  `lv_obj_align_to(dot, label, LV_ALIGN_OUT_LEFT_MID, -8, 0)`
+  → 圓點永遠貼住文字左邊、垂直居中，跟文字寬度動。
+
+**性能／緩衝判讀（實機數據）**
+- `fps=76`、`draws` 持續上升、`px` 正常。
+- pipeline：`puts≈cons`、`drops=0`、`waits=0`、`fill=0`、`fail=0`。
+- 即係 **冇掉幀、冇 ring 等位、冇 flush 被拒**；動畫唔順唔係性能／緩衝飢餓，
+  更可能係 easing 曲線／overshoot 觀感，或者個別 area 太多細 tile。
+- 之前 `flush tile 超出環上限` 已用 `max_h=lines+8` 修好（d2967d0），
+  目前 buffer 20 行、payload 17,920 B／slot。
+- 如要再減 flush 次數，可考慮 buffer 24 行／加 slots，但目前冇 drops，收益有限。
+
+**驗證**
+- firmware rebuild＋flash；`page=control_panel src=fat errors=0`、`pipe.fail=0`。
+- wasm 版本 `20261207a`；sim_main 同步。
