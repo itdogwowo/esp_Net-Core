@@ -20527,3 +20527,24 @@ UI loop idle hang 根因。
 **驗證**
 - firmware rebuild＋flash；`page=control_panel src=fat errors=0`、`pipe.fail=0`。
 - wasm 版本 `20261207a`；sim_main 同步。
+
+### 7.671 2026-12-07（文字每次改完重新置中；圓點貼文字）
+
+**用家回饋**：位置準咗但未完全；之前調校的「小凸起」效果同居中設定未生效。
+
+**根因**
+- label 用 `align:center` 只喺建立時對一次；`lv_label_set_text()` 改文字後
+  物件寬度變，但 x 唔會重新置中 → 字會偏左／右。
+- dot 之前用固定 align+dx，文字長度一變就對唔上。
+
+**修正**
+- wasm `draw_wheel()`／firmware `cp_draw_wheel()`：每次 set text 之後重新
+  `lv_obj_align(label, LV_ALIGN_CENTER, 0, dy)`（prev -28、cur +6、next +36）。
+- dot 再 `lv_obj_align_to(dot, label, LV_ALIGN_OUT_LEFT_MID, -8, 0)`，
+  永遠貼文字左邊、垂直居中。
+- 中心列保留 numM 16、中心 dot 9px＋pulse（「凸起」效果）。
+- wasm 版本 20261207b；firmware 已重燒（page=control_panel src=fat errors=0、fail=0）。
+
+**待確認**
+- 用家講的「小凸起」如果係指中心列整體（而唔係 dot/文字），需要再指明，
+  目前中心列係全寬漸變帶＋大字＋大 dot，冇額外幾何凸起。

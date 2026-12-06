@@ -405,9 +405,18 @@ static void draw_wheel(void)
     const int n = 4;
     const int prev_idx = (s_cursor_mode + n - 1) % n;
     const int next_idx = (s_cursor_mode + 1) % n;
-    if (s_mode_prev) lv_label_set_text(s_mode_prev, MODE_NAMES[prev_idx]);
-    if (s_mode_cur) lv_label_set_text(s_mode_cur, MODE_NAMES[s_cursor_mode]);
-    if (s_mode_next) lv_label_set_text(s_mode_next, MODE_NAMES[next_idx]);
+    if (s_mode_prev) {
+        lv_label_set_text(s_mode_prev, MODE_NAMES[prev_idx]);
+        lv_obj_align(s_mode_prev, LV_ALIGN_CENTER, 0, -28);
+    }
+    if (s_mode_cur) {
+        lv_label_set_text(s_mode_cur, MODE_NAMES[s_cursor_mode]);
+        lv_obj_align(s_mode_cur, LV_ALIGN_CENTER, 0, 6);
+    }
+    if (s_mode_next) {
+        lv_label_set_text(s_mode_next, MODE_NAMES[next_idx]);
+        lv_obj_align(s_mode_next, LV_ALIGN_CENTER, 0, 36);
+    }
     if (s_dot_prev && s_mode_prev) lv_obj_align_to(s_dot_prev, s_mode_prev, LV_ALIGN_OUT_LEFT_MID, -8, 0);
     if (s_dot_cur && s_mode_cur) lv_obj_align_to(s_dot_cur, s_mode_cur, LV_ALIGN_OUT_LEFT_MID, -8, 0);
     if (s_dot_next && s_mode_next) lv_obj_align_to(s_dot_next, s_mode_next, LV_ALIGN_OUT_LEFT_MID, -8, 0);
