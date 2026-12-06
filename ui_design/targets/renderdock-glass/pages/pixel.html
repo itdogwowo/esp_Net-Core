@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>RenderDock · Pixel 實驗</title>
+<style>
+  html,body{margin:0;width:320px;height:240px;overflow:hidden}
+  *{box-sizing:border-box}
+  body{font-family:"PingFang TC","Noto Sans TC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center}
+  .grow{flex:1}
+  .muted{color:#8b95a8}
+  .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
+  .chip{font-size:8px;border-radius:999px;padding:1px 6px;border:1px solid transparent;white-space:nowrap}
+  .hd{font-size:12.5px;font-weight:700}
+  .sub{font-size:7px;color:#8b95a8}
+  .val{font-size:9px;color:#8b95a8}
+  .back{font-size:10px;color:#8b95a8;cursor:pointer}
+</style></head><body>
+<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:5px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
+  <div class="row" style="gap:6px">
+    <span class="back" data-action="home" data-nav>‹ 返回</span>
+    <div class="grow"></div>
+    <span class="hd">Pixel 實驗</span>
+    <div class="grow"></div>
+    <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">12 模式</span>
+  </div>
+  <div class="glass" style="padding:4px 8px;display:flex;flex-direction:column;gap:2px">
+    <div class="row" style="padding:4px 0;border-bottom:1px solid #ffffff0d">
+      <span style="width:6px;height:6px;border-radius:50%;background:#3ddc97"></span>
+      <span style="font-size:10px;margin-left:6px">Sweet Rain</span>
+      <div class="grow"></div>
+      <span class="mono sub">16×600</span>
+      <span class="chip" style="margin-left:6px;color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">執行中</span>
+    </div>
+    <div class="row" style="padding:4px 0;border-bottom:1px solid #ffffff0d">
+      <span style="width:6px;height:6px;border-radius:50%;background:#42c2ff"></span>
+      <span style="font-size:10px;margin-left:6px">Aurora</span>
+      <div class="grow"></div>
+      <span class="mono sub">16×300</span>
+      <span class="chip" style="margin-left:6px;color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">排隊</span>
+    </div>
+    <div class="row" style="padding:4px 0;border-bottom:1px solid #ffffff0d">
+      <span style="width:6px;height:6px;border-radius:50%;background:#f5a83c"></span>
+      <span style="font-size:10px;margin-left:6px">Ember</span>
+      <div class="grow"></div>
+      <span class="mono sub">8×600</span>
+      <span class="chip" style="margin-left:6px;color:#f5a83c;background:#f5a83c18;border-color:#f5a83c40">已暫停</span>
+    </div>
+    <div class="row" style="padding:4px 0">
+      <span style="width:6px;height:6px;border-radius:50%;background:#8b95a8"></span>
+      <span style="font-size:10px;margin-left:6px">Tide</span>
+      <div class="grow"></div>
+      <span class="mono sub">16×600</span>
+      <span class="chip" style="margin-left:6px;color:#8b95a8;background:#ffffff08;border-color:#ffffff14">待機</span>
+    </div>
+  </div>
+  <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:auto">
+    <div class="glass" style="padding:2px 6px">
+      <div class="mono sub" style="font-size:6.5px;letter-spacing:.04em">FPS</div>
+      <div class="mono" style="font-size:10.5px;font-weight:700;line-height:1.15">50<span class="muted" style="font-size:6.5px"> fps</span></div>
+    </div>
+    <div class="glass" style="padding:2px 6px">
+      <div class="mono sub" style="font-size:6.5px;letter-spacing:.04em">DROPS</div>
+      <div class="mono" style="font-size:10.5px;font-weight:700;line-height:1.15">0</div>
+    </div>
+    <div class="glass" style="padding:2px 6px">
+      <div class="mono sub" style="font-size:6.5px;letter-spacing:.04em">模式</div>
+      <div class="mono" style="font-size:10.5px;font-weight:700;line-height:1.15">4<span class="muted" style="font-size:6.5px"> /12</span></div>
+    </div>
+  </div>
+</div>
+</body></html>

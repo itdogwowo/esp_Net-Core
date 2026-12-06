@@ -7,67 +7,115 @@
   .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
   .row{display:flex;align-items:center}
   .grow{flex:1}
-  .muted{color:#8b95a8}
+  .sub{color:#8b95a8}
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
-  .chip{font-size:8px;border-radius:999px;padding:1px 6px;border:1px solid transparent;white-space:nowrap}
+  .chip{font-size:7.5px;border-radius:999px;padding:0.5px 5px;border:1px solid transparent;white-space:nowrap;flex:0 0 auto}
+  .list{overflow-y:auto;scrollbar-width:none}
+  .list::-webkit-scrollbar{width:0;height:0}
 </style></head><body>
-
 <div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:5px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
   <div class="row" style="gap:6px">
     <div class="mono" style="width:22px;height:22px;border-radius:50%;border:1.6px solid #3ddc97;
-      display:grid;place-items:center;font-size:9px;font-weight:700">4</div>
+      display:grid;place-items:center;font-size:9px;font-weight:700">8</div>
     <div style="line-height:1.1">
       <div style="font-size:12.5px;font-weight:700">控制台</div>
-      <div class="muted" style="font-size:7px">主控畫面 · 4 個分頁</div>
+      <div class="sub" style="font-size:7px">主控畫面 · 8 個分頁</div>
     </div>
     <div class="grow"></div>
     <span class="mono" style="font-size:8px;color:#42c2ff;border:1px solid #42c2ff44;
       background:#42c2ff12;border-radius:999px;padding:2px 6px">50 fps</span>
   </div>
 
-  <div class="glass" style="padding:5px 6px;display:flex;flex-direction:column;gap:4px">
-    <div class="row" style="gap:6px;padding:3px 3px;border-radius:8px;background:#ffffff08" data-page="player" data-nav>
-      <div style="width:22px;height:22px;border-radius:7px;background:#3ddc9733;border:1px solid #3ddc9744;
-        display:grid;place-items:center;color:#8ff0c6;font-size:10px">▶</div>
-      <div style="line-height:1.1"><div style="font-size:10px;font-weight:600">播放器</div>
-        <div class="muted" style="font-size:7px">Sweet Rain · 播放中</div></div>
+  <div class="glass" style="flex:1;min-height:0;padding:3px 5px;display:flex">
+    <div class="list" style="flex:1;min-height:0;display:flex;flex-direction:column;gap:1px">
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="player" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#3ddc9733;border:1px solid #3ddc9744;color:#8ff0c6">▶</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">播放器</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">Sweet Rain · 播放中</div>
+      </div>
       <div class="grow"></div>
       <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">執行中</span>
-      <span style="color:#5f6b7f;font-size:11px">›</span>
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
     </div>
-    <div class="row" style="gap:6px;padding:3px 3px" data-page="settings" data-nav>
-      <div style="width:22px;height:22px;border-radius:7px;background:#42c2ff26;border:1px solid #42c2ff40;
-        display:grid;place-items:center;color:#9fdcff;font-size:10px">⚙</div>
-      <div style="line-height:1.1"><div style="font-size:10px;font-weight:600">設定</div>
-        <div class="muted" style="font-size:7px">亮度 · 主題 · OSD · Wi-Fi</div></div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="control" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⚙</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">控制面板</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">亮度 · 對比 · OSD</div>
+      </div>
       <div class="grow"></div>
-      <span style="color:#5f6b7f;font-size:11px">›</span>
+
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
     </div>
-    <div class="row" style="gap:6px;padding:3px 3px" data-page="status" data-nav>
-      <div style="width:22px;height:22px;border-radius:7px;background:#b18cff26;border:1px solid #b18cff40;
-        display:grid;place-items:center;color:#d3c2ff;font-size:10px">▤</div>
-      <div style="line-height:1.1"><div style="font-size:10px;font-weight:600">系統狀態</div>
-        <div class="muted" style="font-size:7px">管線 · 記憶體 · 最近完成</div></div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="pixel" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#f5a83c26;border:1px solid #f5a83c40;color:#f5c98a">✦</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">Pixel 實驗</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">12 模式 · Sweet Rain</div>
+      </div>
       <div class="grow"></div>
-      <span class="chip" style="color:#3ddc97;background:#3ddc9714;border-color:#3ddc9733">正常</span>
-      <span style="color:#5f6b7f;font-size:11px">›</span>
+      <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">12</span>
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
     </div>
-    <div class="row" style="gap:6px;padding:3px 3px;opacity:.55">
-      <div style="width:22px;height:22px;border-radius:7px;background:#ffffff10;border:1px solid #ffffff14;
-        display:grid;place-items:center;color:#8b95a8;font-size:10px">✦</div>
-      <div style="line-height:1.1"><div style="font-size:10px;font-weight:600">Pixel 實驗</div>
-        <div class="muted" style="font-size:7px">未啟用 · 等子系統</div></div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="lab" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#6d5bd033;border:1px solid #6d5bd055;color:#d3c2ff">◉</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">PixelLab</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">RGB · APA · PWM</div>
+      </div>
       <div class="grow"></div>
-      <span class="chip" style="color:#8b95a8;background:#ffffff08;border-color:#ffffff14">—</span>
+
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
+    </div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="network" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#3ddc9726;border:1px solid #3ddc9740;color:#8ff0c6">⌁</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">網路</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">Wi-Fi · ESP-NOW 3/8</div>
+      </div>
+      <div class="grow"></div>
+      <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">已連</span>
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
+    </div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="remote" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⇄</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">遠端遙控</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">連線 · Sync Breath</div>
+      </div>
+      <div class="grow"></div>
+      <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">同步</span>
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
+    </div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="status" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#b18cff26;border:1px solid #b18cff40;color:#d3c2ff">▤</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">系統狀態</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">管線 · 記憶體 · 最近完成</div>
+      </div>
+      <div class="grow"></div>
+      <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">正常</span>
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
+    </div>
+    <div class="row" style="gap:5px;padding:2px 3px;border-radius:7px" data-page="settings" data-nav>
+      <div style="width:17px;height:17px;border-radius:5px;flex:0 0 auto;display:grid;place-items:center;font-size:8px;background:#ffffff10;border:1px solid #ffffff18;color:#aeb6c4">☰</div>
+      <div style="line-height:1.05;min-width:0">
+        <div style="font-size:9px;font-weight:600;white-space:nowrap">設定</div>
+        <div class="sub" style="font-size:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px">亮度 · 主題 · OSD · Wi-Fi</div>
+      </div>
+      <div class="grow"></div>
+
+      <span style="color:#5f6b7f;font-size:10px;flex:0 0 auto">›</span>
+    </div>
     </div>
   </div>
 
-  <div class="row" style="margin-top:auto;gap:5px">
+  <div class="row" style="gap:5px">
     <span class="chip" style="color:#f5a83c;background:#f5a83c14;border-color:#f5a83c40">★ 主控畫面</span>
     <span class="mono" style="font-size:7.5px;color:#5f6b7f">旋鈕切換 · 按下進入</span>
     <div class="grow"></div>
     <span class="mono" style="font-size:7.5px;color:#5f6b7f">heap 98K</span>
   </div>
 </div>
-
 </body></html>

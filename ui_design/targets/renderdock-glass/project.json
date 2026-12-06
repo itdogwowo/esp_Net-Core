@@ -3,7 +3,7 @@
   "id": "renderdock-glass",
   "name": "RenderDock 玻璃膠囊",
   "home": "home",
-  "updated_at": 1796548656,
+  "updated_at": 1796550459,
   "pages": [
     {
       "id": "home",
@@ -18,16 +18,46 @@
       "file": "pages/player.html"
     },
     {
-      "id": "settings",
-      "title": "設定",
+      "id": "control",
+      "title": "控制面板",
       "role": "page",
-      "file": "pages/settings.html"
+      "file": "pages/control.html"
+    },
+    {
+      "id": "pixel",
+      "title": "Pixel 實驗",
+      "role": "page",
+      "file": "pages/pixel.html"
+    },
+    {
+      "id": "lab",
+      "title": "PixelLab",
+      "role": "page",
+      "file": "pages/lab.html"
+    },
+    {
+      "id": "network",
+      "title": "網路",
+      "role": "page",
+      "file": "pages/network.html"
+    },
+    {
+      "id": "remote",
+      "title": "遠端遙控",
+      "role": "page",
+      "file": "pages/remote.html"
     },
     {
       "id": "status",
       "title": "系統狀態",
       "role": "page",
       "file": "pages/status.html"
+    },
+    {
+      "id": "settings",
+      "title": "設定",
+      "role": "page",
+      "file": "pages/settings.html"
     }
   ]
 }

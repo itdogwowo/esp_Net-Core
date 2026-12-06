@@ -19474,3 +19474,24 @@ UI loop idle hang 根因。
 - Headless Chrome：下拉 4 個選項；由 A股 揀 RenderDock → 左右同時切 home（分頁 select 同步、
   焦點 1/3 `→ player`）；＋項目仍在。
 - uitags：`ui_spec` 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未上板。
+
+### 7.625 2026-12-06（RenderDock 設計項目：9 頁全補齊）
+
+**背景**：用家選定 RenderDock 玻璃風格後，要求「把所有分頁補齊」。
+
+**實作**
+- `renderdock-glass` 由 4 頁 → **9 頁**：
+  - `home`（★ 主控控制台）：改為 **8 行分頁清單**（可捲、focus 可 scrollIntoView）；
+  - 原有 `player`／`settings`／`status` 保留（status 加 ‹ 返回）；
+  - 新增 5 頁：`control`（亮度／OSD／模式 + 3 格數值）、`pixel`（4 模式狀態：執行中／排隊／
+    已暫停／待機）、`lab`（RGB WS2812／APA102／PCA9685 三介面）、`network`（Wi-Fi／IP／RSSI＋
+    ESP-NOW 節點 3/8）、`remote`（usb0/tcp1/ws0 幀數＋Sync Breath 進度）。
+  - 每頁加 `data-action="home"`（‹ 返回）＋底部 3 格 mini tiles；全部 320×240 無溢出。
+- 文件：風格提案 note 更新 9 頁＋全頁 montage（`docs/assets/ui-renderdock-pages-2026-12-06.png`）。
+
+**驗證**
+- 用 WebMaster 模擬器逐頁行：home 焦點 1/8 → 旋鈕 → 控制面板 → 確認 → 左右同步轉頁 →
+  返回主控；分頁 select 9 項（★ 主頁）。
+- 量度 9 頁 iframe 內容：全部 320×240、scrollHeight/Width 無溢出。
+- WebMaster pytest：309 passed, 1 skipped；ui_spec／page pack／baseline 全過（targets 唔入 build）。
+- 未修改 firmware、未翻譯去 `ui_design/pages`、未上板。
