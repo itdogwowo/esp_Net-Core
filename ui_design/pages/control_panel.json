@@ -89,7 +89,8 @@
             "x": 128,
             "y": 22,
             "font": "numS",
-            "color": "0x6F7A8C"
+            "color": "0x6F7A8C",
+            "id": "mode_prev"
           },
           {
             "type": "obj",
@@ -118,7 +119,8 @@
                 "x": 36,
                 "y": 6,
                 "font": "numL",
-                "color": "0xE9EEF7"
+                "color": "0xE9EEF7",
+                "id": "mode_cur"
               }
             ]
           },
@@ -136,7 +138,8 @@
             "x": 132,
             "y": 84,
             "font": "numS",
-            "color": "0x6F7A8C"
+            "color": "0x6F7A8C",
+            "id": "mode_next"
           }
         ]
       },
@@ -167,7 +170,8 @@
             "x": 242,
             "y": 4,
             "font": "numM",
-            "color": "0xE9EEF7"
+            "color": "0xE9EEF7",
+            "id": "bright_val"
           },
           {
             "type": "slider",
@@ -182,7 +186,10 @@
             "bind": {
               "value": "state:disp.brightness"
             },
-            "on_change": "brightness.set"
+            "on_change": "brightness.set",
+            "min": 0,
+            "max": 31,
+            "value": 20
           }
         ]
       },

@@ -20056,3 +20056,25 @@ UI loop idle hang 根因。
 **驗證**
 - ccall debug：confirm→rot+ 值 65→66；UI 按鈕路徑同樣生效（橙框可見）。
 - pytest 309 passed, 1 skipped。
+
+### 7.651 2026-12-06（wasm：模式列入 group＋亮度 label 綁定；選模式可見）
+
+**已完成**
+- page JSON 加 id：`mode_prev`／`mode_cur`／`mode_next`／`bright_val`；
+  slider 加 `min:0,max:31,value:20`（ui_spec 仍 0 err）。
+- sim_main.c：mode label 加 `LV_OBJ_FLAG_CLICK_FOCUSABLE` 並入 LVGL group；
+  confirm 對 mode 執行 `select_mode()`（選中文字轉白、其餘灰）；
+  slider 加 `LV_EVENT_VALUE_CHANGED` → 更新 `bright_val` 文字（`<v> / 31`）。
+- sim_load_page 會 reset pointers、loading 後 focus slider。
+- 實測：載入 control_panel → confirm（slider edit）→ rot+ ×2 → label 由 `20 / 31`
+  變 **`22 / 31`**；另測 rotary 移到 Aurora、confirm 後 Aurora 轉白（選中）。
+- 截圖 `docs/assets/lvgl-wasm-mode-bind-2026-12-06.png`。
+
+**仍未做**
+- mode label 冇 focus 外框（LVGL label 預設唔畫 outline）；要另外加 style。
+- `2 / 4` 計數未跟選中模式更新。
+- 項目切換（HTML）未同步 wasm 頁；右邊仍預設 A股。
+
+**驗證**
+- ccall debug：confirm→rot+×2 → value 22；畫面 label 同步 22/31。
+- `ui_spec check` 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。
