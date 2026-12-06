@@ -10,25 +10,26 @@
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
   .chip{font-size:7.5px;border-radius:999px;padding:0.5px 6px;border:1px solid transparent;white-space:nowrap}
   .modecard{height:96px;padding:5px 8px;display:flex;flex-direction:column;gap:1px;position:relative}
-  /* 輪式：中心行聚焦、上下行透視收縮變暗，做出半弧形；點仍對齊同一垂直線 */
+  /* iOS 日期輪：中心大、上下細；內容置中令中心點自然向外、上下點向內收（唔再硬對齊） */
   .wheel{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;
-         gap:0;perspective:420px;transform-style:preserve-3d;overflow:hidden}
-  .wheel::before,.wheel::after{content:"";position:absolute;left:0;right:0;height:10px;z-index:2;pointer-events:none}
-  .wheel::before{top:0;background:linear-gradient(#0b0e14d9,transparent)}
-  .wheel::after{bottom:0;background:linear-gradient(transparent,#0b0e14d9)}
-  .wrow{display:flex;align-items:center;justify-content:center;transform-origin:50% 50%;
+         gap:1px;perspective:520px;overflow:hidden}
+  .wheel::before,.wheel::after{content:"";position:absolute;left:0;right:0;height:8px;z-index:2;pointer-events:none}
+  .wheel::before{top:0;background:linear-gradient(#0b0e14cc,transparent)}
+  .wheel::after{bottom:0;background:linear-gradient(transparent,#0b0e14cc)}
+  .wrow{display:flex;align-items:center;justify-content:center;gap:8px;transform-origin:50% 50%;
         transition:transform .12s ease,opacity .12s ease}
-  .wrow.p{transform:rotateX(24deg) scale(.9);opacity:.62}
-  .wrow.n{transform:rotateX(-24deg) scale(.9);opacity:.62}
-  .wrow.c{transform:none;opacity:1;z-index:3}
-  .wcell{width:var(--wcell,180px);display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:23px;border:1px solid transparent}
-  .label{flex:1;text-align:center;font-size:9px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
-  .cur{width:var(--wcell,180px);display:flex;align-items:center;gap:8px;height:46px;padding:0 10px;
-        border-radius:23px;background:linear-gradient(180deg,#3ddc9714,#42c2ff0d);
-        border:1px solid #3ddc9740}
-  .cur .label{font-size:15.5px;font-weight:700;color:#e9eef7}
-  .wrow.p .dot,.wrow.n .dot{width:5px;height:5px}
-  .wrow.c .dot{width:8px;height:8px}
+  .wrow.p{transform:rotateX(16deg) scale(.86);opacity:.55}
+  .wrow.n{transform:rotateX(-16deg) scale(.86);opacity:.55}
+  .wrow.c{transform:none;opacity:1;position:relative;padding:5px 0}
+  /* 選中態：唔再用膠囊框，改成左右貫穿的淺色漸變帶（一體感更強） */
+  .wrow.c::before{content:"";position:absolute;left:-8px;right:-8px;top:0;bottom:0;
+    background:linear-gradient(90deg,transparent,#3ddc9712 20%,#42c2ff10 50%,#3ddc9712 80%,transparent);
+    border-radius:9px;pointer-events:none}
+  .label{font-size:8.5px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
+  .wrow.c .label{font-size:17.5px;font-weight:700;color:#e9eef7}
+  .dot{width:6px;height:6px;border-radius:50%;background:#3d4450;flex:0 0 auto}
+  .wrow.p .dot,.wrow.n .dot{width:4.5px;height:4.5px}
+  .wrow.c .dot{width:9px;height:9px}
   /* 每行固定喺文字左邊一個點：預設灰、選中（運行）才綠 */
   .dot{width:7px;height:7px;border-radius:50%;background:#3d4450;flex:0 0 auto;transition:background .12s}
   .dot.on{background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726}
@@ -53,14 +54,9 @@
       <span class="mono" style="font-size:6.5px;color:#5f6b7f" id="mCount">1 / 4</span>
     </div>
     <div class="wheel">
-      <div class="wrow p"><div class="wcell"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div></div>
-      <div class="wrow c">
-        <div class="cur">
-          <span class="dot" id="dotCur"></span>
-          <span class="label" id="labCur">Sweet Rain</span>
-        </div>
-      </div>
-      <div class="wrow n"><div class="wcell"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div></div>
+      <div class="wrow p"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div>
+      <div class="wrow c"><span class="dot" id="dotCur"></span><span class="label" id="labCur">Sweet Rain</span></div>
+      <div class="wrow n"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div>
     </div>
   </div>
 
@@ -101,18 +97,6 @@
     var active = 1, cursor = 1, bright = 20, MAXB = 31;
     function $(s) { return document.querySelector(s); }
     function clamp(v, a, b) { return Math.max(a, Math.min(b, v)); }
-    // 量度所有模式名（用中心字體），補到一樣長度再置中 → 點排成同一垂直線
-    function measureCell() {
-      var probe = document.createElement("span");
-      probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap;" +
-        "font:700 15.5px \"PingFang TC\",system-ui,sans-serif";
-      document.body.appendChild(probe);
-      var max = 0;
-      MODES.forEach(function (m) { probe.textContent = m; max = Math.max(max, probe.getBoundingClientRect().width); });
-      probe.remove();
-      var w = Math.max(150, Math.min(230, Math.round(max + 7 + 8 + 20 + 6)));
-      document.documentElement.style.setProperty("--wcell", w + "px");
-    }
     function draw() {
       var n = MODES.length;
       var prevIdx = (cursor - 1 + n) % n, nextIdx = (cursor + 1) % n;
@@ -120,7 +104,6 @@
       $("#labCur").textContent = MODES[cursor];
       $("#labNext").textContent = MODES[nextIdx];
       $("#mCount").textContent = (cursor + 1) + " / " + n;
-      // 三行都有點：只有「目前選中（運行）模式」那一點係綠，其餘灰
       $("#dotPrev").className = "dot" + (prevIdx === active ? " on" : "");
       $("#dotCur").className = "dot" + (cursor === active ? " on" : "");
       $("#dotNext").className = "dot" + (nextIdx === active ? " on" : "");
@@ -147,7 +130,7 @@
       else if (kind === "brightness") { bright = clamp(bright + d, 0, MAXB); drawBright(); }
     };
     window.simCommit = function (kind) { if (kind === "mode") { active = cursor; draw(); } };
-    measureCell(); buildSegs(); draw(); drawBright();
+    buildSegs(); draw(); drawBright();
   })();
 </script>
 </body></html>

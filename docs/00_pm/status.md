@@ -19806,3 +19806,25 @@ UI loop idle hang 根因。
 - 選擇中：游標 Ember、Sweet Rain 綠點（上一行）、footer 現在：Sweet Rain；確認後綠點移 Ember。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.639 2026-12-06（模式輪＝真 iOS 日期輪：中間大、上下細；取消膠囊改貫穿漸變帶）
+
+**背景**：用家澄清「半弧」不是選框的圓角，而是 iOS 日期元件那種**中間大、上下細**的輪；
+因為中間大，它的點應該向外一點、上下點向內一點。上一版把文字硬對齊令點也對齊，變得死板。
+另外綠色的膠囊框可以不要（限制左右空間），改用**左右貫穿的淺色漸變**會更一體。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 移除 `--wcell` 量度／共同欄寬；三行改為內容置中：中心 label 17.5px bold、上下 8.5px；
+  中心點 9px、上下點 4.5px。因為中心內容更闊，中心點自然向外，上下點向內——形成弧。
+- 取消綠色膠囊（`.cur` 背景／邊框）；中心行用 **左右貫穿** 的橫向漸變帶
+  `linear-gradient(90deg, transparent, #3ddc9712 20%, #42c2ff10 50%, …)`，兩邊 bleed 出 card。
+- 保留上下行 `rotateX(±16deg) scale(.86)`、opacity .55 同 8px 漸變遮罩（更似 iOS 輪）。
+- 確認／待選行為不變（綠點跟 active、確認才切換；亮度 31 格、計時進度條）。
+- 9 頁 320×240 無溢出；assets（正常／選擇中）更新。
+
+**驗證**
+- 點位置：中心約 103px、上下約 143px（1x，弧形收攏）；中心字 17.5px、上下 8.5px。
+- 中心漸變帶左右貫穿 card；無膠囊邊框。
+- 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain；確認後綠點移 Ember。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
