@@ -580,7 +580,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   margin: 0; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column;   /* stage／pane 要 flex:1 才有高度 */
 }
-.lvgl-shell .card-h { gap: 6px; }           /* 兩欄平均之後 header 要緊湊啲 */
+.lvgl-shell .card-h { gap: 6px; height: 40px; }   /* 兩欄 header 同高，左右畫面才對得齊 */
 .lvgl-stage-card { grid-column: 1; grid-row: 1; }
 .lvgl-design-card { grid-column: 2; grid-row: 1; }
 .lvgl-stage {
@@ -693,27 +693,30 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-target-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; flex: 1; }
 .lvgl-target-tabs .tab { flex: 0 0 auto; }
 .lvgl-target-foot { border-top: 1px solid var(--bench-800); border-bottom: 0; padding: 6px 10px; }
-/* HTML 預覽：固定坐喺「設計目標」位置（唔再浮動） */
+/* HTML 預覽：同左邊模擬器一樣按 pane 可用空間等比放大（fitPreview 設外框尺寸＋scale） */
 .lvgl-preview-pane {
   flex: 1; min-height: 0; overflow: hidden;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 8px; padding: 12px;
+  display: flex; align-items: center; justify-content: center; padding: 8px;
   background-color: var(--bench-950);
   background-image: radial-gradient(circle at 1px 1px, rgb(38 43 52 / .5) 1px, transparent 0);
   background-size: 16px 16px;
 }
 .lvgl-preview-pane.hidden { display: none; }
+.lvgl-preview-fit { position: relative; flex: 0 0 auto; }
 .lvgl-preview-device {
+  position: absolute; top: 0; left: 0; transform-origin: top left;
   background: #05070a; border: 1px solid var(--bench-600); border-radius: 12px;
-  padding: 8px; box-shadow: 0 18px 44px -18px #000; max-width: 100%;
+  padding: 8px; box-shadow: 0 18px 44px -18px #000;
 }
 .lvgl-preview-device iframe {
-  display: block; width: 320px; height: 240px; max-width: 100%;
+  display: block; width: 320px; height: 240px;
   border: 0; border-radius: 5px; background: #fff;
 }
-.lvgl-preview-pane .hint { color: var(--bench-400); font-size: 11px; margin: 0; }
 .lvgl-edit-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lvgl-edit-pane.hidden { display: none; }
+/* header 內的項目／分頁 dropdown（預覽模式用，唔另佔一行） */
+.lvgl-hdr-sel { max-width: 120px; height: 26px; }
+#lvglPreviewPageSel { max-width: 96px; }
 @media (max-width: 1000px) {
   /* 窄窗：自動高度＋可捲，避免預覽（240 高）被夾扁裁走 */
   .lvgl-shell {
@@ -986,42 +989,52 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="chip led" id="lvglDesignModeChip">預覽</span>
                 <span class="chip" id="lvglUiDir">ui_design/targets/</span>
                 <span class="grow"></span>
+                <!-- 預覽模式：項目／分頁直接用 dropdown（唔另佔一行，右邊畫面才撐得高） -->
+                <select id="lvglPreviewProjectSel" class="sel lvgl-hdr-sel hidden" aria-label="設計項目" title="設計項目"></select>
+                <select id="lvglPreviewPageSel" class="sel lvgl-hdr-sel hidden" aria-label="設計分頁" title="設計分頁"></select>
                 <span id="lvglDirty" class="chip">已同步</span>
               </div>
 
               <!-- HTML 設計目標：一個項目＝一整個設計；項目自己一組分頁 -->
               <div class="lvgl-mode" id="lvglHtmlMode">
-                <div class="lvgl-json-actions lvgl-target-bar">
-                  <select id="lvglTargetSel" class="sel" aria-label="設計項目" title="設計項目（一整個設計）"></select>
-                  <button id="lvglTargetNew" class="btn sm" title="新增設計項目">＋ 項目</button>
-                  <button id="lvglTargetReload" class="btn sm ghost" title="由 ui_design/targets/ 重新讀取" aria-label="重新讀取">⟳</button>
-                  <button id="lvglTargetDelete" class="btn sm danger" title="刪除目前設計項目">刪除</button>
-                  <span class="grow"></span>
-                </div>
-                <div class="lvgl-tabs lvgl-page-tabs">
-                  <div id="lvglTargetTabs" class="lvgl-target-tabs" role="tablist" aria-label="設計分頁"></div>
-                  <button id="lvglTargetAddPage" class="btn sm ghost" title="新增分頁">＋ 分頁</button>
-                  <button id="lvglTargetDelPage" class="btn sm ghost" title="刪除目前分頁">✕ 分頁</button>
-                </div>
-                <!-- 預覽：固定坐喺「設計目標」位置（唔再浮動） -->
+                <!-- 預覽：同左邊模擬器一樣「按可用空間等比放大、上下置中」 -->
                 <div class="lvgl-preview-pane" id="lvglPreviewPane">
-                  <div class="lvgl-preview-device">
-                    <iframe id="lvglPreviewFrame" title="HTML 設計目標預覽"
-                            sandbox="allow-scripts allow-forms allow-modals"></iframe>
+                  <div class="lvgl-preview-fit" id="lvglPreviewFit">
+                    <div class="lvgl-preview-device" id="lvglPreviewDevice">
+                      <iframe id="lvglPreviewFrame" title="HTML 設計目標預覽"
+                              sandbox="allow-scripts allow-forms allow-modals"></iframe>
+                    </div>
                   </div>
-                  <p class="hint">即時預覽 320×240 · 按左邊「✎ 編輯」改 HTML</p>
                 </div>
-                <!-- 編輯：按左邊「✎ 編輯」才出嚟；改完自動儲存 -->
+                <div class="lvgl-json-actions lvgl-target-foot" id="lvglPreviewFoot">
+                  <span id="lvglHtmlHint" class="hint">即時預覽 · 按左邊「✎ 編輯」改 HTML</span>
+                  <span class="grow"></span>
+                  <span class="chip" id="lvglPreviewSizeChip">320×240</span>
+                </div>
+
+                <!-- 編輯：按左邊「✎ 編輯」才出嚟；工具列同分頁只喺呢度出現 -->
                 <div class="lvgl-edit-pane hidden" id="lvglEditPane">
+                  <div class="lvgl-json-actions lvgl-target-bar">
+                    <select id="lvglTargetSel" class="sel" aria-label="設計項目" title="設計項目（一整個設計）"></select>
+                    <button id="lvglTargetNew" class="btn sm" title="新增設計項目">＋ 項目</button>
+                    <button id="lvglTargetReload" class="btn sm ghost" title="由 ui_design/targets/ 重新讀取" aria-label="重新讀取">⟳</button>
+                    <button id="lvglTargetDelete" class="btn sm danger" title="刪除目前設計項目">刪除</button>
+                    <span class="grow"></span>
+                  </div>
+                  <div class="lvgl-tabs lvgl-page-tabs">
+                    <div id="lvglTargetTabs" class="lvgl-target-tabs" role="tablist" aria-label="設計分頁"></div>
+                    <button id="lvglTargetAddPage" class="btn sm ghost" title="新增分頁">＋ 分頁</button>
+                    <button id="lvglTargetDelPage" class="btn sm ghost" title="刪除目前分頁">✕ 分頁</button>
+                  </div>
                   <div class="lvgl-editor-wrap" id="lvglHtmlEditorWrap">
                     <textarea id="lvglHtml" class="lvgl-editor" spellcheck="false"></textarea>
                   </div>
-                </div>
-                <div class="lvgl-json-actions lvgl-target-foot">
-                  <button id="lvglHtmlSave" class="btn sm primary" title="立即儲存（Ctrl/Cmd+S）">儲存</button>
-                  <button id="lvglHtmlRevert" class="btn sm ghost">重新載入</button>
-                  <span class="grow"></span>
-                  <span id="lvglHtmlHint" class="hint">改完自動儲存（Ctrl/Cmd+S 即刻存）</span>
+                  <div class="lvgl-json-actions lvgl-target-foot">
+                    <button id="lvglHtmlSave" class="btn sm primary" title="立即儲存（Ctrl/Cmd+S）">儲存</button>
+                    <button id="lvglHtmlRevert" class="btn sm ghost">重新載入</button>
+                    <span class="grow"></span>
+                    <span id="lvglEditHint" class="hint">改完自動儲存（Ctrl/Cmd+S 即刻存）</span>
+                  </div>
                 </div>
               </div>
 
@@ -1582,7 +1595,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/70-console.js?v=20261120b"></script>
 <script src="/static/js/75-shell.js?v=20261206a"></script>
 <script src="/static/js/78-lvfont.js?v=20261206a"></script>
-<script src="/static/js/79-lvgl.js?v=20261206e"></script>
+<script src="/static/js/79-lvgl.js?v=20261206g"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

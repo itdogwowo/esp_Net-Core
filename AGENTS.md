@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio 已併入 SPA＋HTML 設計目標**（rail view＝`#lvgl`；右邊預設 HTML **預覽**固定在「設計目標」位置：多項目×多分頁／自動儲存；`✎ 編輯` 切編輯器、`JSON` 切回 JSON／樹／版本；78-lvfont＋79-lvgl；共用連線狀態／終端 log）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.619）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio 已併入 SPA＋HTML 設計目標**（rail view＝`#lvgl`；右邊預設 HTML **預覽**固定在「設計目標」位置：多項目×多分頁／自動儲存；`✎ 編輯` 切編輯器、`JSON` 切回 JSON／樹／版本；78-lvfont＋79-lvgl；共用連線狀態／終端 log）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.620）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1267,6 +1267,7 @@ commit message 說明。
 | 2026-12-06 | **設計目標＝HTML 稿（可編輯＋即時預覽）＋多項目×多分頁**：右邊預設 HTML 設計目標（CodeMirror＋浮動預覽 srcdoc 320×240、1×/2×、可拖；1.2 s 自動儲存／Ctrl+S）；多個設計項目、每項目自己分頁；模擬器 header `⇄ JSON 設計` 切回原 JSON／樹／版本（記住模式）。Server `/api/lvgl/targets` CRUD，存 `ui_design/targets/`（唔入 build：page pack 11 pages／ui_spec 0 err／baseline 18 檔一致）。pytest **308 passed, 1 skipped**、headless Chrome 全流程實測 | lead（AI） |
 | 2026-12-06 | **HTML 預覽固定在「設計目標」位置（唔再浮動）**：右邊預設＝320×240 設計稿預覽；模擬器 header 兩個掣 `✎ 編輯`（⇄ 預覽）／`JSON`（JSON 設計），模式 localStorage 記住；預覽改 data URL render（修切模式後白畫面）。pytest **308 passed, 1 skipped**、headless Chrome 預覽↔編輯↔JSON 來回實測 | lead（AI） |
 | 2026-12-06 | **LVGL 版面兩欄平均 1fr/1fr**：模擬器 320×240 用唔到 1.18fr 嘅寬度，改 1fr／minmax(340px,1fr)（1280 實測 445/445）；header 收窄、footer 單行 ellipsis；canvas 386×290→411×308、編輯器 353→443 寬；≤1000px stacked 改 auto rows＋可捲＋min-height。pytest 308 passed, 1 skipped | lead（AI） |
+| 2026-12-06 | **LVGL 左右畫面同大／對齊**：`fitPreview()` 以左邊 canvas 實際闊度做 reference 等比縮放（canvas 405×304、preview 404×303、top 同為 y136）；預覽模式 toolbar／tabs 收埋，項目／分頁改用 header dropdown，編輯模式才出工具列；header 固定 40px；`fitCanvas` 扣 device chrome 修正 canvas 輕微變形。pytest 全綠、headless Chrome 實測 | lead（AI） |
 
 
 ---

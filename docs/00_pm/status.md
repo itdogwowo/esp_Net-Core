@@ -19338,3 +19338,31 @@ UI loop idle hang 根因。
 **限制**
 - 窄窗 stacked 版面未能在真機視窗實測（ego 瀏覽器 viewport 固定 1280×813），只按 CSS 計算；
   桌面寬度（≥1000px）已實測。
+
+### 7.620 2026-12-06（LVGL：左右畫面同大、上下對齊；預覽工具列收入 header）
+
+**背景**：用家指兩個畫面「一高一低」，而且真正 HTML 顯示比旁邊（模擬器）細——雖然兩欄已經
+50/50，但右邊預覽固定 1×（320 CSS px）而左邊 canvas 會放大，加上右邊 toolbar／tabs／foot
+佔了三行，預覽區矮過左邊 stage。
+
+**實作**
+- 預覽 pane 改成同 `fitCanvas` 同一概念：`fitPreview()` 計 k，**reference＝左邊 canvas 的實際
+  CSS 闊度**（兩邊畫面一樣大），再 clamp 到 pane 可用空間；外框 `.lvgl-preview-fit` 定尺寸、
+  device `transform: scale(k)`；`320×240` 設計稿維持 1:1 比例縮放。
+- 預覽模式**工具列／分頁收起**：項目／分頁改用 header 兩個 dropdown（唔另佔一行）；
+  ＋項目、刪除、＋分頁、✕分頁、儲存、重新載入等只喺**編輯模式**出現。
+- 兩個 card header 強制同高 40px；`fitCanvas` 扣埋 device padding/border（20+18）再四捨五入
+  ——之前 CSS `max-width` 會再夾一次，canvas 會輕微變形（405×308 → 405×304、比例 1.333）。
+- 預覽 foot 只顯示「即時預覽 · 已自動儲存 HH:MM」＋320×240 chip。
+
+**驗證**
+- Headless Chrome（1280×813、sim）量到：
+  - card 兩邊 445×433、header 40/40、stage＝pane＝443×358 同一 y。
+  - **canvas 405×304 @ y136；preview 404×303 @ y136**（top 相同、大小差 ≤1px、比例 1.333）。
+  - 編輯模式：toolbar／tabs／CM 443×280／儲存 foot 正常；header dropdown 隱藏、dir chip 顯示。
+  - JSON 模式往返正常；預覽 header dropdown 可切項目／分頁（加 page-2 → 切換 → 刪返 →
+    磁碟只剩 page-1、start=page-1）。
+- WebMaster pytest 全綠；未改 firmware。
+
+**限制**
+- 預覽縮放係 CSS transform（同 canvas 一樣做法）；極端細窗會 cap 0.5×。
