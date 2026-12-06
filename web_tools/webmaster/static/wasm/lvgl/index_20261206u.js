@@ -95,8 +95,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
         // web worker
         PACKAGE_PATH = encodeURIComponent(location.pathname.substring(0, location.pathname.lastIndexOf('/')) + '/');
       }
-      var PACKAGE_NAME = 'index_20261206t.data';
-      var REMOTE_PACKAGE_BASE = 'index_20261206t.data';
+      var PACKAGE_NAME = 'index_20261206u.data';
+      var REMOTE_PACKAGE_BASE = 'index_20261206u.data';
       var REMOTE_PACKAGE_NAME = Module['locateFile'] ? Module['locateFile'](REMOTE_PACKAGE_BASE, '') : REMOTE_PACKAGE_BASE;
       var REMOTE_PACKAGE_SIZE = metadata['remote_package_size'];
 
@@ -179,9 +179,9 @@ Module['FS_createPath']("/data", "pages", true, true);
             // canOwn this data in the filesystem, it is a slice into the heap that will never change
         Module['FS_createDataFile'](name, null, data, true, true, true);
           }
-          Module['removeRunDependency']('datafile_index_20261206t.data');
+          Module['removeRunDependency']('datafile_index_20261206u.data');
       }
-      Module['addRunDependency']('datafile_index_20261206t.data');
+      Module['addRunDependency']('datafile_index_20261206u.data');
 
       if (!Module['preloadResults']) Module['preloadResults'] = {};
 
@@ -749,7 +749,7 @@ function createExportWrapper(name, func, nargs) {
 var wasmBinaryFile;
 
 function findWasmBinary() {
-  return locateFile('index_20261206t.wasm');
+  return locateFile('index_20261206u.wasm');
 }
 
 function getBinarySync(file) {

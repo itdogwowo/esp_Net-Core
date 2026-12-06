@@ -20316,3 +20316,24 @@ UI loop idle hang 根因。
 **驗證**
 - 中心帶貼邊、無半圓端；邊緣顏色同卡底一致；ui_spec 11 頁 0 err；
   pytest 309 passed, 1 skipped；baseline 更新。
+
+### 7.662 2026-12-06（圓點加入 roll＋pulse 動畫）
+
+**用家回饋**：文字跳動 OK，但圓點仍然好硬，想加動畫。
+
+**實作（wasm sim_main.c）**
+- `roll_wheel()` 原本只 animate prev/cur/next 三個 label；現在同時 animate
+  `dot_prev`／`dot_cur`／`dot_next`，同樣 ±6px translate_y、160ms ease-out。
+- 中心點額外 **pulse**：`transform_scale_x/y` 由 256（1×）→300（約 1.17×），
+  90ms 放大＋130ms reverse 返 256，令選中點有「彈一下」感覺。
+- 文字同圓點現在同步滾入，不再一個動一個硬。
+- wasm 版本 u；截圖 `docs/assets/lvgl-dot-anim-2026-12-06.png`。
+
+**限制**
+- 動畫仍只在 wasm；firmware 未搬。
+- 螢幕截圖看不到動態，需要實際操作睇 roll／pulse。
+
+**驗證**
+- mode edit rot+ 後：中心 Ember、active dot（Sweet Rain）綠、3/4、琥珀框；
+  dot 動畫完結後尺寸正常（256）。
+- pytest 309 passed, 1 skipped（純 C/wasm 改動）。

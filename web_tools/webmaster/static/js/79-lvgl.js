@@ -1433,7 +1433,7 @@ window.LvglStudio = (function () {
     stage.classList.toggle("wasm", !!on);
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (on && !f.getAttribute("src")) {
-      f.src = "/static/wasm/lvgl/index_20261206t.html?w=320&h=240";
+      f.src = "/static/wasm/lvgl/index_20261206u.html?w=320&h=240";
     }
     if (on) wasmLoadPage(LV.pageId);
   }
