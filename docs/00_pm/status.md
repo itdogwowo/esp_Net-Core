@@ -19763,3 +19763,27 @@ UI loop idle hang 根因。
   確認後綠點移到 Ember；返回取消。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.637 2026-12-06（控制面板排版：文字等長居中、點對齊；亮度逐格 31 格）
+
+**背景**：用家兩個細節——
+(1) 因為完全居中，模式文字長短唔一，點的左右位置會跟住變；要求先量度所有文字，
+    補到一樣長度再居中（點排成同一垂直線）；
+(2) 亮度要用「一格一格」的設計（旋鈕一格一格調）。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 模式三行（前／中／後）用同一個 `.wcell`（寬度由 JS 量度最長模式名＋dot/gap/padding 計算，
+  設 CSS 變數 `--wcell`，clamp 150–230px）；dot 固定左邊、label `flex:1;text-align:center`，
+  三粒點量到同一 x（實測 96/96/96px）。
+- 外層透明邊框對齊中心行（1px border）避免 1px 偏差。
+- 亮度改 **31 格 segmented**（0–31，每格＝旋鈕一步）：`#bSegs` 由 JS 建 31 個 `i`，
+  `on` 亮綠、其餘灰；數值仍然顯示 `20 / 31`。
+- 亮度卡高度 36→38；計時進度條保留。
+- 9 頁 320×240 無溢出；assets（正常／選擇中截圖）更新。
+
+**驗證**
+- 量度：三粒 dot left 都是 96px；label 起點 110/111/110（≤1px）。
+- 亮度：31 格、亮 20 格；旋鈕 ±1 逐格加減。
+- 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain；確認後綠點移 Ember。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
