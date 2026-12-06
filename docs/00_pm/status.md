@@ -19928,3 +19928,27 @@ UI loop idle hang 根因。
 - 詳細 frames／hex 記錄在 `docs/03_notes/pairing-lab-2026-12-06.md`。
 - CP 目前係 bare（冇畫面）；要「UI＋WiFi」同時存在，需再處理 LVGL／WiFi 的 internal heap 預算。
 - 未改 firmware source；只燒測試映像。
+
+### 7.645 2026-12-06（實機控制面板排版修正：字型變大後的重疊／裁切）
+
+**背景**：用家指實機畫面同模擬器差很遠，主要是位置／大小／比例重疊。
+
+**原因**
+- 翻譯稿沿用 HTML 的細位（6.5–15.5px），但裝置只有 **16px 中文字**＋Montserrat 12/16/22/28；
+  字一放大，原本貼邊的 row／bar 就互相壓住、底部被裁。
+- 例如：模式卡 prev row 同中心 band 重疊、next row 超出卡片；計時卡 00:30（numL）壓住進度條。
+
+**修正**（`ui_design/targets/renderdock-glass/fw/control_panel.json`）
+- 模式卡 h104：模式標題 y6、prev y22、中心 band y40 h42、next y84（全部留 ≥4px 字高）；
+  計數 `2 / 4` 移入 x250 避免出界。
+- 計時卡 h46：00:30 改 numM、進度條 y40（不再壓字）。
+- 亮度卡 h40：slider y24，label/value y4–5，全部留在卡內。
+- CP 重燒 **release display**（無 tests／WiFi）令頁面可上屏；FAT `/ui/pages/control_panel.json`
+  上傳新版，reboot 後 `page=control_panel, src=fat, errors=0`。
+- 注意：`nav=0`（模式列仍係 label、slider 未入 nav）；頁面「真機硬件操作」送 0x1401 有到板，
+  但 UI 未有 focus/事件，下一步要加 nav／action。
+
+**驗證**
+- 版面用 320×240 近似 render 檢查（無重疊）；實機 `display.ui` errors=0。
+- pytest 309 passed；ui gates 不涉 build。
+- 未改 firmware source；CP 暫時係 release display（WiFi 配對實驗要再燒 tests 版）。
