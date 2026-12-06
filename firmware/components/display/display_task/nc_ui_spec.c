@@ -62,7 +62,12 @@ static const char *TAG = "ui_spec";
 static bool load_page_any(const char *id);
 static void nc_cp_on_page_loaded(const char *id);
 static bool s_cp_pending_init;
+static int s_cp_section, s_cp_edit, s_cp_cursor, s_cp_active_idx, s_cp_bright;
+static void cp_ensure_cover(void);
 static bool s_cp_need_final_refr;
+static bool s_cp_need_snap;
+static lv_obj_t *s_cp_target_card;
+static lv_obj_t *s_cp_cover;
 static void cp_place_frame(lv_obj_t *card, bool animate, bool edit);
 static bool s_cp_active;
 static void cp_rotary(int delta);
@@ -2107,8 +2112,14 @@ void nc_ui_tick(uint32_t now_ms)
             s_cp_pending_init = true;   // 未 layout 好，下一 tick 再試
         }
     }
+    if (s_cp_need_snap && s_cp_target_card != NULL) {
+        s_cp_need_snap = false;
+        cp_place_frame(s_cp_target_card, false, s_cp_edit != 0);
+        s_cp_need_final_refr = true;
+    }
     if (s_cp_need_final_refr) {
         s_cp_need_final_refr = false;
+        cp_ensure_cover();
         lv_obj_invalidate(lv_layer_top());
         lv_refr_now(NULL);   // 確保動畫最後一格真係 push 出去
     }
@@ -2279,7 +2290,6 @@ static lv_obj_t *s_cp_mode_card, *s_cp_bright_card;
 static lv_obj_t *s_cp_label[3], *s_cp_dot[3];
 static lv_obj_t *s_cp_count, *s_cp_bval, *s_cp_slider;
 static lv_obj_t *s_cp_segs[31];
-static int s_cp_section, s_cp_edit, s_cp_cursor, s_cp_active_idx, s_cp_bright;
 static const char *const CP_MODES[4] = { "Aurora", "Sweet Rain", "Ember", "Tide" };
 static lv_obj_t *s_cp_frame_anchor;
 static lv_obj_t *s_cp_bars[4];
@@ -2331,6 +2341,7 @@ static void cp_anim_done(lv_anim_t *a)
     lv_obj_set_size(s_cp_frame_anchor, s_cp_to_w, s_cp_to_h);
     cp_layout_bars();
     // 喺 callback 內唔可以 lv_refr_now（會 re-entrant）；留 flag 去 tick 做最後推送。
+    s_cp_need_snap = true;
     s_cp_need_final_refr = true;
 }
 
@@ -2355,6 +2366,23 @@ static void cp_make_corners(void)
                                i == 0 ? 270 : (i == 1 ? 360 : (i == 2 ? 90 : 180)));
         s_cp_corners[i] = c;
     }
+}
+
+static void cp_ensure_cover(void)
+{
+    if (s_cp_cover == NULL) {
+        s_cp_cover = lv_obj_create(lv_layer_top());
+        lv_obj_set_pos(s_cp_cover, 0, 0);
+        lv_obj_set_size(s_cp_cover, 28, 28);
+        lv_obj_set_style_bg_color(s_cp_cover, lv_color_hex(0x07080C), 0);
+        lv_obj_set_style_bg_opa(s_cp_cover, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(s_cp_cover, 0, 0);
+        lv_obj_set_style_radius(s_cp_cover, 0, 0);
+        lv_obj_set_style_pad_all(s_cp_cover, 0, 0);
+        lv_obj_remove_flag(s_cp_cover, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(s_cp_cover, LV_OBJ_FLAG_SCROLLABLE);
+    }
+    lv_obj_move_foreground(s_cp_cover);   // 蓋住 top-left 殘留 arc
 }
 
 static void cp_ensure_frame(void)
@@ -2383,6 +2411,7 @@ static void cp_ensure_frame(void)
 static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
 {
     if (card == NULL) return;
+    s_cp_target_card = card;
     cp_ensure_frame();
     cp_make_corners();
     lv_area_t a;
@@ -2405,6 +2434,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
                 if (s_cp_corners[i]) lv_obj_remove_flag(s_cp_corners[i], LV_OBJ_FLAG_HIDDEN);
             }
             s_cp_frame_shown = true;
+            cp_ensure_cover();
             lv_obj_invalidate(lv_screen_active());
             lv_refr_now(NULL);   // 強制一次完整重畫，清走開機殘留像素
         }
@@ -2436,6 +2466,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
         }
         s_cp_frame_shown = true;
     }
+    cp_ensure_cover();
 }
 
 static void cp_setup_cells(void)
@@ -2550,6 +2581,9 @@ static void nc_cp_reset(void)
     s_cp_frame_shown = false;
     s_cp_pending_init = false;
     s_cp_need_final_refr = false;
+    s_cp_need_snap = false;
+    s_cp_target_card = NULL;
+    if (s_cp_cover != NULL) { lv_obj_delete(s_cp_cover); s_cp_cover = NULL; }
     for (int i = 0; i < 4; i++) {
         if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
         if (s_cp_corners[i] != NULL) { lv_obj_delete(s_cp_corners[i]); s_cp_corners[i] = NULL; }

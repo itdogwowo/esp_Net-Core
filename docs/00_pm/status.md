@@ -20862,3 +20862,20 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 - `cp_place_frame()` 自己再 check w/h >0，先至 `cp_make_corners()`；
   唔會喺 (0,0) 建 arc。
 - 動畫 170ms；firmware 已重燒 page=control_panel src=fat errors=0。
+
+### 7.689 2026-12-07（top-left 用背景色遮蓋；動畫完成後重新 place 真正邊框）
+
+**用家指示**：¼ 圓仍在左上角；先用東西遮蓋／次序問題。動畫完仍未能停在正確邊。
+
+**實作**
+- 新增 `s_cp_cover`：top layer 上 (0,0) 28×28、顏色 **0x07080C**（page 底色）、
+  無邊框；每次 place／final refresh 都 `lv_obj_move_foreground()`，
+  蓋住左上角殘留 arc。card 由 x12 y30 開始，唔會遮到內容。
+- `cp_anim_done()` 只設 `s_cp_need_snap`；下一個 `nc_ui_tick()` 用
+  `s_cp_target_card` 再 `cp_place_frame(card, false, edit)`，**重新讀 card 真正座標**
+  （唔用動畫期間快取 target），再 final refresh，確保最後停在正確邊。
+- firmware 已重燒：page=control_panel src=fat errors=0、input.raw=15。
+
+**風險**
+- Cover 係硬編 page 底色；如果日後 theme 改色，左上角可能見到色差。
+- 真正來源仍未 100% 確認；cover 係 workaround，按用家要求先遮蓋。
