@@ -19564,3 +19564,21 @@ UI loop idle hang 根因。
   兩邊都係 home；確認 → 左右一齊去 player；返回 → 主控；模擬操作只有 4 個。
 - WebMaster pytest：**309 passed, 1 skipped**；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.629 2026-12-06（UI 上移除「返回」：返回係機身操作，唔係畫面元素）
+
+**背景**：用家指裝置唔係觸控，UI 上唔應該有「返回」；返回係實體按鍵／旋鈕操作。
+
+**實作**
+- RenderDock 全部 8 個分頁移除 `‹ 返回`（`data-action="home"` span）；標題改為**絕對置中**。
+- 其他設計項目同步：A股 AMOLED 設定頁移除返回、標題置中；餃子游設定頁移除底部「返回」pill。
+- 保留 `data-action="home"` 支援（其他用途），但文件寫明**唔好用嚟畫返回掣**；
+  返回由模擬器四個操作／真機按鍵直接返主控。
+- 文件：lvgl-studio.md（§2 新規則＋§3.1 設計稿約定）、targets README、matrix、style note、
+  status、AGENTS；9 頁 montage 更新 `docs/assets/ui-renderdock-pages-2026-12-06.png`。
+
+**驗證**
+- 9 頁 320×240 量度無溢出；每頁 `[data-action="home"]` 元素數 = 0；標題置中。
+- 模擬器：主控 focus 2/8 → 確認入控制面板（分頁冇焦點項目）→ 按「返回」返主控（左右同步）。
+- WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。

@@ -17,8 +17,8 @@
 > `player`（播放器）／`control`（控制面板）／`pixel`（Pixel 實驗）／`lab`（PixelLab RGB·APA·PWM）／
 > `network`（網路／ESP-NOW）／`remote`（遠端遙控）／`status`（系統狀態）／`settings`（設定）。
 > 每頁都可以用 `★ 設為主控` 變成開機頁（例如當播放器用，而唔係 control panel）。
-> 全部頁面都加咗 `data-page`／`data-action="home"`；模擬器操作只有四個（旋鈕◀／▶、確認、返回），
-> 唔用滑鼠點擊。
+> 全部頁面都加咗 `data-page`（主控→分頁）；**UI 上冇返回掣**（返回係機身操作），分頁標題置中；
+> 模擬器操作只有四個（旋鈕◀／▶、確認、返回），唔用滑鼠點擊。
 
 ![RenderDock 全部分頁（9 頁）](../assets/ui-renderdock-pages-2026-12-06.png)
 

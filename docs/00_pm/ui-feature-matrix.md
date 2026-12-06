@@ -103,6 +103,7 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
   改完 1.2 s 自動儲存（Ctrl/Cmd+S 即刻存）→ `ui_design/targets/<項目>/`（**唔入 build**）。
 - **分頁角色**：`role=home`（主控畫面／開機預設進入）／`role=page`（分頁）；一個項目只有
   一個主控，可以係任何一頁（例如播放器）；`★ 設為主控` 即時切換。
+- **冇 UI 返回掣**：返回係實體操作（旋鈕按鍵），分頁標題置中、唔畫「‹ 返回」。
 - **工具定位**：呢個 view 係「設計＋模擬器」工具，**唔負責 firmware 整合**；左右都顯示同一份
   HTML 設計（左可操作、右可編輯），改好之後下一步才翻譯去 `ui_design/pages/*.json`／C。
 - 模擬器 header 的 `⇄ JSON 設計` 切回原本功能：頁面 JSON 編輯／元件樹／設計版本
