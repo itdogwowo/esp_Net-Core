@@ -20477,3 +20477,29 @@ UI loop idle hang 根因。
 **驗證**
 - `display.bright` 100→68；log 見 `CP back：section=1 edit=1`（返回有入 hook）。
 - 未用肉眼確認實體按鈕；需要再試。
+
+### 7.669 2026-12-07（修正 flush tile 超出環上限——畫面唔更新的主因）
+
+**現象**：serial/log 大量
+`display: flush tile 296x21 超出環上限 320x20`
+（改 lines=24 後變 `296x25 超出 320x24`）。
+
+**根因**
+- LVGL partial mode 的 flush 高度 = `buffer_bytes / (invalidated_area_width × 2)`。
+- buffer 以全屏 320 寬配置（320×20×2），但實際 invalidated 寬度常係 296 →
+  可放 21 行；pipeline ring `max_h` 只設 20 → 每幀被拒、`lv_display_flush_ready`
+  照樣叫但畫面冇更新，所以睇落似「按鈕冇反應／畫面唔變」。
+
+**修正**
+- `nc_display_task.c`：pipeline `max_h = lines + 8`（預設 28），
+  `s_pipe_max_h` 同步；buffer 仍 20 行（省 RAM）。
+- 重燒後 `pipe.fail=0`、`puts` 持續上升；UI `page=control_panel src=fat errors=0`。
+
+**實機 log 證據**
+- `CP confirm`、`CP back` 有入 hook。
+- 連續轉亮度：`CP 亮度指令 ... 24/31 → 31/31`，
+  `action brightness.set → 77%…100%`（經 action 指令層）。
+
+**仍缺**
+- 真正舊項目 0x1501 WTT_CTL 遠端指令未實作；目前 brightness.set 仍本地 action。
+- 實體按鈕 GPIO 仍要用家實試。

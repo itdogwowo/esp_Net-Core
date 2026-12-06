@@ -911,7 +911,9 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     build_stage_chain(dv, w, h);
     nc_disp_pipeline_cfg_t pipe_cfg = {
         .max_w = w,
-        .max_h = lines,
+        // LVGL partial 的 flush 高度 = buffer_bytes / (area_w*2)（用實際 invalidated 寬度），
+        // 窄過全屏時行數會多過 lines；ring 要預留（296 寬時 20 行 buffer → 21 行）。
+        .max_h = lines + 8,
         .slots = slots,
         .stages = s_stages,
         .n_stages = s_n_stages,
@@ -925,7 +927,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     } else {
         s_pipe_on = true;
         s_pipe_max_w = w;
-        s_pipe_max_h = s_tile_lines;
+        s_pipe_max_h = (uint16_t)(s_tile_lines + 8);
         s_pipe_seq = 0;
         s_pipe_fail = 0;
         s_out_frames = 0;
