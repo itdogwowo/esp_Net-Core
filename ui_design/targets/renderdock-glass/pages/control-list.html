@@ -83,10 +83,10 @@
     <div class="row">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">亮度</span>
       <div class="grow"></div>
-      <span class="mono" style="font-size:9px;color:#e9eef7" id="bVal">65%</span>
+      <span class="mono" style="font-size:9px;color:#e9eef7" id="bVal">20 / 31</span>
     </div>
     <div style="height:4px;border-radius:99px;background:#ffffff10;overflow:hidden">
-      <i id="bBar" style="display:block;width:65%;height:100%;background:#3ddc97"></i>
+      <i id="bBar" style="display:block;width:64.5%;height:100%;background:#3ddc97"></i>
     </div>
   </div>
 
@@ -98,14 +98,14 @@
 </div>
 <script>
   (function () {
-    var bright = 65;
+    var bright = 20;
     function $(s) { return document.querySelector(s); }
     window.simAdjust = function (kind, delta) {
       if (kind !== "brightness") return;
-      bright = Math.max(0, Math.min(100, bright + delta * 5));
+      bright = Math.max(0, Math.min(31, bright + delta));
       var v = $("#bVal"), b = $("#bBar");
-      if (v) v.textContent = bright + "%";
-      if (b) b.style.width = bright + "%";
+      if (v) v.textContent = bright + " / 31";
+      if (b) b.style.width = (bright / 31 * 100).toFixed(1) + "%";
     };
   })();
 </script>

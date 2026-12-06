@@ -156,8 +156,15 @@ window.LvglStudio = (function () {
     LV.simFocus = (LV.simFocus + d + LV.simCands.length) % LV.simCands.length;
     paintSimFocus();
   }
+  function callSimHook(name, ...args) {
+    const doc = simDoc();
+    const fn = doc && doc.defaultView && doc.defaultView[name];
+    if (typeof fn !== "function") return;
+    try { fn(...args); } catch (e) { errToast("模擬操作失敗", e); }
+  }
   function simEnterEdit(el) {
     LV.simEdit = { kind: el.getAttribute("data-edit") || "value", el };
+    callSimHook("simEnter", LV.simEdit.kind);
     paintSimFocus();
     toast(`調整${LV.simEdit.kind === "brightness" ? "亮度" : "模式"}：旋鈕改值 · 確認完成`, "ok", 4000);
   }
@@ -166,14 +173,15 @@ window.LvglStudio = (function () {
     paintSimFocus();
   }
   function simAdjust(d) {
-    const doc = simDoc();
-    const fn = doc && doc.defaultView && doc.defaultView.simAdjust;
-    if (typeof fn !== "function") { toast("呢個區塊未支援調整", "warn"); return; }
-    try { fn(LV.simEdit.kind, d); } catch (e) { errToast("調整失敗", e); }
+    callSimHook("simAdjust", LV.simEdit.kind, d);
     paintSimFocus();       // 更新焦點環（頁面內容可能變咗）
   }
   function simConfirm() {
-    if (LV.simEdit) { simExitEdit(); return; }   // 完成調整
+    if (LV.simEdit) {
+      callSimHook("simCommit", LV.simEdit.kind);   // 確認才真正切換
+      simExitEdit();
+      return;
+    }
     const el = LV.simCands[LV.simFocus];
     if (el && el.getAttribute("data-edit")) { simEnterEdit(el); return; }
     simActivate(el);

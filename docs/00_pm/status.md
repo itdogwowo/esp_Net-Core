@@ -19713,3 +19713,28 @@ UI loop idle hang 根因。
 - 列表版：亮度卡可調整；9 頁 320×240 無溢出。
 - WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.635 2026-12-06（控制面板：外框選取、確認才切換、原點、計時進度、亮度 0–31）
+
+**背景**：用家四個修正——(1) 選取區應該是**整個外框**，進入後才亮裏面的框（而家直接選內框）；
+(2) 旋鈕只移動選擇，**按確認才真正切換**；用原點表達目前運行模式（選擇中唔好跳走）；
+(3) 計時要有**進度條**（跟之前版本）；(4) 亮度**唔係 0–100**，舊 project 是 0–31。
+
+**實作**
+- 模式卡（外框）＝可選取單位 `data-edit="mode"`；`.cur`（內框）只在 `sim-editing` 時亮
+  （頁面 CSS `.modecard.sim-editing .cur` 琥珀內框）。亮度卡同理（外框 select、內 track 亮）。
+- 頁面 script 分 `active`（運行模式）／`cursor`（待選）：
+  - 旋鈕只移動 `cursor`；中心輪顯示待選、**原點（mint）留在 active 模式嗰行**（前／後行都會顯示）；
+  - footer 提示「現在：X · 確認切換」；
+  - 確認（`simCommit`）才 `active = cursor`，原點移到新行；返回（唔 commit）＝取消選擇。
+- 模擬器新增 `window.simEnter/simCommit` hook（`simAdjust` 只改待選值）。
+- 計時卡加回進度條（60%）。
+- 亮度改 0–31：預設 20 / 31，旋鈕 ±1，bar 按比例；列表版同步（20 / 31）。
+- 9 頁 320×240 無溢出；文件／assets 更新（含選擇中截圖）。
+
+**驗證**
+- 輪式：焦點「模式」（外框 mint）→ 確認（外框＋內框琥珀）→ 旋鈕（Sweet Rain→Ember；原點
+  仍在 Sweet Rain、footer 現在：Sweet Rain）→ 確認（原點移到 Ember）→ 完成。
+- 亮度：20 / 31 → 確認 → 旋鈕 → 21…31（bar 同步）。9 頁全部 320×240。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。

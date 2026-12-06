@@ -112,14 +112,15 @@ ui_design/targets/<項目>/
 | `data-page="<pageId>"` | 確認 = 跳去該分頁（左右一起切） |
 | `data-action="home"` | 確認 = 返主控畫面（**但 UI 唔好畫返回掣**：返回係機身操作） |
 | `data-nav` | 可聚焦，但確認唔跳頁（交俾稿內 JS） |
-| `data-edit="mode"`／`"brightness"` | 確認 = **進入調整**；調整中旋鈕改值（呼叫頁面 `window.simAdjust(kind, ±1)`）；確認 = 完成 |
+| `data-edit="mode"`／`"brightness"` | 選取 = 整個外框；確認 = **進入調整**（頁面可亮內框）；調整中旋鈕 = `window.simAdjust(kind, ±1)` 改待選值；確認 = `window.simCommit(kind)` 才真正套用，再退出調整 |
 | `button`／`a`／`[role=button]` | 自動加入聚焦清單 |
 | （冇上述屬性） | 純顯示，唔會入焦點 |
 
 - **兩段式操作**（同舊 project）：旋鈕選區塊 → 確認進入調整（focus 環變琥珀）→
   旋鈕改數值 → 確認完成；返回鍵喺調整中先離開調整，再按才返主控。
-- 調整區塊要有 `data-edit`；頁面自己實作 `window.simAdjust(kind, delta)` 更新畫面
-  （例：控制面板的模式輪／亮度），模擬器只負責焦點同按鍵，唔會寫入你份稿。
+- 調整區塊要有 `data-edit`；頁面自己實作 `window.simEnter/simAdjust/simCommit(kind, …)`
+  更新畫面（例：控制面板的模式輪：選擇中只移動游標，確認才切換；亮度 0–31），
+  模擬器只負責焦點同按鍵，唔會寫入你份稿。
 - 旋鈕 ◀／▶（或鍵盤 ←→）＝移 focus（清單會自動捲）／調整中改值；
   確認（Enter）＝入去／完成；返回（Esc／機身鍵）＝離開調整／返主控。
 - **UI 上冇「返回」**：分頁唔畫「‹ 返回」，標題置中；返上一層純粹係實體操作。
