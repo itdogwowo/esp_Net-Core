@@ -2393,8 +2393,8 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
                 if (s_cp_corners[i]) lv_obj_remove_flag(s_cp_corners[i], LV_OBJ_FLAG_HIDDEN);
             }
             s_cp_frame_shown = true;
-            lv_obj_invalidate(lv_layer_top());
             lv_obj_invalidate(lv_screen_active());
+            lv_refr_now(NULL);   // 強制一次完整重畫，清走開機殘留像素
         }
         return;
     }
@@ -2411,7 +2411,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, s_cp_frame_anchor);
     lv_anim_set_values(&anim, 0, 1000);
-    lv_anim_set_time(&anim, 220);
+    lv_anim_set_time(&anim, 170);
     lv_anim_set_exec_cb(&anim, cp_anim_progress);
     lv_anim_set_path_cb(&anim, lv_anim_path_custom_bezier3);
     LV_ANIM_SET_EASE_OUT_CUBIC(&anim);

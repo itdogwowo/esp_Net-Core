@@ -20799,3 +20799,32 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
   建立同一 call 即 layout，唔會再有未配置位置顯示。
 - 上傳 `/config/hardware.json`、reboot：`input.raw=15`（A/B/C/K idle high）、
   `edges=0`。
+
+### 7.686 2026-12-07（動畫 170ms、初始全屏重畫；仍未解問題列明跟進）
+
+**本輪**
+- 焦點框動畫 220→**170ms**（用家覺得慢）。
+- 初始 place 完成後 `lv_obj_invalidate(lv_screen_active())`＋`lv_refr_now(NULL)`，
+  強制一次完整重畫，嘗試清走開機左上角綠色 ¼ 圓殘留。
+- 按鈕確認方向已對調（confirm=9、back=8），`input.raw=15`。
+
+**仍未解（下次跟進，重要）**
+1. **左上角綠色 ¼ 圓**：即使 arc 延後到 `cp_place_frame()` 建立、隱藏到
+   layout 完成、再加全屏 invalidate＋refr，用家仍然見到。高度懷疑係
+   **panel／pipeline 開機殘留像素**或 LVGL 全屏首幀未覆蓋 top-left，
+   唔一定係 arc。下次要：
+   - 用 `lv_canvas` 或全屏黑色 obj 強制填一次 top-left；
+   - 或者暫時移除 4 個 arc 圓角，確認 ¼ 是否消失（隔離來源）；
+   - 量度開機第一幀 pipeline 是否由 (0,0) tile 開始。
+2. **上下移動時橫向線條「時幼時闊」**：4 條 bar 固定 2px，理論上唔會變；
+   懷疑 arc 圓角與 bar 重疊／LVGL 對齊取整造成視覺差。下次可：
+   - 用單一 rounded border obj（唔用 bar+arc）只在動畫完成時顯示；
+   - 或把 bar 厚度改 3px、arc 寬度一致，確認重疊；
+   - 錄慢動作確認係頂線定底線變。
+3. **Encoder 每幾格跳一批**：已改 1kHz task，仲要實測；如仍漏，
+   下一步直接上 ESP32 **PCNT** 硬件正交計數。
+4. IO8/9 按鈕已通，但長按 back 700ms 未實測。
+
+**驗證**
+- firmware 已重燒：page=control_panel src=fat errors=0、input.raw=15、edges=0。
+- 動畫 170ms。
