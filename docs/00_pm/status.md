@@ -20667,3 +20667,26 @@ UI loop idle hang 根因。
 - 重燒後實機：`input.raw=3`（A=1、B=1）、`edges=10`（物理 encoder 有動過）、
   `presses=0`；confirm/back 電平讀到 0（可能 active-high 或未接）。
 - 下一步：用家實按 IO1/IO2，睇 raw 由 3 變 7/11 定係維持 3，判定極性／接線。
+
+### 7.678 2026-12-07（encoder 每格 4 edge 除數；按鈕極性自動判斷）
+
+**用家回饋**：按鈕仍然冇反應；encoder 轉動有反應但亂跳，懷疑防抖。
+
+**Encoder 亂跳**
+- 之前 `steps` 係**乘**（raw × steps），但機械 encoder 每格有 4 個正交 edge；
+  結果每格當 4 步 → 亂跳。
+- 改 `take_delta()` 用累加器：`acc += raw delta; out = acc / steps; acc %= steps`；
+  config `steps` 預設 **4**。即每 4 個 edge 才出 1 步，保留方向與餘數。
+
+**按鈕**
+- 實機 `input.raw=3`：A=1、B=1，C（IO2）／K（IO1）都讀到 **0**。
+- 新增極性自動判斷：install 時 idle 高 → active-low；idle 低 → active-high。
+  這塊板 idle 低，所以 confirm/back 會用 **上升沿** 判斷。
+- polling 按落去會 set hit／presses；如果 IO2/IO1 真係接到，應該會郁。
+
+**驗證**
+- 重燒後 input.raw=3、edges=14、presses=0；要再用家實按 IO2/IO1 測試
+  （按落去 raw 應由 3→7／11）。
+
+**未解**
+- 如果按落 raw 完全唔變，就係 IO1/IO2 冇接／唔係呢兩個 GPIO，唔再係軟件極性。

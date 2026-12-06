@@ -29,6 +29,8 @@ typedef struct {
     atomic_uint      presses;
     atomic_uint      longs;
     atomic_int       virt_delta;    // 虛擬注入（已解碼邏輯增量）
+    int              acc;           // steps 除數餘數
+    bool             btn_active_high[2];
     atomic_uint      virt;          // 虛擬事件數
     struct {
         bool     down;
@@ -108,6 +110,9 @@ esp_err_t nc_enc_drv_install(const nc_enc_drv_cfg_t *cfg)
 
     atomic_store(&s.last, (gpio_get_level((gpio_num_t)s.a) << 1) |
                           gpio_get_level((gpio_num_t)s.b));
+    // 按鈕極性：idle 高 = active-low；idle 低 = active-high（呢塊板 IO1/IO2 idle 低）。
+    s.btn_active_high[0] = (s.confirm >= 0) && (gpio_get_level((gpio_num_t)s.confirm) == 0);
+    s.btn_active_high[1] = (s.back >= 0) && (gpio_get_level((gpio_num_t)s.back) == 0);
     s.ready = true;
     ESP_LOGI(TAG, "ENC 初始電平：A=%d B=%d C=%d K=%d",
              gpio_get_level((gpio_num_t)s.a), gpio_get_level((gpio_num_t)s.b),
@@ -162,7 +167,11 @@ int nc_enc_drv_take_delta(void)
 {
     const int raw = atomic_exchange(&s.delta, 0);
     const int virt = atomic_exchange(&s.virt_delta, 0);
-    return nc_enc_apply(raw, s.invert, s.steps) + virt;
+    const int div = (s.steps == 0) ? 1 : (int)s.steps;
+    const int acc = s.acc + raw;
+    const int out = acc / div;
+    s.acc = acc - out * div;
+    return (s.invert ? -out : out) + virt;
 }
 
 void nc_enc_drv_inject_delta(int delta)
@@ -224,7 +233,8 @@ uint8_t nc_enc_drv_poll(uint32_t now_ms)
         if (pins[i] < 0 || !s.ready) {
             continue;
         }
-        const bool down = (gpio_get_level((gpio_num_t)pins[i]) == 0);
+        const int lvl = gpio_get_level((gpio_num_t)pins[i]);
+        const bool down = s.btn_active_high[i] ? (lvl != 0) : (lvl == 0);
         if (down) {
             if (!s.btn[i].down) {
                 s.btn[i].down = true;

@@ -1065,7 +1065,7 @@ static void apply_enc(const cJSON *root, nc_hardware_cfg_t *out, nc_cfg_stat_t *
         e.confirm = get_pin_opt(g, "confirm", st);
         e.back = get_pin_opt(g, "back", st);
         e.invert = get_bool(it, "invert", false, st) ? 1 : 0;
-        e.steps = (uint8_t)get_int(it, "steps", 1, 1, 4, st);
+        e.steps = (uint8_t)get_int(it, "steps", 4, 1, 4, st);
         out->enc[out->n_enc++] = e;
         ESP_LOGI(TAG, "hardware.json ENC[%u]：A=%d B=%d confirm=%d back=%d%s",
                  (unsigned)(out->n_enc - 1), a, b, e.confirm, e.back,
