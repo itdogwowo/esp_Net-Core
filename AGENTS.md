@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.671）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.672）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1319,6 +1319,7 @@ commit message 說明。
 | 2026-12-07 | **修 flush tile 超出環上限**：LVGL partial flush 高度隨 invalidated 寬度變大（296 寬→21 行），ring max_h 只 20 → 每幀被拒、畫面唔更新。改 max_h=lines+8，fail=0。status §7.669 | lead（AI） |
 | 2026-12-07 | **圓點動態對齊**：dot 改 align_to(label, OUT_LEFT_MID,-8)（wasm＋fw）。性能數據 fps76/drops0/waits0/fail0 → 動畫唔順非性能或緩衝飢餓。status §7.670 | lead（AI） |
 | 2026-12-07 | **文字重新置中＋dot 貼字**：label 改字後 lv_obj_align(CENTER,dy)，dot align_to(label,OUT_LEFT_MID,-8)。wasm 20261207b＋firmware 已重燒。status §7.671 | lead（AI） |
+| 2026-12-07 | **中心凸起焦點＋圓點固定**：center bulge 卡 228×38 shadow；dot dx 固定（prev/next -38、cur -103），文字重新置中。wasm c＋firmware 已重燒。status §7.672 | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 
