@@ -19905,3 +19905,26 @@ UI loop idle hang 根因。
 - 其餘操作本來已係 HTTP API：`/api/connect`、`/api/status`、`/api/file`（頁面上傳）、
   `/api/reboot`。只有 WebMaster **程序本身**需要序列埠權限。
 - 文件：`docs/03_notes/control-panel-f-device-2026-12-06.md` 加「MAC／身份：只用網頁 API」。
+
+### 7.644 2026-12-06（兩塊實機配對實驗：discovery 0x100D／SET_MASTER 0x1016／解除）
+
+**背景**：用家新增第二塊 ESP（SuperMini）作配對實驗場景，要求測試配對效果。
+
+**做法**
+- 兩塊板都重燒 `fw 9064b16`、**tests（IDs 0,1,2）＋WiFi** 映像（ESP-NOW 測試指令在 NC_TEST_ALLOW_2）。
+- CP（Control-Panel-F，cid 0x9830，MAC 68:EE:8F:41:98:30）用 **bare（無 display）**：
+  有 display＋WiFi 時 heap 只剩 ~16 KB，ESP-NOW init 會 timeout；bare 後 ~122 KB，init OK。
+- SM（SuperMini，cid 0x52E4，MAC b4:3A:45:AD:52:E4）bare tests。
+- 全部經 WebMaster HTTP API（0xF028 init ch1／0xF029 送 frame／0xF02A stats），冇用 esptool。
+
+**結果（真機無線）**
+- `0x100D` 由 CP 送出 → SM 收到並回 `0x100E`（cid 0x52E4、role slave、MAC b4:3a:45:ad:52:e4）；
+  兩端 peers=1、hello 持續增長。
+- 定向 `0x1016`（master=0x9830）→ 之後 SM 的 `0x1102` 回覆**位址變成 0x9830**（master 單播）；
+  未配對時是 FFFF 廣播 → **配對效果可觀察**。
+- 定向 `0x1016 FFFF` 解除 → 回覆位址回 FFFF → **可逆**。
+
+**注意**
+- 詳細 frames／hex 記錄在 `docs/03_notes/pairing-lab-2026-12-06.md`。
+- CP 目前係 bare（冇畫面）；要「UI＋WiFi」同時存在，需再處理 LVGL／WiFi 的 internal heap 預算。
+- 未改 firmware source；只燒測試映像。
