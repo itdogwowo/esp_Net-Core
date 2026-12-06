@@ -1,3 +1,22 @@
+/* ESP WebMaster — LVGL 二進位字型（.bin）載入／量測／繪製
+ *
+ * 為什麼要用真機 .bin 而唔用瀏覽器系統字型？
+ * ─────────────────────────────────────────────────────────────
+ * 模擬器要逐 px 對得返裝置版面：同一個字串喺 LVGL 用 lv_font_conv 出嘅字型
+ * 量到幾寬，決定 label 會唔會爆框、list 會唔會擠。系統字型（Arial Unicode
+ * vs 瀏覽器 CJK）advance 差 1–2 px，累積落去成列會偏。⇒ 直接讀裝置同一份
+ * .bin，glyph、寬度、baseline 全部跟真機。
+ *
+ * 原檔由 static/lvgl/lib/font.js（ES module）搬入 SPA 時序：WebMaster 係
+ * 零 build step 的傳統 script 外殼，所以呢度包成 IIFE 再掛 window.LVFontLib，
+ * 由 79-lvgl.js 用；解析邏輯本身一 byte 都冇改。
+ *
+ * 格式：lvgl/lv_font_conv --format bin version 1（head 48B → cmap → loca →
+ * glyf）。本專案兩顆字型都係 --no-compress、bpp 4；遇到壓縮格式明確報錯，
+ * 唔靜默畫亂碼。
+ */
+(function () {
+"use strict";
 // ui/core/font.js — LVGL 二進位字型(.bin)載入 + 量測 + 繪製
 //
 // 為什麼要自己解 .bin，而不是用瀏覽器的系統字型？
@@ -57,7 +76,7 @@ class BitReader {
  * 對外只需要三件事：lineHeight / measure(text) / draw(ctx, ...)。
  * 其餘(cmap/loca/glyf)都收在私有欄位，模仿 LVGL 內部的三張表。
  */
-export class BinFont {
+class BinFont {
   /**
    * @param {ArrayBuffer} buffer  .bin 檔內容
    * @param {string} name         除錯用名稱
@@ -367,7 +386,7 @@ function parseCssColor(css) {
  *   —— 而 DEV_NOTES 記錄過，這正是真機實際踩到的坑（一整排方格）。
  *   ⇒ 這裡照 LVGL 的行為：CJK 一律畫 placeholder 方框 + 記進 missing。
  */
-export class SystemFont {
+class SystemFont {
   constructor(px, family = "Montserrat, 'Segoe UI', system-ui, sans-serif", weight = 400) {
     this.px = px;
     this.family = family;
@@ -469,9 +488,12 @@ export class SystemFont {
 }
 
 /** fetch + parse。回傳 BinFont。 */
-export async function loadBinFont(url, name) {
+async function loadBinFont(url, name) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`字型載入失敗 ${url}: HTTP ${res.status}`);
   const buf = await res.arrayBuffer();
   return new BinFont(buf, name || url.split("/").pop());
 }
+
+window.LVFontLib = Object.freeze({ BinFont, SystemFont, loadBinFont });
+})();

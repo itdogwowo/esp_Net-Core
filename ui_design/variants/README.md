@@ -1,6 +1,6 @@
-# LVGL 設計版本（WebMaster /lvgl 儲存）
+# LVGL 設計版本（WebMaster「LVGL」view 儲存）
 
-WebMaster 的「LVGL Studio」按「儲存目前設計」會寫一份 JSON 到呢個資料夾：
+WebMaster 的「LVGL」view（rail 第 4 個；`#lvgl`）按「儲存目前設計」會寫一份 JSON 到呢個資料夾：
 
 - 一個檔案 = 一個設計快照（`name`／`saved_at`／`design`）
 - `design` 包晒所有 page 的 JSON、theme mode、start page

@@ -36,6 +36,10 @@ function setConnected(ok, port = null, sim = false) {
     $("#statusRaw").textContent = "—";
     if ($("#ticketName")) $("#ticketName").textContent = "未連線";
   }
+  // LVGL Studio 的「真機硬件操作」開關跟住外殼連線狀態（唔再自行 poll /api/info）
+  if (window.LvglStudio && window.LvglStudio.syncConnection) {
+    try { window.LvglStudio.syncConnection(); } catch (_) { /* view 未載入時忽略 */ }
+  }
 }
 
 async function refreshPorts() {

@@ -413,8 +413,6 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 
 /* ══════════════════════════ IDE ══════════════════════════ */
 .view[data-view="ide"] { overflow: hidden; }
-.view[data-view="lvgl"] { overflow: hidden; padding: 0; }
-.lvgl-frame { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block; background: #0b0d11; }
 .ide-shell {
   position: absolute; inset: 12px 14px;
   display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 10px;
@@ -565,6 +563,120 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .btn.on-bad { background: rgb(255 90 95 / .16); border-color: var(--danger); color: var(--danger); }
 .btn.on-unsure { background: rgb(240 165 60 / .16); border-color: var(--amber); color: var(--amber); }
 
+/* ══════════════════════════ LVGL Studio ══════════════════════════
+   同 IDE／模式／波形同一級嘅 SPA view（唔再係 iframe 內另一個世界）：
+   左邊真機字型 canvas 模擬、右邊設計目標、底部模擬／真機操作分開。 */
+.view[data-view="lvgl"] { overflow: hidden; }
+.lvgl-shell {
+  position: absolute; inset: 12px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(340px, .82fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+.lvgl-shell .card {
+  margin: 0; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column;   /* stage／pane 要 flex:1 才有高度 */
+}
+.lvgl-stage-card { grid-column: 1; grid-row: 1; }
+.lvgl-design-card { grid-column: 2; grid-row: 1; }
+.lvgl-stage {
+  flex: 1; min-height: 0; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; padding: 14px;
+  background-color: var(--bench-950);
+  background-image: radial-gradient(circle at 1px 1px, rgb(38 43 52 / .5) 1px, transparent 0);
+  background-size: 16px 16px;
+}
+.lvgl-device {
+  background: #05070a; border: 1px solid var(--bench-600); border-radius: 12px;
+  padding: 8px; display: flex; max-width: 100%; max-height: 100%;
+  box-shadow: 0 18px 44px -18px #000;
+}
+.lvgl-device canvas {
+  display: block; width: 640px; height: 480px; max-width: 100%; max-height: 100%;
+  image-rendering: pixelated; border-radius: 5px; background: #000;
+}
+.lvgl-stage-foot {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: 6px 12px; border-top: 1px solid var(--bench-700);
+  color: var(--bench-400); font-size: 11px; min-height: 30px;
+}
+.lvgl-stage-foot .grow { flex: 1; }
+.lvgl-tabs { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--bench-700); flex: 0 0 auto; }
+.lvgl-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lvgl-pane.hidden { display: none; }
+.lvgl-json-actions {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 8px 10px; border-bottom: 1px solid var(--bench-800); flex: 0 0 auto;
+}
+.lvgl-json-actions .grow { flex: 1; }
+.lvgl-json-actions .hint, .lvgl-pane .hint { color: var(--bench-400); font-size: 11px; margin: 0; }
+.lvgl-editor-wrap { flex: 1; min-height: 0; position: relative; }
+.lvgl-editor {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  resize: none; border: 0; outline: none;
+  background: #0b0e12; color: var(--bench-100);
+  padding: 10px 12px; white-space: pre; overflow: auto; tab-size: 2;
+  font: 400 12px/1.55 var(--font-mono);
+}
+.lvgl-editor:focus { box-shadow: inset 2px 0 0 var(--led); }
+.lvgl-editor-wrap .CodeMirror {
+  position: absolute; inset: 0; height: auto;
+  background: #0b0e12; color: var(--bench-100);
+  font: 400 12px/1.55 var(--font-mono);
+}
+.lvgl-editor-wrap .CodeMirror-gutters { background: #090c10; border-right: 1px solid var(--bench-800); }
+.lvgl-editor-wrap .CodeMirror-linenumber { color: #4b5563; }
+.lvgl-editor-wrap .CodeMirror-cursor { border-left: 2px solid var(--led); }
+.lvgl-editor-wrap .CodeMirror-selected { background: rgb(47 224 168 / .16) !important; }
+.lvgl-editor-wrap .CodeMirror-activeline-background { background: rgb(255 255 255 / .025); }
+.lvgl-editor-wrap .cm-keyword { color: #c792ea; }
+.lvgl-editor-wrap .cm-string, .lvgl-editor-wrap .cm-string-2 { color: #a7f3d0; }
+.lvgl-editor-wrap .cm-number { color: #f0a53c; }
+.lvgl-editor-wrap .cm-comment { color: #5b6472; font-style: italic; }
+.lvgl-editor-wrap .cm-def { color: #93c5fd; }
+.lvgl-editor-wrap .cm-variable, .lvgl-editor-wrap .cm-property { color: var(--bench-100); }
+.lvgl-editor-wrap .cm-tag { color: #f0a53c; }
+.lvgl-editor-wrap .cm-attribute { color: #93c5fd; }
+.lvgl-tree { flex: 1; min-height: 0; overflow: auto; padding: 6px 8px; font: 400 11.5px/1.7 var(--font-mono); }
+.lvgl-tree .trow { display: flex; gap: 8px; padding: 1px 6px; border-radius: 4px; }
+.lvgl-tree .trow:hover { background: var(--bench-850); }
+.lvgl-tree .ttype { color: #93c5fd; min-width: 46px; flex: 0 0 auto; }
+.lvgl-tree .tid { color: var(--amber); min-width: 78px; flex: 0 0 auto; overflow: hidden; text-overflow: ellipsis; }
+.lvgl-tree .tpos { color: var(--bench-400); flex: 0 0 auto; white-space: nowrap; }
+.lvgl-tree .tval { color: var(--bench-200); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lvgl-designs { flex: 1; min-height: 0; overflow: auto; padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; }
+.lvgl-design-item {
+  display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--bench-800); border-radius: 6px;
+  background: var(--bench-950); padding: 7px 9px;
+}
+.lvgl-design-item .name { color: var(--bench-100); font: 600 12px/1.3 var(--font-ui); }
+.lvgl-design-item .meta { color: var(--bench-400); font: 10.5px/1.3 var(--font-mono); }
+.lvgl-design-item .grow { flex: 1; }
+.lvgl-input {
+  flex: 1; min-width: 150px; height: 28px; padding: 0 8px;
+  border: 1px solid var(--bench-700); border-radius: 5px;
+  background: var(--bench-950); color: var(--bench-100);
+  font: 400 12px/1 var(--font-mono); outline: none;
+}
+.lvgl-input:focus { border-color: var(--solder); }
+.lvgl-ops { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lvgl-op-group {
+  min-width: 0; padding: 7px 12px 9px;
+  border: 1px solid var(--bench-700); border-radius: 8px; background: var(--bench-900);
+}
+.lvgl-op-sim { box-shadow: inset 3px 0 0 rgb(47 224 168 / .5); }
+.lvgl-op-hw { box-shadow: inset 3px 0 0 rgb(240 165 60 / .5); }
+.lvgl-op-head { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.lvgl-op-head .hint { color: var(--bench-400); font-size: 11px; }
+.lvgl-op-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lvgl-op-row .hint { color: var(--bench-400); font-size: 11px; font-family: var(--font-mono); }
+@media (max-width: 1000px) {
+  .lvgl-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; overflow: auto; }
+  .lvgl-stage-card, .lvgl-design-card { grid-column: 1; grid-row: auto; }
+  .lvgl-ops { grid-column: 1; grid-row: auto; grid-template-columns: 1fr; }
+}
 </style>
 </head>
 <body>
@@ -785,9 +897,104 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
           </div>
         </section>
 
-        <!-- LVGL Studio：左邊 JS 模擬 / 右邊設計目標 / 真機 HW_CTL 分開 -->
-        <section class="view" data-view="lvgl">
-          <iframe class="lvgl-frame" src="/static/lvgl/index.html" title="ESP LVGL Studio"></iframe>
+        <!-- LVGL Studio：左邊 JS 模擬／右邊設計目標／底部模擬與真機操作分開 -->
+        <section class="view" data-view="lvgl" aria-label="LVGL Studio">
+          <div class="lvgl-shell">
+            <!-- 左：JS 模擬器（真機 .bin 字型） -->
+            <section class="card lvgl-stage-card">
+              <div class="card-h">
+                <span class="label">JS 模擬器</span>
+                <span class="chip">320×240</span>
+                <span class="grow"></span>
+                <select id="lvglPageSel" class="sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
+                <select id="lvglThemeSel" class="sel" aria-label="模擬主題" title="模擬主題" style="max-width:96px">
+                  <option value="light">light</option>
+                  <option value="dark">dark</option>
+                </select>
+                <button id="lvglReload" class="btn sm ghost" title="由 ui_design/ 重新載入">⟳ 重新載入</button>
+              </div>
+              <div class="lvgl-stage" id="lvglStage">
+                <div class="lvgl-device">
+                  <canvas id="lvglScreen" width="640" height="480" aria-label="LVGL 模擬畫面"></canvas>
+                </div>
+              </div>
+              <div class="lvgl-stage-foot">
+                <span id="lvglPageMeta" class="mono">—</span>
+                <span class="grow"></span>
+                <span id="lvglFocusInfo" class="mono">焦點 —</span>
+                <span id="lvglHistoryInfo" class="chip">history 0</span>
+              </div>
+            </section>
+
+            <!-- 右：設計目標（ui_design/ 工作副本） -->
+            <section class="card lvgl-design-card">
+              <div class="card-h">
+                <span class="label">設計目標</span>
+                <span class="chip" id="lvglUiDir">ui_design/</span>
+                <span class="grow"></span>
+                <span id="lvglDirty" class="chip">已同步</span>
+              </div>
+              <div class="lvgl-tabs" role="tablist" aria-label="設計目標分頁">
+                <button class="tab" data-lvtab="json" role="tab" aria-selected="true">頁面 JSON</button>
+                <button class="tab" data-lvtab="tree" role="tab" aria-selected="false">元件樹</button>
+                <button class="tab" data-lvtab="designs" role="tab" aria-selected="false">設計版本</button>
+              </div>
+              <div class="lvgl-pane" data-lvpane="json">
+                <div class="lvgl-json-actions">
+                  <button id="lvglApply" class="btn sm primary">套用到模擬</button>
+                  <button id="lvglFormat" class="btn sm">格式化</button>
+                  <button id="lvglRevert" class="btn sm ghost">還原</button>
+                  <span class="grow"></span>
+                  <span class="hint">改 JSON 後按「套用到模擬」</span>
+                </div>
+                <div class="lvgl-editor-wrap" id="lvglEditorWrap">
+                  <textarea id="lvglJson" class="lvgl-editor" spellcheck="false"></textarea>
+                </div>
+              </div>
+              <div class="lvgl-pane hidden" data-lvpane="tree">
+                <div id="lvglTree" class="lvgl-tree"><p class="hint" style="padding:8px">載入中…</p></div>
+              </div>
+              <div class="lvgl-pane hidden" data-lvpane="designs">
+                <div class="lvgl-json-actions">
+                  <input id="lvglDesignName" class="lvgl-input" placeholder="設計名稱，例如：ui-v2">
+                  <button id="lvglSaveDesign" class="btn sm primary">儲存目前設計</button>
+                  <button id="lvglExport" class="btn sm ghost">匯出 JSON</button>
+                </div>
+                <div id="lvglDesigns" class="lvgl-designs"><p class="hint">載入中…</p></div>
+                <p class="hint" style="padding:0 12px 10px">儲存位置：<code>ui_design/variants/</code>（設計快照；唔會自動入 build）</p>
+              </div>
+            </section>
+
+            <!-- 底：模擬 UI 操作 vs 真機硬件操作（兩組獨立） -->
+            <div class="lvgl-ops">
+              <section class="lvgl-op-group lvgl-op-sim" aria-label="模擬 UI 操作">
+                <div class="lvgl-op-head">
+                  <span class="label" style="color:var(--led)">模擬 UI 操作</span>
+                  <span class="hint">只影響左邊 canvas，唔會碰板子</span>
+                </div>
+                <div class="lvgl-op-row">
+                  <button class="btn sm" data-lvsim="rot-">◀ 旋鈕</button>
+                  <button class="btn sm" data-lvsim="rot+">旋鈕 ▶</button>
+                  <button class="btn sm primary" data-lvsim="confirm">確認</button>
+                  <button class="btn sm" data-lvsim="back">返回</button>
+                  <span class="hint">鍵盤 ← → / Enter / Esc</span>
+                </div>
+              </section>
+              <section class="lvgl-op-group lvgl-op-hw" aria-label="真機硬件操作">
+                <div class="lvgl-op-head">
+                  <span class="label" style="color:var(--amber)">真機硬件操作</span>
+                  <span id="lvglHwHint" class="hint">未連線：先喺上面連線</span>
+                </div>
+                <div class="lvgl-op-row">
+                  <button class="btn sm amber" data-lvhw="rot-" disabled>◀ 旋鈕</button>
+                  <button class="btn sm amber" data-lvhw="rot+" disabled>旋鈕 ▶</button>
+                  <button class="btn sm amber" data-lvhw="confirm" disabled>確認</button>
+                  <button class="btn sm amber" data-lvhw="back" disabled>返回</button>
+                  <span id="lvglHwBadge" class="chip">未連線</span>
+                </div>
+              </section>
+            </div>
+          </div>
         </section>
 
         <!-- 隨身碟（MSC 捷徑） -->
@@ -1269,7 +1476,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/vendor/codemirror/addon/edit/matchbrackets.min.js?v=20261120b"></script>
 <script type="module" src="/static/vendor/esptool-js/loader.js?v=20261120b"></script>
 <script src="/static/js/00-core.js?v=20261120b"></script>
-<script src="/static/js/10-connection.js?v=20261120b"></script>
+<script src="/static/js/10-connection.js?v=20261206a"></script>
 <script src="/static/js/20-terminal.js?v=20261129a"></script>
 <script src="/static/js/30-status.js?v=20261120b"></script>
 <script src="/static/js/40-files.js?v=20261129a"></script>
@@ -1279,7 +1486,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261120b"></script>
-<script src="/static/js/75-shell.js?v=20261129b"></script>
+<script src="/static/js/75-shell.js?v=20261206a"></script>
+<script src="/static/js/78-lvfont.js?v=20261206a"></script>
+<script src="/static/js/79-lvgl.js?v=20261206b"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

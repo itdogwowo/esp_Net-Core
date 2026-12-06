@@ -19202,3 +19202,46 @@ UI loop idle hang 根因。
 - 模擬器只覆蓋目前用到的 widget 子集；冇 flex/grid、動畫、touch、真正 scroll 容器。
 - binding 值係模擬值；右邊 JSON 改動只係工作副本，儲存設計版本或手動 copy 去 pages 才入 repo/firmware。
 - 真機操作需要 firmware 有 `action/hw_action`（fw `0ed125c` 之後）。
+
+### 7.616 2026-12-06（LVGL Studio 併入 WebMaster：iframe → SPA view）
+
+**背景**：用家指出 §7.615 只係「縫」上去——`/lvgl` 係另一份 HTML＋iframe，自己一套 header／色／
+按鈕，同外殼完全唔共享狀態。要求把 Studio 的設計概念同原本工具框架結合，唔好再係兩套 UI。
+
+**實作**
+- 刪 `static/lvgl/`（index.html／studio.css／studio.js／lib/font.js）同 `.lvgl-frame` iframe；
+  `/lvgl` 改 **307 → `/#lvgl`**（舊連結／書籤照用，唔會再有第二份 HTML）。
+- Studio 變成 SPA view：`<section class="view" data-view="lvgl">`（rail「LVGL」）＋
+  `static/js/79-lvgl.js`；字型解析搬去 `static/js/78-lvfont.js`（ES module → IIFE 掛
+  `window.LVFontLib`，解析邏輯 byte-for-byte 不變）。CSS 入 `index.html`，全部用 `--bench-*` token。
+- 用返外殼元件：`.card`／`.card-h`／`.btn`／`.chip`／`.sel`／`.tab`＋CodeMirror（JSON 編輯器）；
+  三組資訊分區：左模擬器（真機 .bin 字型）、右設計目標（JSON／元件樹／設計版本）、
+  底部「模擬 UI 操作」（led 色）＋「真機硬件操作」（amber 色，連模擬裝置 disabled）。
+- 共用外殼狀態：`setConnected()` 通知 `LvglStudio.syncConnection()`（唔再自行 poll `/api/info`）；
+  真機 HW_CTL 送出寫入終端 `logLine`，server activity 亦入「活動」分頁。
+- `switchView("lvgl")` 叫 `LvglStudio.onShow()`；第一次入 view 才載入字型／設計（lazy），
+  切走再返保留頁面／焦點／JSON 工作副本。
+- 順手修兩個原版 bug：`BinFont.measure()` 回傳**數字**但舊 code 當 `{w,h}` 物件 → label 寬度
+  NaN（元件樹顯示 `NaN×19`）＋button 文字置中 NaN；套用 JSON 後 footer 仍讀舊 `p.meta`
+  （改為 `doc.meta`，頁面 select 標題同步）。
+- `tests/test_frontend.py` 模組清單加 78／79；`tests/test_lvgl_studio.py` 加 2 項
+  （`/lvgl` 轉向、view 唔再用 iframe／舊 dir 已刪）。
+
+**驗證**
+- WebMaster pytest：**305 passed, 1 skipped**（原 303＋2）。
+- Headless Chrome（1280×813、sim 裝置）實測：
+  - rail「LVGL」入 view；canvas CSS 386×290（真機字型渲染 11 頁 launcher、focus 1/10）。
+  - 模擬：旋鈕 → focus 1→2；確認 → `控制面板`（nav=1／history=1）；返回 → launcher（history 0）；
+    鍵盤 ArrowRight 同樣 focus 1→2；theme light→dark。
+  - 設計目標：JSON 套用（改 title）→ footer／頁面 select 即時更新、dirty「有未套用修改」→「已同步」；
+    還原回工作副本；元件樹 14 行（`label x14 y8 · 144×19`，NaN 已修）。
+  - 設計版本：UI 儲存 `ui-smoke-test`（11 pages）→ `ui_design/variants/ui-smoke-test.json` 出現 →
+    DELETE → 清單回復空；測試檔已刪。
+  - 真機組：sim 裝置下 4 個按鈕 disabled、hint「而家係模擬裝置：真機操作要連實板」。
+  - 終端見到 `LVGL Studio：重新載入設計（11 頁）`／`已儲存設計版本 ui-smoke-test`（共用外殼 log）。
+  - `/lvgl` → 307 `http://127.0.0.1:8011/#lvgl`；`/static/lvgl/index.html` → 404（舊頁已移除）。
+- 未改 firmware／`ui_design/`；未上板（純 web UI 改動唔需要）。
+
+**限制**
+- 同 §7.615：widget 子集／模擬值／工作副本；真機需 `action/hw_action`（fw `0ed125c` 之後）。
+- 未做「一鍵把設計版本套用去 `ui_design/pages/`＋入 build」；仍然係手動 copy。

@@ -61,3 +61,22 @@ def test_lvgl_hw_sim(lvgl_client):
         "type": 0xFE, "id": 0, "label": "enc_delta", "value": 1})
     assert r.status_code == 200, r.text
     assert r.json()["sent"].startswith("fe000900")
+
+
+def test_lvgl_route_redirects_to_spa(lvgl_client):
+    """舊 /lvgl 獨立頁已併入 SPA：路由只做轉向，唔可以再出第二份 HTML。"""
+    r = lvgl_client.get("/lvgl", follow_redirects=False)
+    assert r.status_code in (302, 307)
+    assert r.headers["location"].endswith("/#lvgl")
+
+
+def test_lvgl_view_lives_in_spa_shell():
+    """LVGL 係 SPA 內的一個 view（rail 按鈕＋section＋獨立 JS 模組），唔再係 iframe。"""
+    static = Path(__file__).resolve().parents[1] / "static"
+    index = (static / "index.html").read_text(encoding="utf-8")
+    assert 'data-view="lvgl"' in index
+    assert 'id="lvglScreen"' in index                 # 模擬器 canvas 喺 view 內
+    assert "/static/js/79-lvgl.js" in index           # view 模組由外殼載入
+    assert "/static/js/78-lvfont.js" in index         # 真機 .bin 字型庫
+    assert "<iframe" not in index                     # 唔再係縫一個獨立頁
+    assert not (static / "lvgl").exists()             # 舊 static/lvgl/ 已刪，避免兩套 UI

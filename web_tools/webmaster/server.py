@@ -24,7 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Body, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 import container
@@ -1876,7 +1876,8 @@ def create_app(sim_root: str | Path | None = None,
                 "text": "\n".join(md)}
 
     # ── LVGL Studio ──────────────────────────────────────
-    # 前端 /static/lvgl/ 只用呢幾條 API：讀設計、讀字型、存/載設計變體、真機 HW_CTL。
+    # 前端係 SPA 內的一個 view（static/js/79-lvgl.js），只用呢幾條 API：
+    # 讀設計、讀字型、存/載設計變體、真機 HW_CTL。
     # 刻意唔經 device FAT：工作室睇嘅係 host 上嘅 ui_design/（同 build 用同一份）。
     def _ui_json(rel: str) -> Any:
         p = LVGL_UI_DIR / rel
@@ -1949,10 +1950,8 @@ def create_app(sim_root: str | Path | None = None,
 
     @app.get("/lvgl")
     def lvgl_studio():
-        f = STATIC_DIR / "lvgl" / "index.html"
-        if f.is_file():
-            return FileResponse(f)
-        raise HTTPException(status_code=404, detail="static/lvgl/index.html 缺失")
+        """舊獨立頁已併入 SPA（rail 的「LVGL」＝ #lvgl view）；保留路由做相容轉向。"""
+        return RedirectResponse(url="/#lvgl", status_code=307)
 
     @app.get("/api/lvgl/design")
     def api_lvgl_design():
