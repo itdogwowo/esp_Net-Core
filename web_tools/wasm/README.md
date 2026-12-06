@@ -30,10 +30,18 @@ cd /tmp/lv_web_emscripten && rm -rf build && mkdir build && cd build
 source ~/emsdk/emsdk_env.sh
 emcmake cmake .. -DCONFIG_LV_BUILD_DEMOS=OFF -DCONFIG_LV_BUILD_EXAMPLES=OFF -DCONFIG_LV_USE_THORVG=OFF
 emmake make -j4
-cp index.html index.js index.wasm index.data <repo>/web_tools/webmaster/static/wasm/lvgl/
+# 建議用版本化檔名（避免瀏覽器 cache 舊 js 配新 wasm 而 abort）：
+# cp index.html index.js index.wasm index.data … 並在 index.html／iframe src 加版本
 ```
 
 ## 下一步
 - page 選擇／項目切換要通知 wasm（query 或 JS API 重新載入 page）
 - rotary／confirm／back 要接到 LVGL group（同 firmware nav 一樣）
 - binfont 換頁／主題、slider 值綁定
+
+
+## 已知陷阱（2026-12-06）
+- 直接把同名 `index.js/wasm/data` 覆蓋，瀏覽器會 cache 舊 js 配新 wasm → wasm abort、
+  左 pane 空白。解法：每次 build 用版本化檔名（例如 `index_20261206e.*`）＋iframe src 指新檔。
+- 事件 callback 用 `LV_EVENT_ALL` 會收到 `LV_EVENT_DELETE`；在 delete 時改 style 會
+  memory out of bounds。focus 外框只處理 `LV_EVENT_FOCUSED`／`DEFOCUSED`。

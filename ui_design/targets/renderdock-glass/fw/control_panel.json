@@ -73,7 +73,8 @@
             "x": 250,
             "y": 7,
             "font": "numS",
-            "color": "0x6F7A8C"
+            "color": "0x6F7A8C",
+            "id": "mode_count"
           },
           {
             "type": "label",

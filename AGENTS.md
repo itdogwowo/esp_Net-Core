@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.651）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.652）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1299,6 +1299,7 @@ commit message 說明。
 | 2026-12-06 | **真 LVGL wasm 接入左 pane**：sim_main.c（SDL 320×240／cJSON／binfont）build 出 wasm，iframe 載入；control_panel JSON 真 LVGL 上畫。下一步 page 切換／rotary＋confirm 接 group。status §7.649、web_tools/wasm/README.md | lead（AI） |
 | 2026-12-06 | **wasm 頁面切換＋四操作**：打包 11 頁＋sim_load_page/sim_rotary/sim_confirm/sim_back；左 pane 切頁通知 wasm；slider 加入 group，confirm→rot+ 65→66（橙框）。尚未：模式 label 入 group、項目同步、label 綁值。status §7.650 | lead（AI） |
 | 2026-12-06 | **wasm 模式列＋亮度綁定**：page 加 mode_*/bright_val id、slider 0–31；mode 入 group、confirm 選中轉白；slider 改值即更新 label（實測 22/31）。未做：mode focus 外框、2/4 計數、項目同步。status §7.651 | lead（AI） |
+| 2026-12-06 | **wasm focus 外框＋2/4 計數＋項目同步**：focus 只處理 FOCUSED/DEFOCUSED；mode_count 更新 1/4；renderdock-glass→control_panel 自動切；wasm 改版本化檔名避 cache。status §7.652 | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 

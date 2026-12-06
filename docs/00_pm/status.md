@@ -20078,3 +20078,26 @@ UI loop idle hang 根因。
 **驗證**
 - ccall debug：confirm→rot+×2 → value 22；畫面 label 同步 22/31。
 - `ui_spec check` 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。
+
+### 7.652 2026-12-06（wasm：mode focus 外框＋2/4 計數；項目同步；wasm 版本化避 cache）
+
+**已完成**
+- mode label focus 外框：`FOCUSED/DEFOCUSED` 設 `outline_width=2`、綠色；只處理這兩個
+  event（之前用 `LV_EVENT_ALL` 會在 DELETE 改 style → wasm OOB crash）。
+- `2 / 4` 加 id `mode_count`；`select_mode()` 更新成 `1..3 / 4`。
+- 項目同步：`PROJ_PAGE` 映射 `renderdock-glass → control_panel`；
+  `selectTarget()` 後自動切左頁＋wasm；`ensureTargets()` 預設選 RenderDock。
+- wasm 產物改用版本化檔名 `index_20261206e.*`，iframe src 指新檔；
+  避免舊 js 配新 wasm 導致 abort／空白。
+- 截圖 `docs/assets/lvgl-wasm-focus-counter-2026-12-06.png`。
+
+**實測**
+- rot+ → Aurora 出現綠色 focus 外框；confirm → 計數 `1 / 4`、Aurora 轉白。
+- 預設載入 RenderDock＋左 pane control_panel。
+
+**仍未做**
+- 右邊 HTML 分頁切換（home/control）未同步 wasm 頁。
+- 實機 pixel 對照（下一步）。
+
+**驗證**
+- ui_spec 11 頁 0 err；baseline 更新；pytest 309 passed, 1 skipped。

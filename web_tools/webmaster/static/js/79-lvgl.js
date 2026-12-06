@@ -1012,6 +1012,21 @@ window.LvglStudio = (function () {
     schedulePreview();
     updateDirty();
   }
+  const PROJ_PAGE = { "renderdock-glass": "control_panel" };
+
+  function applyProjectPage(slug) {
+    const id = PROJ_PAGE[slug];
+    if (!id) return;
+    const sel = $("#lvglPageSel");
+    if (sel) sel.value = id;
+    LV.pageId = id;
+    LV.history = [];
+    LV.focus = 0;
+    LV.edit = false;
+    try { syncEditor(); render(); } catch (e) { /* canvas 未 ready 時忽略 */ }
+    wasmLoadPage(id);
+  }
+
   async function selectTarget(slug, { quiet = false } = {}) {
     if (!slug) return;
     await flushTarget();
@@ -1024,6 +1039,7 @@ window.LvglStudio = (function () {
       renderTargetSelect();
       loadTargetPage();
       updateTargetUI();
+      applyProjectPage(slug);
       if (!quiet) updateTargetHint(`已載入：${j.target.name}`);
     } catch (e) { errToast("設計項目載入失敗", e); }
   }
@@ -1047,7 +1063,8 @@ window.LvglStudio = (function () {
         await selectTarget(j.target.slug, { quiet: true });
         updateTargetHint("已建立預設設計項目；可以改 HTML 或者按「＋ 項目」開多個");
       } else if (!LV.target) {
-        await selectTarget(LV.targets[0].slug, { quiet: true });
+        const pref = LV.targets.find((t) => t.slug === "renderdock-glass") || LV.targets[0];
+        await selectTarget(pref.slug, { quiet: true });
       } else {
         updateTargetUI();
       }
@@ -1372,7 +1389,7 @@ window.LvglStudio = (function () {
     stage.classList.toggle("wasm", !!on);
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (on && !f.getAttribute("src")) {
-      f.src = "/static/wasm/lvgl/index.html?w=320&h=240";
+      f.src = "/static/wasm/lvgl/index_20261206e.html?w=320&h=240";
     }
     if (on) wasmLoadPage(LV.pageId);
   }
