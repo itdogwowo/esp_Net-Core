@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.659）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.660）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1307,6 +1307,7 @@ commit message 說明。
 | 2026-12-06 | **依回饋修中心帶**：長條 pill（w288、無框）＋48 條中間亮兩邊暗漸變；移除 footer；卡片重排對齊（mode30/亮度138/計時182）。wasm 版本 p。仍未 firmware zh_s／segments、wheel 兩態。status §7.657 | lead（AI） |
 | 2026-12-06 | **文字對齊**：新增 align:center（label/obj）firmware＋wasm；運行中/倒數中/中心模式字/prev-next/dot 全部用 LVGL 對齊；firmware build OK。仍未 fixed-cell 精準、firmware zh_s/segments。status §7.658 | lead（AI） |
 | 2026-12-06 | **wasm 兩層操作**：section（mode/brightness）→ confirm edit（琥珀框）→ rotary 改 cursor/亮度 → confirm 提交／back 取消；移除 group focus。firmware 仍 flat nav，未搬。status §7.659 | lead（AI） |
+| 2026-12-06 | **更豐富漸變＋roll 動畫**：模式帶綠→藍 overlay、計時 fill 綠→藍、segments 綠→藍插值；wheel edit rotary ±6px/160ms roll。wasm 版本 s。firmware 未搬。status §7.660 | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 

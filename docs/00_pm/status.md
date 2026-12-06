@@ -20273,3 +20273,25 @@ UI loop idle hang 根因。
 - 實測：初始 mode 卡綠框 → rot+ 轉 brightness 卡 → confirm 琥珀框（edit）→
   rotary 改值；層級正確。
 - ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。
+
+### 7.660 2026-12-06（更豐富漸變＋wheel roll 動畫）
+
+**用家回饋**：漸變係咪只能這樣？亮度／時間有少許漸變；上下選取可否加小動畫。
+
+**實作（wasm）**
+- 模式中心帶加一層 `bg 0x3DDC97 → bg2 0x42C2FF`（hor、opa 16）的綠→藍薄漸變，
+  疊在 48 條亮度 strip 上，令選取帶有顏色變化。
+- 計時進度 fill 由純藍改 **綠→藍橫向漸變**（`bg/bg2/grad`）。
+- 31 格亮度 active 顏色改成 **綠→青藍插值**（越右越藍），非單色。
+- Wheel edit 時 rotary 觸發 **roll 動畫**：prev/cur/next 三個 label 由 ±6px
+  translate_y ease-out 返 0，160ms（`lv_anim`）。
+- 兩層操作（section → edit）上一輪已做；此輪只加視覺。
+- wasm 版本 s；截圖 `docs/assets/lvgl-grad-anim-2026-12-06.png`。
+
+**限制**
+- LVGL 只有線性兩色漸變；radial／多 stop／blur 仍要做近似。
+- 動畫只在 wasm；firmware 未搬（實機仍 flat nav／無 roll）。
+
+**驗證**
+- mode edit：rot+ 後中心 Ember、上行 Sweet Rain（dot 綠＝active）、3/4、琥珀框。
+- ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。

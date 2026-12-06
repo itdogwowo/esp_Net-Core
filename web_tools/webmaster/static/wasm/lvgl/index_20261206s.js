@@ -76,7 +76,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpql9cftri.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpgsriqlx0.js
 
   if (!Module['expectedDataFileDownloads']) Module['expectedDataFileDownloads'] = 0;
   Module['expectedDataFileDownloads']++;
@@ -95,8 +95,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
         // web worker
         PACKAGE_PATH = encodeURIComponent(location.pathname.substring(0, location.pathname.lastIndexOf('/')) + '/');
       }
-      var PACKAGE_NAME = 'index_20261206r.data';
-      var REMOTE_PACKAGE_BASE = 'index_20261206r.data';
+      var PACKAGE_NAME = 'index_20261206s.data';
+      var REMOTE_PACKAGE_BASE = 'index_20261206s.data';
       var REMOTE_PACKAGE_NAME = Module['locateFile'] ? Module['locateFile'](REMOTE_PACKAGE_BASE, '') : REMOTE_PACKAGE_BASE;
       var REMOTE_PACKAGE_SIZE = metadata['remote_package_size'];
 
@@ -179,9 +179,9 @@ Module['FS_createPath']("/data", "pages", true, true);
             // canOwn this data in the filesystem, it is a slice into the heap that will never change
         Module['FS_createDataFile'](name, null, data, true, true, true);
           }
-          Module['removeRunDependency']('datafile_index_20261206r.data');
+          Module['removeRunDependency']('datafile_index_20261206s.data');
       }
-      Module['addRunDependency']('datafile_index_20261206r.data');
+      Module['addRunDependency']('datafile_index_20261206s.data');
 
       if (!Module['preloadResults']) Module['preloadResults'] = {};
 
@@ -201,25 +201,25 @@ Module['FS_createPath']("/data", "pages", true, true);
     }
 
     }
-    loadPackage({"files": [{"filename": "/data/icons_16.bin", "start": 0, "end": 8436}, {"filename": "/data/pages/control_panel.json", "start": 8436, "end": 37449}, {"filename": "/data/pages/launcher.json", "start": 37449, "end": 38618}, {"filename": "/data/pages/now_setting.json", "start": 38618, "end": 42473}, {"filename": "/data/pages/pixel_controller.json", "start": 42473, "end": 44335}, {"filename": "/data/pages/pixel_lab_apa.json", "start": 44335, "end": 47924}, {"filename": "/data/pages/pixel_lab_pca.json", "start": 47924, "end": 51507}, {"filename": "/data/pages/pixel_lab_rgb.json", "start": 51507, "end": 55096}, {"filename": "/data/pages/ports.json", "start": 55096, "end": 56983}, {"filename": "/data/pages/remote.json", "start": 56983, "end": 60622}, {"filename": "/data/pages/settings.json", "start": 60622, "end": 67021}, {"filename": "/data/pages/system.json", "start": 67021, "end": 69482}, {"filename": "/data/zh_hant_12.bin", "start": 69482, "end": 84458}, {"filename": "/data/zh_hant_16.bin", "start": 84458, "end": 223178}], "remote_package_size": 223178});
+    loadPackage({"files": [{"filename": "/data/icons_16.bin", "start": 0, "end": 8436}, {"filename": "/data/pages/control_panel.json", "start": 8436, "end": 37857}, {"filename": "/data/pages/launcher.json", "start": 37857, "end": 39026}, {"filename": "/data/pages/now_setting.json", "start": 39026, "end": 42881}, {"filename": "/data/pages/pixel_controller.json", "start": 42881, "end": 44743}, {"filename": "/data/pages/pixel_lab_apa.json", "start": 44743, "end": 48332}, {"filename": "/data/pages/pixel_lab_pca.json", "start": 48332, "end": 51915}, {"filename": "/data/pages/pixel_lab_rgb.json", "start": 51915, "end": 55504}, {"filename": "/data/pages/ports.json", "start": 55504, "end": 57391}, {"filename": "/data/pages/remote.json", "start": 57391, "end": 61030}, {"filename": "/data/pages/settings.json", "start": 61030, "end": 67429}, {"filename": "/data/pages/system.json", "start": 67429, "end": 69890}, {"filename": "/data/zh_hant_12.bin", "start": 69890, "end": 84866}, {"filename": "/data/zh_hant_16.bin", "start": 84866, "end": 223586}], "remote_package_size": 223586});
 
   })();
 
-// end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpql9cftri.js
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpngzfba0j.js
+// end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpgsriqlx0.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpail8rwys.js
 
     // All the pre-js content up to here must remain later on, we need to run
     // it.
     if ((typeof ENVIRONMENT_IS_WASM_WORKER !== 'undefined' && ENVIRONMENT_IS_WASM_WORKER) || (typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD) || (typeof ENVIRONMENT_IS_AUDIO_WORKLET !== 'undefined' && ENVIRONMENT_IS_AUDIO_WORKLET)) Module['preRun'] = [];
     var necessaryPreJSTasks = Module['preRun'].slice();
-  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpngzfba0j.js
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpciew62ka.js
+  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpail8rwys.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmparifuth_.js
 
     if (!Module['preRun']) throw 'Module.preRun should exist because file support used it; did a pre-js delete it?';
     necessaryPreJSTasks.forEach((task) => {
       if (!Module['preRun'].includes(task)) throw 'All preRun tasks that exist before user pre-js code should remain after; did you replace Module or modify Module.preRun?';
     });
-  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpciew62ka.js
+  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmparifuth_.js
 
 
 var programArgs = [];
@@ -749,7 +749,7 @@ function createExportWrapper(name, func, nargs) {
 var wasmBinaryFile;
 
 function findWasmBinary() {
-  return locateFile('index_20261206r.wasm');
+  return locateFile('index_20261206s.wasm');
 }
 
 function getBinarySync(file) {

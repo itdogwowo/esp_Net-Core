@@ -718,6 +718,21 @@
           },
           {
             "type": "obj",
+            "x": 8,
+            "y": 36,
+            "w": 288,
+            "h": 44,
+            "style": {
+              "bg": "0x3DDC97",
+              "bg2": "0x42C2FF",
+              "grad": "hor",
+              "opa": 16,
+              "radius": 22,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
             "id": "dot_prev",
             "w": 7,
             "h": 7,
@@ -1326,9 +1341,11 @@
             "w": 165,
             "h": 3,
             "style": {
-              "bg": "0x42C2FF",
+              "bg": "0x3DDC97",
               "radius": 2,
-              "border": 0
+              "border": 0,
+              "bg2": "0x42C2FF",
+              "grad": "hor"
             }
           }
         ]
