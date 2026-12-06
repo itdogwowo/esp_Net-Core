@@ -24,7 +24,7 @@ async function init() {
   } catch (_) { /* 設定讀唔到就照內建預設 */ }
 
   const deep = location.hash.replace("#", "");
-  const deepOk = ["device", "files", "drive", "flash", "monitor", "test", "ide", "env", "wave", "mode"].includes(deep);
+  const deepOk = ["device", "files", "drive", "flash", "monitor", "test", "ide", "env", "wave", "mode", "lvgl"].includes(deep);
   if (deepOk) {
     switchView(deep);
   } else {

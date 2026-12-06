@@ -19168,3 +19168,37 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 
 **未做**：舊 hw_actions 嘅 I2C query／SPEED_SET 系遷移、VBTN 長按注入（目前只短按邊沿）、
 UI loop idle hang 根因。
+
+### 7.615 2026-12-06（WebMaster LVGL Studio：JS 模擬＋設計目標＋真機操作分開）
+
+**背景**：用家要求喺網頁工具建立 LVGL 區域：一邊 JS 模擬 LVGL、一邊設計目標，可以儲存不同
+設計；如果連咗板，亦要可以喺嗰度操作按鍵，而且**真機操作同模擬 UI 操作要分開**。
+
+**實作**
+- WebMaster 加「LVGL」rail 同 `/lvgl` view（iframe `static/lvgl/`；`/lvgl` route）。
+- **JS 模擬器**：canvas 320×240（2×）+ 真機 `zh_hant_16.bin`／`icons_16.bin`；解 `ui_design`
+  page JSON；支援 screen/obj/label/icon/button/switch/slider/bar/list/chart；focus、list 自動
+  nav／焦點捲動、switch 切換、slider edit、page history；theme light/dark。
+- **設計目標（右）**：頁面 JSON 編輯＋「套用到模擬」／格式化／還原；元件樹（type/id/座標尺寸）；
+  設計版本（儲存／載入／刪除／匯出）→ `ui_design/variants/<slug>.json`（包 pages＋theme mode＋start）。
+- **操作分兩組**（底部）：模擬 UI（只改 canvas；鍵盤 ←→/Enter/Esc）／真機硬件
+  （經 `POST /api/lvgl/hw` 送舊 `0x1401 HW_CTL`：enc_delta、VBTN confirm/back；只有連實板才啟用）。
+- Server API：`/api/lvgl/design`（project/pages/theme/icons/osd/items）、`/api/lvgl/font`、
+  `/api/lvgl/designs`（GET/POST/GET file/DELETE）、`/api/lvgl/hw`。
+- 新 `tests/test_lvgl_studio.py` 4 項（design／fonts／designs roundtrip／hw sim）。
+
+**驗證**
+- WebMaster pytest：**303 passed, 1 skipped**。
+- Headless Chrome + CDP 實測 Studio：
+  - 模擬：rotate focus 1→2；confirm 入 `control_panel`（pageMeta 更新）；back 回 `launcher`；
+    theme 切 dark；硬體按鈕喺 sim 裝置 disabled（hint 明示）。
+  - 真機（WebMaster 連 `/dev/cu.usbmodem11201`）：經 Studio「真機硬件」旋鈕 9 格＋確認 →
+    板 `launcher→system`、`input.virt=10`；VBTN back → `launcher`、history=0；
+    同時左邊模擬 focus 只係由 1→2（唔影響板）。
+  - 設計版本：UI 儲存 `cdp-test-design`（11 pages）→ API 清單可見 → 已刪除測試檔。
+- 嵌入 Screenshot：`docs/assets/lvgl-studio-embedded-2026-12-06.png`。
+
+**限制**
+- 模擬器只覆蓋目前用到的 widget 子集；冇 flex/grid、動畫、touch、真正 scroll 容器。
+- binding 值係模擬值；右邊 JSON 改動只係工作副本，儲存設計版本或手動 copy 去 pages 才入 repo/firmware。
+- 真機操作需要 firmware 有 `action/hw_action`（fw `0ed125c` 之後）。

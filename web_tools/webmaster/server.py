@@ -53,6 +53,10 @@ REPO_ROOT = Path(os.environ.get("ESPWM_REPO_ROOT") or BASE_DIR.parent.parent).re
 # 頁面燒錄請求的暫存映像（用完即刪）。env 可覆寫；測試會 monkeypatch 佢。
 FLASH_DIR = Path(os.environ.get("ESPWM_FLASH_DIR") or (BASE_DIR / ".flashq"))
 
+# ── LVGL Studio（/lvgl）：讀 ui_design/、儲存設計變體 ──
+LVGL_UI_DIR = Path(os.environ.get("ESPWM_UI_DIR") or (REPO_ROOT / "ui_design"))
+LVGL_VARIANTS_DIR = Path(os.environ.get("ESPWM_UI_VARIANTS") or (LVGL_UI_DIR / "variants"))
+
 
 def script_roots() -> list[Path]:
     """啟動腳本要掃嘅根：`<repo>/web_tools` 同 repo 根（後者放建置腳本）。"""
@@ -1870,6 +1874,209 @@ def create_app(sim_root: str | Path | None = None,
                 "md": str(mpath.relative_to(REPO_ROOT)),
                 "summary": summary,
                 "text": "\n".join(md)}
+
+    # ── LVGL Studio ──────────────────────────────────────
+    # 前端 /static/lvgl/ 只用呢幾條 API：讀設計、讀字型、存/載設計變體、真機 HW_CTL。
+    # 刻意唔經 device FAT：工作室睇嘅係 host 上嘅 ui_design/（同 build 用同一份）。
+    def _ui_json(rel: str) -> Any:
+        p = LVGL_UI_DIR / rel
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail=f"ui_design/{rel} 唔存在")
+        try:
+            return json.loads(p.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=500, detail=f"ui_design/{rel} JSON 錯：{e}")
+
+    def _all_pages(project: dict) -> list[dict[str, Any]]:
+        pages = []
+        for rel in project.get("pages") or []:
+            doc = _ui_json(rel)
+            meta = doc.get("meta") or {}
+            pages.append({
+                "id": meta.get("id") or Path(rel).stem,
+                "path": rel,
+                "meta": meta,
+                "doc": doc,
+            })
+        return pages
+
+    def _items(project: dict, pages: list[dict[str, Any]]) -> dict[str, Any]:
+        ordered = sorted(
+            [p for p in pages if p["id"] != "launcher"],
+            key=lambda p: ((p["meta"] or {}).get("order", 0), p["id"]))
+        ui_pages = [{
+            "id": p["id"],
+            "title": (p["meta"] or {}).get("title") or p["id"],
+            "desc": (p["meta"] or {}).get("desc") or "",
+            "icon": (p["meta"] or {}).get("icon") or "layout-dashboard",
+        } for p in ordered]
+        modes = [
+            {"id": n.lower(), "title": n, "icon": "lightbulb", "desc": ""}
+            for n in ("Solid", "Breath", "Wave", "Rainbow", "Zone")
+        ]
+        links: list[dict[str, Any]] = []
+        routes: list[dict[str, Any]] = []
+        # 有 project data config 就用真 system.json；冇就空 list（honest）
+        try:
+            proj_dir = REPO_ROOT / "ports" / "project"
+            cfg = None
+            for cand in sorted(proj_dir.glob("S3/*/data/config/system.json")):
+                if "Control-Panel" in str(cand):
+                    cfg = cand
+                    break
+            if cfg is not None:
+                sysdoc = json.loads(cfg.read_text(encoding="utf-8"))
+                nc4 = sysdoc.get("nc4") or {}
+                for ln in nc4.get("links") or []:
+                    links.append({
+                        "id": ln.get("name") or "link",
+                        "title": ln.get("name") or "link",
+                        "desc": f'{ln.get("kind", "?")} · {"on" if ln.get("enable", True) else "off"}',
+                        "icon": "activity",
+                    })
+                for rt in nc4.get("routes") or []:
+                    out = ",".join(rt.get("out") or []) or "(sink)"
+                    routes.append({
+                        "id": "route_" + str(rt.get("in") or ""),
+                        "title": str(rt.get("in") or "?"),
+                        "desc": "→ " + out,
+                        "icon": "activity",
+                    })
+        except (OSError, json.JSONDecodeError):
+            pass
+        return {"ui.pages": ui_pages, "pixel.modes": modes,
+                "nc4.links": links, "nc4.routes": routes}
+
+    @app.get("/lvgl")
+    def lvgl_studio():
+        f = STATIC_DIR / "lvgl" / "index.html"
+        if f.is_file():
+            return FileResponse(f)
+        raise HTTPException(status_code=404, detail="static/lvgl/index.html 缺失")
+
+    @app.get("/api/lvgl/design")
+    def api_lvgl_design():
+        project = _ui_json("project.json")
+        pages = _all_pages(project)
+        try:
+            theme_light = _ui_json("theme.json")
+        except HTTPException:
+            theme_light = {}
+        try:
+            theme_dark = _ui_json("theme_dark.json")
+        except HTTPException:
+            theme_dark = theme_light
+        try:
+            icons = _ui_json("icons.json")
+        except HTTPException:
+            icons = {"icons": {}}
+        try:
+            osd = _ui_json("osd.json")
+        except HTTPException:
+            osd = {}
+        start = project.get("start") or (project.get("pages") or [None])[0]
+        start_id = None
+        for p in pages:
+            if p["path"] == start or p["id"] == start:
+                start_id = p["id"]
+                break
+        return {
+            "ok": True,
+            "project": project,
+            "pages": pages,
+            "themes": {"light": theme_light, "dark": theme_dark},
+            "icons": icons.get("icons") or icons,
+            "osd": osd,
+            "items": _items(project, pages),
+            "start": start_id or (pages[0]["id"] if pages else None),
+            "ui_dir": str(LVGL_UI_DIR.relative_to(REPO_ROOT)) if LVGL_UI_DIR.is_dir() else "",
+        }
+
+    @app.get("/api/lvgl/font")
+    def api_lvgl_font(role: str = Query("zh")):
+        name = {"zh": "zh_hant_16.bin", "icon": "icons_16.bin"}.get(role)
+        if name is None:
+            raise HTTPException(status_code=400, detail="role 要 zh 或 icon")
+        p = LVGL_UI_DIR / "fonts" / name
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail=f"字型 {name} 唔存在")
+        return FileResponse(p, media_type="application/octet-stream")
+
+    @app.get("/api/lvgl/designs")
+    def api_lvgl_designs():
+        out = []
+        if LVGL_VARIANTS_DIR.is_dir():
+            for p in sorted(LVGL_VARIANTS_DIR.glob("*.json")):
+                try:
+                    doc = json.loads(p.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                out.append({"name": doc.get("name") or p.stem,
+                            "file": p.name,
+                            "saved_at": doc.get("saved_at") or 0,
+                            "pages": len(((doc.get("design") or {}).get("pages")) or [])})
+        return {"ok": True, "designs": out}
+
+    @app.post("/api/lvgl/designs")
+    def api_lvgl_designs_save(body: dict = Body(...)):
+        name = str(body.get("name") or "").strip()
+        design = body.get("design")
+        if not name or not isinstance(design, dict):
+            raise HTTPException(status_code=400, detail="要 name + design")
+        safe = re.sub(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+", "_", name)[:64].strip("_")
+        if not safe:
+            raise HTTPException(status_code=400, detail="設計名冇合法字元")
+        LVGL_VARIANTS_DIR.mkdir(parents=True, exist_ok=True)
+        doc = {"version": 1, "name": name, "saved_at": int(time.time()),
+               "design": design}
+        path = LVGL_VARIANTS_DIR / (safe + ".json")
+        path.write_text(json.dumps(doc, ensure_ascii=False, indent=2) + "\n",
+                        encoding="utf-8")
+        return {"ok": True, "file": path.name, "path": str(path.relative_to(REPO_ROOT))}
+
+    @app.get("/api/lvgl/designs/{file}")
+    def api_lvgl_design_load(file: str):
+        safe = Path(file).name
+        p = LVGL_VARIANTS_DIR / safe
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="設計唔存在")
+        try:
+            return {"ok": True, "design": json.loads(p.read_text(encoding="utf-8"))}
+        except json.JSONDecodeError as e:
+            raise HTTPException(status_code=500, detail=f"設計檔壞：{e}")
+
+    @app.delete("/api/lvgl/designs/{file}")
+    def api_lvgl_design_delete(file: str):
+        safe = Path(file).name
+        p = LVGL_VARIANTS_DIR / safe
+        if p.is_file():
+            p.unlink()
+        return {"ok": True}
+
+    @app.post("/api/lvgl/hw")
+    def api_lvgl_hw(body: dict = Body(...)):
+        """真機操作：送舊 hw_actions 的 0x1401 HW_CTL（單向，唔等回覆）。"""
+        link = state.require()
+        try:
+            hw_type = int(body.get("type", 8)) & 0xFF
+            hw_id = int(body.get("id", 0)) & 0xFF
+            label = str(body.get("label") or "").encode("utf-8")
+            value = int(body.get("value", 0)) & 0xFFFF
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="type/id/value 要整數")
+        if len(label) > 63:
+            raise HTTPException(status_code=400, detail="label 太長")
+        payload = bytes([hw_type, hw_id]) + struct.pack("<H", len(label)) + label + \
+            struct.pack("<H", value)
+        with state.lock:
+            try:
+                link.send(0x1401, payload)
+            except LinkError as e:
+                raise HTTPException(status_code=504, detail=str(e))
+        state.activity("lvgl", "HW_CTL",
+                       type=hw_type, id=hw_id, label=label.decode("utf-8", "replace"),
+                       value=value, ok=True)
+        return {"ok": True, "sent": payload.hex()}
 
     # ── 靜態 SPA ──
     if STATIC_DIR.is_dir():

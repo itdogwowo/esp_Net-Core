@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.614）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio**（模擬／設計版本／真機 HW_CTL 分開）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.614）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1262,6 +1262,7 @@ commit message 說明。
 | 2026-12-06 | **chart widget＋第 11 頁 system（真機驗）**：新 widget `chart`（LVGL line chart、source=數值 binding key、div/points/range_max、每 update 推 sample）；新頁 system（heap 歷史＋節拍／開機秒）自動入 launcher；validator／preview 支援。真機：pages=11、launcher nav=10、page.enter system nav=1 widgets=3 errors=0、draws 59→125（chart 持續更新）、drops=0。status §7.612 | lead（AI） |
 | 2026-12-06 | **探索性建置收尾**：`docs/00_pm/ui-feature-matrix.md` 總覽（11 頁／widget／items／chart／輸入模型／熱載入＋NVS 矩陣／工具／未做）；最後 smoke＋quick soak（input3/osd3 PASS、清 dev 檔）；fw=060ec88 app=68df27fd、pages11 nav10 errors0 drops0。status §7.613 | lead（AI） |
 | 2026-12-06 | **NC4 0x1401 HW_CTL／0x1402 HW_QUERY 遷移（真機驗）**：照舊 `mp_Net-Core/slave/schema/hw.json` 同 `hw_actions.py` 實作（冇新 ID）：type PIN/PWM/I2C/VBTN/0xFE＋label；enc_delta signed u16、VBTN0=back/VBTN1=confirm；注入 `drv_enc` 同一 counters（status input.virt）；0x1402→0x1409；0x1401 廣播 EXEC_SILENT。host hw_action_test 16/16、run_all 38 支。真機：HW_CTL enc_delta 9＋VBTN1 → launcher 轉去 system（nav1/history1）；VBTN0 back、PIN encC confirm、HW_QUERY PWM 都驗過。status §7.614 | lead（AI） |
+| 2026-12-06 | **WebMaster LVGL Studio（模擬＋設計目標＋真機操作分開）**：WebMaster 加 LVGL rail／view；`static/lvgl/` 用真機 `.bin` 字型 canvas 模擬 11 頁（focus／list／switch／slider／chart），右邊 JSON 編輯＋元件樹＋設計版本（`ui_design/variants/`）；server 加 `/api/lvgl/{design,font,designs,hw}`；真機按鈕只喺連實板時經既有 0x1401 HW_CTL 操作，模擬 UI 完全獨立。真機：硬體旋鈕 9 格＋確認 → board launcher→system、VBTN back 回 launcher，模擬 focus 不影響板；4 個 API test PASS、webmaster 303 全綠。docs/02_guides/lvgl-studio.md | lead（AI） |
 
 
 ---

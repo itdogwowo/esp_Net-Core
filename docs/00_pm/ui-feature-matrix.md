@@ -90,10 +90,20 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
 - `input` 40 輪、`slider` 23 次、`osd` 40 次：0 fail、PSRAM Δ0、heap 幾乎全還。
 - `system` chart：6 s 內 draws 59→125、drops=0。
 
-## 7. 未做（可選下一批）
+## 7.5 WebMaster LVGL Studio（2026-12-06）
+
+- WebMaster 新增「LVGL」rail／`/lvgl` 獨立頁：左邊真機 `.bin` 字型 canvas 模擬 11 頁
+  （focus／list／switch／slider／chart），右邊設計目標（頁面 JSON 編輯／元件樹／設計版本）。
+- 底部兩組操作**分開**：模擬 UI（只影響 canvas）／真機硬件（經既有 `0x1401 HW_CTL` 操作實板；
+  連模擬裝置時 disabled）。
+- 設計版本儲存到 `ui_design/variants/`；只係快照，唔會自動入 build。
+- 詳見 [../02_guides/lvgl-studio.md](../02_guides/lvgl-studio.md)。
+
+## 8. 未做（可選下一批）
 
 - async DMA 輸出（P3；目前 sync submit，producer／consumer 已分 thread 重疊）。
 - list runtime refresh（config 改仍然要 reboot；items provider 已 runtime 讀 struct）。
 - chart 多 series／時間軸 label；OSD 多行／自訂格式。
 - pixel／ESP-NOW／PCA9685 子系統頁只係設計版（本 project 未編該等子系統）。
 - touch（硬體冇）、直接編輯 config 嘅 UI。
+- LVGL Studio 只覆蓋目前 widget 子集；未有 flex/動畫真正 scroll、未做「直接套用去 FAT/repo page」。
