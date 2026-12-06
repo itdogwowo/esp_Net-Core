@@ -20168,3 +20168,34 @@ UI loop idle hang 根因。
 **驗證**
 - 實機 ui `nav=4, errors=0`；wasm 畫面同步新版面；pytest 309 passed, 1 skipped；
   ui_spec 11 頁 0 err；baseline 更新。
+
+### 7.656 2026-12-06（HTML→LV 第 2 步：漸變／陰影／透明度／12px 中文字／31 格亮度）
+
+**背景**：用家指模擬器（左）同 HTML（右）只有六成似，漸變／選取效果未做出。
+逐項找 LVGL 對應元件搬遷。
+
+**LVGL 元件對應（已實作 firmware＋wasm host）**
+- 漸變：`bg_grad_color`＋`bg_grad_dir`（hor／ver）→ style `bg2`／`grad`
+- 半透明：`bg_opa`（style `opa`）、`border_opa`
+- 玻璃陰影：`shadow_width/color/opa/ofs_y`（style `shadow*`）
+- 小字：新增 **`zh_s` 12px binfont**（`lv_font_conv --range 0x20-0x7E`＋HTML 字集，
+  `ui_design/fonts/zh_hant_12.bin` 15K；project.json fonts 加 role）
+
+**版面／效果**
+- 標題、模式／亮度／計時、運行中、footer 改用 `zh_s`；center 模式字改 numM。
+- 模式 dot 由「●」字改 **7–9px 圓形 obj**（同 HTML 一樣大小）。
+- 中心帶改用 hor 漸變、無邊框；卡片加 `opa=204`＋`border_opa=20`＋陰影。
+- 計時「倒數中」改成藍色 chip obj。
+- 亮度改 **31 格 segment obj**（id `seg_0..30`）；wasm `update_segments()` 跟 slider 值
+  實時上色（實測 confirm→rot+ ×2：20→22 格、label 22/31）。
+- 背景加兩層全屏漸變 obj 近似 HTML radial gradient。
+- wasm 重建 `index_20261206l.*`；截圖 `docs/assets/lvgl-html-migrate2-2026-12-06.png`。
+
+**仍然做唔到／未做**
+- LVGL 冇 CSS radial gradient／perspective 3D／backdrop blur；只能線性漸變近似。
+- Wheel cursor／active 兩態＋roll 動畫（HTML 有）未搬。
+- **firmware 未載入 zh_s**（未知 role 會 fallback zh 16）；實機要再 build 一次。
+- 實機 segments 未會跟 slider 更新（wasm 已做）。
+
+**驗證**
+- ui_spec 11 頁 0 err（3 字型）；page pack OK；baseline 更新；pytest 309 passed, 1 skipped。

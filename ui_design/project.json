@@ -19,6 +19,10 @@
     "icon": {
       "file": "fonts/icons_16.bin",
       "size": 16
+    },
+    "zh_s": {
+      "file": "fonts/zh_hant_12.bin",
+      "size": 12
     }
   },
   "icons": "icons.json",

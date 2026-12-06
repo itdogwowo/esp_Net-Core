@@ -982,6 +982,12 @@ static void apply_obj_style(lv_obj_t *o, const cJSON *node)
     if (bg != NULL) {
         lv_obj_set_style_bg_color(o, resolve_color(bg, "surface"), 0);
         lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+        const char *bg2 = jstr(st, "bg2");
+        const char *grad = jstr(st, "grad");
+        if (bg2 != NULL && grad != NULL) {
+            lv_obj_set_style_bg_grad_color(o, resolve_color(bg2, "surface"), 0);
+            lv_obj_set_style_bg_grad_dir(o, strcmp(grad, "hor") == 0 ? LV_GRAD_DIR_HOR : LV_GRAD_DIR_VER, 0);
+        }
     }
     const cJSON *opa = cJSON_GetObjectItemCaseSensitive(st, "opa");
     if (cJSON_IsNumber(opa)) {
@@ -1002,6 +1008,15 @@ static void apply_obj_style(lv_obj_t *o, const cJSON *node)
         lv_obj_set_style_border_width(o, border->valueint, 0);
         const char *bc = jstr(st, "border_color");
         lv_obj_set_style_border_color(o, resolve_color(bc, "border"), 0);
+        int bopa = jint(st, "border_opa", 255);
+        lv_obj_set_style_border_opa(o, (lv_opa_t)bopa, 0);
+    }
+    int shadow = jint(st, "shadow", 0);
+    if (shadow > 0) {
+        lv_obj_set_style_shadow_width(o, shadow, 0);
+        lv_obj_set_style_shadow_color(o, resolve_color(jstr(st, "shadow_color"), "border"), 0);
+        lv_obj_set_style_shadow_opa(o, (lv_opa_t)jint(st, "shadow_opa", 120), 0);
+        lv_obj_set_style_shadow_ofs_y(o, jint(st, "shadow_y", 6), 0);
     }
     const cJSON *pad = cJSON_GetObjectItemCaseSensitive(st, "pad");
     if (cJSON_IsNumber(pad)) {
