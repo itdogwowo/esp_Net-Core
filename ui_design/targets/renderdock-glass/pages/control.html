@@ -28,6 +28,14 @@
   .wrow.c::before{content:"";position:absolute;left:-8px;right:-8px;top:0;bottom:0;
     background:linear-gradient(90deg,transparent,#3ddc9712 20%,#42c2ff10 50%,#3ddc9712 80%,transparent);
     border-radius:9px;pointer-events:none}
+  /* 撥上／撥下：只有內容輕微滾入（點固定唔郁），160ms 後自動復位 */
+  .wcell{will-change:transform,opacity}
+  .wheel.roll-up .wcell{animation:rollUp .16s ease-out}
+  .wheel.roll-down .wcell{animation:rollDown .16s ease-out}
+  @keyframes rollUp{from{transform:translateY(5px);opacity:.55}to{transform:none;opacity:1}}
+  @keyframes rollDown{from{transform:translateY(-5px);opacity:.55}to{transform:none;opacity:1}}
+  .wrow.c .dot.on{animation:dotPulse .28s ease-out}
+  @keyframes dotPulse{0%{box-shadow:0 0 0 0 #3ddc9755}100%{box-shadow:0 0 0 3px #3ddc9726}}
   .label{flex:1;text-align:center;font-size:8.5px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
   .wrow.c .label{font-size:17.5px;font-weight:700;color:#e9eef7}
   .dot{width:6px;height:6px;border-radius:50%;background:#3d4450;flex:0 0 auto}
@@ -148,9 +156,25 @@
       segs.forEach(function (c, i) { c.className = i < bright ? "on" : ""; });
     }
     window.simEnter = function (kind) { if (kind === "mode") { cursor = active; draw(); } };
+    var rollTimer = null;
+    function rollWheel(dir) {
+      var w = $(".wheel");
+      if (!w) return;
+      w.classList.remove("roll-up", "roll-down");
+      void w.offsetWidth;                    // 重排一下，令動畫可以重播
+      w.classList.add(dir > 0 ? "roll-up" : "roll-down");
+      clearTimeout(rollTimer);
+      rollTimer = setTimeout(function () { w.classList.remove("roll-up", "roll-down"); }, 190);
+    }
     window.simAdjust = function (kind, d) {
-      if (kind === "mode") { cursor = (cursor + d + MODES.length) % MODES.length; draw(); }
-      else if (kind === "brightness") { bright = clamp(bright + d, 0, MAXB); drawBright(); }
+      if (kind === "mode") {
+        cursor = (cursor + d + MODES.length) % MODES.length;
+        rollWheel(d);
+        draw();
+      } else if (kind === "brightness") {
+        bright = clamp(bright + d, 0, MAXB);
+        drawBright();
+      }
     };
     window.simCommit = function (kind) { if (kind === "mode") { active = cursor; draw(); } };
     measureCells(); buildSegs(); draw(); drawBright();

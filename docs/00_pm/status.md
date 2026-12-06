@@ -19849,3 +19849,19 @@ UI loop idle hang 根因。
 - 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.641 2026-12-06（模式輪加輕微滾動動畫；點固定唔郁）
+
+**背景**：原點位置已固定，用家希望上下撥動時加少少動畫，令切換有輪式手感。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 撥動模式（`simAdjust("mode", ±1)`）時，`.wheel` 加 `roll-up`／`roll-down` class：
+  `.wcell` 內容由 ±5px 輕微滾入＋淡出→淡入，`160ms ease-out`；190ms 後移除 class。
+- 內容滾動、**點保持原位**（`.dot` 唔喺動畫範圍）；中心點變綠時加 `dotPulse 280ms`。
+- 亮度、計時、佈局不變；9 頁 320×240 無溢出。
+
+**驗證**
+- 撥動後 40ms：`.wheel` = `wheel roll-up`，三個 `.wcell` 各 1 個 animation；260ms 後 class 已移除。
+- 靜態版面同尺寸不變（240px）；WebMaster pytest 309 passed, 1 skipped；
+  ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
