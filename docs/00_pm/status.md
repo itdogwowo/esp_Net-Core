@@ -20199,3 +20199,29 @@ UI loop idle hang 根因。
 
 **驗證**
 - ui_spec 11 頁 0 err（3 字型）；page pack OK；baseline 更新；pytest 309 passed, 1 skipped。
+
+### 7.657 2026-12-06（依用家回饋修中心選取帶／移除 footer／對齊）
+
+**用家回饋**
+- 中心選取位置應係「長條形、差唔多去到底」，唔係半弧形框。
+- 漸變應該中間最亮、越往邊緣越暗。
+- 最底層「旋轉按鈕區／確認調整返回／90 多 K」唔需要顯示，騰空間。
+- 很多東西對唔準、歪歪斜斜。
+
+**修正**
+- 中心帶改成 **x=8、w=288（卡闊 296）長條 pill**，移除邊框；
+  用 48 條無 id 的垂直 obj（x=40 起、每條 5px）做 **中間亮、兩邊暗** 的漸變，
+  外層 pill 保留圓角，避免方角。
+- 移除底部 footer（hint＋heap 98K）；卡片重新分配高度：
+  mode y30 h104、亮度 y138 h40、計時 y182 h40，底部留 18px。
+- prev／next dot 同 label 統一 x（110／126）；中心 dot x18、字 x36；
+  header／chip／value 基線對齊。
+- wasm 重建版本 p；截圖 `docs/assets/lvgl-html-migrate3-2026-12-06.png`。
+
+**仍未做**
+- 48 條 strip 係離散步進，近看仍有輕微 banding；LVGL 冇 radial gradient。
+- firmware 未載 zh_s／segments 同步；實機頁未上傳最新版。
+- wheel cursor/active 兩態＋roll 動畫。
+
+**驗證**
+- ui_spec 11 頁 0 err；page pack OK；baseline 3 字型；pytest 309 passed, 1 skipped。
