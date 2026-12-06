@@ -76,7 +76,7 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
 
 // --pre-jses are emitted after the Module integration code, so that they can
 // refer to Module (if they choose; they can also define Module)
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmplpmhyf9u.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmp515utxdw.js
 
   if (!Module['expectedDataFileDownloads']) Module['expectedDataFileDownloads'] = 0;
   Module['expectedDataFileDownloads']++;
@@ -95,8 +95,8 @@ var ENVIRONMENT_IS_SHELL = !ENVIRONMENT_IS_WEB && !ENVIRONMENT_IS_NODE && !ENVIR
         // web worker
         PACKAGE_PATH = encodeURIComponent(location.pathname.substring(0, location.pathname.lastIndexOf('/')) + '/');
       }
-      var PACKAGE_NAME = 'index_20261206v.data';
-      var REMOTE_PACKAGE_BASE = 'index_20261206v.data';
+      var PACKAGE_NAME = 'index_20261206w.data';
+      var REMOTE_PACKAGE_BASE = 'index_20261206w.data';
       var REMOTE_PACKAGE_NAME = Module['locateFile'] ? Module['locateFile'](REMOTE_PACKAGE_BASE, '') : REMOTE_PACKAGE_BASE;
       var REMOTE_PACKAGE_SIZE = metadata['remote_package_size'];
 
@@ -179,9 +179,9 @@ Module['FS_createPath']("/data", "pages", true, true);
             // canOwn this data in the filesystem, it is a slice into the heap that will never change
         Module['FS_createDataFile'](name, null, data, true, true, true);
           }
-          Module['removeRunDependency']('datafile_index_20261206v.data');
+          Module['removeRunDependency']('datafile_index_20261206w.data');
       }
-      Module['addRunDependency']('datafile_index_20261206v.data');
+      Module['addRunDependency']('datafile_index_20261206w.data');
 
       if (!Module['preloadResults']) Module['preloadResults'] = {};
 
@@ -205,21 +205,21 @@ Module['FS_createPath']("/data", "pages", true, true);
 
   })();
 
-// end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmplpmhyf9u.js
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpge4kxxgv.js
+// end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmp515utxdw.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpuf0r4665.js
 
     // All the pre-js content up to here must remain later on, we need to run
     // it.
     if ((typeof ENVIRONMENT_IS_WASM_WORKER !== 'undefined' && ENVIRONMENT_IS_WASM_WORKER) || (typeof ENVIRONMENT_IS_PTHREAD !== 'undefined' && ENVIRONMENT_IS_PTHREAD) || (typeof ENVIRONMENT_IS_AUDIO_WORKLET !== 'undefined' && ENVIRONMENT_IS_AUDIO_WORKLET)) Module['preRun'] = [];
     var necessaryPreJSTasks = Module['preRun'].slice();
-  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpge4kxxgv.js
-// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpx_8zirr9.js
+  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpuf0r4665.js
+// include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpddihkeub.js
 
     if (!Module['preRun']) throw 'Module.preRun should exist because file support used it; did a pre-js delete it?';
     necessaryPreJSTasks.forEach((task) => {
       if (!Module['preRun'].includes(task)) throw 'All preRun tasks that exist before user pre-js code should remain after; did you replace Module or modify Module.preRun?';
     });
-  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpx_8zirr9.js
+  // end include: /var/folders/sn/fhmq4lkj0pq3sddc31fk6mp80000gn/T/tmpddihkeub.js
 
 
 var programArgs = [];
@@ -749,7 +749,7 @@ function createExportWrapper(name, func, nargs) {
 var wasmBinaryFile;
 
 function findWasmBinary() {
-  return locateFile('index_20261206v.wasm');
+  return locateFile('index_20261206w.wasm');
 }
 
 function getBinarySync(file) {
@@ -9031,12 +9031,12 @@ var ASM_CONSTS = {
 };
 
 // Imports from the Wasm binary.
-var _sim_load_page = Module['_sim_load_page'] = makeInvalidEarlyAccess('_sim_load_page');
-var _malloc = makeInvalidEarlyAccess('_malloc');
 var _sim_rotary = Module['_sim_rotary'] = makeInvalidEarlyAccess('_sim_rotary');
 var _sim_debug = Module['_sim_debug'] = makeInvalidEarlyAccess('_sim_debug');
 var _sim_confirm = Module['_sim_confirm'] = makeInvalidEarlyAccess('_sim_confirm');
 var _sim_back = Module['_sim_back'] = makeInvalidEarlyAccess('_sim_back');
+var _sim_load_page = Module['_sim_load_page'] = makeInvalidEarlyAccess('_sim_load_page');
+var _malloc = makeInvalidEarlyAccess('_malloc');
 var _main = Module['_main'] = makeInvalidEarlyAccess('_main');
 var _fflush = makeInvalidEarlyAccess('_fflush');
 var _strerror = makeInvalidEarlyAccess('_strerror');
@@ -9054,12 +9054,12 @@ var wasmMemory = makeInvalidEarlyAccess('wasmMemory');
 var wasmTable = makeInvalidEarlyAccess('wasmTable');
 
 function assignWasmExports(wasmExports) {
-  assert(typeof wasmExports['sim_load_page'] !== 'undefined', 'missing Wasm export: sim_load_page');
-  assert(typeof wasmExports['malloc'] !== 'undefined', 'missing Wasm export: malloc');
   assert(typeof wasmExports['sim_rotary'] !== 'undefined', 'missing Wasm export: sim_rotary');
   assert(typeof wasmExports['sim_debug'] !== 'undefined', 'missing Wasm export: sim_debug');
   assert(typeof wasmExports['sim_confirm'] !== 'undefined', 'missing Wasm export: sim_confirm');
   assert(typeof wasmExports['sim_back'] !== 'undefined', 'missing Wasm export: sim_back');
+  assert(typeof wasmExports['sim_load_page'] !== 'undefined', 'missing Wasm export: sim_load_page');
+  assert(typeof wasmExports['malloc'] !== 'undefined', 'missing Wasm export: malloc');
   assert(typeof wasmExports['__main_argc_argv'] !== 'undefined', 'missing Wasm export: __main_argc_argv');
   assert(typeof wasmExports['fflush'] !== 'undefined', 'missing Wasm export: fflush');
   assert(typeof wasmExports['strerror'] !== 'undefined', 'missing Wasm export: strerror');
@@ -9073,12 +9073,12 @@ function assignWasmExports(wasmExports) {
   assert(typeof wasmExports['emscripten_stack_get_current'] !== 'undefined', 'missing Wasm export: emscripten_stack_get_current');
   assert(typeof wasmExports['memory'] !== 'undefined', 'missing Wasm export: memory');
   assert(typeof wasmExports['__indirect_function_table'] !== 'undefined', 'missing Wasm export: __indirect_function_table');
-  _sim_load_page = Module['_sim_load_page'] = createExportWrapper('sim_load_page', wasmExports['sim_load_page'], 1);
-  _malloc = createExportWrapper('malloc', wasmExports['malloc'], 1);
   _sim_rotary = Module['_sim_rotary'] = createExportWrapper('sim_rotary', wasmExports['sim_rotary'], 1);
   _sim_debug = Module['_sim_debug'] = createExportWrapper('sim_debug', wasmExports['sim_debug'], 0);
   _sim_confirm = Module['_sim_confirm'] = createExportWrapper('sim_confirm', wasmExports['sim_confirm'], 0);
   _sim_back = Module['_sim_back'] = createExportWrapper('sim_back', wasmExports['sim_back'], 0);
+  _sim_load_page = Module['_sim_load_page'] = createExportWrapper('sim_load_page', wasmExports['sim_load_page'], 1);
+  _malloc = createExportWrapper('malloc', wasmExports['malloc'], 1);
   _main = Module['_main'] = createExportWrapper('__main_argc_argv', wasmExports['__main_argc_argv'], 2);
   _fflush = createExportWrapper('fflush', wasmExports['fflush'], 1);
   _strerror = createExportWrapper('strerror', wasmExports['strerror'], 1);

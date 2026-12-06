@@ -20357,3 +20357,24 @@ UI loop idle hang 根因。
 **驗證**
 - 切 mode ↔ brightness：舊框寬度收、新框寬度展；focus 框 opacity 呼吸。
 - pytest 309 passed, 1 skipped。
+
+### 7.664 2026-12-06（選擇框改成「飛過去」的單一浮動框）
+
+**用家回饋**：切換區塊時不要直接跳，要慢慢變形／飛過去。
+
+**實作（wasm sim_main.c）**
+- 新增單一 `s_focus_frame`：`lv_layer_top()` 上的一個透明 obj，border 2px、radius 12。
+- 切換 mode／brightness 時，frame 對 **x／y／width／height** 四條 anim
+  （240ms、ease-in-out）由舊卡飛到新卡並變形，唔再係兩張卡各自 outline。
+- Edit 時 frame 變琥珀 3px；普通 focus 綠 2px。
+- Frame 保留 **border_opa 140↔255 呼吸**（700ms 來回、無限）。
+- Page load 時 frame 直接定位 mode 卡（不動畫），避免第一次飛入。
+- wasm 版本 w；截圖 `docs/assets/lvgl-flying-frame-2026-12-06.png`。
+
+**限制**
+- 只在 wasm；firmware 仍 flat nav／per-card outline。
+- 飛行動畫靜態截圖見不到，要切換區塊觀察。
+
+**驗證**
+- rot+ 由 mode 切 brightness：綠色框由 mode 卡飛到 brightness 卡並變形。
+- pytest 309 passed, 1 skipped。

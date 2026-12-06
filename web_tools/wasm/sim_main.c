@@ -7,8 +7,20 @@
 #include "lvgl/lvgl.h"
 #include "cJSON.h"
 
-static lv_font_t *font_zh = NULL, *font_icon = NULL;
+static lv_font_t *font_zh = NULL, *font_icon = NULL, *font_zh_s = NULL;
 static lv_group_t *s_group = NULL;
+static lv_obj_t *s_mode_prev = NULL, *s_mode_cur = NULL, *s_mode_next = NULL;
+static lv_obj_t *s_bright_val = NULL, *s_slider = NULL, *s_mode_count = NULL;
+static lv_obj_t *s_dot_prev = NULL, *s_dot_cur = NULL, *s_dot_next = NULL;
+static int s_active_mode = 1;
+static int s_cursor_mode = 1;
+static int s_section = 0;      /* 0=mode, 1=brightness */
+static int s_edit = 0;
+static int s_bright = 20;
+static lv_obj_t *s_mode_card = NULL, *s_bright_card = NULL;
+static const char *const MODE_NAMES[4] = { "Aurora", "Sweet Rain", "Ember", "Tide" };
+static int s_slider_min = 0, s_slider_max = 100;
+static lv_obj_t *s_segs[31];
 
 static lv_color_t color_of(const char *s, lv_color_t def, lv_opa_t *opa)
 {
@@ -29,6 +41,7 @@ static lv_color_t color_of(const char *s, lv_color_t def, lv_opa_t *opa)
 static const lv_font_t *font_of(const char *role)
 {
     if (role == NULL || strcmp(role, "zh") == 0) return font_zh;
+    if (strcmp(role, "zh_s") == 0) return font_zh_s ? font_zh_s : font_zh;
     if (strcmp(role, "icon") == 0) return font_icon;
     if (strcmp(role, "numS") == 0) return &lv_font_montserrat_12;
     if (strcmp(role, "numM") == 0) return &lv_font_montserrat_16;
@@ -88,6 +101,14 @@ static void apply_obj_style(lv_obj_t *o, cJSON *style)
     lv_color_t c = color_of(bg, lv_color_hex(0x121722), &opa);
     lv_obj_set_style_bg_color(o, c, 0);
     lv_obj_set_style_bg_opa(o, opa, 0);
+    const char *bg2 = jstr(style, "bg2");
+    const char *grad = jstr(style, "grad");
+    if (bg2 != NULL && grad != NULL) {
+        lv_obj_set_style_bg_grad_color(o, color_of(bg2, c, &opa), 0);
+        lv_obj_set_style_bg_grad_dir(o, strcmp(grad, "hor") == 0 ? LV_GRAD_DIR_HOR : LV_GRAD_DIR_VER, 0);
+    }
+    int bg_opa = jint(style, "opa", 255);
+    lv_obj_set_style_bg_opa(o, (lv_opa_t)bg_opa, 0);
     cJSON *rad = cJSON_GetObjectItemCaseSensitive(style, "radius");
     int r = 0;
     if (cJSON_IsNumber(rad)) r = (int)rad->valuedouble;
@@ -100,20 +121,46 @@ static void apply_obj_style(lv_obj_t *o, cJSON *style)
         const char *bc = jstr(style, "border_color");
         lv_color_t b = color_of(bc, lv_color_hex(0x2A303A), &opa);
         lv_obj_set_style_border_color(o, b, 0);
-        lv_obj_set_style_border_opa(o, opa, 0);
+        lv_obj_set_style_border_opa(o, (lv_opa_t)jint(style, "border_opa", 255), 0);
+    }
+    int shadow = jint(style, "shadow", 0);
+    if (shadow > 0) {
+        lv_obj_set_style_shadow_width(o, shadow, 0);
+        lv_obj_set_style_shadow_color(o, color_of(jstr(style, "shadow_color"), lv_color_hex(0x000000), &opa), 0);
+        lv_obj_set_style_shadow_opa(o, (lv_opa_t)jint(style, "shadow_opa", 120), 0);
+        lv_obj_set_style_shadow_ofs_y(o, jint(style, "shadow_y", 6), 0);
     }
 }
 
 static void make_node(cJSON *n, lv_obj_t *parent);
+static void on_mode_focus(lv_event_t *e);
 
 static void make_obj(cJSON *n, lv_obj_t *parent)
 {
     int x = jint(n, "x", 0), y = jint(n, "y", 0);
     int w = jint(n, "w", 100), h = jint(n, "h", 100);
     lv_obj_t *o = lv_obj_create(parent);
-    lv_obj_set_pos(o, x, y);
-    lv_obj_set_size(o, w, h);
+    const char *align = jstr(n, "align");
+    if (align != NULL && strcmp(align, "center") == 0) {
+        lv_obj_set_size(o, w, h);
+        lv_obj_align(o, LV_ALIGN_CENTER, jint(n, "dx", 0), jint(n, "dy", 0));
+    } else {
+        lv_obj_set_pos(o, x, y);
+        lv_obj_set_size(o, w, h);
+    }
     apply_obj_style(o, cJSON_GetObjectItemCaseSensitive(n, "style"));
+    const char *oid = jstr(n, "id");
+    if (oid != NULL) {
+        if (strcmp(oid, "mode_card") == 0) s_mode_card = o;
+        else if (strcmp(oid, "bright_card") == 0) s_bright_card = o;
+        if (strncmp(oid, "seg_", 4) == 0) {
+            int idx = atoi(oid + 4);
+            if (idx >= 0 && idx < 31) s_segs[idx] = o;
+        }
+        if (strcmp(oid, "dot_prev") == 0) s_dot_prev = o;
+        else if (strcmp(oid, "dot_cur") == 0) s_dot_cur = o;
+        else if (strcmp(oid, "dot_next") == 0) s_dot_next = o;
+    }
     cJSON *kids = cJSON_GetObjectItemCaseSensitive(n, "children");
     if (cJSON_IsArray(kids)) {
         cJSON *k = NULL;
@@ -129,7 +176,72 @@ static void make_label(cJSON *n, lv_obj_t *parent)
     lv_obj_set_style_text_font(l, font_of(jstr(n, "font")), 0);
     lv_opa_t opa;
     lv_obj_set_style_text_color(l, color_of(jstr(n, "color"), lv_color_hex(0xE9EEF7), &opa), 0);
-    lv_obj_set_pos(l, jint(n, "x", 0), jint(n, "y", 0));
+    const char *align = jstr(n, "align");
+    if (align != NULL && strcmp(align, "center") == 0) {
+        lv_obj_align(l, LV_ALIGN_CENTER, jint(n, "dx", 0), jint(n, "dy", 0));
+    } else {
+        lv_obj_set_pos(l, jint(n, "x", 0), jint(n, "y", 0));
+    }
+    const char *id = jstr(n, "id");
+    if (id != NULL) {
+        if (strcmp(id, "bright_val") == 0) s_bright_val = l;
+        else if (strcmp(id, "mode_count") == 0) s_mode_count = l;
+        else if (strcmp(id, "dot_prev") == 0) s_dot_prev = l;
+        else if (strcmp(id, "dot_cur") == 0) s_dot_cur = l;
+        else if (strcmp(id, "dot_next") == 0) s_dot_next = l;
+        else if (strcmp(id, "mode_prev") == 0) s_mode_prev = l;
+        else if (strcmp(id, "mode_cur") == 0) { s_mode_cur = l; lv_obj_set_style_text_color(l, lv_color_hex(0xE9EEF7), 0); }
+        else if (strcmp(id, "mode_next") == 0) s_mode_next = l;
+        const bool is_mode = (strcmp(id, "mode_prev") == 0 ||
+                              strcmp(id, "mode_cur") == 0 ||
+                              strcmp(id, "mode_next") == 0);
+        if (is_mode) {
+            /* focus 由 s_section state machine 控制，唔用 LVGL group */
+        }
+    }
+}
+
+
+static void update_segments(void)
+{
+    if (s_slider == NULL) return;
+    int v = s_bright;
+    for (int i = 0; i < 31; i++) {
+        if (s_segs[i] == NULL) continue;
+        lv_color_t c = lv_color_hex(0x1F242C);
+        if (i < v) {
+            int t = (i * 255) / 31;
+            c = lv_color_mix(lv_color_hex(0x42C2FF), lv_color_hex(0x3DDC97), (uint8_t)(255 - t));
+        }
+        lv_obj_set_style_bg_color(s_segs[i], c, 0);
+    }
+}
+
+static void update_bright_label(void)
+{
+    if (s_bright_val == NULL || s_slider == NULL) return;
+    char buf[24];
+    snprintf(buf, sizeof buf, "%d / %d", s_bright, s_slider_max);
+    lv_label_set_text(s_bright_val, buf);
+}
+
+static void on_slider_changed(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_VALUE_CHANGED) {
+        update_bright_label();
+        update_segments();
+    }
+}
+
+static void on_mode_focus(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code != LV_EVENT_FOCUSED && code != LV_EVENT_DEFOCUSED) return;
+    bool focused = (code == LV_EVENT_FOCUSED);
+    lv_obj_set_style_outline_width(o, focused ? 2 : 0, 0);
+    lv_obj_set_style_outline_color(o, lv_color_hex(0x3DDC97), 0);
+    lv_obj_set_style_outline_pad(o, 3, 0);
 }
 
 static void make_slider(cJSON *n, lv_obj_t *parent)
@@ -138,8 +250,14 @@ static void make_slider(cJSON *n, lv_obj_t *parent)
     int w = jint(n, "w", 160), h = jint(n, "h", 16);
     lv_obj_set_pos(s, jint(n, "x", 0), jint(n, "y", 0));
     lv_obj_set_size(s, w, h);
-    lv_slider_set_range(s, 0, 100);
-    lv_slider_set_value(s, jint(n, "value", 65), LV_ANIM_OFF);
+    s_slider_min = jint(n, "min", 0);
+    s_slider_max = jint(n, "max", 100);
+    if (s_slider_max <= s_slider_min) s_slider_max = s_slider_min + 100;
+    s_bright = jint(n, "value", s_slider_min + (s_slider_max - s_slider_min) * 2 / 3);
+    lv_slider_set_range(s, s_slider_min, s_slider_max);
+    lv_slider_set_value(s, s_bright, LV_ANIM_OFF);
+    s_slider = s;
+    lv_obj_add_event_cb(s, on_slider_changed, LV_EVENT_VALUE_CHANGED, NULL);
     lv_opa_t opa;
     lv_obj_set_style_bg_color(s, color_of(jstr(n, "track"), lv_color_hex(0x1F242C), &opa), LV_PART_MAIN);
     lv_obj_set_style_bg_opa(s, LV_OPA_COVER, LV_PART_MAIN);
@@ -149,8 +267,6 @@ static void make_slider(cJSON *n, lv_obj_t *parent)
     lv_obj_set_style_bg_color(s, color_of(jstr(n, "knob"), lv_color_hex(0x3DDC97), &opa), LV_PART_KNOB);
     lv_obj_set_style_radius(s, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_set_style_pad_all(s, h / 4, LV_PART_KNOB);
-    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICK_FOCUSABLE);
-    if (s_group) lv_group_add_obj(s_group, s);
 }
 
 static void make_bar(cJSON *n, lv_obj_t *parent)
@@ -216,53 +332,216 @@ static void build_page(const char *path)
     fprintf(stderr, "page built\n");
 }
 
+static lv_obj_t *s_focus_frame = NULL;
+
+static void frame_x_cb(void *var, int32_t v) { lv_obj_set_x((lv_obj_t *)var, v); }
+static void frame_y_cb(void *var, int32_t v) { lv_obj_set_y((lv_obj_t *)var, v); }
+static void frame_w_cb(void *var, int32_t v) { lv_obj_set_width((lv_obj_t *)var, v); }
+static void frame_h_cb(void *var, int32_t v) { lv_obj_set_height((lv_obj_t *)var, v); }
+static void frame_opa_cb(void *var, int32_t v) { lv_obj_set_style_border_opa((lv_obj_t *)var, (lv_opa_t)v, 0); }
+
+static void ensure_focus_frame(void)
+{
+    if (s_focus_frame != NULL) return;
+    lv_obj_t *top = lv_layer_top();
+    s_focus_frame = lv_obj_create(top);
+    lv_obj_set_style_bg_opa(s_focus_frame, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_focus_frame, 2, 0);
+    lv_obj_set_style_border_color(s_focus_frame, lv_color_hex(0x3DDC97), 0);
+    lv_obj_set_style_border_opa(s_focus_frame, 255, 0);
+    lv_obj_set_style_radius(s_focus_frame, 12, 0);
+    lv_obj_set_style_pad_all(s_focus_frame, 0, 0);
+    lv_obj_remove_flag(s_focus_frame, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s_focus_frame, LV_OBJ_FLAG_SCROLLABLE);
+    lv_anim_t p;
+    lv_anim_init(&p);
+    lv_anim_set_var(&p, s_focus_frame);
+    lv_anim_set_values(&p, 140, 255);
+    lv_anim_set_time(&p, 700);
+    lv_anim_set_reverse_duration(&p, 700);
+    lv_anim_set_repeat_count(&p, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_exec_cb(&p, frame_opa_cb);
+    lv_anim_set_path_cb(&p, lv_anim_path_ease_in_out);
+    lv_anim_start(&p);
+}
+
+static void place_focus_frame(lv_obj_t *card, bool animate, bool edit)
+{
+    if (card == NULL) return;
+    ensure_focus_frame();
+    lv_area_t a;
+    lv_obj_get_coords(card, &a);
+    const int x = a.x1, y = a.y1;
+    const int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+    lv_obj_set_style_border_color(s_focus_frame, lv_color_hex(edit ? 0xF5A83C : 0x3DDC97), 0);
+    lv_obj_set_style_border_width(s_focus_frame, edit ? 3 : 2, 0);
+    if (!animate) {
+        lv_obj_set_pos(s_focus_frame, x, y);
+        lv_obj_set_size(s_focus_frame, w, h);
+        return;
+    }
+    lv_anim_delete(s_focus_frame, frame_x_cb);
+    lv_anim_delete(s_focus_frame, frame_y_cb);
+    lv_anim_delete(s_focus_frame, frame_w_cb);
+    lv_anim_delete(s_focus_frame, frame_h_cb);
+    lv_anim_t ax, ay, aw, ah;
+    lv_anim_init(&ax); lv_anim_set_var(&ax, s_focus_frame); lv_anim_set_values(&ax, lv_obj_get_x(s_focus_frame), x); lv_anim_set_time(&ax, 240); lv_anim_set_exec_cb(&ax, frame_x_cb); lv_anim_set_path_cb(&ax, lv_anim_path_ease_in_out); lv_anim_start(&ax);
+    lv_anim_init(&ay); lv_anim_set_var(&ay, s_focus_frame); lv_anim_set_values(&ay, lv_obj_get_y(s_focus_frame), y); lv_anim_set_time(&ay, 240); lv_anim_set_exec_cb(&ay, frame_y_cb); lv_anim_set_path_cb(&ay, lv_anim_path_ease_in_out); lv_anim_start(&ay);
+    lv_anim_init(&aw); lv_anim_set_var(&aw, s_focus_frame); lv_anim_set_values(&aw, lv_obj_get_width(s_focus_frame), w); lv_anim_set_time(&aw, 240); lv_anim_set_exec_cb(&aw, frame_w_cb); lv_anim_set_path_cb(&aw, lv_anim_path_ease_in_out); lv_anim_start(&aw);
+    lv_anim_init(&ah); lv_anim_set_var(&ah, s_focus_frame); lv_anim_set_values(&ah, lv_obj_get_height(s_focus_frame), h); lv_anim_set_time(&ah, 240); lv_anim_set_exec_cb(&ah, frame_h_cb); lv_anim_set_path_cb(&ah, lv_anim_path_ease_in_out); lv_anim_start(&ah);
+}
+
+static void focus_sections(void)
+{
+    lv_obj_t *cards[2] = { s_mode_card, s_bright_card };
+    for (int i = 0; i < 2; i++) {
+        if (cards[i] != NULL) lv_obj_set_style_outline_width(cards[i], 0, 0);
+    }
+    place_focus_frame(cards[s_section], true, s_edit != 0);
+}
+
+static void draw_wheel(void)
+{
+    const int n = 4;
+    const int prev_idx = (s_cursor_mode + n - 1) % n;
+    const int next_idx = (s_cursor_mode + 1) % n;
+    if (s_mode_prev) lv_label_set_text(s_mode_prev, MODE_NAMES[prev_idx]);
+    if (s_mode_cur) lv_label_set_text(s_mode_cur, MODE_NAMES[s_cursor_mode]);
+    if (s_mode_next) lv_label_set_text(s_mode_next, MODE_NAMES[next_idx]);
+    if (s_dot_prev) lv_obj_set_style_bg_color(s_dot_prev, lv_color_hex(prev_idx == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);
+    if (s_dot_cur) lv_obj_set_style_bg_color(s_dot_cur, lv_color_hex(s_cursor_mode == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);
+    if (s_dot_next) lv_obj_set_style_bg_color(s_dot_next, lv_color_hex(next_idx == s_active_mode ? 0x3DDC97 : 0x3A4450), 0);
+    if (s_mode_count != NULL) {
+        char buf[16];
+        snprintf(buf, sizeof buf, "%d / 4", s_cursor_mode + 1);
+        lv_label_set_text(s_mode_count, buf);
+    }
+}
+
+static void draw_bright(void)
+{
+    if (s_slider) lv_slider_set_value(s_slider, s_bright, LV_ANIM_OFF);
+    update_bright_label();
+    update_segments();
+}
+
+static void roll_cb(void *var, int32_t v)
+{
+    lv_obj_set_style_translate_y((lv_obj_t *)var, v, 0);
+}
+
+static void pulse_cb(void *var, int32_t v)
+{
+    lv_obj_set_style_transform_scale_x((lv_obj_t *)var, v, 0);
+    lv_obj_set_style_transform_scale_y((lv_obj_t *)var, v, 0);
+}
+
+static void roll_wheel(int dir)
+{
+    lv_obj_t *items[6] = { s_mode_prev, s_mode_cur, s_mode_next,
+                           s_dot_prev, s_dot_cur, s_dot_next };
+    for (int i = 0; i < 6; i++) {
+        lv_obj_t *o = items[i];
+        if (o == NULL) continue;
+        lv_anim_t a;
+        lv_anim_init(&a);
+        lv_anim_set_var(&a, o);
+        lv_anim_set_values(&a, dir > 0 ? 6 : -6, 0);
+        lv_anim_set_time(&a, 160);
+        lv_anim_set_exec_cb(&a, roll_cb);
+        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_start(&a);
+    }
+    if (s_dot_cur != NULL) {
+        lv_anim_t p;
+        lv_anim_init(&p);
+        lv_anim_set_var(&p, s_dot_cur);
+        lv_anim_set_values(&p, 256, 300);
+        lv_anim_set_time(&p, 90);
+        lv_anim_set_reverse_duration(&p, 130);
+        lv_anim_set_exec_cb(&p, pulse_cb);
+        lv_anim_set_path_cb(&p, lv_anim_path_ease_out);
+        lv_anim_start(&p);
+    }
+}
+
+SIM_API void sim_rotary(int delta)
+{
+    if (delta == 0) return;
+    if (!s_edit) {
+        s_section = (s_section + (delta > 0 ? 1 : -1) + 2) % 2;
+        focus_sections();
+        return;
+    }
+    if (s_section == 0) {
+        s_cursor_mode = (s_cursor_mode + (delta > 0 ? 1 : -1) + 4) % 4;
+        draw_wheel();
+        roll_wheel(delta);
+    } else {
+        s_bright += (delta > 0 ? 1 : -1);
+        if (s_bright < 0) s_bright = 0;
+        if (s_bright > 31) s_bright = 31;
+        draw_bright();
+    }
+}
+
+SIM_API int sim_debug(void)
+{
+    return (s_bright << 8) | (s_edit ? 1 : 0);
+}
+
+SIM_API void sim_confirm(void)
+{
+    if (!s_edit) {
+        s_edit = 1;
+        if (s_section == 0) s_cursor_mode = s_active_mode;
+        draw_wheel();
+        focus_sections();
+        return;
+    }
+    if (s_section == 0) s_active_mode = s_cursor_mode;
+    s_edit = 0;
+    draw_wheel();
+    focus_sections();
+}
+
+SIM_API void sim_back(void)
+{
+    if (!s_edit) return;
+    s_edit = 0;
+    if (s_section == 0) s_cursor_mode = s_active_mode;
+    draw_wheel();
+    focus_sections();
+}
 
 SIM_API int sim_load_page(const char *id)
 {
     if (id == NULL || id[0] == 0) return 1;
     char path[160];
     snprintf(path, sizeof path, "/data/pages/%s.json", id);
+    s_mode_prev = s_mode_cur = s_mode_next = NULL;
+    s_bright_val = NULL;
+    s_mode_count = NULL;
+    s_dot_prev = s_dot_cur = s_dot_next = NULL;
+    for (int i = 0; i < 31; i++) s_segs[i] = NULL;
+    s_active_mode = 1;
+    s_cursor_mode = 1;
+    s_section = 0;
+    s_edit = 0;
+    s_bright = 20;
+    s_slider = NULL;
+    s_mode_card = s_bright_card = NULL;
     lv_obj_clean(lv_screen_active());
     build_page(path);
+    draw_wheel();
+    draw_bright();
+    if (s_focus_frame != NULL) {
+        lv_obj_delete(s_focus_frame);
+        s_focus_frame = NULL;
+    }
+    ensure_focus_frame();
+    place_focus_frame(s_mode_card, false, false);
     return 0;
-}
-
-SIM_API void sim_rotary(int delta)
-{
-    if (s_group == NULL) return;
-    if (lv_group_get_editing(s_group)) {
-        lv_group_send_data(s_group, delta >= 0 ? LV_KEY_UP : LV_KEY_DOWN);
-    } else if (delta >= 0) {
-        lv_group_focus_next(s_group);
-    } else {
-        lv_group_focus_prev(s_group);
-    }
-}
-
-SIM_API int sim_debug(void)
-{
-    lv_obj_t *f = s_group ? lv_group_get_focused(s_group) : NULL;
-    int v = -1;
-    if (f && lv_obj_check_type(f, &lv_slider_class)) v = (int)lv_slider_get_value(f);
-    return (v << 8) | (f ? 1 : 0);
-}
-
-SIM_API void sim_confirm(void)
-{
-    if (s_group == NULL) return;
-    lv_obj_t *f = lv_group_get_focused(s_group);
-    if (f && (lv_obj_check_type(f, &lv_slider_class) || lv_obj_check_type(f, &lv_bar_class))) {
-        lv_group_set_editing(s_group, true);
-        return;
-    }
-    lv_group_send_data(s_group, LV_KEY_ENTER);
-}
-
-SIM_API void sim_back(void)
-{
-    if (s_group == NULL) return;
-    if (lv_group_get_editing(s_group)) lv_group_set_editing(s_group, false);
-    else lv_group_focus_prev(s_group);
 }
 
 static void loop(void)
@@ -284,7 +563,9 @@ int main(int argc, char **argv)
     lv_indev_set_group(key, s_group);
     font_zh = load_binfont("/data/zh_hant_16.bin");
     font_icon = load_binfont("/data/icons_16.bin");
+    font_zh_s = load_binfont("/data/zh_hant_12.bin");
     build_page("/data/pages/control_panel.json");
+    emscripten_run_script("window.__lvready = true;");
     emscripten_set_main_loop(loop, -1, true);
     return 0;
 }
