@@ -62,6 +62,7 @@ static const char *TAG = "ui_spec";
 static bool load_page_any(const char *id);
 static void nc_cp_on_page_loaded(const char *id);
 static bool s_cp_pending_init;
+static bool s_cp_need_final_refr;
 static void cp_place_frame(lv_obj_t *card, bool animate, bool edit);
 static bool s_cp_active;
 static void cp_rotary(int delta);
@@ -2102,6 +2103,11 @@ void nc_ui_tick(uint32_t now_ms)
         lv_obj_t *mc = find_widget("mode_card");
         if (mc != NULL) cp_place_frame(mc, false, false);
     }
+    if (s_cp_need_final_refr) {
+        s_cp_need_final_refr = false;
+        lv_obj_invalidate(lv_layer_top());
+        lv_refr_now(NULL);   // 確保動畫最後一格真係 push 出去
+    }
     s_tick++;
     selftest_step();
     soak_step();
@@ -2320,6 +2326,8 @@ static void cp_anim_done(lv_anim_t *a)
     lv_obj_set_pos(s_cp_frame_anchor, s_cp_to_x, s_cp_to_y);
     lv_obj_set_size(s_cp_frame_anchor, s_cp_to_w, s_cp_to_h);
     cp_layout_bars();
+    // 喺 callback 內唔可以 lv_refr_now（會 re-entrant）；留 flag 去 tick 做最後推送。
+    s_cp_need_final_refr = true;
 }
 
 static void cp_make_corners(void)
@@ -2537,6 +2545,7 @@ static void nc_cp_reset(void)
     s_cp_active = false;
     s_cp_frame_shown = false;
     s_cp_pending_init = false;
+    s_cp_need_final_refr = false;
     for (int i = 0; i < 4; i++) {
         if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
         if (s_cp_corners[i] != NULL) { lv_obj_delete(s_cp_corners[i]); s_cp_corners[i] = NULL; }

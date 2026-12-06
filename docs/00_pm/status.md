@@ -20828,3 +20828,21 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **驗證**
 - firmware 已重燒：page=control_panel src=fat errors=0、input.raw=15、edges=0。
 - 動畫 170ms。
+
+### 7.687 2026-12-07（用家發現：最後一格冇推送；動畫完成後強制 final refresh）
+
+**用家觀察**：問題似係「最後一格沒有推送」——動畫尾段／初始位置嘅最後一個 tile
+未真正送去 panel，所以見到殘影、線條粗細／未歸位。
+
+**修正**
+- `cp_anim_done()` 唔再喺 anim callback 內直接 `lv_refr_now`（會 re-entrant）；
+  改設 `s_cp_need_final_refr = true`。
+- `nc_ui_tick()` 見到 flag：`lv_obj_invalidate(lv_layer_top())`＋`lv_refr_now(NULL)`，
+  喺安全 context 強制完整 render，確保最後一格 push 出去。
+- reset 時清 flag。
+- 動畫 170ms；初始 place 亦有 full refr。
+- firmware 已重燒：page=control_panel src=fat errors=0、input.raw=15。
+
+**跟進**
+- 如果 final refr 後仍然有左上 ¼ 圓，下一步直接移除 arc 圓角隔離來源；
+- 橫向線條時幼時闊仍待慢動作確認。
