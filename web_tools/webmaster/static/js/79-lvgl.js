@@ -968,6 +968,7 @@ window.LvglStudio = (function () {
   function renderTargetSelect() {
     fillTargetOptions($("#lvglTargetSel"));            // 編輯模式 toolbar
     fillTargetOptions($("#lvglPreviewProjectSel"));    // 預覽模式 header
+    fillTargetOptions($("#lvglProjSel"));               // 頂部設計項目 bar
   }
   function renderPreviewPageSel() {
     const sel = $("#lvglPreviewPageSel");
@@ -1409,6 +1410,10 @@ window.LvglStudio = (function () {
     // ── HTML 設計目標：項目（一整個設計）＋ 項目內分頁 ──
     $("#lvglTargetSel").addEventListener("change", (e) => selectTarget(e.target.value));
     $("#lvglPreviewProjectSel").addEventListener("change", (e) => selectTarget(e.target.value));
+    const projSel = $("#lvglProjSel");
+    if (projSel) projSel.addEventListener("change", (e) => selectTarget(e.target.value));
+    const projAdd = $("#lvglProjAdd");
+    if (projAdd) projAdd.addEventListener("click", () => createTarget());
     $("#lvglPreviewPageSel").addEventListener("change", (e) => selectTargetPage(e.target.value));
     $("#lvglPreviewNewProject").addEventListener("click", createTarget);
     $("#lvglPreviewSetHome").addEventListener("click", setHomePage);

@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.646）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.647）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1294,6 +1294,7 @@ commit message 說明。
 | 2026-12-06 | **兩塊實機配對實驗**：CP（0x9830／68:EE:8F:41:98:30）＋SM（0x52E4／b4:3A:45:AD:52:E4）重燒 fw 9064b16 tests+WiFi；ESP-NOW ch1；0x100D→0x100E 發現成功；定向 0x1016 後回覆位址變 master 0x9830、FFFF 可解除。CP display+WiFi heap 不足→bare。細節 docs/03_notes/pairing-lab-2026-12-06.md | lead（AI） |
 | 2026-12-06 | **實機控制面板排版修正**：翻譯稿按 16px 中文字重排（模式卡 prev/中心/next y22/40/84、計時 00:30→numM、bar y40），消除重疊/裁切；CP 重燒 release display＋FAT 頁，errors=0；nav 仍 0（下一步加 nav/action）。status §7.645 | lead（AI） |
 | 2026-12-06 | **預設雙版面還原**：由 c9a0d44 還原 index.html／78-lvfont.js／79-lvgl.js；左＝LVGL JS canvas 模擬器、右＝HTML 設計；翻譯稿載入 ui_design control_panel（baseline 更新）。左仍係 JS 子集、nav=0。截圖 docs/assets/tool-lvgl-html-2026-12-06.png；status §7.646 | lead（AI） |
+| 2026-12-06 | **設計項目頂欄還原＋LVGL JS 調研**：`#lvglProjSel`＋`＋項目` 接回 HTML 項目切換；左 canvas／右 HTML 不變。開源真 LVGL 需 wasm（lv_web_emscripten／esp-claw 預編），非 drop-in。截圖 docs/assets/tool-lvgl-html-projbar-2026-12-06.png；status §7.647 | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 

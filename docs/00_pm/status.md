@@ -19972,3 +19972,24 @@ UI loop idle hang 根因。
 - 左邊 footer 仍顯示「焦點 —」＝ `nav=0`（模式列 label／slider 未入 nav），四個操作未有著力點。
 
 **截圖**：`docs/assets/tool-lvgl-html-2026-12-06.png`。
+
+### 7.647 2026-12-06（還原「設計項目」頂欄＋LVGL/HTML 雙版面；開源 LVGL JS 調研）
+
+**工具**
+- 在 LVGL Studio 頂部加回「設計項目」下拉 `#lvglProjSel`＋「＋ 項目」`#lvglProjAdd`；
+  與右邊 HTML 設計的項目切換同步（`selectTarget`）；原本 c9a0d44 已有的
+  新增／刪除項目、新增／刪除分頁、設為主控畫面按鈕全部仍在。
+- 版面維持：左 `#lvglScreen`（LVGL JS canvas）、右 `#lvglPreviewFrame`（HTML 設計）。
+- 截圖：`docs/assets/tool-lvgl-html-projbar-2026-12-06.png`。
+
+**開源 LVGL JS 調研（未接入）**
+- `lvgl/lv_web_emscripten`：官方 Emscripten port，真 LVGL→WebAssembly；要 emsdk 自行 build。
+- `espressif/esp-claw` `tools/lua_lvgl_web_sim`：已 build 的 LVGL 9.5 wasm（Lua API），可省 build。
+- `lvgl/lv_binding_js`：真 LVGL 的 JS binding（QuickJS／txiki，React 式 API），非瀏覽器 wasm。
+- `@richardmcquiston01/lvgl-simulator`：純 TS 重新實作，唔係真 LVGL。
+- 結論：要「真 LVGL」就要 build／接 wasm（官方 lv_web_emscripten 或 esp-claw 預編），
+  不是 drop-in JS 檔；下一步再揀路線。
+
+**驗證**
+- 版面 reload 後兩個 pane 正常、項目下拉可切 RenderDock；pytest 309 passed, 1 skipped。
+- 左邊 `nav=0` 仍未解（四操作未有 focus 對象）。
