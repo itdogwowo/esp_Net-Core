@@ -1080,7 +1080,12 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         }
         lv_obj_set_style_text_font(lb, resolve_font(jstr(node, "font")), 0);
         lv_obj_set_style_text_color(lb, resolve_color(jstr(node, "color"), "text"), 0);
-        lv_obj_set_pos(lb, x, y);
+        const char *align = jstr(node, "align");
+        if (align != NULL && strcmp(align, "center") == 0) {
+            lv_obj_align(lb, LV_ALIGN_CENTER, jint(node, "dx", 0), jint(node, "dy", 0));
+        } else {
+            lv_obj_set_pos(lb, x, y);
+        }
         remember_widget(lb, node);
         const cJSON *bind = cJSON_GetObjectItemCaseSensitive(node, "bind");
         if (cJSON_IsObject(bind)) {
@@ -1105,7 +1110,12 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         lv_label_set_text(lb, utf8);
         lv_obj_set_style_text_font(lb, s_font_icon, 0);
         lv_obj_set_style_text_color(lb, resolve_color(jstr(node, "color"), "text2"), 0);
-        lv_obj_set_pos(lb, x, y);
+        const char *align = jstr(node, "align");
+        if (align != NULL && strcmp(align, "center") == 0) {
+            lv_obj_align(lb, LV_ALIGN_CENTER, jint(node, "dx", 0), jint(node, "dy", 0));
+        } else {
+            lv_obj_set_pos(lb, x, y);
+        }
         remember_widget(lb, node);
         return lb;
     }

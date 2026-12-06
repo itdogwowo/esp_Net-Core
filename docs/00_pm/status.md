@@ -20225,3 +20225,25 @@ UI loop idle hang 根因。
 
 **驗證**
 - ui_spec 11 頁 0 err；page pack OK；baseline 3 字型；pytest 309 passed, 1 skipped。
+
+### 7.658 2026-12-06（文字／chips 上下左右置中；align=center 支援）
+
+**用家回饋**：運行中／倒數中／中心模式字偏左上，HTML 應該上下左右置中。
+
+**修正**
+- UI 頁新增 `align:"center"`（＋`dx`／`dy`）語意；firmware `nc_ui_spec.c` 同 wasm
+  `sim_main.c` 都支援 label／obj 用 `lv_obj_align(LV_ALIGN_CENTER, dx, dy)`。
+- `運行中`／`倒數中` chip 文字改 align center（水平＋垂直都由 LVGL 對齊）。
+- 中心模式字 align center（dy=6，對中心帶）；prev／next 字 align center（dy=-28／36）；
+  dot 用 align center＋dx 對應（prev/next dx=-40、cur dx=-64）。
+- 中心帶維持 48 條漸變 strip（中間亮、邊緣暗、長條 pill）。
+- 截圖 `docs/assets/lvgl-html-align-2026-12-06.png`。
+- firmware 已 compile 過（release display）；未上傳新頁／未重燒。
+
+**仍未做**
+- 中心字用 object 對齊而非固定 cell，不同字寬時左右位置會有些微差異（HTML 用固定 cell）。
+- strip 仍有輕微 banding；LVGL 冇 radial gradient。
+- firmware 未載 zh_s／segments 同步；實機頁仍是舊版。
+
+**驗證**
+- ui_spec 11 頁 0 err；baseline 3 字型；pytest 309 passed, 1 skipped；firmware build OK。
