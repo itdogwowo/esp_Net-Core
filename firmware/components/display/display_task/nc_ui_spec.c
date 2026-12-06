@@ -2266,6 +2266,7 @@ static const char *const CP_MODES[4] = { "Aurora", "Sweet Rain", "Ember", "Tide"
 static lv_obj_t *s_cp_frame_anchor;
 static lv_obj_t *s_cp_bars[4];
 static lv_obj_t *s_cp_corners[4];
+static bool s_cp_frame_shown;
 
 static void cp_layout_bars(void)
 {
@@ -2318,6 +2319,7 @@ static void cp_ensure_frame(void)
         lv_obj_set_style_arc_opa(c, LV_OPA_TRANSP, LV_PART_INDICATOR);
         lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_KNOB);
         lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
         lv_arc_set_bg_angles(c, i == 0 ? 180 : (i == 1 ? 270 : (i == 2 ? 0 : 90)),
                                i == 0 ? 270 : (i == 1 ? 360 : (i == 2 ? 90 : 180)));
         s_cp_corners[i] = c;
@@ -2331,6 +2333,7 @@ static void cp_ensure_frame(void)
         lv_obj_set_style_pad_all(b, 0, 0);
         lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
         lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
         s_cp_bars[i] = b;
     }
 }
@@ -2341,7 +2344,8 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     cp_ensure_frame();
     lv_area_t a;
     lv_obj_get_coords(card, &a);
-    const int x = a.x1, y = a.y1;
+    const int x = a.x1;
+    const int y = a.y1 + ((card == s_cp_mode_card) ? 2 : 0);  // mode 卡框整體低 2px 校準
     const int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
     const lv_color_t col = lv_color_hex(edit ? 0xF5A83C : 0x3DDC97);
     for (int i = 0; i < 4; i++) {
@@ -2352,6 +2356,13 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
         lv_obj_set_pos(s_cp_frame_anchor, x, y);
         lv_obj_set_size(s_cp_frame_anchor, w, h);
         cp_layout_bars();
+        if (!s_cp_frame_shown) {
+            for (int i = 0; i < 4; i++) {
+                if (s_cp_bars[i]) lv_obj_remove_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
+                if (s_cp_corners[i]) lv_obj_remove_flag(s_cp_corners[i], LV_OBJ_FLAG_HIDDEN);
+            }
+            s_cp_frame_shown = true;
+        }
         return;
     }
     lv_anim_delete(s_cp_frame_anchor, cp_frame_x);
@@ -2363,6 +2374,13 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     lv_anim_init(&ay); lv_anim_set_var(&ay, s_cp_frame_anchor); lv_anim_set_values(&ay, lv_obj_get_y(s_cp_frame_anchor), y); lv_anim_set_time(&ay, 260); lv_anim_set_exec_cb(&ay, cp_frame_y); lv_anim_set_path_cb(&ay, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ay); lv_anim_start(&ay);
     lv_anim_init(&aw); lv_anim_set_var(&aw, s_cp_frame_anchor); lv_anim_set_values(&aw, lv_obj_get_width(s_cp_frame_anchor), w); lv_anim_set_time(&aw, 260); lv_anim_set_exec_cb(&aw, cp_frame_w); lv_anim_set_path_cb(&aw, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_CUBIC(&aw); lv_anim_start(&aw);
     lv_anim_init(&ah); lv_anim_set_var(&ah, s_cp_frame_anchor); lv_anim_set_values(&ah, lv_obj_get_height(s_cp_frame_anchor), h); lv_anim_set_time(&ah, 260); lv_anim_set_exec_cb(&ah, cp_frame_h); lv_anim_set_path_cb(&ah, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_CUBIC(&ah); lv_anim_start(&ah);
+    if (!s_cp_frame_shown) {
+        for (int i = 0; i < 4; i++) {
+            if (s_cp_bars[i]) lv_obj_remove_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
+            if (s_cp_corners[i]) lv_obj_remove_flag(s_cp_corners[i], LV_OBJ_FLAG_HIDDEN);
+        }
+        s_cp_frame_shown = true;
+    }
 }
 
 static void cp_setup_cells(void)
@@ -2474,6 +2492,7 @@ static void cp_roll(int dir)
 static void nc_cp_reset(void)
 {
     s_cp_active = false;
+    s_cp_frame_shown = false;
     for (int i = 0; i < 4; i++) {
         if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
         if (s_cp_corners[i] != NULL) { lv_obj_delete(s_cp_corners[i]); s_cp_corners[i] = NULL; }

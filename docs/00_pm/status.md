@@ -20702,3 +20702,17 @@ UI loop idle hang 根因。
 - 結論：按鈕唔係接到 GPIO1／2，或者線未插好；軟件極性已自動判斷，
   但仍然收唔到任何變化。encoder A/B 亦可能浮空（edges 自己增加）。
 - 下一步要確認實際 GPIO 或線束；軟件可再加 GPIO scan（0/3/38-40/43-48）。
+
+### 7.680 2026-12-07（隱藏未配置圓角弧；mode 框下移 2px 校準）
+
+- 左上角綠色 ¼ 圓：arc 建立後、未 `cp_layout_bars()` 前會短暫停在 (0,0)。
+  現在 bars／corners 建立時加 `LV_OBJ_FLAG_HIDDEN`，第一次 place 完成後才顯示。
+- mode 卡焦點框整體偏高：`cp_place_frame` 對 `s_cp_mode_card` 加 y+2 校準；
+  brightness 卡不變（用家指亮度正常）。
+- 重燒後 UI 正常、input.raw=3（按鈕仍未見電平變化）。
+
+**上拉／下拉**
+- A/B、confirm/back 都有開內部 pull-up；按鈕極性按 idle 自動判斷
+  （idle 高→active-low、idle 低→active-high）。
+- 但實測 C/K 從未變高、A/B 會在 0↔3 自己跳 → 似線浮空／未接，
+  唔係單純 pull-up/down 設定可以修。
