@@ -19314,3 +19314,27 @@ UI loop idle hang 根因。
 
 **限制**
 - 同 §7.617（HTML 係設計稿，要 agent 翻譯；預覽用系統字型）。
+
+### 7.619 2026-12-06（LVGL 版面：兩欄由 1.18/0.82 改平均 1fr/1fr）
+
+**背景**：用家指左右分配唔均衡——模擬器佔太多位，但 320×240 畫面其實用唔到咁闊；
+右邊預覽／編輯器反而要擠 toolbar。
+
+**實作**
+- `.lvgl-shell` 兩欄 `1.18fr/.82fr` → **`1fr / minmax(340px, 1fr)`**（1280 實測 445/445＝1.00）。
+- 左邊 card header `gap` 收窄（10→6）、頁面 select max-width 150→118、stage padding 14→10；
+  footer 由「會換行」改成**單行**（文字 ellipsis）——唔再偷 canvas 高度。
+- fitCanvas 結果：canvas CSS **386×290 → 411×308**（左卡細咗但畫面反而大咗）；右邊
+  preview 320×240 置中、編輯器 CodeMirror **353→443 寬**、JSON 編輯器同寬。
+- 窄窗（≤1000px）stacked 版面改 `grid-template-rows:auto auto auto`＋`align-content:start`
+  ＋外層可捲＋card min-height（320／430），避免預覽 240 高被夾扁裁走。
+
+**驗證**
+- Headless Chrome（1280×813、sim）：left 445 / right 445（ratio 1.00）；stage 443×349；
+  canvas 411×308；preview 320×240；三條 header／toolbar 都 `scrollWidth == clientWidth`
+  （冇被夾）；編輯器 443×279、JSON 編輯器 443×314；預覽↔編輯↔JSON 往返正常、render 正常。
+- WebMaster pytest 全綠（308 passed, 1 skipped）；未改 firmware。
+
+**限制**
+- 窄窗 stacked 版面未能在真機視窗實測（ego 瀏覽器 viewport 固定 1280×813），只按 CSS 計算；
+  桌面寬度（≥1000px）已實測。

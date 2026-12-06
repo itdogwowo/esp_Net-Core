@@ -570,7 +570,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-shell {
   position: absolute; inset: 12px 14px;
   display: grid;
-  grid-template-columns: minmax(0, 1.18fr) minmax(340px, .82fr);
+  /* 兩邊平均：模擬器 canvas 係 320×240（4:3），左邊再闊都只會多空白；
+     右邊 HTML 預覽／編輯器反而需要寬度。所以 1fr／1fr（右邊最少 340px）。 */
+  grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
   gap: 10px;
 }
@@ -578,11 +580,12 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   margin: 0; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column;   /* stage／pane 要 flex:1 才有高度 */
 }
+.lvgl-shell .card-h { gap: 6px; }           /* 兩欄平均之後 header 要緊湊啲 */
 .lvgl-stage-card { grid-column: 1; grid-row: 1; }
 .lvgl-design-card { grid-column: 2; grid-row: 1; }
 .lvgl-stage {
   flex: 1; min-height: 0; overflow: hidden;
-  display: flex; align-items: center; justify-content: center; padding: 14px;
+  display: flex; align-items: center; justify-content: center; padding: 10px;
   background-color: var(--bench-950);
   background-image: radial-gradient(circle at 1px 1px, rgb(38 43 52 / .5) 1px, transparent 0);
   background-size: 16px 16px;
@@ -597,11 +600,18 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   image-rendering: pixelated; border-radius: 5px; background: #000;
 }
 .lvgl-stage-foot {
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-  padding: 6px 12px; border-top: 1px solid var(--bench-700);
-  color: var(--bench-400); font-size: 11px; min-height: 30px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
+  padding: 5px 12px; border-top: 1px solid var(--bench-700);
+  color: var(--bench-400); font-size: 11px; min-height: 28px;
 }
-.lvgl-stage-foot .grow { flex: 1; }
+.lvgl-stage-foot .grow { flex: 0 0 4px; }
+/* 窄咗之後 footer 唔好換行（換行會偷走 canvas 高度）：文字用 ellipsis */
+.lvgl-stage-foot #lvglPageMeta,
+.lvgl-stage-foot #lvglFocusInfo {
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.lvgl-stage-foot #lvglFocusInfo { flex: 1 1 auto; text-align: right; }
+.lvgl-stage-foot #lvglHistoryInfo { flex: 0 0 auto; }
 .lvgl-tabs { display: flex; gap: 2px; padding: 4px 8px; border-bottom: 1px solid var(--bench-700); flex: 0 0 auto; }
 .lvgl-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lvgl-pane.hidden { display: none; }
@@ -675,7 +685,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 /* 右邊兩個模式：HTML 設計目標（預設）／JSON 設計（舊有工作副本） */
 .lvgl-mode { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lvgl-mode.hidden { display: none; }
-.lvgl-page-sel { max-width: 150px; height: 28px; }
+.lvgl-page-sel { max-width: 118px; height: 28px; }
 .lvgl-theme-sel { height: 22px; padding: 0 6px; font-size: 10.5px; max-width: 76px; }
 .lvgl-target-bar { padding: 6px 10px; }
 .lvgl-target-bar .sel { height: 26px; max-width: 148px; }
@@ -705,9 +715,16 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-edit-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lvgl-edit-pane.hidden { display: none; }
 @media (max-width: 1000px) {
-  .lvgl-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; overflow: auto; }
+  /* 窄窗：自動高度＋可捲，避免預覽（240 高）被夾扁裁走 */
+  .lvgl-shell {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto auto auto;
+    align-content: start; overflow-y: auto;
+  }
   .lvgl-stage-card, .lvgl-design-card { grid-column: 1; grid-row: auto; }
   .lvgl-ops { grid-column: 1; grid-row: auto; grid-template-columns: 1fr; }
+  .lvgl-stage-card { min-height: 320px; }
+  .lvgl-design-card { min-height: 430px; }
 }
 </style>
 </head>
