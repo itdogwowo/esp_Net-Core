@@ -20610,3 +20610,28 @@ UI loop idle hang 根因。
 **備註**
 - 固定 92/120 係按現有 4 個模式名嘅最長字留位；日後加更長名要調闊度。
 - 幀同步會令動畫最多等一個 pipeline 週期，但換嚟唔覆蓋緩衝。
+
+### 7.675 2026-12-07（焦點框改 4 條幼邊：縮細 invalidated 面積，改善變大時卡頓）
+
+**用家回饋**：向下（變細）順暢，但返上去（變大）有撕裂／卡頓。
+
+**分析**
+- 之前 focus frame 係一個有 border 的 obj；每幀 animate 尺寸時，
+  LVGL 會 invalidate **整個矩形**（296×104），變大時每幀要重畫大面積＋多個 tile，
+  所以縮細順、放大卡。
+- 改為 **4 條 2px 幼邊**（top／bottom／left／right），只 invalidate 邊條，
+  內部唔重畫；放大時成本大幅下降。
+- 位置 x／y 保持 back easing；**w／h 改 EASE_OUT_CUBIC（冇 overshoot）**，
+  避免尺寸衝過頭再縮返造成額外重畫。
+
+**實作**
+- firmware `nc_ui_spec.c`：`s_cp_frame_anchor`（hidden，只做動畫幾何）＋
+  `s_cp_bars[4]`（top/bottom/left/right，2px、綠/琥珀）；
+  `cp_layout_bars()` 每次幾何更新重排四條邊。
+- 保留 `cp_place_frame(card, animate, edit)` API；動畫 callbacks 更新 anchor 後
+  即時 layout bars。
+- 重燒後：`fps≈133`、`pipe.fail=0`、`puts==cons`。
+- wasm 仍用原本 outline frame（桌面順暢）；firmware 用幼邊版本。
+
+**待用家確認**
+- 實機「返回變大」動畫有冇改善；如仍撕裂，下一步考慮 ST7789 TE 同步或全屏 buffer。
