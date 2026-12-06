@@ -50,17 +50,18 @@ window.LvglStudio = (function () {
     tab: "json",
     cm: null,                // JSON CodeMirror（冇 CodeMirror 就 fallback textarea）
     timer: null,
-    // ── 右邊模式：HTML 設計目標（預設）⇄ JSON 設計（原本的 JSON／樹／版本）──
-    mode: localStorage.getItem("espwm_lvgl_mode") === "json" ? "json" : "html",
+    // ── 右邊位置模式：preview（HTML 預覽，預設）／edit（HTML 編輯）／json（JSON 設計）──
+    // 舊值 "html"（上一個版本）一律當 preview。
+    mode: (() => {
+      const m = localStorage.getItem("espwm_lvgl_mode");
+      return m === "json" ? "json" : m === "edit" ? "edit" : "preview";
+    })(),
     targets: [],             // 設計項目清單 [{slug,name,pages,start,updated_at}]
     target: null,            // 目前項目 {slug,name,start,pages:[{id,title,html}]}
     targetPageId: null,
     targetDirty: false,
     cmHtml: null,            // HTML CodeMirror
     autosaveTimer: null,
-    previewOn: localStorage.getItem("espwm_lvgl_preview") !== "0",
-    previewZoom: Number(localStorage.getItem("espwm_lvgl_preview_zoom")) === 2 ? 2 : 1,
-    previewPos: null,
   };
   const F = { zh: null, icon: null };   // 真機 .bin 字型
   let canvas = null;
@@ -664,7 +665,8 @@ window.LvglStudio = (function () {
   function updateDirty() {
     const b = $("#lvglDirty");
     if (!b) return;
-    const dirty = LV.mode === "html" ? LV.targetDirty : LV.dirty;
+    // JSON 模式睇 JSON 工作副本；預覽／編輯都係 HTML 設計項目的 dirty
+    const dirty = LV.mode === "json" ? LV.dirty : LV.targetDirty;
     b.textContent = dirty ? "未儲存" : "已同步";
     b.className = "chip" + (dirty ? " amber" : "");
   }
@@ -838,35 +840,41 @@ window.LvglStudio = (function () {
 `;
 
   function setRightMode(mode, { quiet = false } = {}) {
-    LV.mode = mode === "json" ? "json" : "html";
+    LV.mode = mode === "json" ? "json" : mode === "edit" ? "edit" : "preview";
     localStorage.setItem("espwm_lvgl_mode", LV.mode);
-    const html = LV.mode === "html";
+    const isJson = LV.mode === "json";
+    const isEdit = LV.mode === "edit";
     const htmlEl = $("#lvglHtmlMode"), jsonEl = $("#lvglJsonMode");
-    if (htmlEl) htmlEl.classList.toggle("hidden", !html);
-    if (jsonEl) jsonEl.classList.toggle("hidden", html);
+    if (htmlEl) htmlEl.classList.toggle("hidden", isJson);
+    if (jsonEl) jsonEl.classList.toggle("hidden", !isJson);
     const modeChip = $("#lvglDesignModeChip");
     if (modeChip) {
-      modeChip.textContent = html ? "HTML" : "JSON";
-      modeChip.className = "chip" + (html ? " led" : "");
+      modeChip.textContent = isJson ? "JSON" : isEdit ? "編輯" : "預覽";
+      modeChip.className = "chip" + (isJson ? "" : " led");
     }
     const dirChip = $("#lvglUiDir");
-    if (dirChip) dirChip.textContent = html ? "ui_design/targets/" : "ui_design/";
-    const btn = $("#lvglModeToggle");
-    if (btn) {
-      btn.textContent = html ? "⇄ JSON 設計" : "⇄ HTML 目標";
-      btn.setAttribute("aria-pressed", String(html));
+    if (dirChip) dirChip.textContent = isJson ? "ui_design/" : "ui_design/targets/";
+    const editBtn = $("#lvglEditToggle"), jsonBtn = $("#lvglJsonToggle");
+    if (editBtn) {
+      editBtn.textContent = isEdit ? "◱ 預覽" : "✎ 編輯";
+      editBtn.setAttribute("aria-pressed", String(isEdit));
     }
-    if (html) {
-      ensureHtmlEditor();
-      ensureTargets();
-      updateTargetUI();
-      if (LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
-    } else {
-      const pv = $("#lvglPreview");
+    if (jsonBtn) jsonBtn.setAttribute("aria-pressed", String(isJson));
+    if (isJson) {
+      const pv = $("#lvglPreviewPane");
       if (pv) pv.classList.add("hidden");
       ensureEditor();
       setTab(LV.tab);
       if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
+    } else {
+      ensureHtmlEditor();
+      ensureTargets();
+      const pvPane = $("#lvglPreviewPane"), edPane = $("#lvglEditPane");
+      if (pvPane) pvPane.classList.toggle("hidden", LV.mode !== "preview");
+      if (edPane) edPane.classList.toggle("hidden", LV.mode !== "edit");
+      if (LV.mode === "preview") renderPreview();
+      if (LV.mode === "edit" && LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
+      updateTargetUI();
     }
     updateDirty();
   }
@@ -1012,12 +1020,10 @@ window.LvglStudio = (function () {
     const del = $("#lvglTargetDelete");
     if (del) del.disabled = !LV.target;
     updateTargetHint();
-    const pv = $("#lvglPreview");
-    const on = LV.mode === "html" && LV.previewOn && !!LV.target;
-    if (pv) pv.classList.toggle("hidden", !on);
-    const tgl = $("#lvglPreviewToggle");
-    if (tgl) tgl.setAttribute("aria-pressed", String(LV.previewOn));
-    if (on) { positionPreview(); renderPreview(); }
+    const pvPane = $("#lvglPreviewPane"), edPane = $("#lvglEditPane");
+    if (pvPane) pvPane.classList.toggle("hidden", LV.mode !== "preview");
+    if (edPane) edPane.classList.toggle("hidden", LV.mode !== "edit");
+    if (LV.mode === "preview") renderPreview();
     updateDirty();
   }
   async function createTarget() {
@@ -1126,64 +1132,21 @@ window.LvglStudio = (function () {
     } catch (e) { errToast("儲存設計項目失敗", e); }
   }
 
-  // ── 浮動即時預覽（320×240；可拖、可 2×；住喺 view 內）────────
+  // ── 即時預覽（固定坐喺「設計目標」位置）──────────────────
+  // 為咩用 data URL 而唔用 srcdoc：iframe 藏起（JSON／編輯模式）再顯示之後，
+  // 再設同一個 srcdoc 值，Chrome 有時唔會重新載入 → 白畫面。data URL 每次都
+  // 真的 navigate，切模式返嚟一定畫到。
   function renderPreview() {
     const frame = $("#lvglPreviewFrame");
     if (!frame) return;
-    frame.srcdoc = LV.target ? getTargetHtml() : "";
+    const html = LV.target ? getTargetHtml() : "";
+    frame.removeAttribute("srcdoc");
+    frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(html);
   }
   let previewTimer = null;
   function schedulePreview() {
     clearTimeout(previewTimer);
     previewTimer = setTimeout(renderPreview, 260);
-  }
-  function positionPreview() {
-    const el = $("#lvglPreview"), shell = $("#lvglShell");
-    if (!el || !shell || el.classList.contains("hidden")) return;
-    const pad = 10;
-    const sw = shell.clientWidth, sh = shell.clientHeight;
-    const ew = el.offsetWidth || 336, eh = el.offsetHeight || 300;
-    let x = LV.previewPos?.x, y = LV.previewPos?.y;
-    // 預設放左下（避開右邊 HTML 編輯器）；拖過之後記住位置
-    if (!Number.isFinite(x) || !Number.isFinite(y)) { x = pad; y = sh - eh - pad; }
-    x = Math.max(pad, Math.min(sw - ew - pad, x));
-    y = Math.max(pad, Math.min(sh - eh - pad, y));
-    el.style.left = `${x}px`;
-    el.style.top = `${y}px`;
-    LV.previewPos = { x, y };
-  }
-  function setPreview(on) {
-    LV.previewOn = !!on;
-    localStorage.setItem("espwm_lvgl_preview", on ? "1" : "0");
-    const el = $("#lvglPreview");
-    if (el) el.classList.toggle("hidden", !(on && LV.mode === "html" && LV.target));
-    const btn = $("#lvglPreviewToggle");
-    if (btn) btn.setAttribute("aria-pressed", String(on));
-    if (on && LV.mode === "html") { positionPreview(); renderPreview(); }
-  }
-  function zoomPreview() {
-    LV.previewZoom = LV.previewZoom === 2 ? 1 : 2;
-    localStorage.setItem("espwm_lvgl_preview_zoom", String(LV.previewZoom));
-    const el = $("#lvglPreview"), btn = $("#lvglPreviewZoom");
-    if (el) el.dataset.zoom = String(LV.previewZoom);
-    if (btn) btn.textContent = LV.previewZoom === 2 ? "2×" : "1×";
-    positionPreview();
-  }
-  function bindPreviewDrag() {
-    const head = $("#lvglPreviewHead"), el = $("#lvglPreview");
-    if (!head || !el) return;
-    let drag = null;
-    head.addEventListener("mousedown", (e) => {
-      if (e.target.closest("button")) return;
-      drag = { dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop };
-      e.preventDefault();
-    });
-    window.addEventListener("mousemove", (e) => {
-      if (!drag) return;
-      LV.previewPos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
-      positionPreview();
-    });
-    window.addEventListener("mouseup", () => { drag = null; });
   }
 
   // ── JSON 設計（舊工作副本）：套用到模擬 ─────────────────────
@@ -1336,9 +1299,11 @@ window.LvglStudio = (function () {
     $("#lvglSaveDesign").addEventListener("click", saveDesign);
     $("#lvglExport").addEventListener("click", exportDesign);
 
-    // ── 右邊模式切換：HTML 設計目標 ⇄ JSON 設計 ──
-    $("#lvglModeToggle").addEventListener("click", () =>
-      setRightMode(LV.mode === "html" ? "json" : "html"));
+    // ── 右邊位置切換：HTML 預覽（預設）⇄ HTML 編輯 ⇄ JSON 設計 ──
+    $("#lvglEditToggle").addEventListener("click", () =>
+      setRightMode(LV.mode === "edit" ? "preview" : "edit"));
+    $("#lvglJsonToggle").addEventListener("click", () =>
+      setRightMode(LV.mode === "json" ? "preview" : "json"));
 
     // ── HTML 設計目標：項目（一整個設計）＋ 項目內分頁 ──
     $("#lvglTargetSel").addEventListener("change", (e) => selectTarget(e.target.value));
@@ -1358,18 +1323,14 @@ window.LvglStudio = (function () {
       markTargetDirty();
       schedulePreview();
     });
-    $("#lvglPreviewToggle").addEventListener("click", () => setPreview(!LV.previewOn));
-    $("#lvglPreviewClose").addEventListener("click", () => setPreview(false));
-    $("#lvglPreviewZoom").addEventListener("click", zoomPreview);
-    bindPreviewDrag();
 
     // 鍵盤：只喺呢個 view 生效；輸入框／編輯器內唔搶
     document.addEventListener("keydown", (e) => {
       if (state.view !== "lvgl") return;
       if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "s") {
         e.preventDefault();      // 唔好俾 browser「儲存頁面」
-        if (LV.mode === "html") saveTarget();
-        else applyJson();
+        if (LV.mode === "json") applyJson();
+        else saveTarget();
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -1400,9 +1361,7 @@ window.LvglStudio = (function () {
     });
 
     window.addEventListener("resize", () => {
-      if (state.view !== "lvgl") return;
-      fitCanvas();
-      positionPreview();
+      if (state.view === "lvgl") fitCanvas();
     });
 
     // 離開頁面前提醒未儲存的 HTML 目標改動（外殼嘅 handler 只理 IDE／檔案）
@@ -1464,10 +1423,6 @@ window.LvglStudio = (function () {
         toast(`真機字型載入失敗：${e.message}`, "warn", 8000);
       }
       await reloadDesign({ quiet: true });
-      // 預覽窗的初始狀態（1×／2× 同開關都記住）
-      const pvEl = $("#lvglPreview"), pvBtn = $("#lvglPreviewZoom");
-      if (pvEl) pvEl.dataset.zoom = String(LV.previewZoom);
-      if (pvBtn) pvBtn.textContent = LV.previewZoom === 2 ? "2×" : "1×";
       setRightMode(LV.mode, { quiet: true });
       fitCanvas();
       syncConnection();
@@ -1492,12 +1447,12 @@ window.LvglStudio = (function () {
     await boot();
     // 入 view 時 layout 先有尺寸：再 fit 一次 + CodeMirror refresh
     fitCanvas();
-    if (LV.mode === "html") {
-      if (LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
-      if (LV.previewOn) { positionPreview(); renderPreview(); }
+    if (LV.mode === "json") {
+      if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
+    } else {
       ensureTargets();
-    } else if (LV.cm) {
-      setTimeout(() => LV.cm.refresh(), 0);
+      if (LV.mode === "edit" && LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
+      if (LV.mode === "preview") renderPreview();
     }
     syncConnection();
     updateDirty();

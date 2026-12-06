@@ -59,7 +59,7 @@
 | [measurement-method.md](02_guides/measurement-method.md) | **量測方法（可重跑）**：四條原則（含**用物理上限當參考線／達標率**）、S0–S7 流程、`buf_probe.py` 每個子命令回答什麼、尺寸公式（region/slot/slots/stack/環）、雙核＋同核隔離驗收、偶發事件追法、**十條踩過的陷阱**、紀錄模板（多了「物理上限／達標率」兩欄）、OTA-only 的安全規則 |
 | [connectivity.md](02_guides/connectivity.md) | **連線方式怎麼選**：`lan` / `wifi` / `bt` / `espnow` 的分別、每個參數的意思、能力矩陣（哪塊板支援什麼）、一起開會怎樣、藍牙專章 |
 | [esp-webmaster-test.md](02_guides/esp-webmaster-test.md) | **ESP WebMaster 上板驗收（CDC FAT）**：build/flash、COM 選擇（P4 JTAG vs OTG）、列出／上傳／pending／confirm／undo／下載／刪除／OTA 的逐步預期結果、失敗模式對照、要留低嘅證據 |
-| [lvgl-studio.md](02_guides/lvgl-studio.md) | **WebMaster LVGL Studio（2026-12-06；已併入 SPA）**：rail「LVGL」＝`#lvgl` view，左邊真機 `.bin` 字型 JS canvas 模擬 `ui_design`；右邊**HTML 設計目標**（多項目×多分頁、浮動即時預覽、自動儲存）同可切換的 JSON／元件樹／設計版本；共用外殼連線狀態同終端；真機 `0x1401 HW_CTL` 與模擬操作分開 |
+| [lvgl-studio.md](02_guides/lvgl-studio.md) | **WebMaster LVGL Studio（2026-12-06；已併入 SPA）**：rail「LVGL」＝`#lvgl` view，左邊真機 `.bin` 字型 JS canvas 模擬 `ui_design`；右邊**HTML 設計目標**（預覽固定在設計目標位置；`✎ 編輯` 寫稿、`JSON` 切回；多項目×多分頁、自動儲存）同可切換的 JSON／元件樹／設計版本；共用外殼連線狀態同終端；真機 `0x1401 HW_CTL` 與模擬操作分開 |
 | [ui-feature-matrix.md](00_pm/ui-feature-matrix.md) | **UI／顯示功能總覽（2026-12-06）**：11 頁、widget／items／chart、輸入模型、熱載入／NVS 矩陣、驗證工具同實測數字、未做清單 |
 | [ui-design.md](02_guides/ui-design.md) | **LVGL UI 設計系統（2026-12-05；2026-12-06 多頁）**：`ui_design/` JSON spec（theme token／action／binding）、真機 `.bin` 字型、`ui_spec.py` 驗證（爆界／缺字／未知 token 全擋）、PNG 預覽、baseline；**11 頁**（launcher＋10）＋page packer＋多頁導覽（`page.enter/back`、FAT 熱切頁、list 滾動） |
 | [fps-stability.md](02_guides/fps-stability.md) | **FPS 穩定度量測**：`nc_fps_clock` 的時間緩衝、`0xF081`／`0xF082`、四支工具（快測／ppm／長跑／夜間）的用法 |

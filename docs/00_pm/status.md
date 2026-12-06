@@ -19284,3 +19284,33 @@ UI loop idle hang 根因。
 **限制**
 - HTML 係設計稿，唔會自動變 LVGL JSON；要 agent 翻譯＋`ui_spec`＋build 才落地。
 - 預覽用系統字型（同真機 `.bin` 字型 px 有少少差）；widget 只覆蓋現有子集。
+
+### 7.618 2026-12-06（LVGL：HTML 預覽固定在「設計目標」位置；編輯器讓位用按鈕切）
+
+**背景**：用家指預覽唔應該浮動——「它應該是設計目標的位置」，而原本嘅設計目標（編輯器）
+應該讓位；模擬器那邊的按鈕切過去（按鈕本身已經有，之前係喺自己一格顯示）。
+
+**實作**
+- 右邊「設計目標」位置預設＝**HTML 預覽**：320×240 設計稿喺 device frame 內固定顯示，
+  唔再係浮動窗（刪 floating markup／CSS／drag／zoom／close／位置記憶）。
+- 模擬器 header 由單一 `⇄ JSON 設計` 改成兩個掣：
+  - `✎ 編輯`／`◱ 預覽`：右邊位置切換 HTML 編輯器 ⇄ 預覽（有未存改動照舊 1.2 s 自動存）。
+  - `JSON`：切去原有 JSON 設計（頁面 JSON／元件樹／設計版本）。
+  模式記入 localStorage（`preview`／`edit`／`json`；舊值 `html` → `preview`）。
+- 預覽 render 改 **data URL**：iframe 隱藏（編輯／JSON 模式）再顯示後，重設同一
+  `srcdoc` 值 Chrome 唔會 reload → 白畫面；data URL 每次真導航，實測來回切換都畫到。
+- 項目 toolbar／分頁 tabs／儲存／重新載入喺預覽與編輯之間共用。
+
+**驗證**
+- WebMaster pytest：**308 passed, 1 skipped**。
+- Headless Chrome（1280×813、sim）：
+  - 預設入 view＝預覽：右邊 320×240 device frame 顯示設計稿；浮動 `#lvglPreview` 已不存在。
+  - `✎ 編輯` → 同一位置變 CodeMirror；改 `<h1>` → `◱ 預覽`：新內容即時 render、
+    dirty「未儲存」→「已同步」、`page-1.html` 落地（測試字已還原）。
+  - `JSON` → 頁面 JSON／元件樹／設計版本；再按返 → 預覽，iframe 正常 render。
+  - 預覽↔編輯↔JSON 來回（含隱藏後再顯示）唔會白畫面（data URL 修正前實測會白）。
+  - reload 後模式（preview）／項目／內容保持。
+- 未改 firmware；只係 web UI／docs。
+
+**限制**
+- 同 §7.617（HTML 係設計稿，要 agent 翻譯；預覽用系統字型）。

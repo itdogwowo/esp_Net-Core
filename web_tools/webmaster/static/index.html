@@ -683,23 +683,27 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-target-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; flex: 1; }
 .lvgl-target-tabs .tab { flex: 0 0 auto; }
 .lvgl-target-foot { border-top: 1px solid var(--bench-800); border-bottom: 0; padding: 6px 10px; }
-/* 浮動預覽：320×240 真實大小；可拖、可 2× */
-.lvgl-preview {
-  position: absolute; z-index: 6; width: 336px;
-  background: var(--bench-900); border: 1px solid var(--bench-600); border-radius: 10px;
-  box-shadow: 0 24px 60px -20px #000; overflow: hidden;
-  display: flex; flex-direction: column;
+/* HTML 預覽：固定坐喺「設計目標」位置（唔再浮動） */
+.lvgl-preview-pane {
+  flex: 1; min-height: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 8px; padding: 12px;
+  background-color: var(--bench-950);
+  background-image: radial-gradient(circle at 1px 1px, rgb(38 43 52 / .5) 1px, transparent 0);
+  background-size: 16px 16px;
 }
-.lvgl-preview.hidden { display: none; }
-.lvgl-preview-head {
-  display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move;
-  border-bottom: 1px solid var(--bench-700); background: var(--bench-850);
+.lvgl-preview-pane.hidden { display: none; }
+.lvgl-preview-device {
+  background: #05070a; border: 1px solid var(--bench-600); border-radius: 12px;
+  padding: 8px; box-shadow: 0 18px 44px -18px #000; max-width: 100%;
 }
-.lvgl-preview-head .grow { flex: 1; }
-.lvgl-preview-body { padding: 8px; display: flex; justify-content: center; background: var(--bench-950); }
-.lvgl-preview iframe { width: 320px; height: 240px; border: 0; background: #fff; border-radius: 4px; }
-.lvgl-preview[data-zoom="2"] { width: 656px; }
-.lvgl-preview[data-zoom="2"] iframe { width: 640px; height: 480px; }
+.lvgl-preview-device iframe {
+  display: block; width: 320px; height: 240px; max-width: 100%;
+  border: 0; border-radius: 5px; background: #fff;
+}
+.lvgl-preview-pane .hint { color: var(--bench-400); font-size: 11px; margin: 0; }
+.lvgl-edit-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lvgl-edit-pane.hidden { display: none; }
 @media (max-width: 1000px) {
   .lvgl-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; overflow: auto; }
   .lvgl-stage-card, .lvgl-design-card { grid-column: 1; grid-row: auto; }
@@ -935,8 +939,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="chip">320×240</span>
                 <span class="grow"></span>
                 <select id="lvglPageSel" class="sel lvgl-page-sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
-                <button id="lvglModeToggle" class="btn sm" aria-pressed="true"
-                        title="右邊切換：HTML 設計目標 ⇄ JSON 設計（現況）">⇄ JSON 設計</button>
+                <button id="lvglEditToggle" class="btn sm" aria-pressed="false"
+                        title="右邊切換：HTML 預覽 ⇄ HTML 編輯">✎ 編輯</button>
+                <button id="lvglJsonToggle" class="btn sm ghost" aria-pressed="false"
+                        title="右邊切換去 JSON 設計（頁面 JSON／元件樹／設計版本）">JSON</button>
                 <button id="lvglReload" class="btn sm ghost" title="由 ui_design/ 重新載入" aria-label="重新載入">⟳</button>
               </div>
               <div class="lvgl-stage" id="lvglStage">
@@ -956,11 +962,11 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
               </div>
             </section>
 
-            <!-- 右：設計目標（預設 HTML 設計稿；可按左邊「⇄ JSON 設計」切回現有 JSON） -->
+            <!-- 右：設計目標（預設 HTML 預覽；按左邊「✎ 編輯」改稿、「JSON」睇原本 JSON） -->
             <section class="card lvgl-design-card">
               <div class="card-h">
                 <span class="label">設計目標</span>
-                <span class="chip led" id="lvglDesignModeChip">HTML</span>
+                <span class="chip led" id="lvglDesignModeChip">預覽</span>
                 <span class="chip" id="lvglUiDir">ui_design/targets/</span>
                 <span class="grow"></span>
                 <span id="lvglDirty" class="chip">已同步</span>
@@ -974,16 +980,25 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <button id="lvglTargetReload" class="btn sm ghost" title="由 ui_design/targets/ 重新讀取" aria-label="重新讀取">⟳</button>
                   <button id="lvglTargetDelete" class="btn sm danger" title="刪除目前設計項目">刪除</button>
                   <span class="grow"></span>
-                  <button id="lvglPreviewToggle" class="btn sm" aria-pressed="true"
-                          title="開／關浮動即時預覽（320×240）">預覽</button>
                 </div>
                 <div class="lvgl-tabs lvgl-page-tabs">
                   <div id="lvglTargetTabs" class="lvgl-target-tabs" role="tablist" aria-label="設計分頁"></div>
                   <button id="lvglTargetAddPage" class="btn sm ghost" title="新增分頁">＋ 分頁</button>
                   <button id="lvglTargetDelPage" class="btn sm ghost" title="刪除目前分頁">✕ 分頁</button>
                 </div>
-                <div class="lvgl-editor-wrap" id="lvglHtmlEditorWrap">
-                  <textarea id="lvglHtml" class="lvgl-editor" spellcheck="false"></textarea>
+                <!-- 預覽：固定坐喺「設計目標」位置（唔再浮動） -->
+                <div class="lvgl-preview-pane" id="lvglPreviewPane">
+                  <div class="lvgl-preview-device">
+                    <iframe id="lvglPreviewFrame" title="HTML 設計目標預覽"
+                            sandbox="allow-scripts allow-forms allow-modals"></iframe>
+                  </div>
+                  <p class="hint">即時預覽 320×240 · 按左邊「✎ 編輯」改 HTML</p>
+                </div>
+                <!-- 編輯：按左邊「✎ 編輯」才出嚟；改完自動儲存 -->
+                <div class="lvgl-edit-pane hidden" id="lvglEditPane">
+                  <div class="lvgl-editor-wrap" id="lvglHtmlEditorWrap">
+                    <textarea id="lvglHtml" class="lvgl-editor" spellcheck="false"></textarea>
+                  </div>
                 </div>
                 <div class="lvgl-json-actions lvgl-target-foot">
                   <button id="lvglHtmlSave" class="btn sm primary" title="立即儲存（Ctrl/Cmd+S）">儲存</button>
@@ -1055,21 +1070,6 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <span id="lvglHwBadge" class="chip">未連線</span>
                 </div>
               </section>
-            </div>
-
-            <!-- 浮動即時預覽（HTML 目標；住喺 view 內，切走其他 view 會自動收埋） -->
-            <div class="lvgl-preview hidden" id="lvglPreview" data-zoom="1">
-              <div class="lvgl-preview-head" id="lvglPreviewHead" title="拖住可以移動">
-                <span class="label">HTML 預覽</span>
-                <span class="chip" id="lvglPreviewSize">320×240</span>
-                <span class="grow"></span>
-                <button id="lvglPreviewZoom" class="btn sm ghost" title="1×／2× 放大">1×</button>
-                <button id="lvglPreviewClose" class="btn sm ghost" title="收埋預覽" aria-label="收埋預覽">✕</button>
-              </div>
-              <div class="lvgl-preview-body">
-                <iframe id="lvglPreviewFrame" title="HTML 設計目標預覽"
-                        sandbox="allow-scripts allow-forms allow-modals"></iframe>
-              </div>
             </div>
           </div>
         </section>
@@ -1565,7 +1565,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/70-console.js?v=20261120b"></script>
 <script src="/static/js/75-shell.js?v=20261206a"></script>
 <script src="/static/js/78-lvfont.js?v=20261206a"></script>
-<script src="/static/js/79-lvgl.js?v=20261206c"></script>
+<script src="/static/js/79-lvgl.js?v=20261206e"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

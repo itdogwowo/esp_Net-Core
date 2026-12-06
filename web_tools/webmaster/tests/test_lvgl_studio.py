@@ -79,7 +79,11 @@ def test_lvgl_view_lives_in_spa_shell():
     assert "/static/js/79-lvgl.js" in index           # view 模組由外殼載入
     assert "/static/js/78-lvfont.js" in index         # 真機 .bin 字型庫
     assert "/static/lvgl/" not in index               # 唔再嵌舊獨立頁
-    assert 'id="lvglPreviewFrame"' in index           # HTML 目標預覽用 srcdoc（唔係另一份頁）
+    assert 'id="lvglPreviewFrame"' in index           # HTML 目標預覽用 data URL（唔係另一份頁）
+    assert 'id="lvglPreviewPane"' in index            # 預覽固定喺「設計目標」位置
+    assert 'id="lvglEditToggle"' in index             # 模擬器側切去 HTML 編輯
+    assert 'id="lvglJsonToggle"' in index             # 模擬器側切去 JSON 設計
+    assert 'id="lvglPreview"' not in index            # 唔再係浮動預覽窗
     assert not (static / "lvgl").exists()             # 舊 static/lvgl/ 已刪，避免兩套 UI
 
 

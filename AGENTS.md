@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio 已併入 SPA＋HTML 設計目標**（rail view＝`#lvgl`；右邊預設 HTML 稿：多項目×多分頁／浮動即時預覽／自動儲存；`⇄ JSON 設計` 保留 JSON／樹／版本；78-lvfont＋79-lvgl；共用連線狀態／終端 log）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.617）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio 已併入 SPA＋HTML 設計目標**（rail view＝`#lvgl`；右邊預設 HTML **預覽**固定在「設計目標」位置：多項目×多分頁／自動儲存；`✎ 編輯` 切編輯器、`JSON` 切回 JSON／樹／版本；78-lvfont＋79-lvgl；共用連線狀態／終端 log）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.618）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1265,6 +1265,7 @@ commit message 說明。
 | 2026-12-06 | **WebMaster LVGL Studio（模擬＋設計目標＋真機操作分開）**：WebMaster 加 LVGL rail／view；`static/lvgl/` 用真機 `.bin` 字型 canvas 模擬 11 頁（focus／list／switch／slider／chart），右邊 JSON 編輯＋元件樹＋設計版本（`ui_design/variants/`）；server 加 `/api/lvgl/{design,font,designs,hw}`；真機按鈕只喺連實板時經既有 0x1401 HW_CTL 操作，模擬 UI 完全獨立。真機：硬體旋鈕 9 格＋確認 → board launcher→system、VBTN back 回 launcher，模擬 focus 不影響板；4 個 API test PASS、webmaster 303 全綠。docs/02_guides/lvgl-studio.md | lead（AI） |
 | 2026-12-06 | **LVGL Studio 由 iframe 併入 WebMaster SPA**：刪 `static/lvgl/`／`.lvgl-frame`，rail「LVGL」＝`#lvgl` view（`79-lvgl.js`＋`78-lvfont.js`＋index.html CSS／markup，全部用 bench token）；共用 `setConnected()` 狀態、終端 logLine、activity；`/lvgl` 307→`/#lvgl`；修 `measure()` NaN 同 apply 後 meta 唔更新；pytest **305 passed, 1 skipped**、headless Chrome 實測 | lead（AI） |
 | 2026-12-06 | **設計目標＝HTML 稿（可編輯＋即時預覽）＋多項目×多分頁**：右邊預設 HTML 設計目標（CodeMirror＋浮動預覽 srcdoc 320×240、1×/2×、可拖；1.2 s 自動儲存／Ctrl+S）；多個設計項目、每項目自己分頁；模擬器 header `⇄ JSON 設計` 切回原 JSON／樹／版本（記住模式）。Server `/api/lvgl/targets` CRUD，存 `ui_design/targets/`（唔入 build：page pack 11 pages／ui_spec 0 err／baseline 18 檔一致）。pytest **308 passed, 1 skipped**、headless Chrome 全流程實測 | lead（AI） |
+| 2026-12-06 | **HTML 預覽固定在「設計目標」位置（唔再浮動）**：右邊預設＝320×240 設計稿預覽；模擬器 header 兩個掣 `✎ 編輯`（⇄ 預覽）／`JSON`（JSON 設計），模式 localStorage 記住；預覽改 data URL render（修切模式後白畫面）。pytest **308 passed, 1 skipped**、headless Chrome 預覽↔編輯↔JSON 來回實測 | lead（AI） |
 
 
 ---

@@ -94,9 +94,10 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
 
 - WebMaster 的「LVGL」rail ＝ SPA 內的 `#lvgl` view（**唔係獨立頁**）：左邊真機
   `.bin` 字型 canvas 模擬 11 頁（focus／list／switch／slider／chart）。
-- 右邊**預設 HTML 設計目標**：直接寫 HTML／CSS（CodeMirror）＋浮動即時預覽（320×240、
-  1×／2×、可拖）；**多個設計項目**（一整個設計），每個項目**自己一組分頁**；
-  改完 1.2 s 自動儲存（Ctrl/Cmd+S 即刻存）→ `ui_design/targets/<項目>/`（**唔入 build**）。
+- 右邊**預設 HTML 預覽**（設計稿固定坐喺「設計目標」位置，唔浮動）：320×240；
+  **多個設計項目**（一整個設計），每個項目**自己一組分頁**；按模擬器 header
+  `✎ 編輯` 切去寫 HTML／CSS（CodeMirror）；改完 1.2 s 自動儲存（Ctrl/Cmd+S 即刻存）
+  → `ui_design/targets/<項目>/`（**唔入 build**）。
 - 模擬器 header 的 `⇄ JSON 設計` 切回原本功能：頁面 JSON 編輯／元件樹／設計版本
   （快照 → `ui_design/variants/`）。
 - 用返外殼的 bench token 同元件（`.card`／`.btn`／`.chip`／`.sel`／CodeMirror），
