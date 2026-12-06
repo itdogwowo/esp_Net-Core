@@ -20587,3 +20587,26 @@ UI loop idle hang 根因。
 
 **備註**
 - 窄 tile 分段會多幾次 pipeline commit，但 `drops=0`、`fail=0`，動畫仍可接受。
+
+### 7.674 2026-12-07（固定 cell 闊度令綠點唔跳；畫面更新前等上一幀完成）
+
+**用家指示**
+1. 綠點問題用「量度最長字、補空格令所有字同闊、左邊對齊、多餘放右」老辦法，
+   咁綠點就可以固定。
+2. 動畫撕裂估計係「畫面更新途中又更新繪畫緩衝」；應完整顯示完先再更新。
+
+**實作**
+- 綠點／文字：改成 **固定 cell 闊度**（效果等同量度最長字＋補空格）：
+  - 中心 label `numM` 闊 120px、上下 label `zh_s` 闊 92px，
+  - 全部 `LV_TEXT_ALIGN_CENTER`，label 物件左邊固定；
+  - 綠點 `align_to(label, OUT_LEFT_MID, -8)` → 因為 label 同闊，綠點位置固定。
+  - wasm `setup_wheel_cells()`／firmware `cp_setup_cells()`。
+- 幀同步：`display_loop` 喺 `lv_timer_handler()` 之前檢查 pipeline
+  `puts != cons`（上一幀未完整交去 renderer／panel）就 `vTaskDelay(1)`，
+  等整幀完成先再畫，避免覆蓋繪畫緩衝造成撕裂。
+- wasm 版本 20261207e；firmware 重燒：`page=control_panel src=fat errors=0`、
+  `pipe.fail=0`、`fps≈73`。
+
+**備註**
+- 固定 92/120 係按現有 4 個模式名嘅最長字留位；日後加更長名要調闊度。
+- 幀同步會令動畫最多等一個 pipeline 週期，但換嚟唔覆蓋緩衝。

@@ -2321,6 +2321,15 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     lv_anim_init(&ah); lv_anim_set_var(&ah, s_cp_frame); lv_anim_set_values(&ah, lv_obj_get_height(s_cp_frame), h); lv_anim_set_time(&ah, 260); lv_anim_set_exec_cb(&ah, cp_frame_h); lv_anim_set_path_cb(&ah, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ah); lv_anim_start(&ah);
 }
 
+static void cp_setup_cells(void)
+{
+    // 固定 cell 闊度：中心 numM 16 用 120、上下 zh_s 12 用 92；
+    // 全部 label 同闊＋text 置中，綠點 align_to 左邊就會固定唔跳。
+    if (s_cp_label[0]) { lv_obj_set_width(s_cp_label[0], 92); lv_obj_set_style_text_align(s_cp_label[0], LV_TEXT_ALIGN_CENTER, 0); }
+    if (s_cp_label[2]) { lv_obj_set_width(s_cp_label[2], 92); lv_obj_set_style_text_align(s_cp_label[2], LV_TEXT_ALIGN_CENTER, 0); }
+    if (s_cp_label[1]) { lv_obj_set_width(s_cp_label[1], 120); lv_obj_set_style_text_align(s_cp_label[1], LV_TEXT_ALIGN_CENTER, 0); }
+}
+
 static void cp_draw_wheel(void)
 {
     const int n = 4;
@@ -2462,6 +2471,7 @@ static void nc_cp_on_page_loaded(const char *id)
     s_cp_cursor = 1;
     s_cp_active_idx = 1;
     s_cp_bright = 20;
+    cp_setup_cells();
     cp_draw_wheel();
     cp_draw_bright(false);
     cp_place_frame(s_cp_mode_card, false, false);

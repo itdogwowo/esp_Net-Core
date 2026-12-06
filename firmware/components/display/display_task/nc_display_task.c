@@ -1020,6 +1020,16 @@ static void display_loop(void *arg)
             continue;
         }
         const uint32_t now = (uint32_t)esp_timer_get_time() / 1000u;
+        // 幀同步：上一幀未完整交去 renderer／panel 前唔好再畫，避免緩衝被覆蓋造成撕裂。
+        if (s_pipe_on) {
+            nc_disp_pipeline_stat_t pst;
+            nc_disp_pipeline_stats(s_pipe, &pst);
+            if (pst.puts != pst.cons) {
+                vTaskDelay(1);
+                nc_task_beat();
+                continue;
+            }
+        }
         lv_timer_handler();
         if (s_ui_spec) {
             nc_ui_tick(now);

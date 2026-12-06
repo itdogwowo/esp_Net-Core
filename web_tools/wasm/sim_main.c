@@ -400,6 +400,15 @@ static void focus_sections(void)
     place_focus_frame(cards[s_section], true, s_edit != 0);
 }
 
+static void setup_wheel_cells(void)
+{
+    // 固定 cell 闊度：中心 numM 16 用 120、上下 zh_s 12 用 92；
+    // 全部 label 同闊＋text 置中，綠點 align_to 左邊就會固定唔跳。
+    if (s_mode_prev) { lv_obj_set_width(s_mode_prev, 92); lv_obj_set_style_text_align(s_mode_prev, LV_TEXT_ALIGN_CENTER, 0); }
+    if (s_mode_next) { lv_obj_set_width(s_mode_next, 92); lv_obj_set_style_text_align(s_mode_next, LV_TEXT_ALIGN_CENTER, 0); }
+    if (s_mode_cur)  { lv_obj_set_width(s_mode_cur, 120); lv_obj_set_style_text_align(s_mode_cur, LV_TEXT_ALIGN_CENTER, 0); }
+}
+
 static void draw_wheel(void)
 {
     const int n = 4;
@@ -547,6 +556,7 @@ SIM_API int sim_load_page(const char *id)
     s_mode_card = s_bright_card = NULL;
     lv_obj_clean(lv_screen_active());
     build_page(path);
+    setup_wheel_cells();
     draw_wheel();
     draw_bright();
     if (s_focus_frame != NULL) {
