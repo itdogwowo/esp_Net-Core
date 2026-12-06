@@ -7,9 +7,15 @@
   "pages": [
     {
       "id": "home",
-      "title": "控制面板",
+      "title": "主頁",
       "role": "home",
       "file": "pages/home.html"
+    },
+    {
+      "id": "control",
+      "title": "控制面板",
+      "role": "page",
+      "file": "pages/control.html"
     },
     {
       "id": "pixel",

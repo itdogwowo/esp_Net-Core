@@ -11,14 +11,15 @@
 > 四個操作）、右邊設計目標預覽／編輯；頂部「設計項目」下拉揀風格（一個項目＝一個完整設計）。
 > 先用 HTML 改好風格，之後才逐頁翻譯去 `ui_design/pages/*.json`／C。
 >
-> **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。目前項目 **7 頁**：
-> `home`＝**控制面板**（★ 第一頁／開機進入；只顯示**模式、計時、亮度**，暫時冇播放器、
-> 冇其他按鈕）／`pixel`（Pixel 實驗）／`lab`（PixelLab RGB·APA·PWM）／`network`（網路／ESP-NOW）／
-> `remote`（遠端遙控）／`status`（系統狀態）／`settings`（設定）。
+> **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。目前項目 **8 頁**：
+> `home`＝**控制台選單**（★ 主控／開機進入；滾動選單，**第一項＝控制面板**），其餘分頁
+> `control`（控制面板：模式／計時／亮度，冇播放器、冇其他按鈕）／`pixel`（Pixel 實驗）／
+> `lab`（PixelLab RGB·APA·PWM）／`network`（網路／ESP-NOW）／`remote`（遠端遙控）／
+> `status`（系統狀態）／`settings`（設定）。
 > 每頁都可以用 `★ 設為主控` 變成開機頁；**UI 上冇返回掣**（返回係機身操作），標題置中；
 > 模擬器操作只有四個（旋鈕◀／▶、確認、返回），唔用滑鼠點擊。
 
-![RenderDock 目前 7 頁（home＝控制面板：模式／計時／亮度）](../assets/ui-renderdock-pages-2026-12-06.png)
+![RenderDock 目前 8 頁（home 選單第一項＝控制面板）](../assets/ui-renderdock-pages-2026-12-06.png)
 
 | 設計項目（`ui_design/targets/`） | 分頁 | 參考 |
 |---|---|---|

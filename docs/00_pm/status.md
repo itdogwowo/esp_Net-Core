@@ -19647,3 +19647,22 @@ UI loop idle hang 根因。
 - 模擬器：項目 7 頁、第一頁「控制面板」、焦點 1/4 `Sweet Rain`；縮放後 320×240 無溢出。
 - WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.632 2026-12-06（保留開頭選擇頁；選單第一項＝控制面板）
+
+**背景**：用家更正——**開頭選擇頁（控制台）要保留**，只係它眾多選項中的**第一項**應該係
+控制面板（上一版 7.631 錯誤地把控制面板變咗第一頁、刪走選單）。
+
+**實作**
+- `home` 還原為**控制台選單**（★ 主控、滾動選單、7 項）：第一項＝**控制面板**（`data-page="control"`），
+  之後 Pixel 實驗／PixelLab／網路／遠端遙控／系統狀態／設定；**播放器已移除**。
+- 新增 `control` 分頁：之前做好的控制面板設計（模式 4 個、計時 00:30、亮度 65%），role=page。
+- `project.json`：8 頁（home role=home ＋ control／pixel／lab／network／remote／status／settings）。
+- 文件和 assets：style note（8 頁）、status、AGENTS；montage／工具截圖更新。
+
+**驗證**
+- 模擬器：項目 8 頁、第一頁「主頁」清單 7 項、第一項控制面板（焦點 1/7）；
+  確認 → control 頁（焦點 1/4 Sweet Rain）→ 返回 → 主頁。
+- 8 頁 320×240 量度無溢出；WebMaster pytest 309 passed, 1 skipped；
+  ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
