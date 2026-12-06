@@ -19245,3 +19245,42 @@ UI loop idle hang 根因。
 **限制**
 - 同 §7.615：widget 子集／模擬值／工作副本；真機需 `action/hw_action`（fw `0ed125c` 之後）。
 - 未做「一鍵把設計版本套用去 `ui_design/pages/`＋入 build」；仍然係手動 copy。
+
+### 7.617 2026-12-06（LVGL 設計目標＝HTML 稿：可編輯＋即時預覽、多項目×多分頁）
+
+**背景**：用家指「設計目標」區真正意思係——用 HTML 表達設計容易好多：先喺 HTML 版討論出稿，
+再要 agent 照稿做。之前右邊只有 JSON／樹／版本；要保留，但加按鈕切換。
+
+**實作**
+- 右邊預設 **HTML 設計目標**：CodeMirror（HTML tag 高亮）＋浮動即時預覽 iframe（srcdoc／sandbox；
+  320×240、1×／2×、可拖、可收）；改完 1.2 s 自動儲存、Ctrl/Cmd+S 即刻存、dirty chip
+  「未儲存／已同步」。
+- 多個**設計項目**（＝一整個設計），每個項目自己一組**分頁**：項目 select／＋項目／刪除；
+  分頁 tabs／＋分頁／✕分頁；切換前有未存改動會 flush（重新載入先問）。
+- 原本 JSON／元件樹／設計版本保留喺 **JSON 設計**模式；模擬器 header 加
+  `⇄ JSON 設計`／`⇄ HTML 目標` 按鈕切換（localStorage 記住）；預覽開關／zoom 亦記住。
+- Server：`/api/lvgl/targets` 5+1 條（list／create／get／put／delete；slug 去重、分頁 id
+  驗證、孤兒 `.html` 清理、512 KiB／頁上限）；starter HTML。存
+  `ui_design/targets/<項目>/project.json ＋pages/<id>.html`，**唔入 build**
+  （`ui_page_pack --check` 11 pages OK、`ui_spec check` 0 error、baseline 18 檔一致）。
+- tests：`test_lvgl_studio` +3（CRUD roundtrip／同名 dedupe／validation）；frontend 測試
+  放寬 iframe 規則（預覽係 srcdoc，唔再嵌舊獨立頁）。
+
+**驗證**
+- WebMaster pytest：**308 passed, 1 skipped**。
+- Headless Chrome 1280×813（sim）實測：
+  - 首次入 HTML 模式自動建立「設計目標」項目（1 分頁）＋starter 稿；預覽 render 正常。
+  - 改 `<h1>` → dirty「未儲存」；1.2 s 後「已同步／已自動儲存 16:24:45」，`page-1.html`
+    內容落地、`updated_at` 更新、preview srcdoc 同步。
+  - Ctrl/Cmd+S：即時儲存（dirty 復位、hint「已儲存」、檔案有）。
+  - ＋項目（第二個項目）→ select 兩項、磁碟兩個 dir；＋分頁 → 2 tabs／`page-2.html`／
+    `start=page-2`；切分頁內容跟住換；✕分頁 → 剩 1 tab、`page-2.html` 已清、start 回復。
+  - 刪項目 → 清單／磁碟只剩「設計目標」。
+  - `⇄ JSON 設計`：HTML hidden／JSON 模式（頁面 JSON／元件樹／設計版本）正常；切返 HTML 正常。
+  - 預覽 1×→2×（iframe 638×480）、可拖、關／開正常；reload 後模式／項目／內容／預覽開關
+    全部記住。
+- 未改 firmware；ui_spec／page pack／baseline 全過（targets 目錄被忽略）。
+
+**限制**
+- HTML 係設計稿，唔會自動變 LVGL JSON；要 agent 翻譯＋`ui_spec`＋build 才落地。
+- 預覽用系統字型（同真機 `.bin` 字型 px 有少少差）；widget 只覆蓋現有子集。

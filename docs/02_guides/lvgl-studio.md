@@ -1,12 +1,14 @@
-# LVGL Studio（WebMaster 內建模擬器＋設計目標）
+# LVGL Studio（WebMaster 內建模擬器＋HTML 設計目標）
 
-> **一句話**：左邊用真機 `.bin` 字型喺 canvas 即時模擬 `ui_design`，右邊直接改／睇設計目標；
-> 下面「模擬 UI」同「真機硬件」兩組操作完全分開，真機經既有 NC4 `0x1401 HW_CTL`。
+> **一句話**：左邊用真機 `.bin` 字型喺 canvas 模擬 `ui_design`；右邊用 **HTML 設計稿**
+> 表達「想要嘅畫面」（浮動預覽即時 render），傾好之後 agent 照稿轉 LVGL JSON；
+> 底部「模擬 UI」同「真機硬件」兩組操作完全分開（真機經 `0x1401 HW_CTL`）。
 >
-> **2026-12-06 改版**：Studio 已經**併入 WebMaster 的 SPA 外殼**——rail 的「LVGL」＝
-> `#lvgl` view，同 IDE／模式／波形同一級；唔再係 `/lvgl` 獨立頁＋iframe。
-> 顏色、按鈕、chip、select 全部用返外殼的 bench token，連線狀態共用外殼，
-> 真機 HW_CTL 送出會寫入終端，server 的 activity 亦會入「活動」分頁。
+> **2026-12-06 兩次改版**
+> 1. Studio 由 `/lvgl` 獨立頁＋iframe **併入 WebMaster SPA 外殼**（rail 的「LVGL」
+>    ＝ `#lvgl` view；同 IDE／模式／波形同一級；共用 bench token／連線狀態／終端）。
+> 2. 右邊「設計目標」的真意＝**HTML 版**：可以寫 HTML／CSS 討論設計；原本的
+>    JSON／元件樹／設計版本仍然保留，用左邊模擬器 header 的「⇄ JSON 設計」切換。
 
 ## 1. 開啟
 
@@ -16,7 +18,7 @@
 ```
 
 - WebMaster 左邊 rail 按「LVGL」，或者直接開 `http://127.0.0.1:8010/#lvgl`。
-- 舊網址 `/lvgl` 仍然可用：server 會 **307 轉去 `/#lvgl`**（唔會再有第二份 HTML／iframe）。
+- 舊網址 `/lvgl` 仍然可用：server 會 **307 轉去 `/#lvgl`**（唔會再有第二份 HTML）。
 
 ![LVGL Studio 已併入 WebMaster view](../assets/lvgl-studio-integrated-2026-12-06.png)
 
@@ -24,39 +26,56 @@
 
 | 區 | 做什麼 |
 |---|---|
-| 左：JS 模擬器 | 320×240 canvas，真機 `zh_hant_16.bin`／`icons_16.bin` 字型；list 自動 nav／滾動；focus 藍框；`theme` 可切 light／dark；頁面 select／重新載入；footer 顯示頁面 meta／焦點／history |
-| 右：設計目標 | `頁面 JSON`（可直接改，按「套用到模擬」）／`元件樹`（型別、id、位置尺寸）／`設計版本`（儲存／載入／刪除／匯出） |
+| 左：JS 模擬器 | 320×240 canvas，真機 `zh_hant_16.bin`／`icons_16.bin` 字型；list 自動 nav／滾動；focus 藍框；theme light／dark；頁面 select；footer 顯示頁面 meta／焦點／history |
+| 右：設計目標 | **預設 HTML 設計目標**（可編輯 HTML＋浮動即時預覽；多項目、每項目多分頁）／按左邊按鈕切去 **JSON 設計**（頁面 JSON／元件樹／設計版本，原本功能保留） |
 | 下左：模擬 UI 操作 | 旋鈕 ◀／▶、確認、返回，只影響左邊 JS 模擬；鍵盤 ← →／Enter／Esc |
 | 下右：真機硬件操作 | 同一組操作，但會送 `0x1401 HW_CTL` 去已連接實板；**唔會**影響左邊模擬 |
-| 外殼（共用） | rail／頂部連線 strip／底部終端＋活動／status bar 都係 WebMaster 本身，唔再係 Studio 自己一套 |
+| 外殼（共用） | rail／頂部連線 strip／底部終端＋活動／status bar 都係 WebMaster 本身；真機送出會入終端同「活動」 |
 
-- 真機操作只有外殼連到**實板**才啟用；連「模擬裝置」時會 disable 並講明原因
-  （真機按鈕讀外殼的 `state.connected`／`state.sim`，唔會自己 poll `/api/info`）。
-- 真機送出會喺終端見到 `LVGL 真機：… （0x1401 …）`；server 的 activity 亦會寫入
-  「活動」分頁（同其他工具有同一條審計線）。
-- Studio 是 SPA view：切去其他 view 再回來會保留頁面／焦點／JSON 工作副本；
-  「⟳ 重新載入」只重讀 `ui_design/`，唔會 reload 成個 WebMaster。
+- 切換右邊模式：**模擬器 header 的 `⇄ JSON 設計`／`⇄ HTML 目標` 按鈕**（記住選擇，
+  下次開都係同一模式）。
+- 真機操作只有外殼連到**實板**才啟用；連「模擬裝置」時 disable 並講明原因。
+- Studio 是 SPA view：切去其他 view 再回來會保留頁面／焦點／工作副本。
 
-## 3. 檔案／載入次序（同外殼一致，零 build step）
+## 3. HTML 設計目標（右邊預設）
 
-| 檔案 | 作用 |
+**概念**：一個**設計項目**＝一整個設計；項目入面自己一組**分頁**（tabs）。
+可以同時有多個項目，揀唔同嘅嚟畫／比較；每個分頁寫一份 HTML（320×240）。
+
+![HTML 設計目標＋浮動預覽](../assets/lvgl-html-target-2026-12-06.png)
+
+| 操作 | 位置／做法 |
 |---|---|
-| `static/index.html` 的 `<style>` | view CSS：`.lvgl-shell`／`.lvgl-stage`／`.lvgl-editor`…（全部用 `--bench-*` token） |
-| `static/index.html` 的 `<section data-view="lvgl">` | view markup（模擬器／設計目標／兩組操作） |
-| `static/js/78-lvfont.js` | 真機 `.bin` 字型解析＋量測＋繪製（原 `static/lvgl/lib/font.js`，改成傳統 script 掛 `window.LVFontLib`） |
-| `static/js/79-lvgl.js` | view 模組：layout／render／設計目標／API；直接用外殼的 `$`／`state`／`toast`／`api`／`logLine` |
-| `static/js/75-shell.js` | `switchView("lvgl")` 叫 `LvglStudio.onShow()` |
-| `static/js/10-connection.js` | `setConnected()` 之後叫 `LvglStudio.syncConnection()`（真機按鈕開關） |
+| 揀項目／開新項目／刪除項目 | 右邊頂部 `設計項目` select、`＋ 項目`、`刪除` |
+| 切分頁／加分頁／刪分頁 | 分頁 tabs、`＋ 分頁`、`✕ 分頁` |
+| 寫 HTML | 下方編輯器（CodeMirror，HTML tag 高亮）；`Ctrl/Cmd+S` 即刻存 |
+| 即時預覽 | 浮動窗「HTML 預覽」（320×240）；`預覽` 開關、`1×／2×` 放大、可拖去任何位、`✕` 收埋 |
+| 儲存 | 改完 **1.2 秒自動儲存**；`儲存`／`Ctrl/Cmd+S` 立即寫檔；dirty chip 顯示「未儲存／已同步」 |
+| 重新載入 | `重新載入` 由 `ui_design/targets/` 重讀（有未存改動會先問） |
 
-## 4. 設計版本（儲存不同設計）
+**檔案格式**（喺 repo，可以入 git）：
 
-1. 改右邊 JSON →「套用到模擬」；
-2. 去「設計版本」分頁 → 輸入名（例 `ui-v2`）→「儲存目前設計」；
-3. 檔案寫入 `ui_design/variants/<slug>.json`（包晒所有 page＋theme mode＋start）；
-4. 之後在清單「載入」／「刪除」，或者「匯出 JSON」帶走。
+```text
+ui_design/targets/<項目>/
+  project.json      version／id／name／start／pages[{id,title,file}]／updated_at
+  pages/<id>.html   每個分頁一份 HTML（320×240 設計稿）
+```
 
-呢個只係設計快照，**唔會自動改 firmware build**；要採用就把對應 page 手動 copy 去
-`ui_design/pages/`，再跑 `python3 tools/ui_spec.py check`／`baseline`。
+- 呢啲係**設計目標**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
+  `ui_design/project.json` 列出的 `pages/*.json`；`ui_spec.py` 只掃 `pages/*.json`）。
+- 傾好之後，agent 照 HTML 稿翻譯去 `ui_design/pages/*.json`，再跑
+  `python3 tools/ui_spec.py check`＋baseline，最後 build／上板。
+- 詳見 [`ui_design/targets/README.md`](../../ui_design/targets/README.md)。
+
+## 4. JSON 設計（原本的功能，冇拎走）
+
+按模擬器 header 的 `⇄ JSON 設計` 切過去：
+
+| 分頁 | 做什麼 |
+|---|---|
+| 頁面 JSON | 目前模擬頁的 `ui_design/pages/*.json` 工作副本；「套用到模擬」／格式化／還原；`Ctrl/Cmd+S`＝套用 |
+| 元件樹 | 目前頁面的 type／id／位置尺寸（同真機 layout 對應） |
+| 設計版本 | 儲存／載入／刪除／匯出設計快照 → `ui_design/variants/<slug>.json`（快照；唔會自動入 build） |
 
 ## 5. 真機操作 wire 格式
 
@@ -78,18 +97,31 @@ Firmware `hw_action` 收到後注入 `drv_enc` 同一組 counters，UI 當成實
 |---|---|
 | `GET /api/lvgl/design` | 讀 `ui_design/`（project／11 pages／theme light+dark／icons／osd／items providers） |
 | `GET /api/lvgl/font?role=zh\|icon` | 回真機 `.bin` 字型 |
-| `GET /api/lvgl/designs` | 列設計版本 |
-| `POST /api/lvgl/designs` | `{name, design}` → 寫 `ui_design/variants/*.json` |
-| `GET /api/lvgl/designs/{file}` | 載入版本 |
-| `DELETE /api/lvgl/designs/{file}` | 刪除版本 |
+| `GET /api/lvgl/designs`／`POST`／`GET {file}`／`DELETE {file}` | 設計版本（JSON 模式的快照） |
+| `GET /api/lvgl/targets` | 列設計項目（HTML 設計稿） |
+| `POST /api/lvgl/targets` | `{name}` → 建立項目＋預設分頁（starter HTML） |
+| `GET /api/lvgl/targets/{slug}` | 讀整個項目（meta＋每個分頁 HTML） |
+| `PUT /api/lvgl/targets/{slug}` | `{name?,start?,pages:[{id,title,html}]}` → 儲存（刪走嘅分頁檔一齊清） |
+| `DELETE /api/lvgl/targets/{slug}` | 刪除整個項目 |
 | `POST /api/lvgl/hw` | `{type,id,label,value}` → 送 0x1401（單向，不等回覆） |
-| `GET /lvgl` | 相容轉向：307 → `/#lvgl`（舊連結、書籤用） |
+| `GET /lvgl` | 相容轉向：307 → `/#lvgl` |
 
-## 7. 限制
+## 7. 檔案／載入次序（同外殼一致，零 build step）
+
+| 檔案 | 作用 |
+|---|---|
+| `static/index.html` 的 `<style>` | view CSS：`.lvgl-shell`／`.lvgl-stage`／`.lvgl-target-*`／`.lvgl-preview`…（全部用 `--bench-*` token） |
+| `static/index.html` 的 `<section data-view="lvgl">` | view markup（模擬器／HTML＋JSON 兩模式／兩組操作／浮動預覽） |
+| `static/js/78-lvfont.js` | 真機 `.bin` 字型解析＋量測＋繪製（原 `static/lvgl/lib/font.js`，改傳統 script 掛 `window.LVFontLib`） |
+| `static/js/79-lvgl.js` | view 模組：layout／render／HTML 目標／設計版本／API；用外殼的 `$`／`state`／`toast`／`api`／`logLine` |
+| `static/js/75-shell.js` | `switchView("lvgl")` 叫 `LvglStudio.onShow()` |
+| `static/js/10-connection.js` | `setConnected()` 之後叫 `LvglStudio.syncConnection()`（真機按鈕開關） |
+
+## 8. 限制
 
 - 模擬器只覆蓋目前頁面用到的 widget：`screen/obj/label/icon/button/switch/slider/bar/list/chart`；
   冇 flex/grid、動畫、touch、真正 scroll 容器（list 有簡化焦點捲動）。
 - binding 的數據係模擬值（heap／uptime 會動；network／subsystem 用假值或「—」）。
-- 右邊 JSON 直接改係**工作副本**；套用後只影響模擬器，要儲存設計版本／手動 copy 才入 repo。
+- HTML 目標係**設計稿**：唔會自動變 LVGL JSON／firmware；要 agent 翻譯＋跑 ui_spec 才落地。
+- HTML 預覽係獨立 iframe（sandbox）；字型用系統字型，同真機 `.bin` 字型的 px 會有少少差。
 - 真機 HW_CTL 需要 firmware 已包含 `action/hw_action`（fw `0ed125c` 之後）。
-- view 內的 `重新載入` 只重讀 `ui_design/`；WebMaster 的設定／連線由外殼 top strip 處理。

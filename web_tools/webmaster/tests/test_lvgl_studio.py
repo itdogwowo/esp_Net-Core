@@ -78,5 +78,74 @@ def test_lvgl_view_lives_in_spa_shell():
     assert 'id="lvglScreen"' in index                 # 模擬器 canvas 喺 view 內
     assert "/static/js/79-lvgl.js" in index           # view 模組由外殼載入
     assert "/static/js/78-lvfont.js" in index         # 真機 .bin 字型庫
-    assert "<iframe" not in index                     # 唔再係縫一個獨立頁
+    assert "/static/lvgl/" not in index               # 唔再嵌舊獨立頁
+    assert 'id="lvglPreviewFrame"' in index           # HTML 目標預覽用 srcdoc（唔係另一份頁）
     assert not (static / "lvgl").exists()             # 舊 static/lvgl/ 已刪，避免兩套 UI
+
+
+@pytest.fixture()
+def targets_client(workdir, monkeypatch):
+    """設計目標（HTML 設計稿）API：用臨時 targets dir，避免寫 repo 的 ui_design/。"""
+    monkeypatch.setattr(server, "LVGL_TARGETS_DIR", workdir / "targets")
+    app = server.create_app(sim_root=workdir / "fs")
+    with TestClient(app) as c:
+        r = c.post("/api/connect", json={"sim": True})
+        assert r.status_code == 200, r.text
+        yield c
+
+
+def test_lvgl_targets_crud(targets_client):
+    """一個項目＝一整個設計（多分頁）；建立→列表→讀→改→刪。"""
+    c = targets_client
+    r = c.post("/api/lvgl/targets", json={"name": "unit-target"})
+    assert r.status_code == 200, r.text
+    t = r.json()["target"]
+    slug = t["slug"]
+    assert t["name"] == "unit-target"
+    assert [p["id"] for p in t["pages"]] == ["page-1"]
+    assert "設計目標" in t["pages"][0]["html"]        # 有 starter 稿
+    listed = c.get("/api/lvgl/targets").json()["targets"]
+    assert any(x["slug"] == slug and x["pages"] == 1 for x in listed)
+
+    pages = [
+        {"id": "page-1", "title": "首頁", "html": "<h1>a</h1>"},
+        {"id": "page-2", "title": "設定", "html": "<h1>b</h1>"},
+    ]
+    put = c.put(f"/api/lvgl/targets/{slug}",
+                json={"name": "unit-target-v2", "start": "page-2", "pages": pages})
+    assert put.status_code == 200, put.text
+    t2 = put.json()["target"]
+    assert t2["name"] == "unit-target-v2"
+    assert [p["id"] for p in t2["pages"]] == ["page-1", "page-2"]
+    assert t2["start"] == "page-2"
+    assert t2["pages"][1]["html"] == "<h1>b</h1>"
+
+    # 縮回一頁：page-2.html 唔可以留低（孤兒檔）
+    put2 = c.put(f"/api/lvgl/targets/{slug}",
+                 json={"pages": [{"id": "page-1", "title": "only", "html": "<p>x</p>"}]})
+    t3 = put2.json()["target"]
+    assert [p["id"] for p in t3["pages"]] == ["page-1"]
+    assert t3["start"] == "page-1"
+
+    assert c.delete(f"/api/lvgl/targets/{slug}").status_code == 200
+    assert not any(x["slug"] == slug for x in c.get("/api/lvgl/targets").json()["targets"])
+    assert c.get(f"/api/lvgl/targets/{slug}").status_code == 404
+
+
+def test_lvgl_targets_create_dedupes_slug(targets_client):
+    """同名項目唔可以互相覆蓋：第二個會用 -2。"""
+    c = targets_client
+    a = c.post("/api/lvgl/targets", json={"name": "same name"}).json()["target"]["slug"]
+    b = c.post("/api/lvgl/targets", json={"name": "same name"}).json()["target"]["slug"]
+    assert a != b and b.endswith("-2")
+
+
+def test_lvgl_targets_validation(targets_client):
+    c = targets_client
+    slug = c.post("/api/lvgl/targets", json={"name": "v"}).json()["target"]["slug"]
+    assert c.put(f"/api/lvgl/targets/{slug}", json={"pages": []}).status_code == 400
+    bad_id = {"pages": [{"id": "../x", "html": ""}]}
+    assert c.put(f"/api/lvgl/targets/{slug}", json=bad_id).status_code == 400
+    dup = {"pages": [{"id": "a", "html": ""}, {"id": "a", "html": ""}]}
+    assert c.put(f"/api/lvgl/targets/{slug}", json=dup).status_code == 400
+    assert c.get("/api/lvgl/targets/does-not-exist").status_code == 404

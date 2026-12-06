@@ -56,6 +56,46 @@ FLASH_DIR = Path(os.environ.get("ESPWM_FLASH_DIR") or (BASE_DIR / ".flashq"))
 # ── LVGL Studio（/lvgl）：讀 ui_design/、儲存設計變體 ──
 LVGL_UI_DIR = Path(os.environ.get("ESPWM_UI_DIR") or (REPO_ROOT / "ui_design"))
 LVGL_VARIANTS_DIR = Path(os.environ.get("ESPWM_UI_VARIANTS") or (LVGL_UI_DIR / "variants"))
+# 設計目標（HTML 設計稿）：一個項目＝一整個設計，項目內部有自己的分頁。
+# 存 ui_design/targets/<slug>/project.json ＋ pages/<id>.html；獨立於 build 用的 pages/*.json。
+LVGL_TARGETS_DIR = Path(os.environ.get("ESPWM_UI_TARGETS") or (LVGL_UI_DIR / "targets"))
+LVGL_TARGET_STARTER_HTML = """<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>設計目標</title>
+<style>
+  html, body { margin: 0; width: 320px; height: 240px; overflow: hidden; }
+  body { font-family: "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+         background: #f2f5fa; color: #1f2937; }
+  .screen { width: 320px; height: 240px; box-sizing: border-box;
+            padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  h1 { margin: 0; font-size: 18px; }
+  .hint { margin: 0; color: #6b7280; font-size: 11px; line-height: 1.5; }
+  .card { background: #fff; border: 1px solid #d7dee8; border-radius: 10px;
+          padding: 8px 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .card b { font-weight: 600; }
+  .card .sub { color: #6b7280; font-size: 11px; margin-left: auto; }
+  .row { display: flex; gap: 8px; }
+  .btn { flex: 1; background: #2f7cf6; color: #fff; border-radius: 8px;
+         padding: 8px 10px; font-size: 13px; text-align: center; }
+  .btn.ghost { background: #fff; color: #1f2937; border: 1px solid #d7dee8; }
+  ol { margin: 0; padding-left: 18px; color: #374151; font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <h1>設計目標</h1>
+    <p class="hint">用 HTML／CSS 直接畫 320×240 的畫面；傾好之後 agent 會照稿轉成
+      LVGL JSON（ui_design/pages）。</p>
+    <div class="card"><b>項目</b><span class="sub">每個項目可以有多個分頁</span></div>
+    <div class="card"><b>分頁</b><span class="sub">上面 tabs 切換</span></div>
+    <div class="row"><div class="btn">主要按鈕</div><div class="btn ghost">次要</div></div>
+    <ol><li>改 HTML／CSS</li><li>預覽即時更新</li><li>自動儲存到 ui_design/targets/</li></ol>
+  </div>
+</body>
+</html>
+"""
 
 
 def script_roots() -> list[Path]:
@@ -2050,6 +2090,142 @@ def create_app(sim_root: str | Path | None = None,
         p = LVGL_VARIANTS_DIR / safe
         if p.is_file():
             p.unlink()
+        return {"ok": True}
+
+    # ── LVGL 設計目標：HTML 設計稿（多項目；每個項目自己一組分頁）──
+    # 用家在 HTML 版直接畫目標，agent 照稿轉 ui_design JSON；呢啲檔唔入 build。
+    def _target_dir(slug: str) -> Path:
+        s = Path(str(slug or "")).name
+        if not s or s in {".", ".."}:
+            raise HTTPException(status_code=400, detail="設計項目名唔合法")
+        root = LVGL_TARGETS_DIR.resolve()
+        d = (LVGL_TARGETS_DIR / s).resolve()
+        if d.parent != root:
+            raise HTTPException(status_code=400, detail="設計項目路徑唔合法")
+        return d
+
+    def _target_meta(d: Path) -> dict:
+        p = d / "project.json"
+        if not p.is_file():
+            raise HTTPException(status_code=404, detail="設計項目唔存在")
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as e:
+            raise HTTPException(status_code=500, detail=f"project.json 壞：{e}")
+        if not isinstance(doc, dict):
+            raise HTTPException(status_code=500, detail="project.json 格式錯")
+        return doc
+
+    def _target_read(slug: str) -> dict:
+        d = _target_dir(slug)
+        meta = _target_meta(d)
+        pages = []
+        for item in meta.get("pages") or []:
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("id") or "")
+            fp = d / "pages" / f"{pid}.html"
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pid) or not fp.is_file():
+                continue
+            pages.append({"id": pid, "title": item.get("title") or pid,
+                          "html": fp.read_text(encoding="utf-8")})
+        return {"slug": d.name,
+                "name": meta.get("name") or d.name,
+                "start": meta.get("start") or (pages[0]["id"] if pages else None),
+                "updated_at": int(meta.get("updated_at") or 0),
+                "pages": pages}
+
+    def _target_write(slug: str, body: dict) -> dict:
+        pages = body.get("pages")
+        if not isinstance(pages, list) or not pages:
+            raise HTTPException(status_code=400, detail="至少要有一個分頁")
+        if len(pages) > 64:
+            raise HTTPException(status_code=400, detail="分頁太多（上限 64）")
+        norm: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in pages:
+            if not isinstance(item, dict):
+                raise HTTPException(status_code=400, detail="pages[] 每項要物件")
+            pid = str(item.get("id") or "").strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pid):
+                raise HTTPException(status_code=400, detail=f"分頁 id 唔合法：{pid!r}")
+            if pid in seen:
+                raise HTTPException(status_code=400, detail=f"分頁 id 重複：{pid}")
+            seen.add(pid)
+            html = item.get("html")
+            if not isinstance(html, str):
+                raise HTTPException(status_code=400, detail=f"{pid} 冇 html 字串")
+            if len(html.encode("utf-8")) > 512 * 1024:
+                raise HTTPException(status_code=400, detail=f"{pid} HTML 太大（>512 KiB）")
+            title = str(item.get("title") or pid).strip()[:60] or pid
+            norm.append({"id": pid, "title": title, "html": html})
+        start = str(body.get("start") or norm[0]["id"])
+        if start not in seen:
+            start = norm[0]["id"]
+        name = str(body.get("name") or slug).strip()[:80] or slug
+        d = _target_dir(slug)
+        (d / "pages").mkdir(parents=True, exist_ok=True)
+        keep = set()
+        for p in norm:
+            (d / "pages" / f'{p["id"]}.html').write_text(p["html"], encoding="utf-8")
+            keep.add(f'{p["id"]}.html')
+        # 分頁被刪 → 對應 .html 一齊清，唔會留孤兒檔
+        for f in (d / "pages").glob("*.html"):
+            if f.name not in keep:
+                f.unlink()
+        meta = {"version": 1, "id": d.name, "name": name, "start": start,
+                "updated_at": int(time.time()),
+                "pages": [{"id": p["id"], "title": p["title"],
+                           "file": f'pages/{p["id"]}.html'} for p in norm]}
+        (d / "project.json").write_text(
+            json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return _target_read(d.name)
+
+    @app.get("/api/lvgl/targets")
+    def api_lvgl_targets():
+        out = []
+        if LVGL_TARGETS_DIR.is_dir():
+            for d in sorted(p for p in LVGL_TARGETS_DIR.iterdir() if p.is_dir()):
+                try:
+                    meta = _target_meta(d)
+                except HTTPException:
+                    continue                      # 壞項目略過，唔好整個列表 500
+                out.append({"slug": d.name,
+                            "name": meta.get("name") or d.name,
+                            "pages": len(meta.get("pages") or []),
+                            "start": meta.get("start"),
+                            "updated_at": int(meta.get("updated_at") or 0)})
+        return {"ok": True, "targets": out}
+
+    @app.post("/api/lvgl/targets")
+    def api_lvgl_targets_create(body: dict | None = Body(default=None)):
+        body = body or {}
+        name = str(body.get("name") or "").strip()[:80] or "設計目標"
+        base = re.sub(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+", "_", name).strip("._-")[:48] or "target"
+        page = {"id": "page-1", "title": "分頁 1", "html": LVGL_TARGET_STARTER_HTML}
+        if body.get("html"):
+            page["html"] = str(body.get("html"))
+        LVGL_TARGETS_DIR.mkdir(parents=True, exist_ok=True)
+        slug, i = base, 2
+        while (LVGL_TARGETS_DIR / slug).exists():
+            slug = f"{base}-{i}"
+            i += 1
+        target = _target_write(slug, {"name": name, "start": "page-1", "pages": [page]})
+        return {"ok": True, "target": target}
+
+    @app.get("/api/lvgl/targets/{slug}")
+    def api_lvgl_target_get(slug: str):
+        return {"ok": True, "target": _target_read(slug)}
+
+    @app.put("/api/lvgl/targets/{slug}")
+    def api_lvgl_target_put(slug: str, body: dict = Body(...)):
+        return {"ok": True, "target": _target_write(Path(slug).name, body)}
+
+    @app.delete("/api/lvgl/targets/{slug}")
+    def api_lvgl_target_delete(slug: str):
+        d = _target_dir(slug)
+        if d.is_dir():
+            shutil.rmtree(d)
         return {"ok": True}
 
     @app.post("/api/lvgl/hw")

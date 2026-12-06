@@ -672,6 +672,34 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-op-head .hint { color: var(--bench-400); font-size: 11px; }
 .lvgl-op-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .lvgl-op-row .hint { color: var(--bench-400); font-size: 11px; font-family: var(--font-mono); }
+/* 右邊兩個模式：HTML 設計目標（預設）／JSON 設計（舊有工作副本） */
+.lvgl-mode { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.lvgl-mode.hidden { display: none; }
+.lvgl-page-sel { max-width: 150px; height: 28px; }
+.lvgl-theme-sel { height: 22px; padding: 0 6px; font-size: 10.5px; max-width: 76px; }
+.lvgl-target-bar { padding: 6px 10px; }
+.lvgl-target-bar .sel { height: 26px; max-width: 148px; }
+.lvgl-page-tabs { align-items: center; gap: 6px; padding: 3px 8px; overflow: hidden; }
+.lvgl-target-tabs { display: flex; gap: 2px; min-width: 0; overflow-x: auto; flex: 1; }
+.lvgl-target-tabs .tab { flex: 0 0 auto; }
+.lvgl-target-foot { border-top: 1px solid var(--bench-800); border-bottom: 0; padding: 6px 10px; }
+/* 浮動預覽：320×240 真實大小；可拖、可 2× */
+.lvgl-preview {
+  position: absolute; z-index: 6; width: 336px;
+  background: var(--bench-900); border: 1px solid var(--bench-600); border-radius: 10px;
+  box-shadow: 0 24px 60px -20px #000; overflow: hidden;
+  display: flex; flex-direction: column;
+}
+.lvgl-preview.hidden { display: none; }
+.lvgl-preview-head {
+  display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: move;
+  border-bottom: 1px solid var(--bench-700); background: var(--bench-850);
+}
+.lvgl-preview-head .grow { flex: 1; }
+.lvgl-preview-body { padding: 8px; display: flex; justify-content: center; background: var(--bench-950); }
+.lvgl-preview iframe { width: 320px; height: 240px; border: 0; background: #fff; border-radius: 4px; }
+.lvgl-preview[data-zoom="2"] { width: 656px; }
+.lvgl-preview[data-zoom="2"] iframe { width: 640px; height: 480px; }
 @media (max-width: 1000px) {
   .lvgl-shell { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr) auto; overflow: auto; }
   .lvgl-stage-card, .lvgl-design-card { grid-column: 1; grid-row: auto; }
@@ -899,19 +927,17 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 
         <!-- LVGL Studio：左邊 JS 模擬／右邊設計目標／底部模擬與真機操作分開 -->
         <section class="view" data-view="lvgl" aria-label="LVGL Studio">
-          <div class="lvgl-shell">
+          <div class="lvgl-shell" id="lvglShell">
             <!-- 左：JS 模擬器（真機 .bin 字型） -->
             <section class="card lvgl-stage-card">
               <div class="card-h">
                 <span class="label">JS 模擬器</span>
                 <span class="chip">320×240</span>
                 <span class="grow"></span>
-                <select id="lvglPageSel" class="sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
-                <select id="lvglThemeSel" class="sel" aria-label="模擬主題" title="模擬主題" style="max-width:96px">
-                  <option value="light">light</option>
-                  <option value="dark">dark</option>
-                </select>
-                <button id="lvglReload" class="btn sm ghost" title="由 ui_design/ 重新載入">⟳ 重新載入</button>
+                <select id="lvglPageSel" class="sel lvgl-page-sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
+                <button id="lvglModeToggle" class="btn sm" aria-pressed="true"
+                        title="右邊切換：HTML 設計目標 ⇄ JSON 設計（現況）">⇄ JSON 設計</button>
+                <button id="lvglReload" class="btn sm ghost" title="由 ui_design/ 重新載入" aria-label="重新載入">⟳</button>
               </div>
               <div class="lvgl-stage" id="lvglStage">
                 <div class="lvgl-device">
@@ -923,45 +949,81 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="grow"></span>
                 <span id="lvglFocusInfo" class="mono">焦點 —</span>
                 <span id="lvglHistoryInfo" class="chip">history 0</span>
+                <select id="lvglThemeSel" class="sel lvgl-theme-sel" aria-label="模擬主題" title="模擬主題">
+                  <option value="light">light</option>
+                  <option value="dark">dark</option>
+                </select>
               </div>
             </section>
 
-            <!-- 右：設計目標（ui_design/ 工作副本） -->
+            <!-- 右：設計目標（預設 HTML 設計稿；可按左邊「⇄ JSON 設計」切回現有 JSON） -->
             <section class="card lvgl-design-card">
               <div class="card-h">
                 <span class="label">設計目標</span>
-                <span class="chip" id="lvglUiDir">ui_design/</span>
+                <span class="chip led" id="lvglDesignModeChip">HTML</span>
+                <span class="chip" id="lvglUiDir">ui_design/targets/</span>
                 <span class="grow"></span>
                 <span id="lvglDirty" class="chip">已同步</span>
               </div>
-              <div class="lvgl-tabs" role="tablist" aria-label="設計目標分頁">
-                <button class="tab" data-lvtab="json" role="tab" aria-selected="true">頁面 JSON</button>
-                <button class="tab" data-lvtab="tree" role="tab" aria-selected="false">元件樹</button>
-                <button class="tab" data-lvtab="designs" role="tab" aria-selected="false">設計版本</button>
-              </div>
-              <div class="lvgl-pane" data-lvpane="json">
-                <div class="lvgl-json-actions">
-                  <button id="lvglApply" class="btn sm primary">套用到模擬</button>
-                  <button id="lvglFormat" class="btn sm">格式化</button>
-                  <button id="lvglRevert" class="btn sm ghost">還原</button>
+
+              <!-- HTML 設計目標：一個項目＝一整個設計；項目自己一組分頁 -->
+              <div class="lvgl-mode" id="lvglHtmlMode">
+                <div class="lvgl-json-actions lvgl-target-bar">
+                  <select id="lvglTargetSel" class="sel" aria-label="設計項目" title="設計項目（一整個設計）"></select>
+                  <button id="lvglTargetNew" class="btn sm" title="新增設計項目">＋ 項目</button>
+                  <button id="lvglTargetReload" class="btn sm ghost" title="由 ui_design/targets/ 重新讀取" aria-label="重新讀取">⟳</button>
+                  <button id="lvglTargetDelete" class="btn sm danger" title="刪除目前設計項目">刪除</button>
                   <span class="grow"></span>
-                  <span class="hint">改 JSON 後按「套用到模擬」</span>
+                  <button id="lvglPreviewToggle" class="btn sm" aria-pressed="true"
+                          title="開／關浮動即時預覽（320×240）">預覽</button>
                 </div>
-                <div class="lvgl-editor-wrap" id="lvglEditorWrap">
-                  <textarea id="lvglJson" class="lvgl-editor" spellcheck="false"></textarea>
+                <div class="lvgl-tabs lvgl-page-tabs">
+                  <div id="lvglTargetTabs" class="lvgl-target-tabs" role="tablist" aria-label="設計分頁"></div>
+                  <button id="lvglTargetAddPage" class="btn sm ghost" title="新增分頁">＋ 分頁</button>
+                  <button id="lvglTargetDelPage" class="btn sm ghost" title="刪除目前分頁">✕ 分頁</button>
+                </div>
+                <div class="lvgl-editor-wrap" id="lvglHtmlEditorWrap">
+                  <textarea id="lvglHtml" class="lvgl-editor" spellcheck="false"></textarea>
+                </div>
+                <div class="lvgl-json-actions lvgl-target-foot">
+                  <button id="lvglHtmlSave" class="btn sm primary" title="立即儲存（Ctrl/Cmd+S）">儲存</button>
+                  <button id="lvglHtmlRevert" class="btn sm ghost">重新載入</button>
+                  <span class="grow"></span>
+                  <span id="lvglHtmlHint" class="hint">改完自動儲存（Ctrl/Cmd+S 即刻存）</span>
                 </div>
               </div>
-              <div class="lvgl-pane hidden" data-lvpane="tree">
-                <div id="lvglTree" class="lvgl-tree"><p class="hint" style="padding:8px">載入中…</p></div>
-              </div>
-              <div class="lvgl-pane hidden" data-lvpane="designs">
-                <div class="lvgl-json-actions">
-                  <input id="lvglDesignName" class="lvgl-input" placeholder="設計名稱，例如：ui-v2">
-                  <button id="lvglSaveDesign" class="btn sm primary">儲存目前設計</button>
-                  <button id="lvglExport" class="btn sm ghost">匯出 JSON</button>
+
+              <!-- JSON 設計：現有 JSON／元件樹／設計版本（保留，按左邊按鈕切返嚟） -->
+              <div class="lvgl-mode hidden" id="lvglJsonMode">
+                <div class="lvgl-tabs" role="tablist" aria-label="設計目標分頁">
+                  <button class="tab" data-lvtab="json" role="tab" aria-selected="true">頁面 JSON</button>
+                  <button class="tab" data-lvtab="tree" role="tab" aria-selected="false">元件樹</button>
+                  <button class="tab" data-lvtab="designs" role="tab" aria-selected="false">設計版本</button>
                 </div>
-                <div id="lvglDesigns" class="lvgl-designs"><p class="hint">載入中…</p></div>
-                <p class="hint" style="padding:0 12px 10px">儲存位置：<code>ui_design/variants/</code>（設計快照；唔會自動入 build）</p>
+                <div class="lvgl-pane" data-lvpane="json">
+                  <div class="lvgl-json-actions">
+                    <button id="lvglApply" class="btn sm primary">套用到模擬</button>
+                    <button id="lvglFormat" class="btn sm">格式化</button>
+                    <button id="lvglRevert" class="btn sm ghost">還原</button>
+                    <span class="grow"></span>
+                    <span class="hint">改 JSON 後按「套用到模擬」</span>
+                  </div>
+                  <div class="lvgl-editor-wrap" id="lvglEditorWrap">
+                    <textarea id="lvglJson" class="lvgl-editor" spellcheck="false"></textarea>
+                  </div>
+                </div>
+                <div class="lvgl-pane hidden" data-lvpane="tree">
+                  <div id="lvglTree" class="lvgl-tree"><p class="hint" style="padding:8px">載入中…</p></div>
+                </div>
+                <div class="lvgl-pane hidden" data-lvpane="designs">
+                  <div class="lvgl-json-actions">
+                    <input id="lvglDesignName" class="lvgl-input" placeholder="設計名稱，例如：ui-v2">
+                    <button id="lvglSaveDesign" class="btn sm primary">儲存目前設計</button>
+                    <button id="lvglExport" class="btn sm ghost">匯出 JSON</button>
+                  </div>
+                  <div id="lvglDesigns" class="lvgl-designs"><p class="hint">載入中…</p></div>
+                  <p class="hint" style="padding:0 12px 10px">儲存位置：<code>ui_design/variants/</code>（設計快照；唔會自動入 build）</p>
+                </div>
               </div>
             </section>
 
@@ -993,6 +1055,21 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <span id="lvglHwBadge" class="chip">未連線</span>
                 </div>
               </section>
+            </div>
+
+            <!-- 浮動即時預覽（HTML 目標；住喺 view 內，切走其他 view 會自動收埋） -->
+            <div class="lvgl-preview hidden" id="lvglPreview" data-zoom="1">
+              <div class="lvgl-preview-head" id="lvglPreviewHead" title="拖住可以移動">
+                <span class="label">HTML 預覽</span>
+                <span class="chip" id="lvglPreviewSize">320×240</span>
+                <span class="grow"></span>
+                <button id="lvglPreviewZoom" class="btn sm ghost" title="1×／2× 放大">1×</button>
+                <button id="lvglPreviewClose" class="btn sm ghost" title="收埋預覽" aria-label="收埋預覽">✕</button>
+              </div>
+              <div class="lvgl-preview-body">
+                <iframe id="lvglPreviewFrame" title="HTML 設計目標預覽"
+                        sandbox="allow-scripts allow-forms allow-modals"></iframe>
+              </div>
             </div>
           </div>
         </section>
@@ -1488,7 +1565,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/70-console.js?v=20261120b"></script>
 <script src="/static/js/75-shell.js?v=20261206a"></script>
 <script src="/static/js/78-lvfont.js?v=20261206a"></script>
-<script src="/static/js/79-lvgl.js?v=20261206b"></script>
+<script src="/static/js/79-lvgl.js?v=20261206c"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

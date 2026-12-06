@@ -92,14 +92,17 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
 
 ## 7.5 WebMaster LVGL Studio（2026-12-06）
 
-- WebMaster 的「LVGL」rail ＝ SPA 內的 `#lvgl` view（**唔係獨立頁／iframe**）：左邊真機
-  `.bin` 字型 canvas 模擬 11 頁（focus／list／switch／slider／chart），右邊設計目標
-  （頁面 JSON 編輯／元件樹／設計版本）。
+- WebMaster 的「LVGL」rail ＝ SPA 內的 `#lvgl` view（**唔係獨立頁**）：左邊真機
+  `.bin` 字型 canvas 模擬 11 頁（focus／list／switch／slider／chart）。
+- 右邊**預設 HTML 設計目標**：直接寫 HTML／CSS（CodeMirror）＋浮動即時預覽（320×240、
+  1×／2×、可拖）；**多個設計項目**（一整個設計），每個項目**自己一組分頁**；
+  改完 1.2 s 自動儲存（Ctrl/Cmd+S 即刻存）→ `ui_design/targets/<項目>/`（**唔入 build**）。
+- 模擬器 header 的 `⇄ JSON 設計` 切回原本功能：頁面 JSON 編輯／元件樹／設計版本
+  （快照 → `ui_design/variants/`）。
 - 用返外殼的 bench token 同元件（`.card`／`.btn`／`.chip`／`.sel`／CodeMirror），
   **共用** top strip 連線狀態、底部終端（真機送出會 log）同「活動」分頁。
 - 底部兩組操作**分開**：模擬 UI（只影響 canvas）／真機硬件（經既有 `0x1401 HW_CTL`
   操作實板；連模擬裝置時 disabled）。
-- 設計版本儲存到 `ui_design/variants/`；只係快照，唔會自動入 build。
 - 檔案：`static/js/78-lvfont.js`（字型）＋`static/js/79-lvgl.js`（view）＋`index.html`
   內的 markup／CSS；舊 `/lvgl` 307 → `/#lvgl`。
 - 詳見 [../02_guides/lvgl-studio.md](../02_guides/lvgl-studio.md)。

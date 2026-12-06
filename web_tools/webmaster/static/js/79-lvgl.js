@@ -48,8 +48,19 @@ window.LvglStudio = (function () {
     switches: new Map(),
     sliders: new Map(),
     tab: "json",
-    cm: null,                // CodeMirror 實例（冇 CodeMirror 就 fallback textarea）
+    cm: null,                // JSON CodeMirror（冇 CodeMirror 就 fallback textarea）
     timer: null,
+    // ── 右邊模式：HTML 設計目標（預設）⇄ JSON 設計（原本的 JSON／樹／版本）──
+    mode: localStorage.getItem("espwm_lvgl_mode") === "json" ? "json" : "html",
+    targets: [],             // 設計項目清單 [{slug,name,pages,start,updated_at}]
+    target: null,            // 目前項目 {slug,name,start,pages:[{id,title,html}]}
+    targetPageId: null,
+    targetDirty: false,
+    cmHtml: null,            // HTML CodeMirror
+    autosaveTimer: null,
+    previewOn: localStorage.getItem("espwm_lvgl_preview") !== "0",
+    previewZoom: Number(localStorage.getItem("espwm_lvgl_preview_zoom")) === 2 ? 2 : 1,
+    previewPos: null,
   };
   const F = { zh: null, icon: null };   // 真機 .bin 字型
   let canvas = null;
@@ -653,8 +664,9 @@ window.LvglStudio = (function () {
   function updateDirty() {
     const b = $("#lvglDirty");
     if (!b) return;
-    b.textContent = LV.dirty ? "有未套用修改" : "已同步";
-    b.className = "chip" + (LV.dirty ? " amber" : "");
+    const dirty = LV.mode === "html" ? LV.targetDirty : LV.dirty;
+    b.textContent = dirty ? "未儲存" : "已同步";
+    b.className = "chip" + (dirty ? " amber" : "");
   }
   function refreshPageSelect() {
     const sel = $("#lvglPageSel");
@@ -796,6 +808,401 @@ window.LvglStudio = (function () {
     setTimeout(() => URL.revokeObjectURL(a.href), 3000);
   }
 
+  // ── 右邊模式：HTML 設計目標（預設）⇄ JSON 設計 ─────────────
+  // 為什麼要 HTML 版：用 HTML／CSS 表達「想要的畫面」比直接寫 LVGL JSON 快好多；
+  // 用家先喺呢度寫稿／討論，傾好之後 agent 再照稿轉 ui_design JSON。
+  // 一個「設計項目」＝一整個設計；項目入面自己一組分頁（tabs）。
+  const PAGE_STARTER_HTML = `<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>分頁</title>
+<style>
+  html, body { margin: 0; width: 320px; height: 240px; overflow: hidden; }
+  body { font-family: "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+         background: #f2f5fa; color: #1f2937; }
+  .screen { width: 320px; height: 240px; box-sizing: border-box;
+            padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  h1 { margin: 0; font-size: 18px; }
+  .card { background: #fff; border: 1px solid #d7dee8; border-radius: 10px;
+          padding: 10px 12px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <h1>新分頁</h1>
+    <div class="card">用 HTML／CSS 畫呢一頁（320×240）。</div>
+  </div>
+</body>
+</html>
+`;
+
+  function setRightMode(mode, { quiet = false } = {}) {
+    LV.mode = mode === "json" ? "json" : "html";
+    localStorage.setItem("espwm_lvgl_mode", LV.mode);
+    const html = LV.mode === "html";
+    const htmlEl = $("#lvglHtmlMode"), jsonEl = $("#lvglJsonMode");
+    if (htmlEl) htmlEl.classList.toggle("hidden", !html);
+    if (jsonEl) jsonEl.classList.toggle("hidden", html);
+    const modeChip = $("#lvglDesignModeChip");
+    if (modeChip) {
+      modeChip.textContent = html ? "HTML" : "JSON";
+      modeChip.className = "chip" + (html ? " led" : "");
+    }
+    const dirChip = $("#lvglUiDir");
+    if (dirChip) dirChip.textContent = html ? "ui_design/targets/" : "ui_design/";
+    const btn = $("#lvglModeToggle");
+    if (btn) {
+      btn.textContent = html ? "⇄ JSON 設計" : "⇄ HTML 目標";
+      btn.setAttribute("aria-pressed", String(html));
+    }
+    if (html) {
+      ensureHtmlEditor();
+      ensureTargets();
+      updateTargetUI();
+      if (LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
+    } else {
+      const pv = $("#lvglPreview");
+      if (pv) pv.classList.add("hidden");
+      ensureEditor();
+      setTab(LV.tab);
+      if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
+    }
+    updateDirty();
+  }
+
+  // ── 設計項目（多個項目；每個項目自己一組分頁）─────────────
+  function getTargetHtml() {
+    return LV.cmHtml ? LV.cmHtml.getValue() : ($("#lvglHtml")?.value ?? "");
+  }
+  function setTargetHtml(html) {
+    LV.syncing = true;
+    try {
+      if (LV.cmHtml) LV.cmHtml.setValue(html);
+      else if ($("#lvglHtml")) $("#lvglHtml").value = html;
+    } finally {
+      LV.syncing = false;
+    }
+  }
+  function ensureHtmlEditor() {
+    if (LV.cmHtml || !window.CodeMirror) return;
+    const ta = $("#lvglHtml");
+    if (!ta) return;
+    LV.cmHtml = window.CodeMirror.fromTextArea(ta, {
+      mode: "xml",
+      lineNumbers: true,
+      tabSize: 2,
+      indentUnit: 2,
+      autoCloseBrackets: true,
+      lineWrapping: false,
+      viewportMargin: 30,
+    });
+    LV.cmHtml.on("change", () => {
+      if (LV.syncing) return;
+      markTargetDirty();
+      schedulePreview();
+    });
+  }
+  function updateTargetHint(text) {
+    const el = $("#lvglHtmlHint");
+    if (!el) return;
+    el.textContent = text || (LV.target
+      ? "改完自動儲存（Ctrl/Cmd+S 即刻存）"
+      : "未有設計項目：按「＋ 項目」開始");
+  }
+  function markTargetDirty() {
+    if (!LV.target) return;
+    LV.targetDirty = true;
+    updateDirty();
+    clearTimeout(LV.autosaveTimer);
+    LV.autosaveTimer = setTimeout(() => saveTarget({ quiet: true }), 1200);
+  }
+  async function flushTarget() {
+    if (LV.target && LV.targetDirty) await saveTarget({ quiet: true });
+  }
+  async function loadTargets() {
+    const j = await api("/api/lvgl/targets");
+    LV.targets = j.targets || [];
+    renderTargetSelect();
+  }
+  function renderTargetSelect() {
+    const sel = $("#lvglTargetSel");
+    if (!sel) return;
+    const opts = LV.targets.map((t) => {
+      const o = document.createElement("option");
+      o.value = t.slug;
+      o.textContent = `${t.name}（${t.pages} 分頁）`;
+      return o;
+    });
+    sel.replaceChildren(...opts);
+    if (LV.target) sel.value = LV.target.slug;
+  }
+  function renderTargetTabs() {
+    const box = $("#lvglTargetTabs");
+    if (!box) return;
+    const t = LV.target;
+    if (!t) { box.replaceChildren(); return; }
+    const frag = document.createDocumentFragment();
+    for (const p of t.pages || []) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "tab";
+      b.dataset.pageId = p.id;
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", p.id === LV.targetPageId ? "true" : "false");
+      b.textContent = p.title || p.id;
+      b.title = p.id;
+      frag.append(b);
+    }
+    box.replaceChildren(frag);
+  }
+  function loadTargetPage() {
+    const p = (LV.target?.pages || []).find((x) => x.id === LV.targetPageId);
+    setTargetHtml(p ? p.html : "");
+    renderTargetTabs();
+    updateTargetHint();
+    schedulePreview();
+    updateDirty();
+  }
+  async function selectTarget(slug, { quiet = false } = {}) {
+    if (!slug) return;
+    await flushTarget();
+    try {
+      const j = await api(`/api/lvgl/targets/${encodeURIComponent(slug)}`);
+      LV.target = j.target;
+      LV.targetPageId = j.target.start || (j.target.pages[0] || {}).id || null;
+      LV.targetDirty = false;
+      renderTargetSelect();
+      loadTargetPage();
+      updateTargetUI();
+      if (!quiet) updateTargetHint(`已載入：${j.target.name}`);
+    } catch (e) { errToast("設計項目載入失敗", e); }
+  }
+  async function selectTargetPage(id) {
+    if (!LV.target || !id || id === LV.targetPageId) return;
+    await flushTarget();
+    LV.targetPageId = id;
+    LV.target.start = id;          // 記住下次開項目去邊一頁
+    loadTargetPage();
+    markTargetDirty();             // start 改咗 → 自動儲存
+  }
+  async function ensureTargets() {
+    try {
+      if (!LV.targets.length) await loadTargets();
+      if (!LV.targets.length) {
+        // 第一次入 HTML 模式：自動開一個項目，唔好交白卷
+        const j = await api("/api/lvgl/targets", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name: "設計目標" }),
+        });
+        await loadTargets();
+        await selectTarget(j.target.slug, { quiet: true });
+        updateTargetHint("已建立預設設計項目；可以改 HTML 或者按「＋ 項目」開多個");
+      } else if (!LV.target) {
+        await selectTarget(LV.targets[0].slug, { quiet: true });
+      } else {
+        updateTargetUI();
+      }
+    } catch (e) { errToast("設計項目載入失敗", e); }
+  }
+  function updateTargetUI() {
+    renderTargetSelect();
+    renderTargetTabs();
+    const del = $("#lvglTargetDelete");
+    if (del) del.disabled = !LV.target;
+    updateTargetHint();
+    const pv = $("#lvglPreview");
+    const on = LV.mode === "html" && LV.previewOn && !!LV.target;
+    if (pv) pv.classList.toggle("hidden", !on);
+    const tgl = $("#lvglPreviewToggle");
+    if (tgl) tgl.setAttribute("aria-pressed", String(LV.previewOn));
+    if (on) { positionPreview(); renderPreview(); }
+    updateDirty();
+  }
+  async function createTarget() {
+    const name = window.prompt("新設計項目名稱（一整個設計；入面再分頁）", "設計目標");
+    if (name === null) return;
+    await flushTarget();
+    try {
+      const j = await api("/api/lvgl/targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: name.trim() || "設計目標" }),
+      });
+      await loadTargets();
+      await selectTarget(j.target.slug, { quiet: true });
+      updateTargetHint(`已建立項目：${j.target.name}`);
+      toast(`已建立設計項目「${j.target.name}」`, "ok");
+    } catch (e) { errToast("建立設計項目失敗", e); }
+  }
+  async function deleteTarget() {
+    if (!LV.target) return;
+    if (!confirm(`刪除設計項目「${LV.target.name}」？整個項目（連分頁）都會刪除。`)) return;
+    try {
+      await api(`/api/lvgl/targets/${encodeURIComponent(LV.target.slug)}`, { method: "DELETE" });
+      LV.target = null;
+      LV.targetPageId = null;
+      LV.targetDirty = false;
+      await loadTargets();
+      if (LV.targets.length) await selectTarget(LV.targets[0].slug, { quiet: true });
+      else await ensureTargets();
+      updateDirty();
+      toast("已刪除設計項目", "ok");
+    } catch (e) { errToast("刪除失敗", e); }
+  }
+  async function reloadTarget() {
+    if (!LV.target) return;
+    if (LV.targetDirty && !confirm("有未儲存改動，重新載入會失去，繼續？")) return;
+    await selectTarget(LV.target.slug, { quiet: true });
+    updateTargetHint("已由 ui_design/targets/ 重新載入");
+  }
+  async function reloadTargets() {
+    await flushTarget();
+    try {
+      await loadTargets();
+      if (LV.target && !LV.targets.some((t) => t.slug === LV.target.slug)) {
+        LV.target = null;
+      }
+      if (!LV.target) {
+        if (LV.targets.length) await selectTarget(LV.targets[0].slug, { quiet: true });
+        else await ensureTargets();
+      } else {
+        updateTargetUI();
+      }
+      updateTargetHint("已重新讀取設計項目清單");
+    } catch (e) { errToast("讀取設計項目失敗", e); }
+  }
+  async function addTargetPage() {
+    if (!LV.target) return;
+    await flushTarget();
+    let n = (LV.target.pages || []).length + 1;
+    let id = `page-${n}`;
+    while (LV.target.pages.some((p) => p.id === id)) { n++; id = `page-${n}`; }
+    LV.target.pages.push({ id, title: `分頁 ${n}`, html: PAGE_STARTER_HTML });
+    LV.targetPageId = id;
+    LV.target.start = id;
+    loadTargetPage();
+    markTargetDirty();
+  }
+  async function deleteTargetPage() {
+    if (!LV.target) return;
+    const pages = LV.target.pages || [];
+    if (pages.length <= 1) { toast("最少要留一個分頁", "warn"); return; }
+    const cur = pages.find((p) => p.id === LV.targetPageId);
+    if (!confirm(`刪除分頁「${cur?.title || LV.targetPageId}」？`)) return;
+    await flushTarget();
+    LV.target.pages = pages.filter((p) => p.id !== LV.targetPageId);
+    LV.targetPageId = LV.target.pages[0].id;
+    LV.target.start = LV.targetPageId;
+    loadTargetPage();
+    markTargetDirty();
+  }
+  async function saveTarget({ quiet = false } = {}) {
+    const t = LV.target;
+    if (!t) return;
+    clearTimeout(LV.autosaveTimer);
+    const html = getTargetHtml();
+    const cur = (t.pages || []).find((p) => p.id === LV.targetPageId);
+    if (cur) cur.html = html;
+    try {
+      const j = await api(`/api/lvgl/targets/${encodeURIComponent(t.slug)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: t.name,
+          start: LV.targetPageId || t.start,
+          pages: (t.pages || []).map((p) => ({ id: p.id, title: p.title, html: p.html })),
+        }),
+      });
+      LV.target = j.target;
+      LV.targetPageId = j.target.start || LV.targetPageId;
+      LV.targetDirty = false;
+      updateDirty();
+      renderTargetTabs();
+      const stamp = new Date().toLocaleTimeString("zh-Hant", { hour12: false });
+      updateTargetHint(quiet ? `已自動儲存 ${stamp}` : `已儲存 ${stamp}`);
+      if (!quiet) toast("設計項目已儲存", "ok");
+    } catch (e) { errToast("儲存設計項目失敗", e); }
+  }
+
+  // ── 浮動即時預覽（320×240；可拖、可 2×；住喺 view 內）────────
+  function renderPreview() {
+    const frame = $("#lvglPreviewFrame");
+    if (!frame) return;
+    frame.srcdoc = LV.target ? getTargetHtml() : "";
+  }
+  let previewTimer = null;
+  function schedulePreview() {
+    clearTimeout(previewTimer);
+    previewTimer = setTimeout(renderPreview, 260);
+  }
+  function positionPreview() {
+    const el = $("#lvglPreview"), shell = $("#lvglShell");
+    if (!el || !shell || el.classList.contains("hidden")) return;
+    const pad = 10;
+    const sw = shell.clientWidth, sh = shell.clientHeight;
+    const ew = el.offsetWidth || 336, eh = el.offsetHeight || 300;
+    let x = LV.previewPos?.x, y = LV.previewPos?.y;
+    // 預設放左下（避開右邊 HTML 編輯器）；拖過之後記住位置
+    if (!Number.isFinite(x) || !Number.isFinite(y)) { x = pad; y = sh - eh - pad; }
+    x = Math.max(pad, Math.min(sw - ew - pad, x));
+    y = Math.max(pad, Math.min(sh - eh - pad, y));
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    LV.previewPos = { x, y };
+  }
+  function setPreview(on) {
+    LV.previewOn = !!on;
+    localStorage.setItem("espwm_lvgl_preview", on ? "1" : "0");
+    const el = $("#lvglPreview");
+    if (el) el.classList.toggle("hidden", !(on && LV.mode === "html" && LV.target));
+    const btn = $("#lvglPreviewToggle");
+    if (btn) btn.setAttribute("aria-pressed", String(on));
+    if (on && LV.mode === "html") { positionPreview(); renderPreview(); }
+  }
+  function zoomPreview() {
+    LV.previewZoom = LV.previewZoom === 2 ? 1 : 2;
+    localStorage.setItem("espwm_lvgl_preview_zoom", String(LV.previewZoom));
+    const el = $("#lvglPreview"), btn = $("#lvglPreviewZoom");
+    if (el) el.dataset.zoom = String(LV.previewZoom);
+    if (btn) btn.textContent = LV.previewZoom === 2 ? "2×" : "1×";
+    positionPreview();
+  }
+  function bindPreviewDrag() {
+    const head = $("#lvglPreviewHead"), el = $("#lvglPreview");
+    if (!head || !el) return;
+    let drag = null;
+    head.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) return;
+      drag = { dx: e.clientX - el.offsetLeft, dy: e.clientY - el.offsetTop };
+      e.preventDefault();
+    });
+    window.addEventListener("mousemove", (e) => {
+      if (!drag) return;
+      LV.previewPos = { x: e.clientX - drag.dx, y: e.clientY - drag.dy };
+      positionPreview();
+    });
+    window.addEventListener("mouseup", () => { drag = null; });
+  }
+
+  // ── JSON 設計（舊工作副本）：套用到模擬 ─────────────────────
+  function applyJson() {
+    try {
+      const doc = JSON.parse(jsonText());
+      const p = LV.design.pages.find((x) => x.id === LV.pageId);
+      if (!p) throw new Error("目前頁面唔喺設計內");
+      p.doc = doc;
+      p.meta = doc.meta || {};
+      LV.pages.set(LV.pageId, p);
+      LV.dirty = false;
+      updateDirty();
+      refreshPageSelect();
+      render();
+      toast("已套用到模擬", "ok");
+    } catch (e) { errToast("JSON 錯", e); }
+  }
+
   // ── 真機操作（同模擬完全分開）─────────────────────────────
   function syncConnection() {
     // 直接讀外殼的共享狀態（10-connection.js 的 setConnected 會叫呢個）
@@ -861,9 +1268,9 @@ window.LvglStudio = (function () {
   // ── tab 切換 ───────────────────────────────────────────────
   function setTab(name) {
     LV.tab = name;
-    $$(".lvgl-tabs .tab").forEach((b) =>
+    $$("#lvglJsonMode .lvgl-tabs .tab[data-lvtab]").forEach((b) =>
       b.setAttribute("aria-selected", b.dataset.lvtab === name ? "true" : "false"));
-    $$(".lvgl-pane").forEach((p) =>
+    $$("#lvglJsonMode .lvgl-pane").forEach((p) =>
       p.classList.toggle("hidden", p.dataset.lvpane !== name));
     if (name === "json") {
       ensureEditor();
@@ -908,26 +1315,12 @@ window.LvglStudio = (function () {
     });
     $("#lvglReload").addEventListener("click", () => reloadDesign());
 
-    // 設計目標 tab
-    $$(".lvgl-tabs .tab").forEach((t) =>
+    // JSON 設計 tab（只掃 JSON 模式入面；HTML 項目的分頁 tab 係另一組）
+    $$("#lvglJsonMode .lvgl-tabs .tab[data-lvtab]").forEach((t) =>
       t.addEventListener("click", () => setTab(t.dataset.lvtab)));
 
     // JSON 工作副本
-    $("#lvglApply").addEventListener("click", () => {
-      try {
-        const doc = JSON.parse(jsonText());
-        const p = LV.design.pages.find((x) => x.id === LV.pageId);
-        if (!p) throw new Error("目前頁面唔喺設計內");
-        p.doc = doc;
-        p.meta = doc.meta || {};
-        LV.pages.set(LV.pageId, p);
-        LV.dirty = false;
-        updateDirty();
-        refreshPageSelect();
-        render();
-        toast("已套用到模擬", "ok");
-      } catch (e) { errToast("JSON 錯", e); }
-    });
+    $("#lvglApply").addEventListener("click", applyJson);
     $("#lvglFormat").addEventListener("click", () => {
       try { setJsonText(JSON.stringify(JSON.parse(jsonText()), null, 2)); }
       catch (e) { errToast("JSON 錯", e); }
@@ -943,9 +1336,42 @@ window.LvglStudio = (function () {
     $("#lvglSaveDesign").addEventListener("click", saveDesign);
     $("#lvglExport").addEventListener("click", exportDesign);
 
+    // ── 右邊模式切換：HTML 設計目標 ⇄ JSON 設計 ──
+    $("#lvglModeToggle").addEventListener("click", () =>
+      setRightMode(LV.mode === "html" ? "json" : "html"));
+
+    // ── HTML 設計目標：項目（一整個設計）＋ 項目內分頁 ──
+    $("#lvglTargetSel").addEventListener("change", (e) => selectTarget(e.target.value));
+    $("#lvglTargetNew").addEventListener("click", createTarget);
+    $("#lvglTargetReload").addEventListener("click", () => reloadTargets());
+    $("#lvglTargetDelete").addEventListener("click", deleteTarget);
+    $("#lvglTargetAddPage").addEventListener("click", addTargetPage);
+    $("#lvglTargetDelPage").addEventListener("click", deleteTargetPage);
+    $("#lvglTargetTabs").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-page-id]");
+      if (b) selectTargetPage(b.dataset.pageId);
+    });
+    $("#lvglHtmlSave").addEventListener("click", () => saveTarget());
+    $("#lvglHtmlRevert").addEventListener("click", reloadTarget);
+    $("#lvglHtml").addEventListener("input", () => {
+      if (LV.syncing || LV.cmHtml) return;   // 有 CodeMirror 時由 change 事件處理
+      markTargetDirty();
+      schedulePreview();
+    });
+    $("#lvglPreviewToggle").addEventListener("click", () => setPreview(!LV.previewOn));
+    $("#lvglPreviewClose").addEventListener("click", () => setPreview(false));
+    $("#lvglPreviewZoom").addEventListener("click", zoomPreview);
+    bindPreviewDrag();
+
     // 鍵盤：只喺呢個 view 生效；輸入框／編輯器內唔搶
     document.addEventListener("keydown", (e) => {
       if (state.view !== "lvgl") return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && String(e.key).toLowerCase() === "s") {
+        e.preventDefault();      // 唔好俾 browser「儲存頁面」
+        if (LV.mode === "html") saveTarget();
+        else applyJson();
+        return;
+      }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target;
       if (t && (t.closest?.("input, textarea, select, .CodeMirror") || t.isContentEditable)) return;
@@ -974,7 +1400,16 @@ window.LvglStudio = (function () {
     });
 
     window.addEventListener("resize", () => {
-      if (state.view === "lvgl") fitCanvas();
+      if (state.view !== "lvgl") return;
+      fitCanvas();
+      positionPreview();
+    });
+
+    // 離開頁面前提醒未儲存的 HTML 目標改動（外殼嘅 handler 只理 IDE／檔案）
+    window.addEventListener("beforeunload", (e) => {
+      if (!LV.targetDirty) return;
+      e.preventDefault();
+      e.returnValue = "";
     });
   }
 
@@ -1029,7 +1464,11 @@ window.LvglStudio = (function () {
         toast(`真機字型載入失敗：${e.message}`, "warn", 8000);
       }
       await reloadDesign({ quiet: true });
-      setTab(LV.tab);
+      // 預覽窗的初始狀態（1×／2× 同開關都記住）
+      const pvEl = $("#lvglPreview"), pvBtn = $("#lvglPreviewZoom");
+      if (pvEl) pvEl.dataset.zoom = String(LV.previewZoom);
+      if (pvBtn) pvBtn.textContent = LV.previewZoom === 2 ? "2×" : "1×";
+      setRightMode(LV.mode, { quiet: true });
       fitCanvas();
       syncConnection();
       if (!LV.timer) {
@@ -1053,7 +1492,13 @@ window.LvglStudio = (function () {
     await boot();
     // 入 view 時 layout 先有尺寸：再 fit 一次 + CodeMirror refresh
     fitCanvas();
-    if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
+    if (LV.mode === "html") {
+      if (LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
+      if (LV.previewOn) { positionPreview(); renderPreview(); }
+      ensureTargets();
+    } else if (LV.cm) {
+      setTimeout(() => LV.cm.refresh(), 0);
+    }
     syncConnection();
     updateDirty();
   }

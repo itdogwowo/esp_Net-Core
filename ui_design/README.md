@@ -36,6 +36,8 @@ ui_design/
 ├─ fonts/
 │  ├─ zh_hant_16.bin   真機中文字型（lv_font_conv --no-compress，lineH 19）
 │  └─ icons_16.bin     真機 icon 字型（94 碼點）
+├─ targets/         ★ HTML 設計目標（WebMaster「LVGL」view 的右邊；唔入 build）
+│  └─ <項目>/project.json ＋ pages/<id>.html（一個項目＝一整個設計，項目內自己一組分頁）
 ├─ pages/
 │  ├─ launcher.json      開機頁（8 個功能卡片 → page.enter）
 │  ├─ settings.json      系統設定（真數據）

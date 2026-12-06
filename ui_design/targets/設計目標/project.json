@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "id": "設計目標",
+  "name": "設計目標",
+  "start": "page-1",
+  "updated_at": 1796545550,
+  "pages": [
+    {
+      "id": "page-1",
+      "title": "分頁 1",
+      "file": "pages/page-1.html"
+    }
+  ]
+}
