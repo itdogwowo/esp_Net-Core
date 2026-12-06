@@ -20295,3 +20295,24 @@ UI loop idle hang 根因。
 **驗證**
 - mode edit：rot+ 後中心 Ember、上行 Sweet Rain（dot 綠＝active）、3/4、琥珀框。
 - ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。
+
+### 7.661 2026-12-06（中心選取帶改貼邊方形、漸變回到卡底色）
+
+**用家回饋**：中心選取帶而家係膠囊半圓；想要**貼邊方形**、漸變最終回到
+卡片底色（唔係只有半透 overlay）。
+
+**修正**
+- 移除 pill／圓角／半透 overlay；改成 **59 條 5px 垂直 obj**，由 x=0 到 x=295
+  （卡片闊 296，貼邊）。
+- 顏色由卡片底色 `0x121722` → 中心 `0x223A30` → 再回 `0x121722`，全部 `opa=204`
+  （同卡片一致），做到「邊緣＝底色、中心最亮」。
+- 方角會被 mode card 的 `radius 12 + clip_corner` 裁成卡片圓角（wasm 已設 clip_corner）。
+- wasm 版本 t；截圖 `docs/assets/lvgl-band-square-2026-12-06.png`。
+
+**限制**
+- 59 條離散 strip，近看仍有輕微 banding；LVGL 冇 radial gradient。
+- 實機 firmware 未設 clip_corner，方角 strip 可能突出圓角卡邊（下次一齊修）。
+
+**驗證**
+- 中心帶貼邊、無半圓端；邊緣顏色同卡底一致；ui_spec 11 頁 0 err；
+  pytest 309 passed, 1 skipped；baseline 更新。
