@@ -2357,7 +2357,15 @@ static void cp_draw_bright(bool apply)
     }
     if (apply) {
         int pct = (s_cp_bright * 100 + 15) / 31;
-        (void)nc_display_brightness_apply((uint8_t)pct, false);
+        char arg[16];
+        snprintf(arg, sizeof arg, "%d", pct);
+        const int idx = nc_ui_action_find("brightness.set");
+        if (idx >= 0) {
+            nc_ui_action_call(idx, arg);   // 經 action 層發指令，同舊項目 _display_cmd 一致
+        } else {
+            (void)nc_display_brightness_apply((uint8_t)pct, false);
+        }
+        ESP_LOGI(TAG, "CP 亮度指令 brightness=%d%%（%d/31）", pct, s_cp_bright);
     }
 }
 
@@ -2472,6 +2480,7 @@ static void cp_rotary(int delta)
 static void cp_confirm(void)
 {
     if (!s_cp_active) return;
+    ESP_LOGI(TAG, "CP confirm：section=%d edit=%d", s_cp_section, s_cp_edit);
     if (!s_cp_edit) {
         s_cp_edit = 1;
         if (s_cp_section == 0) s_cp_cursor = s_cp_active_idx;
@@ -2487,6 +2496,7 @@ static void cp_confirm(void)
 
 static bool cp_back(void)
 {
+    ESP_LOGI(TAG, "CP back：section=%d edit=%d", s_cp_section, s_cp_edit);
     if (!s_cp_active || !s_cp_edit) return false;
     s_cp_edit = 0;
     if (s_cp_section == 0) s_cp_cursor = s_cp_active_idx;
@@ -2525,6 +2535,9 @@ bool nc_ui_editing(void)
 
 bool nc_ui_exit(void)
 {
+    if (s_cp_active) {
+        return cp_back();
+    }
     if (s_edit_obj != NULL) {
         s_edit_obj = NULL;          // 返回鍵：先退出 edit，唔跳頁
         focus_apply();

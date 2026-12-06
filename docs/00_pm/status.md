@@ -20449,3 +20449,31 @@ UI loop idle hang 根因。
 **仍注意**
 - cp_bright 初始固定 20/31（設計值），同實際 backlight 100% 未同步；第一次調整才套用。
 - 動畫 overshoot 未在實機肉眼驗證。
+
+### 7.668 2026-12-06（實機：back 鍵修正＋亮度改走 action 指令層；對照舊項目）
+
+**用家回饋**：實機「選取／退出」按鈕未成立；亮度調整應該是「發出指令」，
+並指向舊項目 `mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F`。
+
+**舊項目（MicroPython）語意**
+- 頁面只寫 `bus.shared["_display_cmd"] = {"mode":..,"brightness":..}`；
+  ControlPanelTask 轉 0x1501 WTT_CTL 廣播去執行裝置（面板**不**改自己背光）。
+- select／exit 由 Nav 的 edit mode 處理（confirm 入 edit、exit 退出）。
+
+**新 firmware 修正**
+- 實體返回鍵係走 `nc_ui_exit()`（唔係 `nc_ui_page_back`）；之前只 hook 後者，
+  所以 edit 內按返回冇反應。已喺 `nc_ui_exit()` 加 CP hook：edit → `cp_back()`
+  退出、非 edit → false（唔跳頁）。
+- 亮度由直接 `nc_display_brightness_apply()` 改 **`brightness.set` action**
+  （`nc_ui_action_find/call`），即走指令層；實機 rot+ 後 `display.bright` 100→68。
+- CP confirm／back 加 log（`CP confirm：section/edit`、`CP back：...`），方便實機查。
+- 重燒、上傳 page（17KB）＋字型，`page=control_panel src=fat errors=0`。
+
+**仍然缺（要對齊舊項目需要）**
+- `esp_Net-Core` **冇 0x1501 WTT_CTL** 收發／遠端執行裝置；目前 `brightness.set`
+  仍然係本地 action。若要真正「面板發指令、遠端執行」，要 port 0x1501＋0x1502。
+- 實體 confirm／back GPIO 是否正確接到 `nc_enc_drv` 未確認（virtual HW_CTL 正常）。
+
+**驗證**
+- `display.bright` 100→68；log 見 `CP back：section=1 edit=1`（返回有入 hook）。
+- 未用肉眼確認實體按鈕；需要再試。
