@@ -20398,3 +20398,22 @@ UI loop idle hang 根因。
 **驗證**
 - rot+ 切 brightness：綠框飛到 brightness 卡並變形，settle 後位置正確。
 - pytest 309 passed, 1 skipped。
+
+### 7.666 2026-12-06（文字／圓點 roll 同 pulse 改用 back easing）
+
+**用家回饋**：文字選擇跳動動畫也要像飛框一樣有速度變化，現在仍有太平滑的問題。
+
+**修正**
+- `roll_wheel()` 的 label／dot roll：±6→**±7px**、160→**190ms**、
+  `ease_out` → **custom bezier3＋EASE_OUT_BACK**（0.34,1.56,0.64,1）。
+- 中心 dot pulse：reverse 130→140ms，路徑亦改 custom bezier＋EASE_OUT_BACK。
+- 文字、圓點、選取框三層而家都用同一套 back 曲線，速度感一致。
+- wasm 版本 y；截圖 `docs/assets/lvgl-text-ease-2026-12-06.png`。
+
+**限制**
+- 只在 wasm；firmware 未搬。
+- Back overshoot 會令文字短暫超過 7px 再回位（約 1–2px），屬預期彈性。
+
+**驗證**
+- mode edit rot+：中心 Ember、3/4、active dot 綠、琥珀框；settle 後位置正常。
+- pytest 309 passed, 1 skipped。

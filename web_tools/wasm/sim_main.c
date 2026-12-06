@@ -446,10 +446,11 @@ static void roll_wheel(int dir)
         lv_anim_t a;
         lv_anim_init(&a);
         lv_anim_set_var(&a, o);
-        lv_anim_set_values(&a, dir > 0 ? 6 : -6, 0);
-        lv_anim_set_time(&a, 160);
+        lv_anim_set_values(&a, dir > 0 ? 7 : -7, 0);
+        lv_anim_set_time(&a, 190);
         lv_anim_set_exec_cb(&a, roll_cb);
-        lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+        lv_anim_set_path_cb(&a, lv_anim_path_custom_bezier3);
+        LV_ANIM_SET_EASE_OUT_BACK(&a);
         lv_anim_start(&a);
     }
     if (s_dot_cur != NULL) {
@@ -458,9 +459,10 @@ static void roll_wheel(int dir)
         lv_anim_set_var(&p, s_dot_cur);
         lv_anim_set_values(&p, 256, 300);
         lv_anim_set_time(&p, 90);
-        lv_anim_set_reverse_duration(&p, 130);
+        lv_anim_set_reverse_duration(&p, 140);
         lv_anim_set_exec_cb(&p, pulse_cb);
-        lv_anim_set_path_cb(&p, lv_anim_path_ease_out);
+        lv_anim_set_path_cb(&p, lv_anim_path_custom_bezier3);
+        LV_ANIM_SET_EASE_OUT_BACK(&p);
         lv_anim_start(&p);
     }
 }
