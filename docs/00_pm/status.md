@@ -19366,3 +19366,27 @@ UI loop idle hang 根因。
 
 **限制**
 - 預覽縮放係 CSS transform（同 canvas 一樣做法）；極端細窗會 cap 0.5×。
+
+### 7.621 2026-12-06（UI 風格提案：三系參考 → 3 個 HTML 設計項目 × 2 頁）
+
+**背景**：用家提供三個「有特色、設計得不錯」的專案（RenderDock／A股 AMOLED 看板／餃子游），
+要求按風格設計。用返 §7.616–7.620 建好的 HTML 設計目標流程落地。
+
+**做法**
+- 抽三系視覺語彙（色板／字級／節奏／元件語彙），各自落成 **320×240、繁中、2 頁**
+  （主頁＋設定／狀態）：`ui_design/targets/renderdock-glass`、`ashare-amoled`、`dumpling-jade`。
+- 內容用我們的裝置語言（渲染任務／管線階段／Pixel 幀率／Heap／PSRAM／燈鏈／設定…），
+  只借鑒風格，無抄版面／素材。
+- 設計文件 `docs/03_notes/ui-style-directions-2026-12-06.md`：每系色板 hex、節奏、
+  我們的落法、**LVGL 落地需要補什麼**（等寬數字、漸層、正圓按鈕、彩色 group label）。
+- 對比圖：`docs/assets/ui-style-proposals-2026-12-06.png`（三主頁 2×）＋
+  `ui-style-secondary-2026-12-06.png`（三次頁）。
+
+**驗證**
+- 在 WebMaster `/#lvgl` 用「設計項目」下拉逐一預覽 6 頁；兩頁初版有溢出（RenderDock 主頁卡 2、
+  A股設定尾行被裁），收間距後 6 頁全部 320×240 內完整顯示（2× 截圖核對）。
+- `ui_design/targets` 仍唔入 build：`ui_spec check` 11 pages 0 error、`ui_page_pack --check`
+  11 pages OK、baseline 18 檔一致；WebMaster pytest 全綠。
+
+**未做**
+- 未揀方向、未轉 `ui_design/pages/*.json`／theme；未上板。等用家揀邊個方向（或混搭）才實作。

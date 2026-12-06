@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>餃子游 · 主頁</title>
+<style>
+  html,body{margin:0;width:320px;height:240px;overflow:hidden}
+  *{box-sizing:border-box}
+  body{font-family:"PingFang TC","Noto Sans TC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center}
+  .grow{flex:1}
+  .muted{color:#8b95a8}
+</style></head><body>
+<div style="width:320px;height:240px;background:radial-gradient(90% 80% at 50% -10%,#0f2b24,transparent 60%),#040605;
+  color:#f2ead6;display:flex;flex-direction:column;align-items:center">
+  <div class="row" style="width:100%;padding:7px 10px 0;gap:8px">
+    <span style="font-size:8px;color:#cfe3d3;background:#132a24;border:1px solid #2c4a40;
+      border-radius:999px;padding:2px 8px">● 已連接</span>
+    <div class="grow"></div>
+    <div style="width:26px;height:26px;border-radius:50%;border:1.5px solid #d5b46a;
+      display:grid;place-items:center;color:#f2e2b8;font-size:11px;font-weight:700;
+      background:radial-gradient(circle at 50% 35%,#2a3a33,#101713)">餃</div>
+    <div class="grow"></div>
+    <span class="mono" style="font-size:8px;color:#cfe3d3;background:#132a24;border:1px solid #2c4a40;
+      border-radius:999px;padding:2px 8px">78%</span>
+  </div>
+
+  <div style="width:288px;margin-top:8px;background:linear-gradient(180deg,#1c352c,#14251f);
+    border:1px solid #2f5246;border-radius:20px;padding:9px;display:flex;gap:9px;
+    box-shadow:0 16px 30px -18px #000">
+    <div style="flex:1;display:flex;flex-direction:column;gap:6px">
+      <div class="row" style="background:#0f1f19;border:1px solid #2a473d;border-radius:11px;
+        padding:6px 9px;font-size:11px">燈鏈 <div class="grow"></div><span style="color:#9fb8a8;font-size:9px">16×600</span></div>
+      <div class="row" style="background:#0f1f19;border:1px solid #2a473d;border-radius:11px;
+        padding:6px 9px;font-size:11px">效果 <div class="grow"></div><span style="color:#9fb8a8;font-size:9px">Zone</span></div>
+      <div class="row" style="background:#0f1f19;border:1px solid #2a473d;border-radius:11px;
+        padding:6px 9px;font-size:11px">亮度 <div class="grow"></div><span class="mono" style="color:#e9d9a8;font-size:10px">65%</span></div>
+    </div>
+    <div style="width:104px;background:linear-gradient(180deg,#f4e7c4,#e6d3a4);border-radius:16px;
+      display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:#2a3a33">
+      <div style="width:44px;height:44px;border-radius:50%;background:#1d3b32;display:grid;place-items:center">
+        <div style="width:0;height:0;border-left:13px solid #f4e7c4;border-top:8px solid transparent;
+          border-bottom:8px solid transparent;margin-left:4px"></div>
+      </div>
+      <div style="font-size:11.5px;font-weight:600">實時渲染</div>
+      <div style="font-size:8px;color:#7d8a72">長按預覽</div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top:auto;padding:0 10px 10px;gap:8px;width:100%">
+    <div class="row" style="flex:1;background:#0f1f19;border:1px solid #2a473d;border-radius:999px;
+      padding:7px 0;justify-content:center;gap:6px;font-size:11px">
+      <span style="width:15px;height:15px;border-radius:50%;border:1.4px solid #cfe3d3;display:grid;place-items:center;font-size:8px">◷</span>
+      時鐘
+    </div>
+    <div class="row" style="flex:1;background:#1d3b32;border:1px solid #3c6557;border-radius:999px;
+      padding:7px 0;justify-content:center;gap:6px;font-size:11px;color:#f2ead6">
+      <span style="width:15px;height:15px;border-radius:50%;border:1.4px solid #d5b46a;display:grid;place-items:center;font-size:8px;color:#d5b46a">⚙</span>
+      設定
+    </div>
+  </div>
+</div>
+</body></html>

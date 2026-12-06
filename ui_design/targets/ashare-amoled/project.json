@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "id": "ashare-amoled",
+  "name": "A股 AMOLED 看板",
+  "start": "home",
+  "updated_at": 1796547925,
+  "pages": [
+    {
+      "id": "home",
+      "title": "主頁 · 行情",
+      "file": "pages/home.html"
+    },
+    {
+      "id": "settings",
+      "title": "設定",
+      "file": "pages/settings.html"
+    }
+  ]
+}
