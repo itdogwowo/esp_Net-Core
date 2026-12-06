@@ -20846,3 +20846,19 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **跟進**
 - 如果 final refr 後仍然有左上 ¼ 圓，下一步直接移除 arc 圓角隔離來源；
 - 橫向線條時幼時闊仍待慢動作確認。
+
+### 7.688 2026-12-07（找到 ¼ 圓來源：初始 card coords 0×0；加 valid-size guard）
+
+**用家觀察**：切換第一下會「先到正確位置，再跳去下面」；¼ 綠圓同樣。
+**根因**
+- 初始 pending placement 時 `mode_card` 仍然 0×0（layout 未完成）；
+  `cp_place_frame()` 照樣建立 arc／bar，四條邊＋角全部放喺 (0,0)，
+  所以左上角見到一個綠色 ¼ 圓。
+- 第一次有輸入時，animation 由 (0,0) 重新計正確座標，所以見到
+  「先到正確位置，再跳去下面（brightness 卡）」。
+**修正**
+- `nc_ui_tick` pending init：只有 `lv_obj_get_width/height(mode_card) > 0`
+  才 `cp_place_frame()`；否則保留 pending，下一個 tick 再試。
+- `cp_place_frame()` 自己再 check w/h >0，先至 `cp_make_corners()`；
+  唔會喺 (0,0) 建 arc。
+- 動畫 170ms；firmware 已重燒 page=control_panel src=fat errors=0。

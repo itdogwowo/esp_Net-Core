@@ -2101,7 +2101,11 @@ void nc_ui_tick(uint32_t now_ms)
         s_cp_pending_init = false;
         lv_obj_update_layout(lv_screen_active());   // 確保 card coords 已計好
         lv_obj_t *mc = find_widget("mode_card");
-        if (mc != NULL) cp_place_frame(mc, false, false);
+        if (mc != NULL && lv_obj_get_width(mc) > 0 && lv_obj_get_height(mc) > 0) {
+            cp_place_frame(mc, false, false);
+        } else {
+            s_cp_pending_init = true;   // 未 layout 好，下一 tick 再試
+        }
     }
     if (s_cp_need_final_refr) {
         s_cp_need_final_refr = false;
