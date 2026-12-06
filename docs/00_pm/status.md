@@ -19865,3 +19865,32 @@ UI loop idle hang 根因。
 - 靜態版面同尺寸不變（240px）；WebMaster pytest 309 passed, 1 skipped；
   ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.642 2026-12-06（實機 Control-Panel-F：MAC／UI 熱載入／配對現況盤點）
+
+**背景**：用家要求把現在畫面放進連接中的機器、記下 MAC，並先檢查配對與取模式邏輯。
+
+**實機**（esptool＋NC4 實讀）
+- ESP32-S3 **Control-Panel-F**、`/dev/cu.usbmodem11401`、**MAC `68:EE:8F:41:98:30`**、
+  cid `0x9830`、fw `0ed125c`／app `4dcfc745`、16 MB flash、ST7789 320×240、11 頁 light theme。
+- 記錄在 `docs/03_notes/control-panel-f-device-2026-12-06.md`。
+
+**把 RenderDock 控制面板上屏（FAT 熱載入）**
+- 翻成 LVGL spec（`ui_design/targets/renderdock-glass/fw/control_panel.json`，唔入 build），
+  經 WebMaster 檔案 API 上傳 `/ui/pages/control_panel.json`（實際 `/data/ui/...`）＋
+  `/ui/start`=control_panel，再 reboot。
+- 結果：`display.ui={page:"control_panel", src:"fat", reloads:1, errors:0}` —— 已由 FAT 載入上屏。
+- 限制：spec 冇 iOS 輪式動畫；`disp.brightness` 實機 0–100（設計稿 0–31）；`nav=0`
+  （模式列 label 未入焦點、slider 未有 edit 行為）。
+
+**配對／取模式盤點**
+- ✅ 0x100D/0x100E 發現（抖動＋去重）、0x1016 SET_MASTER（NVS master_cid＋套 decoder）、
+  0x3101/0x3102 模式清單。
+- ❌ 0x3107/0x3108 模式細節；❌ 配對語意（0xFFFF 解除／雙邊對稱／0x1101 驗證／衝突政策）；
+  ❌ 配對 UI。
+- 參考：`mp_Net-Core` 的 `net_actions.py`／`remote.py`／`todo/04`、`todo/05`（107 tests）。
+
+**驗證**
+- MAC 由 esptool `read_mac` 實讀；reboot 後 `up_s` 重設、UI 由 FAT 載入。
+- WebMaster pytest 未受影響（純文件／設計稿）；ui_spec／page pack／baseline 照跑。
+- 未改 firmware、未 flash、未上板。

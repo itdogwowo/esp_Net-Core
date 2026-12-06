@@ -1,0 +1,270 @@
+{
+  "_comment": "RenderDock 控制面板（由 HTML 設計稿翻譯；iOS 輪式以靜態三行近似）",
+  "version": 1,
+  "meta": {
+    "id": "control_panel",
+    "title": "控制面板",
+    "icon": "sliders-horizontal",
+    "desc": "模式·亮度·計時",
+    "order": 1,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "控制面板",
+        "x": 14,
+        "y": 8,
+        "font": "zh",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 242,
+        "y": 8,
+        "w": 64,
+        "h": 22,
+        "style": {
+          "bg": "0x0E2A22",
+          "radius": 11,
+          "border": 1,
+          "border_color": "0x3DDC9740"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "運行中",
+            "x": 8,
+            "y": 3,
+            "font": "zh",
+            "color": "0x3DDC97"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 12,
+        "y": 34,
+        "w": 296,
+        "h": 96,
+        "style": {
+          "bg": "0x121722",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x2A303A"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "模式",
+            "x": 10,
+            "y": 6,
+            "font": "zh",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "2 / 4",
+            "x": 262,
+            "y": 7,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          },
+          {
+            "type": "label",
+            "text": "●",
+            "x": 110,
+            "y": 28,
+            "font": "zh",
+            "color": "0x6A7280"
+          },
+          {
+            "type": "label",
+            "text": "Aurora",
+            "x": 126,
+            "y": 26,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          },
+          {
+            "type": "obj",
+            "x": 24,
+            "y": 38,
+            "w": 248,
+            "h": 44,
+            "style": {
+              "bg": "0x16211D",
+              "radius": 22,
+              "border": 1,
+              "border_color": "0x3DDC9740"
+            },
+            "children": [
+              {
+                "type": "label",
+                "text": "●",
+                "x": 14,
+                "y": 12,
+                "font": "zh",
+                "color": "0x3DDC97"
+              },
+              {
+                "type": "label",
+                "text": "Sweet Rain",
+                "x": 36,
+                "y": 6,
+                "font": "numXL",
+                "color": "0xE9EEF7"
+              }
+            ]
+          },
+          {
+            "type": "label",
+            "text": "●",
+            "x": 114,
+            "y": 86,
+            "font": "zh",
+            "color": "0x6A7280"
+          },
+          {
+            "type": "label",
+            "text": "Ember",
+            "x": 130,
+            "y": 84,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 12,
+        "y": 134,
+        "w": 296,
+        "h": 42,
+        "style": {
+          "bg": "0x121722",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x2A303A"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "亮度",
+            "x": 10,
+            "y": 6,
+            "font": "zh",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "旋鈕調整",
+            "x": 52,
+            "y": 6,
+            "font": "zh",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "label",
+            "text": "20 / 31",
+            "x": 242,
+            "y": 5,
+            "font": "numM",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "slider",
+            "id": "bright_sl",
+            "x": 10,
+            "y": 26,
+            "w": 276,
+            "h": 10,
+            "color": "0x3DDC97",
+            "track": "0x1F242C",
+            "knob": "0x3DDC97",
+            "bind": {
+              "value": "state:disp.brightness"
+            },
+            "on_change": "brightness.set"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 12,
+        "y": 178,
+        "w": 296,
+        "h": 54,
+        "style": {
+          "bg": "0x121722",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x2A303A"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "計時",
+            "x": 10,
+            "y": 6,
+            "font": "zh",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "倒數中",
+            "x": 244,
+            "y": 6,
+            "font": "zh",
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "label",
+            "text": "00:30",
+            "x": 10,
+            "y": 22,
+            "font": "numL",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "每 20 ms 節拍",
+            "x": 188,
+            "y": 24,
+            "font": "zh",
+            "color": "0x7D8798"
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 46,
+            "w": 276,
+            "h": 4,
+            "style": {
+              "bg": "0x1F242C",
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 46,
+            "w": 165,
+            "h": 4,
+            "style": {
+              "bg": "0x42C2FF",
+              "radius": 2,
+              "border": 0
+            }
+          }
+        ]
+      }
+    ]
+  }
+}

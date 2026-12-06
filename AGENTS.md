@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.641）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.642）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1289,6 +1289,7 @@ commit message 說明。
 | 2026-12-06 | **模式輪＝真 iOS 日期輪**：中間大字（17.5px）／上下細字（8.5px）、點隨尺寸自然向外/向內（中心 103、上下 143）；取消綠色膠囊，改成左右貫穿淺色漸變帶；保留 rotateX/scale/遮罩。pytest 309 passed, 1 skipped、9 頁無溢出 | lead（AI） |
 | 2026-12-06 | **iOS 弧形＋點穩定**：按行大小各自量度最長模式名做固定欄寬（中心約 129、上下約 84），換模式名點都唔跳（實測 132/101/132），同時保留中心點向外 31px 的弧形。pytest 309 passed, 1 skipped、9 頁無溢出 | lead（AI） |
 | 2026-12-06 | **模式輪加輕微滾動動畫**：撥動時 .wcell 內容 ±5px 滾入 160ms、190ms 後移除 roll-up/down；點固定唔郁；中心點變綠加 pulse。pytest 309 passed, 1 skipped、9 頁無溢出 | lead（AI） |
+| 2026-12-06 | **實機 Control-Panel-F 上屏＋盤點**：MAC `68:EE:8F:41:98:30`、cid 0x9830；RenderDock 控制面板翻 LVGL spec 經 FAT `/ui/pages` 熱載入（page=control_panel, src=fat, errors=0）。配對：0x100D/0x1016/0x3101 有，0x3107＋配對語意未搬；記錄於 docs/03_notes。 | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 
