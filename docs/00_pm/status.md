@@ -20417,3 +20417,35 @@ UI loop idle hang 根因。
 **驗證**
 - mode edit rot+：中心 Ember、3/4、active dot 綠、琥珀框；settle 後位置正常。
 - pytest 309 passed, 1 skipped。
+
+### 7.667 2026-12-06（把兩層操作＋動畫搬入 firmware；實機已上）
+
+**背景**：用家要求把 wasm 模擬器的操作／動畫變成固件。
+
+**Firmware（nc_ui_spec.c）**
+- 新增 `control_panel` 專用 state machine（`s_cp_*`）：
+  - Level 0：section（mode／brightness），單一 floating frame 由 x/y/w/h 260ms
+    back easing 飛過去＋呼吸。
+  - Edit：mode cursor／active＋roll（±7px、190ms back）＋dot pulse；
+    brightness 0–31＋31 格 segments＋label，並 `nc_display_brightness_apply()`。
+  - confirm／back 同 wasm 一致；頁面載入時 hook `nc_cp_on_page_loaded()`，
+    清 flat nav outline、建 frame。
+- 新增 **`zh_s` 12px binfont**：FAT `/data/ui/fonts/zh_hant_12.bin`／內嵌
+  `ui_font_zh_s_bin`；`resolve_font("zh_s")` fallback zh。
+- CP 模組喺 page load 後用 id 搵 widget（mode_card、bright_card、mode_*、dot_*、
+  mode_count、bright_val、bright_sl、seg_0..30）。
+
+**Page 縮細（FAT 24KB 限制）**
+- 移除 59 條 strip，改 **兩條 148px 線性漸變 obj**（0x121722→0x223A30→0x121722）；
+  page 由 33KB → **17KB**，FAT 載入成功（之前 >24KB 被拒、fallback embed／1 error）。
+- 上傳 `/ui/pages/control_panel.json`＋`/ui/fonts/zh_hant_12.bin`（建 `/ui/fonts`）。
+
+**實機驗證**
+- `display.ui = page control_panel, src=fat, font fat/embed, errors=0, widgets=42`。
+- 用 WebMaster 真機操作：rot+ 切亮度區 → confirm 入 edit → rot+：
+  `display.bright` 由 100 → **68**（0–31 映射），證明 state machine＋背光生效。
+- 未用肉眼確認動畫／mode wheel；請用家實機試。
+
+**仍注意**
+- cp_bright 初始固定 20/31（設計值），同實際 backlight 100% 未同步；第一次調整才套用。
+- 動畫 overshoot 未在實機肉眼驗證。
