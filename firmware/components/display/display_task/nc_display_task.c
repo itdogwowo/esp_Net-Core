@@ -185,38 +185,48 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
     s_flush_calls++;
 
     if (s_pipe_on) {
-        if (w > s_pipe_max_w || h > s_pipe_max_h) {
+        if (w > s_pipe_max_w) {
             s_pipe_fail++;
-            ESP_LOGE(TAG, "flush tile %ldx%ld 超出環上限 %ux%u", (long)w, (long)h,
-                     (unsigned)s_pipe_max_w, (unsigned)s_pipe_max_h);
+            ESP_LOGE(TAG, "flush tile 闊 %ld 超出環上限 %u", (long)w,
+                     (unsigned)s_pipe_max_w);
             lv_display_flush_ready(disp);
             return;
         }
-        nc_disp_frame_t *f = nc_disp_pipeline_begin(s_pipe, DISP_PIPE_TIMEOUT_MS);
-        if (f == NULL) {
-            s_pipe_fail++;
-            if (s_pipe_fail == 1 || (s_pipe_fail % 100u) == 0) {
-                ESP_LOGE(TAG, "顯示環滿：tile copy 等唔到空格（fail=%u）",
-                         (unsigned)s_pipe_fail);
+        // LVGL partial 的 flush 高度 = buffer_bytes/(area_w*2)，窄 area 可以高過 ring max_h。
+        // 同一 tile 拆成最多 max_h 行，逐段 copy 入 ring（每段 commit 前已 copy，安全）。
+        const int32_t chunk_max = (int32_t)s_pipe_max_h;
+        int32_t rows_left = h;
+        int32_t src_row = 0;
+        while (rows_left > 0) {
+            const int32_t chunk = (rows_left > chunk_max) ? chunk_max : rows_left;
+            const uint32_t chunk_bytes = (uint32_t)w * (uint32_t)chunk * 2u;
+            nc_disp_frame_t *f = nc_disp_pipeline_begin(s_pipe, DISP_PIPE_TIMEOUT_MS);
+            if (f == NULL) {
+                s_pipe_fail++;
+                if (s_pipe_fail == 1 || (s_pipe_fail % 100u) == 0) {
+                    ESP_LOGE(TAG, "顯示環滿：tile copy 等唔到空格（fail=%u）",
+                             (unsigned)s_pipe_fail);
+                }
+                break;
             }
-            lv_display_flush_ready(disp);
-            return;
-        }
-        uint8_t *dst = nc_disp_pipeline_payload(s_pipe, f);
-        f->ts_us = (uint32_t)esp_timer_get_time();
-        f->x = (uint16_t)area->x1;
-        f->y = (uint16_t)area->y1;
-        f->w = (uint16_t)w;
-        f->h = (uint16_t)h;
-        f->stride = (uint16_t)(w * 2);
-        f->fmt = NC_DISP_FMT_RGB565_LE;
-        f->bytes = bytes;
-        if (dst == NULL) {
-            nc_disp_pipeline_abort(s_pipe);
-            s_pipe_fail++;
-        } else {
-            memcpy(dst, px_map, bytes);     // 只 copy，唔出 panel
+            uint8_t *dst = nc_disp_pipeline_payload(s_pipe, f);
+            f->ts_us = (uint32_t)esp_timer_get_time();
+            f->x = (uint16_t)area->x1;
+            f->y = (uint16_t)(area->y1 + src_row);
+            f->w = (uint16_t)w;
+            f->h = (uint16_t)chunk;
+            f->stride = (uint16_t)(w * 2);
+            f->fmt = NC_DISP_FMT_RGB565_LE;
+            f->bytes = chunk_bytes;
+            if (dst == NULL) {
+                nc_disp_pipeline_abort(s_pipe);
+                s_pipe_fail++;
+                break;
+            }
+            memcpy(dst, px_map + (size_t)src_row * (size_t)w * 2u, chunk_bytes);
             nc_disp_pipeline_commit(s_pipe);
+            src_row += chunk;
+            rows_left -= chunk;
         }
         lv_display_flush_ready(disp);
         return;

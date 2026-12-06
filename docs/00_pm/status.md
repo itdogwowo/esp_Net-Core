@@ -20567,3 +20567,23 @@ UI loop idle hang 根因。
 
 **注意**
 - 凸起卡係中心焦點，不是之前被否決的全寬膠囊選取帶；全寬帶仍係貼邊方形漸變。
+
+### 7.673 2026-12-07（修窄 tile flush（119x33）；移除膠囊凸起卡；圓點貼返文字）
+
+**現象**
+- 用家：圓點又飛走、邊框變回膠囊、似恢復舊版本。
+- Log：`flush tile 119x33 超出環上限 320x28` → 窄 area 的 flush 高度可以超過
+  ring max_h，畫面再次唔更新，所以似「舊版本」。
+
+**修正**
+- `flush_cb`：唔再因為 `h > max_h` 直接丟幀；同一 tile 按 `max_h` 行**分段
+  copy 入 ring**（每段 y 偏移、bytes 對應），全部完成後只 `flush_ready` 一次。
+  闊 > max_w 仍然明示 fail。→ 重燒後 `pipe.fail=0`，轉旋鈕冇再出 `超出環`。
+- 移除上一輪的**中心膠囊凸起卡**（用家指變回膠囊）；中心焦點改由
+  全寬漸變帶＋numM 16 大字＋9px dot pulse 表達。
+- 圓點改回 `align_to(label, OUT_LEFT_MID, -8)`，貼住文字、唔再飛到固定 x。
+- page 17,139 B、firmware 重燒、wasm 版本 20261207d；
+  `page=control_panel src=fat errors=0 pipe.fail=0`。
+
+**備註**
+- 窄 tile 分段會多幾次 pipeline commit，但 `drops=0`、`fail=0`，動畫仍可接受。

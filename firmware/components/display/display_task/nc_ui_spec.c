@@ -2338,6 +2338,9 @@ static void cp_draw_wheel(void)
         lv_label_set_text(s_cp_label[2], CP_MODES[next]);
         lv_obj_align(s_cp_label[2], LV_ALIGN_CENTER, 0, 36);
     }
+    if (s_cp_dot[0] && s_cp_label[0]) lv_obj_align_to(s_cp_dot[0], s_cp_label[0], LV_ALIGN_OUT_LEFT_MID, -8, 0);
+    if (s_cp_dot[1] && s_cp_label[1]) lv_obj_align_to(s_cp_dot[1], s_cp_label[1], LV_ALIGN_OUT_LEFT_MID, -8, 0);
+    if (s_cp_dot[2] && s_cp_label[2]) lv_obj_align_to(s_cp_dot[2], s_cp_label[2], LV_ALIGN_OUT_LEFT_MID, -8, 0);
     if (s_cp_dot[0]) lv_obj_set_style_bg_color(s_cp_dot[0], lv_color_hex(prev == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_dot[1]) lv_obj_set_style_bg_color(s_cp_dot[1], lv_color_hex(s_cp_cursor == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_dot[2]) lv_obj_set_style_bg_color(s_cp_dot[2], lv_color_hex(next == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);

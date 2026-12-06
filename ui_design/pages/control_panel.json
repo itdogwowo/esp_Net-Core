@@ -160,25 +160,6 @@
           },
           {
             "type": "obj",
-            "x": 34,
-            "y": 41,
-            "w": 228,
-            "h": 38,
-            "style": {
-              "bg": "0x1E3A2F",
-              "bg2": "0x2B5242",
-              "grad": "ver",
-              "opa": 255,
-              "radius": 19,
-              "border": 0,
-              "shadow": 12,
-              "shadow_color": "0x3DDC97",
-              "shadow_opa": 45,
-              "shadow_y": 0
-            }
-          },
-          {
-            "type": "obj",
             "id": "dot_prev",
             "w": 7,
             "h": 7,
