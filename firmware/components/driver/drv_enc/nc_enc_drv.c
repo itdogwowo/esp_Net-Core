@@ -99,34 +99,13 @@ esp_err_t nc_enc_drv_install(const nc_enc_drv_cfg_t *cfg)
     s.invert = cfg->invert;
     s.steps = cfg->steps ? cfg->steps : 1;
 
-    // A/B 兩線都 pull-up＋any-edge；解碼喺 ISR 做（唔使 poll，唔會漏格）。
+    // A/B pull-up；改由 display loop 每 tick poll（唔再靠 GPIO ISR，
+    // 避免 ISR service 同其他 driver 衝突時完全收唔到輸入）。
     gpio_in_pullup(s.a);
     gpio_in_pullup(s.b);
-    gpio_set_intr_type((gpio_num_t)s.a, GPIO_INTR_ANYEDGE);
-    gpio_set_intr_type((gpio_num_t)s.b, GPIO_INTR_ANYEDGE);
-    if (s.confirm >= 0) {
-        gpio_in_pullup(s.confirm);
-        gpio_set_intr_type((gpio_num_t)s.confirm, GPIO_INTR_NEGEDGE);
-    }
-    if (s.back >= 0) {
-        gpio_in_pullup(s.back);
-        gpio_set_intr_type((gpio_num_t)s.back, GPIO_INTR_NEGEDGE);
-    }
+    if (s.confirm >= 0) gpio_in_pullup(s.confirm);
+    if (s.back >= 0) gpio_in_pullup(s.back);
 
-    const esp_err_t svc = gpio_install_isr_service(ENC_ISR_FLAGS);
-    if (svc != ESP_OK && svc != ESP_ERR_INVALID_STATE) {
-        ESP_LOGE(TAG, "gpio ISR service 失敗：%s", esp_err_to_name(svc));
-        return svc;
-    }
-    gpio_isr_handler_add((gpio_num_t)s.a, enc_isr, NULL);
-    gpio_isr_handler_add((gpio_num_t)s.b, enc_isr, NULL);
-    if (s.confirm >= 0) {
-        gpio_isr_handler_add((gpio_num_t)s.confirm, btn_isr,
-                             (void *)(intptr_t)s.confirm);
-    }
-    if (s.back >= 0) {
-        gpio_isr_handler_add((gpio_num_t)s.back, btn_isr, (void *)(intptr_t)s.back);
-    }
     atomic_store(&s.last, (gpio_get_level((gpio_num_t)s.a) << 1) |
                           gpio_get_level((gpio_num_t)s.b));
     s.ready = true;
@@ -155,6 +134,23 @@ void nc_enc_drv_uninstall(void)
 bool nc_enc_drv_ready(void)
 {
     return s.ready;
+}
+
+void nc_enc_drv_poll_inputs(void)
+{
+    if (!s.ready) return;
+    const int st = (gpio_get_level((gpio_num_t)s.a) << 1) |
+                   gpio_get_level((gpio_num_t)s.b);
+    const int prev = atomic_load_explicit(&s.last, memory_order_relaxed);
+    const int d = nc_enc_decode_step(prev, st);
+    if (st != prev) {
+        atomic_store_explicit(&s.last, st, memory_order_relaxed);
+        if (d != 0) {
+            int raw = atomic_load_explicit(&s.delta, memory_order_relaxed);
+            atomic_store_explicit(&s.delta, raw + d, memory_order_relaxed);
+            atomic_fetch_add_explicit(&s.edges, 1, memory_order_relaxed);
+        }
+    }
 }
 
 int nc_enc_drv_take_delta(void)
@@ -218,6 +214,9 @@ uint8_t nc_enc_drv_poll(uint32_t now_ms)
                 s.btn[i].down = true;
                 s.btn[i].fired = false;
                 s.btn[i].t0 = now_ms;
+                if (i == 0) atomic_store(&s.confirm_hit, true);
+                else atomic_store(&s.back_hit, true);
+                atomic_fetch_add(&s.presses, 1);
             } else if (!s.btn[i].fired && (now_ms - s.btn[i].t0) >= 700u) {
                 s.btn[i].fired = true;
                 flags |= bit[i];

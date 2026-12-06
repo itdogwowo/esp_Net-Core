@@ -20635,3 +20635,25 @@ UI loop idle hang 根因。
 
 **待用家確認**
 - 實機「返回變大」動畫有冇改善；如仍撕裂，下一步考慮 ST7789 TE 同步或全屏 buffer。
+
+### 7.676 2026-12-07（焦點框圓角回來；實體 encoder／按鈕改 polling）
+
+**圓角**
+- 4 條幼邊保留（省 invalidated 面積），另外加 **4 個 24×24 lv_arc 角落**：
+  只畫 2px 四分之一圓，top-left 180–270、top-right 270–360、
+  bottom-right 0–90、bottom-left 90–180；顏色跟綠／琥珀。
+- 邊條縮短 12px 讓位，圓角半徑 12px；仍只重畫邊條＋小 arc。
+
+**實體輸入**
+- 之前 encoder／confirm／back 只靠 GPIO ISR；實機 `presses=0`、
+  `edges` 全部係 virtual → ISR 冇反應（可能 ISR service 衝突）。
+- 改為 **polling**：
+  - `nc_enc_drv_poll_inputs()` 每個 display loop tick 讀 A/B，解碼／累加 edges。
+  - `nc_enc_drv_poll()` 讀 confirm/back，down 邊緣即 set hit／presses；
+    長按 700ms 照舊。
+  - 唔再安裝 GPIO ISR handler，避免 double count／service 衝突。
+- 重燒後 virtual confirm：`presses=1`、`virt=1` 正常；實體要再試。
+
+**仍待確認**
+- 如果實體仍然冇 edges／presses，就是 GPIO 41/42/2/1 接線或按鈕極性問題，
+  唔再係 UI／driver 邏輯；要用家量度或確認板子接線。
