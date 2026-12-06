@@ -1345,6 +1345,27 @@ window.LvglStudio = (function () {
   }
 
   // ── 事件綁定（只做一次）────────────────────────────────────
+  function isWasm() {
+    const stage = $("#lvglStage");
+    return !!(stage && stage.classList.contains("wasm"));
+  }
+
+  function wasmCall(name, args, types) {
+    const f = $("#lvglWasmFrame");
+    const w = f && f.contentWindow;
+    if (!w || !w.Module || typeof w.Module.ccall !== "function") return false;
+    try {
+      w.Module.ccall(name, "number", types || [], args || []);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function wasmLoadPage(id, tries) {
+    if (!id || !isWasm()) return;
+    if (wasmCall("sim_load_page", [id], ["string"])) return;
+    if ((tries || 0) < 20) setTimeout(() => wasmLoadPage(id, (tries || 0) + 1), 250);
+  }
+
   function setWasm(on) {
     const stage = $("#lvglStage"), f = $("#lvglWasmFrame"), b = $("#lvglWasmToggle");
     if (!stage || !f) return;
@@ -1353,6 +1374,7 @@ window.LvglStudio = (function () {
     if (on && !f.getAttribute("src")) {
       f.src = "/static/wasm/lvgl/index.html?w=320&h=240";
     }
+    if (on) wasmLoadPage(LV.pageId);
   }
 
   function bindUI() {
@@ -1361,6 +1383,13 @@ window.LvglStudio = (function () {
     // 模擬操作
     $$("[data-lvsim]").forEach((b) => b.addEventListener("click", () => {
       const op = b.dataset.lvsim;
+      if (isWasm()) {
+        if (op === "rot-") wasmCall("sim_rotary", [-1], ["number"]);
+        else if (op === "rot+") wasmCall("sim_rotary", [1], ["number"]);
+        else if (op === "confirm") wasmCall("sim_confirm");
+        else if (op === "back") wasmCall("sim_back");
+        return;
+      }
       if (op === "rot-") rotate(-1);
       else if (op === "rot+") rotate(1);
       else if (op === "confirm") activateFocused();
@@ -1380,6 +1409,7 @@ window.LvglStudio = (function () {
     if (wasmBtn) wasmBtn.addEventListener("click", () =>
       setWasm(!$("#lvglStage").classList.contains("wasm")));
     $("#lvglPageSel").addEventListener("change", (e) => {
+      wasmLoadPage(e.target.value);
       LV.pageId = e.target.value;
       LV.history = [];
       LV.focus = 0;

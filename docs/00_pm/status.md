@@ -20035,3 +20035,24 @@ UI loop idle hang 根因。
 **驗證**
 - pytest 309 passed, 1 skipped。
 - 真 LVGL wasm 在 WebMaster iframe 內實際畫出我們的 control_panel JSON（非 JS 重寫）。
+
+### 7.650 2026-12-06（wasm 左 pane：頁面切換＋四操作可用）
+
+**已完成**
+- wasm 打包全部 `ui_design/pages/*.json` 做 `/data/pages/`；新增 C API
+  `sim_load_page(id)`／`sim_rotary(delta)`／`sim_confirm()`／`sim_back()`（EXPORTED_FUNCTIONS）。
+- WebMaster `#lvglPageSel` 切頁會用 `Module.ccall("sim_load_page", id)` 通知 wasm；
+  wasm 未 ready 時自動 retry。
+- 四個模擬操作：wasm active 時走 `sim_*`；slider 加入 LVGL group（CLICK_FOCUSABLE）。
+  confirm＝進入 edit、rotary＝UP/DOWN 改值、back＝退出 edit。
+- 實測：control_panel slider 65 → confirm → rot+ → 66（畫面同時顯示 focus 橙框）。
+- 截圖 `docs/assets/lvgl-wasm-controls-2026-12-06.png`。
+
+**仍未做**
+- 模式列（label）未入群組，rotary 只聚焦到 slider。
+- 右邊 HTML 項目仍預設 A股；項目切換未同步 wasm 頁。
+- slider 的「20 / 31」label 未綁值（wasm 內仍是靜態字）。
+
+**驗證**
+- ccall debug：confirm→rot+ 值 65→66；UI 按鈕路徑同樣生效（橙框可見）。
+- pytest 309 passed, 1 skipped。

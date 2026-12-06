@@ -3,10 +3,12 @@
 #include <string.h>
 #include <SDL2/SDL.h>
 #include <emscripten.h>
+#define SIM_API EMSCRIPTEN_KEEPALIVE
 #include "lvgl/lvgl.h"
 #include "cJSON.h"
 
 static lv_font_t *font_zh = NULL, *font_icon = NULL;
+static lv_group_t *s_group = NULL;
 
 static lv_color_t color_of(const char *s, lv_color_t def, lv_opa_t *opa)
 {
@@ -147,6 +149,8 @@ static void make_slider(cJSON *n, lv_obj_t *parent)
     lv_obj_set_style_bg_color(s, color_of(jstr(n, "knob"), lv_color_hex(0x3DDC97), &opa), LV_PART_KNOB);
     lv_obj_set_style_radius(s, LV_RADIUS_CIRCLE, LV_PART_KNOB);
     lv_obj_set_style_pad_all(s, h / 4, LV_PART_KNOB);
+    lv_obj_add_flag(s, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    if (s_group) lv_group_add_obj(s_group, s);
 }
 
 static void make_bar(cJSON *n, lv_obj_t *parent)
@@ -190,9 +194,9 @@ static char *read_file(const char *path)
     return buf;
 }
 
-static void build_page(void)
+static void build_page(const char *path)
 {
-    char *json = read_file("/data/page.json");
+    char *json = read_file(path);
     if (json == NULL) return;
     cJSON *doc = cJSON_Parse(json);
     free(json);
@@ -212,6 +216,55 @@ static void build_page(void)
     fprintf(stderr, "page built\n");
 }
 
+
+SIM_API int sim_load_page(const char *id)
+{
+    if (id == NULL || id[0] == 0) return 1;
+    char path[160];
+    snprintf(path, sizeof path, "/data/pages/%s.json", id);
+    lv_obj_clean(lv_screen_active());
+    build_page(path);
+    return 0;
+}
+
+SIM_API void sim_rotary(int delta)
+{
+    if (s_group == NULL) return;
+    if (lv_group_get_editing(s_group)) {
+        lv_group_send_data(s_group, delta >= 0 ? LV_KEY_UP : LV_KEY_DOWN);
+    } else if (delta >= 0) {
+        lv_group_focus_next(s_group);
+    } else {
+        lv_group_focus_prev(s_group);
+    }
+}
+
+SIM_API int sim_debug(void)
+{
+    lv_obj_t *f = s_group ? lv_group_get_focused(s_group) : NULL;
+    int v = -1;
+    if (f && lv_obj_check_type(f, &lv_slider_class)) v = (int)lv_slider_get_value(f);
+    return (v << 8) | (f ? 1 : 0);
+}
+
+SIM_API void sim_confirm(void)
+{
+    if (s_group == NULL) return;
+    lv_obj_t *f = lv_group_get_focused(s_group);
+    if (f && (lv_obj_check_type(f, &lv_slider_class) || lv_obj_check_type(f, &lv_bar_class))) {
+        lv_group_set_editing(s_group, true);
+        return;
+    }
+    lv_group_send_data(s_group, LV_KEY_ENTER);
+}
+
+SIM_API void sim_back(void)
+{
+    if (s_group == NULL) return;
+    if (lv_group_get_editing(s_group)) lv_group_set_editing(s_group, false);
+    else lv_group_focus_prev(s_group);
+}
+
 static void loop(void)
 {
     lv_timer_handler();
@@ -223,15 +276,15 @@ int main(int argc, char **argv)
     lv_init();
     lv_display_t *disp = lv_sdl_window_create(320, 240);
     if (disp == NULL) { fprintf(stderr, "display create fail\n"); return 1; }
-    lv_group_t *g = lv_group_create();
-    lv_group_set_default(g);
+    s_group = lv_group_create();
+    lv_group_set_default(s_group);
     lv_indev_t *mouse = lv_sdl_mouse_create();
-    lv_indev_set_group(mouse, g);
+    lv_indev_set_group(mouse, s_group);
     lv_indev_t *key = lv_sdl_keyboard_create();
-    lv_indev_set_group(key, g);
+    lv_indev_set_group(key, s_group);
     font_zh = load_binfont("/data/zh_hant_16.bin");
     font_icon = load_binfont("/data/icons_16.bin");
-    build_page();
+    build_page("/data/pages/control_panel.json");
     emscripten_set_main_loop(loop, -1, true);
     return 0;
 }
