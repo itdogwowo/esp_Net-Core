@@ -20690,3 +20690,15 @@ UI loop idle hang 根因。
 
 **未解**
 - 如果按落 raw 完全唔變，就係 IO1/IO2 冇接／唔係呢兩個 GPIO，唔再係軟件極性。
+
+### 7.679 2026-12-07（輸入唔再被幀 gate 餓死；IO1/IO2 實測冇電平變化）
+
+- 之前 frame gate 喺 `lv_timer_handler()` 前 `continue`，連 encoder polling 都跳過 →
+  操作「時得時唔得」。改成只 skip LVGL render，input polling 每個 loop 照做。
+- 即時監看 GPIO raw（60 秒，用家按 IO2／IO1）：
+  - `raw` 一直 **3**（A=1、B=1；C/K 一直 0）→ IO1／IO2 冇電平變化。
+  - `edges` 由 15 升到 57（未見用家轉動？）→ A/B 可能浮空／噪聲。
+  - `presses` 一直 0。
+- 結論：按鈕唔係接到 GPIO1／2，或者線未插好；軟件極性已自動判斷，
+  但仍然收唔到任何變化。encoder A/B 亦可能浮空（edges 自己增加）。
+- 下一步要確認實際 GPIO 或線束；軟件可再加 GPIO scan（0/3/38-40/43-48）。
