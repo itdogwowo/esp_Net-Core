@@ -6,11 +6,27 @@
 |---|---|
 | 板 | ESP32-S3 **Control-Panel-F** |
 | 序列埠 | `/dev/cu.usbmodem11401`（USB JTAG/serial debug unit，VID:PID 303A:1001） |
-| **MAC** | **`68:EE:8F:41:98:30`**（esptool `read_mac` 實讀；同時係 USB-JTAG 序列） |
+| **MAC** | **`68:EE:8F:41:98:30`**（網頁 API `0x100D → 0x100E` 實讀；esptool `read_mac` 交叉確認；同時係 USB-JTAG 序列） |
 | cid | `0x9830`（38960） |
 | 韌體 | `fw 0ed125c`／`app 4dcfc745`／`idf v6.1.1-dirty` |
 | Flash／PSRAM | 16 MB／8 MB（esptool 實讀 16MB） |
 | 顯示 | ST7789 320×240、rot 90、light theme `traework`、11 頁 |
+
+## MAC／身份：只用網頁 API（不需 esptool）
+
+WebMaster 的 `/api/cmd` 可以直接打 NC4 指令；`0x100E IDENTIFY_RSP` payload 有 MAC：
+
+```bash
+curl -s -X POST http://127.0.0.1:8011/api/cmd -H 'Content-Type: application/json' \
+  -d '{"cmd":"0x100D","payload_hex":"01ffff000000","expect":["0x100E"],"timeout":3}'
+# hex: 01 3098 02 68ee8f419830 b1242875 45c7cf4d ad000000 00000000
+#      ver cid  role mac[6]           fw       app       up_s     caps
+# → cid=0x9830, role=2(slave), MAC=68:EE:8F:41:98:30
+```
+
+- 好處：**唔需要開序列埠／esptool／額外權限**，只要 WebMaster 已經連上板（HTTP 127.0.0.1）。
+- 之前用 esptool 只係想交叉確認（同一個 MAC）；日常查身份用 `/api/cmd` 就夠。
+- 只有「WebMaster 程序本身」需要開序列埠權限；之後所有操作（status／file／reboot／NC4）都係 HTTP API。
 
 ## UI 熱載入（已實測）
 

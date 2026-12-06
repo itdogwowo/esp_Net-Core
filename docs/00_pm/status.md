@@ -19894,3 +19894,14 @@ UI loop idle hang 根因。
 - MAC 由 esptool `read_mac` 實讀；reboot 後 `up_s` 重設、UI 由 FAT 載入。
 - WebMaster pytest 未受影響（純文件／設計稿）；ui_spec／page pack／baseline 照跑。
 - 未改 firmware、未 flash、未上板。
+
+### 7.643 2026-12-06（實機操作改用網頁 API：0x100D 取 MAC，免 esptool）
+
+**背景**：用家指可以直接用 WebMaster 的網頁 API 執行，權限需求更少。
+
+**實作／驗證**
+- MAC 改用 `POST /api/cmd {"cmd":"0x100D","payload_hex":"01ffff000000","expect":["0x100E"]}`
+  → 解 `0x100E`：cid `0x9830`、role=slave、MAC **`68:EE:8F:41:98:30`**（同 esptool 一致）。
+- 其餘操作本來已係 HTTP API：`/api/connect`、`/api/status`、`/api/file`（頁面上傳）、
+  `/api/reboot`。只有 WebMaster **程序本身**需要序列埠權限。
+- 文件：`docs/03_notes/control-panel-f-device-2026-12-06.md` 加「MAC／身份：只用網頁 API」。
