@@ -19153,7 +19153,7 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 **驗證**
 - host：`hw_action_test` 16/16（valid／truncated／label 長度邊界／多餘 bytes）；
   run_all 由 37→**38 支**全綠。
-- 真機（fw 本 commit、release image，tests OFF）用 NC4 raw 0x1401 實測：
+- 真機（fw `0ed125c`、release image，tests OFF）用 NC4 raw 0x1401 實測：
   - VBTN0 按下／放開 → 由 detail page back 去 launcher（`virt` +1、history 0）。
   - `enc_delta +9` → launcher 焦點移到第 9 行；VBTN1 按下／放開 → **轉去 system 頁**
     （nav=1、history=1、errors=0、`virt=4`）。
