@@ -51,6 +51,7 @@ window.LvglStudio = (function () {
     // 左邊「設計模擬器」
     simFocus: 0,
     simCands: [],
+    simEdit: null,   // 調整中：{ kind, el }（選區塊 → 確認入調整 → 旋鈕改值）
     simScale: 1,
     simWidth: 0,
   };
@@ -76,7 +77,9 @@ window.LvglStudio = (function () {
   // focus 環用 inset box-shadow：畫喺元素內部，唔會被滾動容器（overflow）剪走。
   const SIM_FOCUS_CSS = `.sim-focus{outline:none !important;` +
     `box-shadow:inset 0 0 0 3px #2fe0a8, inset 0 0 14px rgb(47 224 168 / .18) !important;` +
-    `border-radius:8px !important;}`;
+    `border-radius:8px !important;}` +
+    `.sim-editing{outline:none !important;` +
+    `box-shadow:inset 0 0 0 3px #f5a83c, inset 0 0 16px rgb(245 168 60 / .22) !important;}`;
 
   function simFrame() { return $("#lvglSimFrame"); }
   function simDoc() {
@@ -115,7 +118,11 @@ window.LvglStudio = (function () {
   function paintSimFocus() {
     const doc = simDoc();
     if (!doc) return;
-    LV.simCands.forEach((el, i) => el.classList.toggle("sim-focus", i === LV.simFocus));
+    LV.simCands.forEach((el, i) => {
+      const focused = i === LV.simFocus;
+      el.classList.toggle("sim-focus", focused);
+      el.classList.toggle("sim-editing", focused && !!(LV.simEdit && LV.simEdit.el === el));
+    });
     const el = LV.simCands[LV.simFocus];
     if (el && el.scrollIntoView) {
       try { el.scrollIntoView({ block: "nearest", inline: "nearest" }); } catch (_) { /* */ }
@@ -144,12 +151,35 @@ window.LvglStudio = (function () {
     try { el.click(); } catch (_) { /* */ }
   }
   function simMove(d) {
+    if (LV.simEdit) { simAdjust(d); return; }   // 調整中：旋鈕改值，唔係搬焦點
     if (!LV.simCands.length) { toast("呢一頁冇可操作項目", "warn"); return; }
     LV.simFocus = (LV.simFocus + d + LV.simCands.length) % LV.simCands.length;
     paintSimFocus();
   }
-  function simConfirm() { simActivate(LV.simCands[LV.simFocus]); }
+  function simEnterEdit(el) {
+    LV.simEdit = { kind: el.getAttribute("data-edit") || "value", el };
+    paintSimFocus();
+    toast(`調整${LV.simEdit.kind === "brightness" ? "亮度" : "模式"}：旋鈕改值 · 確認完成`, "ok", 4000);
+  }
+  function simExitEdit() {
+    LV.simEdit = null;
+    paintSimFocus();
+  }
+  function simAdjust(d) {
+    const doc = simDoc();
+    const fn = doc && doc.defaultView && doc.defaultView.simAdjust;
+    if (typeof fn !== "function") { toast("呢個區塊未支援調整", "warn"); return; }
+    try { fn(LV.simEdit.kind, d); } catch (e) { errToast("調整失敗", e); }
+    paintSimFocus();       // 更新焦點環（頁面內容可能變咗）
+  }
+  function simConfirm() {
+    if (LV.simEdit) { simExitEdit(); return; }   // 完成調整
+    const el = LV.simCands[LV.simFocus];
+    if (el && el.getAttribute("data-edit")) { simEnterEdit(el); return; }
+    simActivate(el);
+  }
   function simBack() {
+    if (LV.simEdit) { simExitEdit(); return; }   // 先離開調整
     const home = simHomeId();
     if (!home) return;
     if (LV.targetPageId === home) { toast("已經喺主控畫面", "ok"); return; }
@@ -168,12 +198,15 @@ window.LvglStudio = (function () {
       const el = LV.simCands[LV.simFocus];
       const label = el
         ? (el.getAttribute("data-page") ? `→ ${el.getAttribute("data-page")}`
+          : el.getAttribute("data-edit") ? (el.getAttribute("data-edit") === "brightness" ? "亮度" : "模式")
           : el.getAttribute("data-action") ? `⚑ ${el.getAttribute("data-action")}`
           : ((el.querySelector(".nm,.mname,.t,.name")?.textContent || el.textContent || el.tagName || "").trim().slice(0, 16)))
         : "—";
-      fi.textContent = LV.simCands.length
-        ? `焦點 ${LV.simFocus + 1}/${LV.simCands.length}：${label}`
-        : "焦點 —（此頁冇可操作項目）";
+      fi.textContent = LV.simEdit
+        ? `調整中：${LV.simEdit.kind === "brightness" ? "亮度" : LV.simEdit.kind === "mode" ? "模式" : LV.simEdit.kind}（旋鈕改值 · 確認完成）`
+        : LV.simCands.length
+          ? `焦點 ${LV.simFocus + 1}/${LV.simCands.length}：${label}`
+          : "焦點 —（此頁冇可操作項目）";
     }
     const hi = $("#lvglHistoryInfo");
     if (hi) {

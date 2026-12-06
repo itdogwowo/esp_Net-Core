@@ -19687,3 +19687,29 @@ UI loop idle hang 根因。
 - 8 頁全部 320×240；WebMaster pytest 309 passed, 1 skipped；
   ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.634 2026-12-06（控制面板兩段式操作＋保留列表版）
+
+**背景**：用家指操作未完善——應該「進入後先選操作區塊，然後再設置數值」；而家只能選區塊。
+同時要保留上一個版本（列表式）讓他可以揀。
+
+**實作**
+- **模擬器支援兩段式調整**（`79-lvgl.js`）：
+  - `data-edit="mode"|"brightness"`：確認＝進入調整（focus 環轉琥珀、footer「調整中：⋯」）；
+  - 調整中旋鈕＝呼叫頁面 `window.simAdjust(kind, delta)`，唔會搬焦點；確認＝完成；
+  - 返回鍵調整中先離開調整；頁面渲染由頁面自己負責（唔會改 HTML 檔）。
+- `control`（輪式）：模式輪＋亮度卡都可 `data-edit`；頁面 script 實作模式輪（prev/cur/next／
+  `1-4`）同亮度（65%±5，bar 同步）。
+- **保留列表版**：新增 `control-list`（上一版 4 行模式 list＋計時＋亮度），role=page；
+  頁面有亮度 `data-edit`＋script（模式列維持 focus）。
+- 項目 9 頁：home＋control（輪式）＋control-list（列表）＋pixel／lab／network／remote／status／settings。
+- home 副標改「7 項」（選單 7 個入口）；模擬器 focus label 對 data-edit 顯示「模式／亮度」。
+- 文件／assets：guide §3.1／§5、style note、status、AGENTS；新增
+  `docs/assets/ui-control-edit-2026-12-06.png`（調整中截圖）、montage／工具截圖更新。
+
+**驗證**
+- 輪式：焦點 1/2「模式」→ 確認（調整中：模式）→ 旋鈕 → Sweet Rain→Ember（prev/next、3/4 同步）
+  → 確認完成；焦點 2/2「亮度」→ 確認 → 旋鈕 → 65→70%（bar 同步）→ 確認完成。
+- 列表版：亮度卡可調整；9 頁 320×240 無溢出。
+- WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。

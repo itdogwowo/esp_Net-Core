@@ -13,9 +13,15 @@
     },
     {
       "id": "control",
-      "title": "控制面板",
+      "title": "控制面板（輪式）",
       "role": "page",
       "file": "pages/control.html"
+    },
+    {
+      "id": "control-list",
+      "title": "控制面板（列表）",
+      "role": "page",
+      "file": "pages/control-list.html"
     },
     {
       "id": "pixel",

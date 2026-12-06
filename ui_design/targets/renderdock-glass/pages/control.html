@@ -38,14 +38,14 @@
     <div class="row" style="gap:6px;position:absolute;top:6px;left:9px;right:9px;z-index:3">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">模式</span>
       <div class="grow"></div>
-      <span class="mono" style="font-size:6.5px;color:#5f6b7f">1 / 4</span>
+      <span class="mono" style="font-size:6.5px;color:#5f6b7f" id="mCount">1 / 4</span>
     </div>
     <div class="wrow" style="margin-top:2px">
       <span class="prev">Aurora</span>
       <span class="pips"><i></i></span>
     </div>
     <div class="wrow">
-      <div class="cur" data-nav>
+      <div class="cur" data-nav data-edit="mode">
         <span class="dot"></span>
         <span class="nm">Sweet Rain</span>
         <div class="grow"></div>
@@ -58,15 +58,15 @@
     </div>
   </div>
 
-  <div class="glass" style="height:40px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center;flex:0 0 auto" data-nav>
+  <div class="glass" style="height:40px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center;flex:0 0 auto" data-nav data-edit="brightness">
     <div class="row">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">亮度</span>
       <span class="mono" style="font-size:6.5px;color:#5f6b7f;margin-left:5px">旋鈕調整</span>
       <div class="grow"></div>
-      <span class="mono" style="font-size:9px;color:#e9eef7">65%</span>
+      <span class="mono" style="font-size:9px;color:#e9eef7" id="bVal">65%</span>
     </div>
     <div style="height:4px;border-radius:99px;background:#ffffff10;overflow:hidden">
-      <i style="display:block;width:65%;height:100%;background:linear-gradient(90deg,#3ddc97,#42c2ff)"></i>
+      <i id="bBar" style="display:block;width:65%;height:100%;background:linear-gradient(90deg,#3ddc97,#42c2ff)"></i>
     </div>
   </div>
 
@@ -84,9 +84,32 @@
   </div>
 
   <div class="row" style="margin-top:auto;flex:0 0 auto">
-    <span class="mono" style="font-size:7px;color:#5f6b7f">旋鈕切換模式 · 確認進入亮度</span>
+    <span class="mono" style="font-size:7px;color:#5f6b7f">旋鈕選區塊 · 確認調整 · 返回</span>
     <div class="grow"></div>
     <span class="mono" style="font-size:7px;color:#5f6b7f">heap 98K</span>
   </div>
 </div>
+<script>
+  (function () {
+    var MODES = ["Aurora", "Sweet Rain", "Ember", "Tide"];
+    var mi = 1, bright = 65;
+    function $(s) { return document.querySelector(s); }
+    function drawMode() {
+      var prev = $(".wheel .prev"), cur = $(".wheel .cur .nm"), next = $(".wheel .next"), cnt = $("#mCount");
+      if (cur) cur.textContent = MODES[mi];
+      if (prev) prev.textContent = MODES[(mi - 1 + MODES.length) % MODES.length];
+      if (next) next.textContent = MODES[(mi + 1) % MODES.length];
+      if (cnt) cnt.textContent = (mi + 1) + " / " + MODES.length;
+    }
+    function drawBright() {
+      var v = $("#bVal"), b = $("#bBar");
+      if (v) v.textContent = bright + "%";
+      if (b) b.style.width = bright + "%";
+    }
+    window.simAdjust = function (kind, delta) {
+      if (kind === "mode") { mi = (mi + delta + MODES.length) % MODES.length; drawMode(); }
+      else if (kind === "brightness") { bright = Math.max(0, Math.min(100, bright + delta * 5)); drawBright(); }
+    };
+  })();
+</script>
 </body></html>
