@@ -20014,3 +20014,24 @@ UI loop idle hang 根因。
 **驗證**
 - `emcc --version` → 7.0.3；wasm demo 畫面正常（非 JS 重寫）。
 - 未改 repo firmware；build 全部在 `/tmp/lv_web_emscripten`。
+
+### 7.649 2026-12-06（真 LVGL wasm 已接入 WebMaster 左 pane；control_panel 上畫）
+
+**已完成**
+- `sim_main.c`：SDL 320×240、cJSON 讀 page JSON、建 obj/label/slider/bar、
+  載入 `zh_hant_16.bin`／`icons_16.bin`、SDL mouse/keyboard 入 group。
+- 打包 `control_panel.json`＋字型做 `index.data`；build 出 `index.js` 371K、`index.wasm` 1.4M。
+- 產物放入 `web_tools/webmaster/static/wasm/lvgl/`；WebMaster 左 pane 加
+  `<iframe id="lvglWasmFrame">`＋「真 LVGL」切換（可切回 JS canvas）。
+- 實機頁面（control_panel）在真 LVGL 9.6 wasm 內正常顯示：標題／模式卡／亮度 slider／計時卡。
+- 截圖 `docs/assets/lvgl-wasm-in-webmaster-2026-12-06.png`；
+  重建步驟 `web_tools/wasm/README.md`、source `web_tools/wasm/sim_main.c`。
+
+**未做（下一步）**
+- 左 pane 的 page 選擇／項目切換未通知 wasm（page 固定 control_panel）。
+- rotary／confirm／back 未接 LVGL group；slider 值綁定／主題切換未做。
+- 右邊 HTML 項目預設仍 A股；要同步 RenderDock（手動切）。
+
+**驗證**
+- pytest 309 passed, 1 skipped。
+- 真 LVGL wasm 在 WebMaster iframe 內實際畫出我們的 control_panel JSON（非 JS 重寫）。

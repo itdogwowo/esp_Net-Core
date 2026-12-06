@@ -1345,6 +1345,16 @@ window.LvglStudio = (function () {
   }
 
   // ── 事件綁定（只做一次）────────────────────────────────────
+  function setWasm(on) {
+    const stage = $("#lvglStage"), f = $("#lvglWasmFrame"), b = $("#lvglWasmToggle");
+    if (!stage || !f) return;
+    stage.classList.toggle("wasm", !!on);
+    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
+    if (on && !f.getAttribute("src")) {
+      f.src = "/static/wasm/lvgl/index.html?w=320&h=240";
+    }
+  }
+
   function bindUI() {
     ensureEditor();
 
@@ -1366,6 +1376,9 @@ window.LvglStudio = (function () {
       else if (op === "back") hwVbtn(0);
     }));
 
+    const wasmBtn = $("#lvglWasmToggle");
+    if (wasmBtn) wasmBtn.addEventListener("click", () =>
+      setWasm(!$("#lvglStage").classList.contains("wasm")));
     $("#lvglPageSel").addEventListener("change", (e) => {
       LV.pageId = e.target.value;
       LV.history = [];
@@ -1513,6 +1526,7 @@ window.LvglStudio = (function () {
       ensureCtx();
       if (!canvas || !ctx) throw new Error("找不到 #lvglScreen canvas");
       bindUI();
+      setWasm(true);
       try {
         await loadFonts();
       } catch (e) {
