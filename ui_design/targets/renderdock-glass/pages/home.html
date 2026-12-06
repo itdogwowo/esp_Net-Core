@@ -10,10 +10,13 @@
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
   .chip{font-size:7.5px;border-radius:999px;padding:0.5px 5px;border:1px solid transparent;white-space:nowrap;flex:0 0 auto}
   /* 滾動選單：一屏顯示約 3.5 行，其餘 scroll（真機＝旋鈕捲動） */
-  .list{overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:2px}
+  /* overflow 容器會 clip 邊緣：padding 要大過 focus 環（3px outline＋2px offset＋6px 光暈≈11px），
+     否則第一行最頂／左右的淺色邊框會被切走。scroll-margin 令捲動時都保持呢個距離。 */
+  .list{overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:2px;
+        padding:8px 7px;scroll-padding:9px 7px}
   .list::-webkit-scrollbar{width:0;height:0}
   .item{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:9px;background:#ffffff06;
-         border:1px solid #ffffff0a;flex:0 0 auto}
+         border:1px solid #ffffff0a;flex:0 0 auto;scroll-margin:9px 7px}
   .ico{width:24px;height:24px;border-radius:7px;flex:0 0 auto;display:grid;place-items:center;font-size:10px}
   .txt{line-height:1.15;min-width:0}
   .t{font-size:11px;font-weight:600;white-space:nowrap}

@@ -118,7 +118,10 @@ ui_design/targets/<項目>/
 - 旋鈕 ◀／▶（或鍵盤 ←→）＝移 focus（清單會自動捲）；確認（Enter）＝按上面規則；
   返回（Esc／機身鍵）＝返主控（已經喺主控就唔動）。
 - **UI 上冇「返回」**：分頁唔畫「‹ 返回」，標題置中；返上一層純粹係實體操作。
-- focus 環係模擬器注入的 `outline`，**唔會**寫入你份稿。
+- focus 環係模擬器注入的 **inset box-shadow**（畫喺元素內部），**唔會**寫入你份稿；
+  咁樣滾動時環唔會被 `overflow` 容器剪走。
+- 滾動清單要有 `padding`＋`scroll-padding`（同 `scroll-margin`）：最頂／最底嗰項嘅
+  淺色邊框同 focus 環都要完整顯示，唔好貼住 scrollport 邊。
 
 ## 4. JSON 設計（原本的功能，冇拎走）
 

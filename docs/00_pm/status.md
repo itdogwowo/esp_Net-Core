@@ -19582,3 +19582,44 @@ UI loop idle hang 根因。
 - 模擬器：主控 focus 2/8 → 確認入控制面板（分頁冇焦點項目）→ 按「返回」返主控（左右同步）。
 - WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.630 2026-12-06（滾動選單：focus 環與最頂／最底邊框唔再被遮蓋）
+
+**背景**：用家指滾動邏輯入面，最頂／最高嗰項嘅淺色邊框無法完整顯示、被遮住。
+
+**原因**：focus 環用 `outline`（畫喺元素外面），清單 `overflow-y:auto` 會喺 scrollport
+邊界剪走；最頂／最底嗰項亦貼住邊界，1px 邊框被切一半。
+
+**實作**
+- focus 環改 **inset box-shadow**（`inset 0 0 0 3px #2fe0a8`＋內側微光），永遠畫喺元素內部，
+  滾動唔會被剪。
+- 主控清單 `.list` 加 `padding:3px 0`＋`scroll-padding:6px 0`，`.item` 加 `scroll-margin:5px 0`；
+  focus 捲到最頂／最底時仍留有邊距，淺色邊框完整。
+- 文件：lvgl-studio.md（focus 環／滾動邊距規則）、status、AGENTS；截圖更新
+  （`ui-simulator` 同 9 頁 montage）。
+
+**驗證**
+- 模擬器：focus 1/8（最頂）與 8/8（最底，scrollTop=156=scrollMax）截圖，focus 環四邊完整，
+  第一行同最後一行邊框冇被切。
+- WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.630 2026-12-06（滾動選單：最頂焦點環被 clip 修正）
+
+**背景**：用家指主控頁的滾動清單，最頂／最上邊的淺色邊框（focus 環）被容器遮蓋，無法完整顯示。
+
+**原因**：`.list` 係 `overflow-y:auto` 的 scroll container，clip 邊界就係 viewport；focus 環要
+3px outline＋2px offset＋6px 光暈（≈11px），原本只有 3px padding＋5px scroll-margin，所以第一行
+最頂同左右的光暈被切走。
+
+**實作**（`renderdock-glass/pages/home.html`）
+- `.list` padding 由 `3px 0` 加到 `8px 7px`；`scroll-padding: 9px 7px`。
+- `.item` `scroll-margin: 9px 7px`（捲動時焦點項目都保持呢個距離）。
+- 保留 `overflow-y:auto`／隱藏 scrollbar；行高／可見行數不變（一屏約 3.5 行）。
+
+**驗證**
+- 模擬器（左邊）主控：焦點 1/8 時第一行 focus 環四邊完整；焦點 8/8（設定）時最後一行
+  焦點環完整，最底有 8px 緩衝。
+- 9 頁 320×240 無溢出；WebMaster pytest 309 passed, 1 skipped；
+  ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 9 頁 montage 同工具截圖更新；未改 firmware、未翻譯去 `ui_design/pages`、未上板。

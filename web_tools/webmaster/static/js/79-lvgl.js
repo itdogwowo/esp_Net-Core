@@ -73,8 +73,10 @@ window.LvglStudio = (function () {
   //   data-action="home"    → 確認／點擊＝返主控畫面
   //   data-nav              → 可聚焦，但確認唔跳頁（交俾稿內 JS）
   //   其他 button／a／[role=button] 都會自動加入聚焦清單。
-  const SIM_FOCUS_CSS = `.sim-focus{outline:3px solid #2fe0a8 !important;outline-offset:2px;` +
-    `border-radius:7px !important;box-shadow:0 0 0 6px rgb(47 224 168 / .12) !important;}`;
+  // focus 環用 inset box-shadow：畫喺元素內部，唔會被滾動容器（overflow）剪走。
+  const SIM_FOCUS_CSS = `.sim-focus{outline:none !important;` +
+    `box-shadow:inset 0 0 0 3px #2fe0a8, inset 0 0 14px rgb(47 224 168 / .18) !important;` +
+    `border-radius:8px !important;}`;
 
   function simFrame() { return $("#lvglSimFrame"); }
   function simDoc() {
