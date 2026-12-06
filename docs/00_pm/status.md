@@ -19993,3 +19993,24 @@ UI loop idle hang 根因。
 **驗證**
 - 版面 reload 後兩個 pane 正常、項目下拉可切 RenderDock；pytest 309 passed, 1 skipped。
 - 左邊 `nav=0` 仍未解（四操作未有 focus 對象）。
+
+### 7.648 2026-12-06（真 LVGL WebAssembly：emsdk＋官方 port 已 build／驗證）
+
+**背景**：用家選定路線 1（官方 lv_web_emscripten，真 LVGL wasm），要求開始。
+
+**已完成**
+- 安裝 emsdk **7.0.3**（`~/emsdk`）；`emcc --version` OK。
+- Clone `lvgl/lv_web_emscripten`，LVGL submodule pin 到 **v9.6.0**（同 firmware）。
+- 修正 build：關 LOTTIE／VECTOR_GRAPHIC／THORVG，移除 `lvgl_thorvg`；
+  關 `SINGLE_FILE`（single-file base64 wasm decode 失敗）。
+- Build 成功：`index.js` 360K、`index.wasm` 1.5M；瀏覽器實跑 LVGL v9.6.0 Widgets demo。
+- 截圖 `docs/assets/lvgl-wasm-demo-2026-12-06.png`；重現步驟
+  `docs/03_notes/lvgl-wasm-simulator.md`。
+
+**未做（下一步）**
+- 自訂 `sim_main.c`：320×240、讀 `ui_design` JSON、載入 `zh_hant_16.bin`、rotary/confirm 輸入。
+- 接入 WebMaster 左 pane；先做 `control_panel` 一頁 proof。
+
+**驗證**
+- `emcc --version` → 7.0.3；wasm demo 畫面正常（非 JS 重寫）。
+- 未改 repo firmware；build 全部在 `/tmp/lv_web_emscripten`。
