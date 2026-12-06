@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.630）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.631）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1278,6 +1278,7 @@ commit message 說明。
 | 2026-12-06 | **回到「左右都顯示設計」那版（9 頁＋頂部風格下拉）**：撤回 LV canvas 模擬器，還原設計模擬器＋HTML 設計目標兩邊同步；保留滾動主控選單、四操作、模擬畫面唔食滑鼠。pytest 309 passed, 1 skipped、headless Chrome（揀 RenderDock → 左右 home → 確認入 player）| lead（AI） |
 | 2026-12-06 | **UI 移除返回掣**：返回係機身操作（旋鈕按鍵），唔係畫面元素；RenderDock 8 個分頁＋A股／餃子游設定頁移除「‹ 返回」，標題置中；保留 data-action 支援但文件寫明唔用嚟畫返回。pytest 309 passed, 1 skipped、9 頁無溢出且返回操作仍可返主控 | lead（AI） |
 | 2026-12-06 | **滾動選單 focus 環被 clip 修正**：`.list` padding 8×7／scroll-margin 9×7，最頂第一行及最底一行的 focus 環（3px outline＋2px offset＋6px 光暈）完整顯示；pytest 309 passed, 1 skipped、9 頁無溢出 | lead（AI） |
+| 2026-12-06 | **第一頁＝控制面板**（RenderDock 由 9→7 頁）：home 重寫成模式（4 個，可聚焦）／計時（00:30）／亮度（65%），暫時冇播放器、冇其他按鈕；刪 player／control 頁；版面收到 240px 一頁顯示。pytest 309 passed, 1 skipped、模擬器焦點 1/4 Sweet Rain | lead（AI） |
 | 2026-12-06 | **滾動 focus 環唔再被遮**：focus 由 outline 改 inset box-shadow；主控清單加padding／scroll-padding／scroll-margin，最頂最底邊框完整。pytest 309 passed, 1 skipped、focus 1/8 與 8/8 截圖驗證 | lead（AI） |
 
 

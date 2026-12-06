@@ -11,18 +11,14 @@
 > 四個操作）、右邊設計目標預覽／編輯；頂部「設計項目」下拉揀風格（一個項目＝一個完整設計）。
 > 先用 HTML 改好風格，之後才逐頁翻譯去 `ui_design/pages/*.json`／C。
 >
-> **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。該項目已按需求 repo
-> （`mp_Net-Core/slave/ui/lvgl`：launcher 動態分頁＋三層導覽）做成 **9 頁**：
-> `home`（主控控制台，★ 開機進入；**滾動選單**：一屏約 3–4 行、其餘捲動）＋ 8 個分頁
-> `player`（播放器）／`control`（控制面板）／`pixel`（Pixel 實驗）／`lab`（PixelLab RGB·APA·PWM）／
-> `network`（網路／ESP-NOW）／`remote`（遠端遙控）／`status`（系統狀態）／`settings`（設定）。
-> 每頁都可以用 `★ 設為主控` 變成開機頁（例如當播放器用，而唔係 control panel）。
-> 全部頁面都加咗 `data-page`（主控→分頁）；**UI 上冇返回掣**（返回係機身操作），分頁標題置中；
+> **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。目前項目 **7 頁**：
+> `home`＝**控制面板**（★ 第一頁／開機進入；只顯示**模式、計時、亮度**，暫時冇播放器、
+> 冇其他按鈕）／`pixel`（Pixel 實驗）／`lab`（PixelLab RGB·APA·PWM）／`network`（網路／ESP-NOW）／
+> `remote`（遠端遙控）／`status`（系統狀態）／`settings`（設定）。
+> 每頁都可以用 `★ 設為主控` 變成開機頁；**UI 上冇返回掣**（返回係機身操作），標題置中；
 > 模擬器操作只有四個（旋鈕◀／▶、確認、返回），唔用滑鼠點擊。
 
-![RenderDock 全部分頁（9 頁）](../assets/ui-renderdock-pages-2026-12-06.png)
-
-![RenderDock 最終方向：主控控制台＋播放器（可設為主控）](../assets/ui-renderedock-final-2026-12-06.png)
+![RenderDock 目前 7 頁（home＝控制面板：模式／計時／亮度）](../assets/ui-renderdock-pages-2026-12-06.png)
 
 | 設計項目（`ui_design/targets/`） | 分頁 | 參考 |
 |---|---|---|

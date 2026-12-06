@@ -19623,3 +19623,27 @@ UI loop idle hang 根因。
 - 9 頁 320×240 無溢出；WebMaster pytest 309 passed, 1 skipped；
   ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 9 頁 montage 同工具截圖更新；未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.631 2026-12-06（第一頁改成控制面板：模式／計時／亮度，暫時無播放器）
+
+**背景**：用家要求第一頁＝**控制面板**，暫時唔需要播放器；控制面板只顯示不同的模式、
+計時、亮度，其他按鈕暫時不需要（參考原本控制面板的佈局）。
+
+**實作**
+- `renderdock-glass` 的 `home` 重寫成 **控制面板**（role home，第一頁／開機進入）：
+  - 模式卡：4 個模式（Sweet Rain 執行中／Aurora 排隊／Ember 已暫停／Tide 待機），
+    每行 `data-nav`（旋鈕揀模式）；
+  - 計時卡：`00:30` 倒數、每 20 ms 節拍、60% 進度；
+  - 亮度卡：65%＋bar；
+  - **冇播放器、冇設定／網路等按鈕**（其他分頁暫時只喺頁面 select 見到）。
+- 刪除 `player`（播放器）同獨立 `control` 頁；項目由 9 頁 → **7 頁**（home 控制面板＋
+  pixel／lab／network／remote／status／settings）。
+- 版面由 272px 收到 **240px**（模式列 padding 3px、header 去 subtitle、glass padding 4px）：
+  一頁完整顯示，唔需要 scroll。
+- 模擬器 focus label 對模式列顯示 `.mname`（例：`Sweet Rain`）而唔係整行文字。
+- 文件／assets：style note（7 頁＋home 控制面板）、status、AGENTS；montage／工具截圖更新。
+
+**驗證**
+- 模擬器：項目 7 頁、第一頁「控制面板」、焦點 1/4 `Sweet Rain`；縮放後 320×240 無溢出。
+- WebMaster pytest：309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
