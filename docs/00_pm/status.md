@@ -20879,3 +20879,23 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **風險**
 - Cover 係硬編 page 底色；如果日後 theme 改色，左上角可能見到色差。
 - 真正來源仍未 100% 確認；cover 係 workaround，按用家要求先遮蓋。
+
+### 7.690 2026-12-07（移除黑色遮蓋／4 邊＋arc；改回單一 rounded outline frame）
+
+**用家回饋**：左上角變成永久黑色方格；邊框仍然唔在正確位置。
+
+**修正（簡化到底）**
+- 移除 `s_cp_cover`（黑方格）、4 條 bar、4 個 corner arc。
+- 焦點框改回 **單一 `lv_obj` rounded outline**：
+  - bg 透明、border 2px（edit 3px）、radius 12、pad 0；
+  - 位置／尺寸直接跟 card `lv_obj_get_coords()`；
+  - 動畫用 **單一 progress anim 0→1000** 直接改 x/y/w/h；
+  - 完成後 tick 用 target card 重新 place＋final refresh。
+- 好處：位置一定同 card 一致，冇 bar/arc 各自定位偏差，亦冇 ¼ 圓。
+- 代價：outline 會 invalidate 整個矩形，動畫可能比幼邊版本慢／易撕裂；
+  但先換取正確位置，之後可再諗「static 用 outline、動畫用幼邊」混合。
+- firmware 已重燒：page=control_panel src=fat errors=0、input.raw=15。
+
+**跟進**
+- 如果動畫又變卡／撕裂，下一步做混合：靜止用 rounded outline，
+  動畫期間才換 4 幼邊（但兩者共用同一 final geometry）。
