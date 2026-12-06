@@ -20738,3 +20738,22 @@ UI loop idle hang 根因。
   不再有四條 anim 競爭／最後一步丟失。
 - Easing 用 EASE_OUT_CUBIC（無 overshoot），260ms。
 - 重燒後 page=control_panel src=fat errors=0、pipe.fail=0。
+
+### 7.682 2026-12-07（取消 frame gate 停頓 LVGL 動畫 timer；encoder 只收合法正交轉換）
+
+**用家觀察**：每次畫面出問題都係 encoder 卡頓時；動畫會跳過餘下渲染。
+Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係正常正交）。
+
+**原因**
+- 之前 frame gate 喺 pipeline 未 drain 時 skip `lv_timer_handler()`；
+  LVGL 的動畫 timer 同 render 同一個 call，skip 會令動畫計時停頓，
+  之後一次過跳幾步 → 「跳過餘下渲染」。
+- encoder polling 見到雙 bit 跳變（11→00）都會更新 `last`，打亂解碼／
+  產生多餘 delta，令動畫被頻繁重啟。
+
+**修正**
+- 移除 frame gate，`lv_timer_handler()` 每個 loop 都跑；幼邊框已把 invalidated
+  面積縮小，撕裂交由 pipeline 背壓吸收。
+- `nc_enc_drv_poll_inputs()` 只接受合法單 bit 正交轉換（`d != 0`）才更新 `last`；
+  11→00 呢類 noise 直接忽略（仍然 log raw 方便診斷）。
+- 重燒後 page=control_panel src=fat errors=0、pipe.fail=0。

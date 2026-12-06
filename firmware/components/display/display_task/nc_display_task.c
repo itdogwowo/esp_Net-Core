@@ -1020,17 +1020,11 @@ static void display_loop(void *arg)
             continue;
         }
         const uint32_t now = (uint32_t)esp_timer_get_time() / 1000u;
-        // 幀同步：上一幀未完整交去 renderer／panel 前唔好再畫，避免緩衝被覆蓋造成撕裂。
-        // 注意：只 skip LVGL render，輸入 polling 一定要照做，否則按掣會「時得時唔得」。
-        bool frame_ready = true;
-        if (s_pipe_on) {
-            nc_disp_pipeline_stat_t pst;
-            nc_disp_pipeline_stats(s_pipe, &pst);
-            frame_ready = (pst.puts == pst.cons);
-        }
-        if (frame_ready) {
-            lv_timer_handler();
-        }
+        // 唔再因為 pipeline 未 drain 而 skip lv_timer_handler()：
+        // LVGL 的動畫 timer 同 render 同一個 call，skip 會令動畫計時停頓、
+        // 之後一次過跳幾步（用家見到「跳過餘下渲染」）。幼邊框已經大幅減少
+        // invalidated 面積，交由 pipeline 背壓吸收。
+        lv_timer_handler();
         if (s_ui_spec) {
             nc_ui_tick(now);
         } else {
