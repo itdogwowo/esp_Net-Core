@@ -94,16 +94,17 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
 
 - WebMaster 的「LVGL」rail ＝ SPA 內的 `#lvgl` view（**唔係獨立頁／iframe**）：
   頂部「設計項目（風格）」**下拉選單**（一個風格一個項目，切換時模擬器＋設計目標一齊切）；
-  左邊**唯一畫面＝設計模擬器**（HTML 設計＋focus 環；只有旋鈕◀／▶、確認、返回四個操作，
-  唔食滑鼠點擊；主控頁用滾動選單）；右邊設計目標只做 **HTML 編輯器／JSON**（冇第二個預覽）。
+  左邊＝**LVGL 模擬器**（`ui_design` JSON＋真機 `.bin` 字型，canvas 畫、focus 導覽）；
+  右邊＝**HTML 設計**（320×240 預覽／編輯；一個風格＝一個項目，項目下拉＋分頁 role）。
+  兩種格式並存：HTML 改好風格後，agent 一步一步翻譯去 `ui_design`，左邊 LV 才跟上。
 - 右邊**預設 HTML 預覽**（設計稿固定坐喺「設計目標」位置，唔浮動）：320×240；
   **多個設計項目**（一整個設計；唔同風格各自一個項目），每個項目**自己一組分頁**；
   預覽 footer 有 `＋ 項目`；按模擬器 header `✎ 編輯` 切去寫 HTML／CSS（CodeMirror）；
   改完 1.2 s 自動儲存（Ctrl/Cmd+S 即刻存）→ `ui_design/targets/<項目>/`（**唔入 build**）。
 - **分頁角色**：`role=home`（主控畫面／開機預設進入）／`role=page`（分頁）；一個項目只有
   一個主控，可以係任何一頁（例如播放器）；`★ 設為主控` 即時切換。
-- **工具定位**：呢個 view 係「設計＋模擬器」工具，**唔負責 firmware 整合**；模擬器先做好
-  （操作模型／分頁導覽），下一步才翻譯去 `ui_design/pages/*.json`／C。
+- **工具定位**：兩個畫面兩種格式（LV 模擬真實 firmware 資料源；HTML 設計快改）；
+  改好 HTML 之後，下一步才翻譯去 `ui_design/pages/*.json`／C（LV 模擬器跟住更新）。
 - 模擬器 header 的 `⇄ JSON 設計` 切回原本功能：頁面 JSON 編輯／元件樹／設計版本
   （快照 → `ui_design/variants/`）。
 - 用返外殼的 bench token 同元件（`.card`／`.btn`／`.chip`／`.sel`／CodeMirror），

@@ -19520,3 +19520,27 @@ UI loop idle hang 根因。
   旋鈕 ×5 → focus 6/8、scrollTop 70 → 確認入 remote → 返回主控；右邊編輯器顯示 HTML。
 - WebMaster pytest：**309 passed, 1 skipped**。
 - ui_spec 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未翻譯去 pages。
+
+### 7.627 2026-12-06（LVGL 工具回到「兩種格式」：左 LV 模擬器、右 HTML 設計）
+
+**背景**：用家澄清——唔係要只有一個畫面，而係要**兩種格式各自一個畫面**：
+左邊 LVGL 模擬器（`ui_design` 真實資料源）、右邊 HTML 設計（彈性大、改得快）。
+工作流：先改 HTML 風格，再一步一步令 LV（`ui_design`→firmware）跟上；風格其他人已設計好，
+所以落地相對容易，但唔係一開始兩邊就一樣。
+
+**實作**
+- 還原 LVGL 視圖（由 b3f9780）：左邊 **canvas LVGL 模擬器**（`78-lvfont.js` 真機 `.bin` 字型、
+  `ui_design` JSON、focus／list 導覽、頁面 select、theme），右邊 **HTML 設計**（項目＋分頁預覽、
+  `編輯` 切 HTML 編輯器、`JSON` 切 ui_design JSON／樹／版本）。
+- 保留：HTML 主控頁**滾動選單**（8 行、一屏 3–4 行）；**操作只有四個**（旋鈕◀／▶、確認、返回）；
+  **canvas 唔接受滑鼠點擊**。
+- 版面：左右各半、畫面同尺寸對齊；header 單行唔換行；項目下拉 label 只顯示名稱（頁數放 title）。
+- 文件：`lvgl-studio.md` 重寫成「兩種格式」；matrix／style note／status／AGENTS 更新；
+  截圖更新 `docs/assets/ui-simulator-2026-12-06.png`。
+
+**驗證**
+- Headless Chrome：左邊 canvas 有畫（pixel sample 非空、focus 1/10 `menu:pixel_controller`）；
+  右邊 HTML 預覽 RenderDock home（9 分頁 dropdown）；旋鈕 ×2 → 左邊 focus 3/10，右邊
+  preview src 不變（兩邊獨立）；`編輯`／`JSON` 切換正常。
+- WebMaster pytest：**309 passed, 1 skipped**。
+- ui_spec 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未翻譯去 pages。
