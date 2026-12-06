@@ -10,15 +10,25 @@
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
   .chip{font-size:7.5px;border-radius:999px;padding:0.5px 6px;border:1px solid transparent;white-space:nowrap}
   .modecard{height:96px;padding:5px 8px;display:flex;flex-direction:column;gap:1px;position:relative}
-  .wheel{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;gap:1px}
-  /* 每一行同一個闊度（--wcell，由 JS 量度最長文字後設定）：點固定喺同一垂直線，文字置中 */
-  .wrow{display:flex;align-items:center;justify-content:center}
-  .wcell{width:var(--wcell,180px);display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:11px;border:1px solid transparent}
+  /* 輪式：中心行聚焦、上下行透視收縮變暗，做出半弧形；點仍對齊同一垂直線 */
+  .wheel{position:relative;flex:1;min-height:0;display:flex;flex-direction:column;justify-content:center;
+         gap:0;perspective:420px;transform-style:preserve-3d;overflow:hidden}
+  .wheel::before,.wheel::after{content:"";position:absolute;left:0;right:0;height:10px;z-index:2;pointer-events:none}
+  .wheel::before{top:0;background:linear-gradient(#0b0e14d9,transparent)}
+  .wheel::after{bottom:0;background:linear-gradient(transparent,#0b0e14d9)}
+  .wrow{display:flex;align-items:center;justify-content:center;transform-origin:50% 50%;
+        transition:transform .12s ease,opacity .12s ease}
+  .wrow.p{transform:rotateX(24deg) scale(.9);opacity:.62}
+  .wrow.n{transform:rotateX(-24deg) scale(.9);opacity:.62}
+  .wrow.c{transform:none;opacity:1;z-index:3}
+  .wcell{width:var(--wcell,180px);display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:23px;border:1px solid transparent}
   .label{flex:1;text-align:center;font-size:9px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
   .cur{width:var(--wcell,180px);display:flex;align-items:center;gap:8px;height:46px;padding:0 10px;
-        border-radius:11px;background:linear-gradient(180deg,#3ddc9714,#42c2ff0d);
+        border-radius:23px;background:linear-gradient(180deg,#3ddc9714,#42c2ff0d);
         border:1px solid #3ddc9740}
   .cur .label{font-size:15.5px;font-weight:700;color:#e9eef7}
+  .wrow.p .dot,.wrow.n .dot{width:5px;height:5px}
+  .wrow.c .dot{width:8px;height:8px}
   /* 每行固定喺文字左邊一個點：預設灰、選中（運行）才綠 */
   .dot{width:7px;height:7px;border-radius:50%;background:#3d4450;flex:0 0 auto;transition:background .12s}
   .dot.on{background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726}
@@ -43,14 +53,14 @@
       <span class="mono" style="font-size:6.5px;color:#5f6b7f" id="mCount">1 / 4</span>
     </div>
     <div class="wheel">
-      <div class="wrow"><div class="wcell"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div></div>
-      <div class="wrow">
+      <div class="wrow p"><div class="wcell"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div></div>
+      <div class="wrow c">
         <div class="cur">
           <span class="dot" id="dotCur"></span>
           <span class="label" id="labCur">Sweet Rain</span>
         </div>
       </div>
-      <div class="wrow"><div class="wcell"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div></div>
+      <div class="wrow n"><div class="wcell"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div></div>
     </div>
   </div>
 

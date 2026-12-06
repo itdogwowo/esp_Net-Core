@@ -19787,3 +19787,22 @@ UI loop idle hang 根因。
 - 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain；確認後綠點移 Ember。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.638 2026-12-06（模式輪回復半弧形：透視收縮＋中心半圓 pill）
+
+**背景**：用家指把欄寬統一後，模式輪變成「一條直板」，失去中間聚焦的半弧形體驗。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- `.wheel` 加 `perspective:420px`；上下行 `.wrow.p/.n` 用 `rotateX(±24deg) scale(.9)`＋
+  `opacity:.62`，中心行 `.wrow.c` 不動 → 視覺上係圓筒／半弧形，中心聚焦。
+- 中心行 pill 由 `border-radius:11px` 改 **23px**（半圓端），配合透視更似 iOS 選取器。
+- 上下行加入漸變遮罩（10px），加強捲入感；上下行的點縮到 5px、中心 8px，保留「點在左邊」。
+- 點仍然由量度欄寬定位（中心 96px、上下約 102px，因縮放自然向中心靠攏＝弧形），
+  唔會再左右亂跳。
+- 9 頁 320×240 無溢出；assets（正常／選擇中）更新。
+
+**驗證**
+- 1x：中心 Sweet Rain pill（mint 亮）、Aurora/Ember 縮小變暗並向中心收；外框選取環正常。
+- 選擇中：游標 Ember、Sweet Rain 綠點（上一行）、footer 現在：Sweet Rain；確認後綠點移 Ember。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
