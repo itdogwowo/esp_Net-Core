@@ -19495,3 +19495,28 @@ UI loop idle hang 根因。
 - 量度 9 頁 iframe 內容：全部 320×240、scrollHeight/Width 無溢出。
 - WebMaster pytest：309 passed, 1 skipped；ui_spec／page pack／baseline 全過（targets 唔入 build）。
 - 未修改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.626 2026-12-06（LVGL 工具：一個模擬器＋主控滾動選單＋四個操作）
+
+**背景**：用家三個問題——(1) 操作唔到，變成有兩個模擬器、兩邊行為唔同；
+(2) 主控畫面一頁顯示晒所有嘢太擠，螢幕細，應該用滾動選單；
+(3) 介面操作只有四個按鈕／四個操作，參考舊項目設計理念。
+
+**實作**
+- **取消右邊第二個模擬器**：右邊「設計目標」只做 **HTML 編輯器（預設）／JSON**；
+  可以操作嘅畫面只有左邊一個。刪 preview pane／preview foot／`renderPreview`／
+  `schedulePreview`／`#lvglPreviewPageSel`；`fitScreens` 只計模擬器。
+- **操作只有四個**：旋鈕 ◀／旋鈕 ▶／確認／返回（鍵盤 ←→／Enter／Esc 同步）；
+  模擬器 iframe **唔再接收滑鼠 click**（同舊項目 encoder 操作一致）。
+- **主控頁改滾動選單**：8 個分頁、每行約 46px，一屏約 3–4 行，其餘 scroll；
+  focus 移動會 `scrollIntoView`（實測 focus 6/8 時 scrollTop 70）。
+- 編輯器常駐（HTML mode 唔再有 preview 切換）；左 header 按鈕改 `HTML`／`JSON`；
+  右邊分頁 tabs 與左邊分頁 select 同步。
+- 文件：`docs/02_guides/lvgl-studio.md`（單模擬器／四操作／滾動選單）、ui-feature-matrix；
+  截圖更新 `docs/assets/ui-simulator-2026-12-06.png`。
+
+**驗證**
+- Headless Chrome：冇 `#lvglPreviewFrame`；home 清單 scrollHeight 318 > client 168（可捲）；
+  旋鈕 ×5 → focus 6/8、scrollTop 70 → 確認入 remote → 返回主控；右邊編輯器顯示 HTML。
+- WebMaster pytest：**309 passed, 1 skipped**。
+- ui_spec 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未翻譯去 pages。

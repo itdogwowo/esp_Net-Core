@@ -94,8 +94,8 @@ python3 tools/ui_soak.py --port /dev/cu.usbmodem11201 --addr 0x9830 --kind pages
 
 - WebMaster 的「LVGL」rail ＝ SPA 內的 `#lvgl` view（**唔係獨立頁／iframe**）：
   頂部「設計項目（風格）」**下拉選單**（一個風格一個項目，切換時模擬器＋設計目標一齊切）；
-  左邊**設計模擬器**（HTML 設計＋focus 環＋旋鈕／確認／返回，用 `data-page`／`data-action` 約定）；
-  右邊設計目標預覽／編輯器同一個項目、分頁、大小對齊。
+  左邊**唯一畫面＝設計模擬器**（HTML 設計＋focus 環；只有旋鈕◀／▶、確認、返回四個操作，
+  唔食滑鼠點擊；主控頁用滾動選單）；右邊設計目標只做 **HTML 編輯器／JSON**（冇第二個預覽）。
 - 右邊**預設 HTML 預覽**（設計稿固定坐喺「設計目標」位置，唔浮動）：320×240；
   **多個設計項目**（一整個設計；唔同風格各自一個項目），每個項目**自己一組分頁**；
   預覽 footer 有 `＋ 項目`；按模擬器 header `✎ 編輯` 切去寫 HTML／CSS（CodeMirror）；

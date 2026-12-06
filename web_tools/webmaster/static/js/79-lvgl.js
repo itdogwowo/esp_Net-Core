@@ -39,7 +39,7 @@ window.LvglStudio = (function () {
     cm: null,
     mode: (() => {
       const m = localStorage.getItem("espwm_lvgl_mode");
-      return m === "json" ? "json" : m === "edit" ? "edit" : "preview";
+      return m === "json" ? "json" : "edit";
     })(),
     // 設計項目（一個項目＝一整個設計；不同風格＝不同項目）
     targets: [],
@@ -128,15 +128,9 @@ window.LvglStudio = (function () {
     paintSimFocus();
   }
   function onSimLoad() {
-    const doc = simDoc();
-    if (!doc) return;
-    injectSimCss(doc);
-    doc.addEventListener("click", (e) => {
-      const el = e.target.closest && e.target.closest("[data-page],[data-action]");
-      if (!el) return;
-      e.preventDefault();
-      simActivate(el);
-    });
+    // 操作模型同舊項目一致：只有旋鈕 ◀／▶、確認、返回四個操作；
+    // 模擬器唔接受滑鼠點畫面（設計稿只考慮 encoder 導覽）。
+    injectSimCss(simDoc());
     refreshSimCands();
   }
   function simActivate(el) {
@@ -198,42 +192,21 @@ window.LvglStudio = (function () {
     }));
     if (LV.targetPageId) sel.value = LV.targetPageId;
   }
-  // 左右兩個畫面用同一個 scale（各自要放得入自己嘅格），確保大小／高度一致
+  // 模擬器按 stage 可用空間等比放大（320×240，最大 2×）
   function fitScreens() {
-    const stage = $("#lvglStage"), fitS = $("#lvglSimFit"), devS = $("#lvglSimDevice");
-    const pane = $("#lvglPreviewPane"), fitP = $("#lvglPreviewFit"), devP = $("#lvglPreviewDevice");
-    if (!stage || !fitS || !devS) return;
+    const stage = $("#lvglStage"), fit = $("#lvglSimFit"), dev = $("#lvglSimDevice");
+    if (!stage || !fit || !dev || !stage.clientWidth) return;
     const chrome = 18;       // device padding 8×2 + border 2
-    const padS = 20;         // stage padding 10×2
-    const padP = 16;         // preview pane padding 8×2
-    if (!stage.clientWidth) return;
-    let k = Math.min((stage.clientWidth - padS - chrome) / W,
-                     (stage.clientHeight - padS - chrome) / H, SCALE);
-    if (pane && pane.clientWidth && !pane.classList.contains("hidden")) {
-      k = Math.min(k,
-        (pane.clientWidth - padP - chrome) / W,
-        (pane.clientHeight - padP - chrome) / H);
-    }
-    k = Math.max(0.5, k);
+    const pad = 20;          // stage padding 10×2
+    const k = Math.max(0.5, Math.min(
+      (stage.clientWidth - pad - chrome) / W,
+      (stage.clientHeight - pad - chrome) / H,
+      SCALE));
     LV.simScale = k;
     LV.simWidth = Math.round(W * k);
-    const w = Math.max(1, Math.round((W + chrome) * k));
-    const h = Math.max(1, Math.round((H + chrome) * k));
-    fitS.style.width = `${w}px`;
-    fitS.style.height = `${h}px`;
-    devS.style.transform = `scale(${k.toFixed(4)})`;
-    if (fitP && devP) {
-      fitP.style.width = `${w}px`;
-      fitP.style.height = `${h}px`;
-      devP.style.transform = `scale(${k.toFixed(4)})`;
-      // 兩邊 foot 高度唔同（右邊有掣）→ pane 高度差少少，畫面會一高一低；
-      // 用 translateY 對齊兩個畫面的頂部。量之前先清走 translate，否則會來回震。
-      fitP.style.transform = "";
-      const dy = fitS.getBoundingClientRect().top - fitP.getBoundingClientRect().top;
-      if (Math.abs(dy) >= 1) fitP.style.transform = `translateY(${Math.round(dy)}px)`;
-    } else if (fitP) {
-      fitP.style.transform = "";
-    }
+    fit.style.width = `${Math.max(1, Math.round((W + chrome) * k))}px`;
+    fit.style.height = `${Math.max(1, Math.round((H + chrome) * k))}px`;
+    dev.style.transform = `scale(${k.toFixed(4)})`;
   }
 
 
@@ -454,52 +427,35 @@ window.LvglStudio = (function () {
 </html>
 `;
 
+  // 右邊只有兩種內容：HTML 編輯器（預設）／ui_design JSON。
+  // 可操作畫面只有左邊一個模擬器——唔再整第二個預覽扮模擬器。
   function setRightMode(mode, { quiet = false } = {}) {
-    LV.mode = mode === "json" ? "json" : mode === "edit" ? "edit" : "preview";
+    LV.mode = mode === "json" ? "json" : "edit";
     localStorage.setItem("espwm_lvgl_mode", LV.mode);
     const isJson = LV.mode === "json";
-    const isEdit = LV.mode === "edit";
     const htmlEl = $("#lvglHtmlMode"), jsonEl = $("#lvglJsonMode");
     if (htmlEl) htmlEl.classList.toggle("hidden", isJson);
     if (jsonEl) jsonEl.classList.toggle("hidden", !isJson);
     const modeChip = $("#lvglDesignModeChip");
     if (modeChip) {
-      modeChip.textContent = isJson ? "JSON" : isEdit ? "編輯" : "預覽";
+      modeChip.textContent = isJson ? "JSON" : "編輯";
       modeChip.className = "chip" + (isJson ? "" : " led");
     }
     const dirChip = $("#lvglUiDir");
-    const isPreview = LV.mode === "preview";
-    const pageSel = $("#lvglPreviewPageSel");
-    const pvFoot = $("#lvglPreviewFoot");
-    if (dirChip) {
-      dirChip.textContent = isJson ? "ui_design/" : "ui_design/targets/";
-      dirChip.classList.toggle("hidden", isPreview);   // 預覽模式讓位俾分頁 dropdown
-    }
-    if (pageSel) pageSel.classList.toggle("hidden", !isPreview);
-    if (pvFoot) pvFoot.classList.toggle("hidden", !isPreview);
+    if (dirChip) dirChip.textContent = isJson ? "ui_design/" : "ui_design/targets/";
     const editBtn = $("#lvglEditToggle"), jsonBtn = $("#lvglJsonToggle");
-    if (editBtn) {
-      editBtn.textContent = isEdit ? "◱ 預覽" : "✎ 編輯";
-      editBtn.setAttribute("aria-pressed", String(isEdit));
-    }
+    if (editBtn) editBtn.setAttribute("aria-pressed", String(!isJson));
     if (jsonBtn) jsonBtn.setAttribute("aria-pressed", String(isJson));
     if (isJson) {
-      const pv = $("#lvglPreviewPane");
-      if (pv) pv.classList.add("hidden");
       ensureEditor();
       setTab(LV.tab);
       if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
     } else {
       ensureHtmlEditor();
       ensureTargets();
-      const pvPane = $("#lvglPreviewPane"), edPane = $("#lvglEditPane");
-      if (pvPane) pvPane.classList.toggle("hidden", LV.mode !== "preview");
-      if (edPane) edPane.classList.toggle("hidden", LV.mode !== "edit");
-      if (LV.mode === "preview") {
-        renderPreview();
-        requestAnimationFrame(fitScreens);
-      }
-      if (LV.mode === "edit" && LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
+      const edPane = $("#lvglEditPane");
+      if (edPane) edPane.classList.remove("hidden");
+      if (LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
       updateTargetUI();
     }
     updateDirty();
@@ -534,18 +490,11 @@ window.LvglStudio = (function () {
     LV.cmHtml.on("change", () => {
       if (LV.syncing) return;
       markTargetDirty();
-      schedulePreview();
     });
   }
   function updateTargetHint(text) {
-    const previewEl = $("#lvglHtmlHint");
     const editEl = $("#lvglEditHint");
     const saved = text && String(text).startsWith("已") ? String(text) : "";
-    if (previewEl) {
-      previewEl.textContent = saved
-        ? `即時預覽 · ${saved}`
-        : (LV.target ? "即時預覽 · 按左邊「✎ 編輯」改 HTML" : "未有設計項目");
-    }
     if (editEl) {
       editEl.textContent = saved || (LV.target
         ? "改完自動儲存（Ctrl/Cmd+S 即刻存）"
@@ -596,19 +545,6 @@ window.LvglStudio = (function () {
     if (LV.target) sel.value = LV.target.slug;
     sel.disabled = !LV.targets.length;
   }
-  function renderPreviewPageSel() {
-    const sel = $("#lvglPreviewPageSel");
-    if (!sel) return;
-    const pages = LV.target?.pages || [];
-    sel.replaceChildren(...pages.map((p) => {
-      const o = document.createElement("option");
-      o.value = p.id;
-      o.textContent = (p.role === "home" ? "★ " : "") + (p.title || p.id);
-      o.title = p.role === "home" ? "主控畫面（開機預設進入）" : "分頁";
-      return o;
-    }));
-    if (LV.targetPageId) sel.value = LV.targetPageId;
-  }
   function renderTargetTabs() {
     const box = $("#lvglTargetTabs");
     if (!box) return;
@@ -632,12 +568,11 @@ window.LvglStudio = (function () {
     const p = (LV.target?.pages || []).find((x) => x.id === LV.targetPageId);
     setTargetHtml(p ? p.html : "");
     renderTargetTabs();
-    renderPreviewPageSel();
     renderSimPageSel();
     updateTargetHint();
     updateHomeButtons();
-    schedulePreview();
-    renderSim();               // 左邊模擬器＋右邊預覽同一個項目／分頁
+    renderSim();               // 唯一畫面：左邊模擬器
+    fitScreens();
     updateDirty();
   }
   async function selectTarget(slug, { quiet = false } = {}) {
@@ -686,7 +621,7 @@ window.LvglStudio = (function () {
   }
   function updateHomeButtons() {
     const isHome = !!LV.target && LV.targetPageId === currentHomeId();
-    [$("#lvglPreviewSetHome"), $("#lvglTargetSetHome")].forEach((b) => {
+    [$("#lvglTargetSetHome")].forEach((b) => {
       if (!b) return;
       b.textContent = isHome ? "★ 主控畫面" : "★ 設為主控";
       b.classList.toggle("amber", isHome);
@@ -718,12 +653,8 @@ window.LvglStudio = (function () {
     if (del) del.disabled = !LV.target;
     updateHomeButtons();
     updateTargetHint();
-    const pvPane = $("#lvglPreviewPane"), edPane = $("#lvglEditPane");
-    const pvFoot = $("#lvglPreviewFoot");
-    if (pvPane) pvPane.classList.toggle("hidden", LV.mode !== "preview");
-    if (edPane) edPane.classList.toggle("hidden", LV.mode !== "edit");
-    if (pvFoot) pvFoot.classList.toggle("hidden", LV.mode !== "preview");
-    if (LV.mode === "preview") { renderPreview(); fitScreens(); }
+    const edPane = $("#lvglEditPane");
+    if (edPane) edPane.classList.toggle("hidden", LV.mode === "json");
     updateDirty();
   }
   async function createTarget() {
@@ -833,31 +764,12 @@ window.LvglStudio = (function () {
       LV.targetDirty = false;
       updateDirty();
       renderTargetTabs();
-      renderPreviewPageSel();
-      updateHomeButtons();
+        updateHomeButtons();
       const stamp = new Date().toLocaleTimeString("zh-Hant", { hour12: false });
       updateTargetHint(quiet ? `已自動儲存 ${stamp}` : `已儲存 ${stamp}`);
       if (!quiet) toast("設計項目已儲存", "ok");
     } catch (e) { errToast("儲存設計項目失敗", e); }
   }
-
-  // ── 即時預覽（固定坐喺「設計目標」位置）──────────────────
-  // 為咩用 data URL 而唔用 srcdoc：iframe 藏起（JSON／編輯模式）再顯示之後，
-  // 再設同一個 srcdoc 值，Chrome 有時唔會重新載入 → 白畫面。data URL 每次都
-  // 真的 navigate，切模式返嚟一定畫到。
-  function renderPreview() {
-    const frame = $("#lvglPreviewFrame");
-    if (!frame) return;
-    const html = LV.target ? getTargetHtml() : "";
-    frame.removeAttribute("srcdoc");
-    frame.src = "data:text/html;charset=utf-8," + encodeURIComponent(html);
-  }
-  let previewTimer = null;
-  function schedulePreview() {
-    clearTimeout(previewTimer);
-    previewTimer = setTimeout(renderPreview, 260);
-  }
-  // 預覽畫面同左邊模擬器一樣：按 pane 可用空間等比放大（1:1 為上限 2×），上下置中
 
   // ── JSON 設計（舊工作副本）：套用到模擬 ─────────────────────
   function applyJson() {
@@ -996,11 +908,10 @@ window.LvglStudio = (function () {
     $("#lvglSaveDesign").addEventListener("click", saveDesign);
     $("#lvglExport").addEventListener("click", exportDesign);
 
-    // ── 右邊位置切換：HTML 預覽（預設）⇄ HTML 編輯 ⇄ JSON 設計 ──
-    $("#lvglEditToggle").addEventListener("click", () =>
-      setRightMode(LV.mode === "edit" ? "preview" : "edit"));
+    // ── 右邊內容：HTML 編輯器（預設）⇄ ui_design JSON ──
+    $("#lvglEditToggle").addEventListener("click", () => setRightMode("edit"));
     $("#lvglJsonToggle").addEventListener("click", () =>
-      setRightMode(LV.mode === "json" ? "preview" : "json"));
+      setRightMode(LV.mode === "json" ? "edit" : "json"));
 
     // ── 設計項目（風格）下拉：切換時模擬器＋設計目標一起跟 ──
     $("#lvglProjSel").addEventListener("change", (e) => selectTarget(e.target.value));
@@ -1008,8 +919,6 @@ window.LvglStudio = (function () {
 
     // ── HTML 設計目標：項目內分頁（右邊 select，同左邊同步）──
     $("#lvglTargetSel").addEventListener("change", (e) => selectTarget(e.target.value));
-    $("#lvglPreviewPageSel").addEventListener("change", (e) => simGoto(e.target.value));
-    $("#lvglPreviewSetHome").addEventListener("click", setHomePage);
     $("#lvglTargetSetHome").addEventListener("click", setHomePage);
     $("#lvglTargetNew").addEventListener("click", createTarget);
     $("#lvglTargetReload").addEventListener("click", () => reloadTargets());
@@ -1025,7 +934,6 @@ window.LvglStudio = (function () {
     $("#lvglHtml").addEventListener("input", () => {
       if (LV.syncing || LV.cmHtml) return;   // 有 CodeMirror 時由 change 事件處理
       markTargetDirty();
-      schedulePreview();
     });
 
     // 鍵盤：只喺呢個 view 生效；輸入框／編輯器內唔搶

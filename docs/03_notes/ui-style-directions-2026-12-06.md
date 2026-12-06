@@ -13,11 +13,12 @@
 >
 > **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。該項目已按需求 repo
 > （`mp_Net-Core/slave/ui/lvgl`：launcher 動態分頁＋三層導覽）做成 **9 頁**：
-> `home`（主控控制台，★ 開機進入，列出 8 個分頁）＋ 8 個分頁
+> `home`（主控控制台，★ 開機進入；**滾動選單**：一屏約 3–4 行、其餘捲動）＋ 8 個分頁
 > `player`（播放器）／`control`（控制面板）／`pixel`（Pixel 實驗）／`lab`（PixelLab RGB·APA·PWM）／
 > `network`（網路／ESP-NOW）／`remote`（遠端遙控）／`status`（系統狀態）／`settings`（設定）。
 > 每頁都可以用 `★ 設為主控` 變成開機頁（例如當播放器用，而唔係 control panel）。
-> 全部頁面都加咗 `data-page`／`data-action="home"`，可直接在左邊模擬器走主控↔分頁。
+> 全部頁面都加咗 `data-page`／`data-action="home"`；模擬器操作只有四個（旋鈕◀／▶、確認、返回），
+> 唔用滑鼠點擊。
 
 ![RenderDock 全部分頁（9 頁）](../assets/ui-renderdock-pages-2026-12-06.png)
 
