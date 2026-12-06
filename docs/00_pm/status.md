@@ -19952,3 +19952,23 @@ UI loop idle hang 根因。
 - 版面用 320×240 近似 render 檢查（無重疊）；實機 `display.ui` errors=0。
 - pytest 309 passed；ui gates 不涉 build。
 - 未改 firmware source；CP 暫時係 release display（WiFi 配對實驗要再燒 tests 版）。
+
+### 7.646 2026-12-06（回到預設雙版面：左 LVGL JS 模擬器、右 HTML 設計）
+
+**背景**：用家要求按預設計劃，一邊 LVGL 模擬器（JS 版）、一邊 HTML 版。
+
+**工具**
+- 由 `c9a0d44` 還原三個靜態檔：`static/index.html`、`static/js/78-lvfont.js`、
+  `static/js/79-lvgl.js`；快取版號 `v=20261206lv1`。
+- 版面：左邊 `#lvglScreen`（canvas 640×480 backing，320×240 邏輯，載入 `.bin` 字型）＝
+  **LVGL JS 模擬器**；右邊 `#lvglPreviewFrame`＝**HTML 設計目標**（RenderDock）。
+- 注意：左邊是 **JS 重新實作的 LVGL widget 子集**（canvas + binfont），**唔係真正 LVGL／WASM**；
+  同實機仍有差異，但同一份 ui JSON／座標／字型，比 HTML 接近。
+
+**頁面**
+- 把翻譯稿（`ui_design/targets/renderdock-glass/fw/control_panel.json`）載入
+  `ui_design/pages/control_panel.json`，左邊模擬器直接顯示同一頁；右邊 HTML 控制面板對照。
+- `ui_spec check` 11 頁 0 err、page pack OK；baseline 已更新（embedded control_panel 改為翻譯稿）。
+- 左邊 footer 仍顯示「焦點 —」＝ `nav=0`（模式列 label／slider 未入 nav），四個操作未有著力點。
+
+**截圖**：`docs/assets/tool-lvgl-html-2026-12-06.png`。

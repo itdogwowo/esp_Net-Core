@@ -71,22 +71,22 @@ def test_lvgl_route_redirects_to_spa(lvgl_client):
 
 
 def test_lvgl_view_lives_in_spa_shell():
-    """LVGL 係 SPA 內的一個 view（rail 按鈕＋section＋獨立 JS 模組），唔再係 iframe。"""
+    """LVGL 係 SPA 內的一個 view：左邊 LVGL JS 模擬器、右邊 HTML 設計。"""
     static = Path(__file__).resolve().parents[1] / "static"
     index = (static / "index.html").read_text(encoding="utf-8")
     assert 'data-view="lvgl"' in index
-    assert 'id="lvglSimFrame"' in index               # 左邊設計模擬器（HTML iframe）
-    assert 'id="lvglProjBar"' in index                # 頂部設計項目（風格）按鈕列
-    assert 'id="lvglScreen"' not in index             # 舊 canvas 模擬器已退役
-    assert "/static/js/79-lvgl.js" in index           # view 模組由外殼載入
-    assert "/static/lvgl/" not in index               # 唔再嵌舊獨立頁
-    assert 'id="lvglPreviewFrame"' in index           # HTML 目標預覽用 data URL（唔係另一份頁）
-    assert 'id="lvglPreviewPane"' in index            # 預覽固定喺「設計目標」位置
-    assert 'id="lvglEditToggle"' in index             # 模擬器側切去 HTML 編輯
-    assert 'id="lvglJsonToggle"' in index             # 模擬器側切去 JSON 設計
-    assert 'id="lvglPreview"' not in index            # 唔再係浮動預覽窗
-    assert not (static / "lvgl").exists()             # 舊 static/lvgl/ 已刪，避免兩套 UI
-
+    assert 'id="lvglScreen"' in index              # 左邊 LVGL JS canvas 模擬器
+    assert 'id="lvglPageSel"' in index            # 模擬頁面（ui_design）
+    assert 'id="lvglSimFrame"' not in index       # 唔再係 HTML iframe 模擬器
+    assert 'id="lvglPreviewFrame"' in index       # 右邊 HTML 設計目標
+    assert 'id="lvglPreviewPane"' in index
+    assert 'id="lvglTargetSel"' in index          # 設計項目（HTML 設計）
+    assert 'id="lvglEditToggle"' in index         # 切去 HTML 編輯
+    assert 'id="lvglJsonToggle"' in index         # 切去 JSON 設計
+    assert "/static/js/78-lvfont.js" in index     # LVGL 模擬器用 .bin 字型
+    assert "/static/js/79-lvgl.js" in index
+    assert "/static/lvgl/" not in index           # 唔再嵌舊獨立頁
+    assert not (static / "lvgl").exists()
 
 @pytest.fixture()
 def targets_client(workdir, monkeypatch):

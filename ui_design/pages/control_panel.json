@@ -1,5 +1,5 @@
 {
-  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "_comment": "RenderDock 控制面板（實機版：以 16px 中文字＋Montserrat 12/16/22 重排，避免重疊）",
   "version": 1,
   "meta": {
     "id": "control_panel",
@@ -7,236 +7,248 @@
     "icon": "sliders-horizontal",
     "desc": "模式·亮度·計時",
     "order": 1,
-    "accent": "warning"
+    "accent": "success"
   },
   "root": {
     "type": "screen",
     "style": {
-      "bg": "bg"
+      "bg": "0x07080C"
     },
     "children": [
       {
         "type": "label",
         "text": "控制面板",
         "x": 14,
-        "y": 8,
+        "y": 6,
         "font": "zh",
-        "color": "text"
-      },
-      {
-        "type": "label",
-        "text": "設計版 · 未接子系統",
-        "x": 14,
-        "y": 30,
-        "font": "zh",
-        "color": "text3"
-      },
-      {
-        "type": "button",
-        "id": "back",
-        "x": 250,
-        "y": 8,
-        "w": 58,
-        "h": 26,
-        "kind": "secondary",
-        "radius": "button",
-        "text": "返回",
-        "font": "zh",
-        "on_press": "page.back"
+        "color": "0xE9EEF7"
       },
       {
         "type": "obj",
-        "id": "banner",
-        "x": 12,
-        "y": 52,
-        "w": 296,
+        "x": 242,
+        "y": 4,
+        "w": 64,
         "h": 24,
         "style": {
-          "bg": "danger_bg",
-          "radius": "card",
-          "border": 0,
-          "border_color": "border"
+          "bg": "0x0E2A22",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x3DDC97"
         },
         "children": [
           {
             "type": "label",
-            "text": "背光可調 · 其餘未接（設計版）",
-            "x": 10,
+            "text": "運行中",
+            "x": 8,
             "y": 3,
             "font": "zh",
-            "color": "danger"
+            "color": "0x3DDC97"
           }
         ]
       },
       {
         "type": "obj",
-        "id": "bright_card",
         "x": 12,
-        "y": 84,
+        "y": 34,
         "w": 296,
-        "h": 64,
+        "h": 104,
         "style": {
-          "bg": "surface",
-          "radius": "card",
+          "bg": "0x121722",
+          "radius": 12,
           "border": 1,
-          "border_color": "border"
+          "border_color": "0x2A303A"
         },
         "children": [
           {
             "type": "label",
-            "text": "螢幕亮度",
+            "text": "模式",
             "x": 10,
             "y": 6,
             "font": "zh",
-            "color": "text2"
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "2 / 4",
+            "x": 250,
+            "y": 7,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          },
+          {
+            "type": "label",
+            "text": "●",
+            "x": 112,
+            "y": 22,
+            "font": "zh",
+            "color": "0x6A7280"
+          },
+          {
+            "type": "label",
+            "text": "Aurora",
+            "x": 128,
+            "y": 22,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          },
+          {
+            "type": "obj",
+            "x": 24,
+            "y": 40,
+            "w": 248,
+            "h": 42,
+            "style": {
+              "bg": "0x16211D",
+              "radius": 21,
+              "border": 1,
+              "border_color": "0x3DDC97"
+            },
+            "children": [
+              {
+                "type": "label",
+                "text": "●",
+                "x": 14,
+                "y": 11,
+                "font": "zh",
+                "color": "0x3DDC97"
+              },
+              {
+                "type": "label",
+                "text": "Sweet Rain",
+                "x": 36,
+                "y": 6,
+                "font": "numL",
+                "color": "0xE9EEF7"
+              }
+            ]
+          },
+          {
+            "type": "label",
+            "text": "●",
+            "x": 116,
+            "y": 84,
+            "font": "zh",
+            "color": "0x6A7280"
+          },
+          {
+            "type": "label",
+            "text": "Ember",
+            "x": 132,
+            "y": 84,
+            "font": "numS",
+            "color": "0x6F7A8C"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 12,
+        "y": 142,
+        "w": 296,
+        "h": 40,
+        "style": {
+          "bg": "0x121722",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x2A303A"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "亮度",
+            "x": 10,
+            "y": 5,
+            "font": "zh",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "20 / 31",
+            "x": 242,
+            "y": 4,
+            "font": "numM",
+            "color": "0xE9EEF7"
           },
           {
             "type": "slider",
             "id": "bright_sl",
             "x": 10,
-            "y": 30,
-            "w": 210,
-            "h": 16,
-            "color": "primary",
-            "track": "track",
-            "knob": "primary",
+            "y": 24,
+            "w": 276,
+            "h": 10,
+            "color": "0x3DDC97",
+            "track": "0x1F242C",
+            "knob": "0x3DDC97",
             "bind": {
               "value": "state:disp.brightness"
             },
             "on_change": "brightness.set"
-          },
-          {
-            "type": "label",
-            "x": 232,
-            "y": 24,
-            "font": "zh",
-            "color": "text",
-            "bind": {
-              "text": {
-                "fmt": "%s%",
-                "args": [
-                  "state:disp.brightness"
-                ]
-              }
-            }
           }
         ]
       },
       {
         "type": "obj",
-        "id": "info_tick",
         "x": 12,
-        "y": 156,
+        "y": 186,
         "w": 296,
-        "h": 26,
+        "h": 46,
         "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 0,
-          "border_color": "border"
+          "bg": "0x121722",
+          "radius": 12,
+          "border": 1,
+          "border_color": "0x2A303A"
         },
         "children": [
           {
             "type": "label",
-            "text": "節拍",
+            "text": "計時",
             "x": 10,
             "y": 4,
             "font": "zh",
-            "color": "text2"
+            "color": "0x8B95A8"
           },
           {
             "type": "label",
-            "x": 96,
+            "text": "倒數中",
+            "x": 244,
             "y": 4,
             "font": "zh",
-            "color": "text",
-            "bind": {
-              "text": "state:sys.frame_ms"
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "label",
+            "text": "00:30",
+            "x": 10,
+            "y": 20,
+            "font": "numM",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 40,
+            "w": 276,
+            "h": 4,
+            "style": {
+              "bg": "0x1F242C",
+              "radius": 2,
+              "border": 0
             }
-          }
-        ]
-      },
-      {
-        "type": "obj",
-        "id": "info_up",
-        "x": 12,
-        "y": 182,
-        "w": 296,
-        "h": 26,
-        "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 0,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "開機秒數",
-            "x": 10,
-            "y": 4,
-            "font": "zh",
-            "color": "text2"
           },
           {
-            "type": "label",
-            "x": 96,
-            "y": 4,
-            "font": "zh",
-            "color": "text",
-            "bind": {
-              "text": "state:sys.uptime"
-            }
-          }
-        ]
-      },
-      {
-        "type": "obj",
-        "id": "info_heap",
-        "x": 12,
-        "y": 208,
-        "w": 296,
-        "h": 26,
-        "style": {
-          "bg": "surface",
-          "radius": "card",
-          "border": 0,
-          "border_color": "border"
-        },
-        "children": [
-          {
-            "type": "label",
-            "text": "剩餘 heap",
+            "type": "obj",
             "x": 10,
-            "y": 4,
-            "font": "zh",
-            "color": "text2"
-          },
-          {
-            "type": "label",
-            "x": 96,
-            "y": 4,
-            "font": "zh",
-            "color": "text",
-            "bind": {
-              "text": "state:sys.heap"
+            "y": 40,
+            "w": 165,
+            "h": 4,
+            "style": {
+              "bg": "0x42C2FF",
+              "radius": 2,
+              "border": 0
             }
           }
         ]
       }
     ]
-  },
-  "nav": [
-    {
-      "id": "bright_sl",
-      "kind": "slider"
-    },
-    {
-      "id": "back",
-      "kind": "button"
-    }
-  ],
-  "update": {
-    "every": 20
   }
 }
