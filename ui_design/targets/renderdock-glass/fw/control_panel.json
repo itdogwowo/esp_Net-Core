@@ -82,7 +82,8 @@
             "x": 112,
             "y": 22,
             "font": "zh",
-            "color": "0x6A7280"
+            "color": "0x6A7280",
+            "id": "dot_prev"
           },
           {
             "type": "label",
@@ -112,7 +113,8 @@
                 "x": 14,
                 "y": 11,
                 "font": "zh",
-                "color": "0x3DDC97"
+                "color": "0x3DDC97",
+                "id": "dot_cur"
               },
               {
                 "type": "label",
@@ -131,7 +133,8 @@
             "x": 116,
             "y": 84,
             "font": "zh",
-            "color": "0x6A7280"
+            "color": "0x6A7280",
+            "id": "dot_next"
           },
           {
             "type": "label",

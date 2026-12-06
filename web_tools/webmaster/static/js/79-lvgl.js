@@ -1413,7 +1413,7 @@ window.LvglStudio = (function () {
   function wasmCall(name, args, types) {
     const f = $("#lvglWasmFrame");
     const w = f && f.contentWindow;
-    if (!w || !w.Module || typeof w.Module.ccall !== "function") return false;
+    if (!w || w.__lvready !== true || !w.Module || typeof w.Module.ccall !== "function") return false;
     try {
       w.Module.ccall(name, "number", types || [], args || []);
       return true;
@@ -1432,7 +1432,7 @@ window.LvglStudio = (function () {
     stage.classList.toggle("wasm", !!on);
     if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
     if (on && !f.getAttribute("src")) {
-      f.src = "/static/wasm/lvgl/index_20261206e.html?w=320&h=240";
+      f.src = "/static/wasm/lvgl/index_20261206g.html?w=320&h=240";
     }
     if (on) wasmLoadPage(LV.pageId);
   }

@@ -20120,3 +20120,23 @@ UI loop idle hang 根因。
 
 **驗證**
 - 左右頁 select 值互相跟隨；wasm 畫面同步切頁；pytest 未跑（純 JS；稍後一併）。
+
+### 7.654 2026-12-06（wasm 輪式模式：中心字輪換／計數／dot；runtime ready 修正）
+
+**已完成**
+- page JSON：3 個 `●` 加 id（`dot_prev`／`dot_cur`／`dot_next`）。
+- sim_main.c：`MODE_NAMES[4]`＋`s_active_mode`；`select_mode()` 依 prev/cur/next 轉 active，
+  `apply_wheel()` 更新三個 label（prev/cur/next 文字）、dot 顏色、`n / 4` 計數。
+- 實測：rot+ 到 Aurora、confirm → 中心變 **Aurora**、上行 **Tide**、下行 **Sweet Rain**、
+  計數 **1 / 4**、中心 dot 綠。
+- 修正 wasm 啟動：WebMaster 太早 ccall 會在 runtime 未 init 時 abort（左 pane 空白）。
+  C 在 main_loop 前設 `window.__lvready=true`；JS `wasmCall` 只在 `__lvready` 才呼叫，
+  否則 retry。版本化檔名 g。
+- 截圖 `docs/assets/lvgl-wasm-wheel-2026-12-06.png`。
+
+**仍未做**
+- mode label focus 外框只在 focus 時；選中 wheel 後焦點仍在原 label。
+- 實機 framebuffer 對照。
+
+**驗證**
+- 中心／上下行／計數／dot 全部跟隨；ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped。
