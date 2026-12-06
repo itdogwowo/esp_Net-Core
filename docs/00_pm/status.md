@@ -19666,3 +19666,24 @@ UI loop idle hang 根因。
 - 8 頁 320×240 量度無溢出；WebMaster pytest 309 passed, 1 skipped；
   ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.633 2026-12-06（控制面板：iOS 輪式模式選擇＋可調亮度）
+
+**背景**：用家參考 `mp_Net-Core/slave/ui/lvgl/page/control_panel.py`（原本：左邊模式 list、
+右邊亮度 slider、倒數 arc）。要求：控制面板要**選模式＋控制亮度**；模式顯示要夠矚目；
+只需要**上一個／下一個**，運行中的模式永遠在焦點位置——好似 iOS 日期輪選單。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 模式卡改 **3 行輪式**：上一個（Aurora，dim）／目前（Sweet Rain，大字＋mint 焦點帶＋執行中）／
+  下一個（Ember，dim）＋右上 `1 / 4`；用上下漸變遮罩做出輪感。
+- **亮度卡**：65%＋雙色 bar，標「旋鈕調整」；可聚焦（data-nav）。
+- 計時卡保留（00:30、倒數中、每 20 ms 節拍）。
+- 焦點只有兩個（模式輪、亮度），維持四操作；UI 上冇返回掣。
+- 模擬器 focus label 支援 `.nm`（顯示 Sweet Rain；之前會連整行文字）。
+- 文件：style note／status／AGENTS；montage／工具截圖更新。
+
+**驗證**
+- control 頁 320×240 無溢出；焦點 1/2 `Sweet Rain`；頁面 select 有 control。
+- 8 頁全部 320×240；WebMaster pytest 309 passed, 1 skipped；
+  ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。

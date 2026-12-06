@@ -169,7 +169,7 @@ window.LvglStudio = (function () {
       const label = el
         ? (el.getAttribute("data-page") ? `→ ${el.getAttribute("data-page")}`
           : el.getAttribute("data-action") ? `⚑ ${el.getAttribute("data-action")}`
-          : ((el.querySelector(".mname,.t,.name")?.textContent || el.textContent || el.tagName || "").trim().slice(0, 16)))
+          : ((el.querySelector(".nm,.mname,.t,.name")?.textContent || el.textContent || el.tagName || "").trim().slice(0, 16)))
         : "—";
       fi.textContent = LV.simCands.length
         ? `焦點 ${LV.simFocus + 1}/${LV.simCands.length}：${label}`

@@ -7,17 +7,26 @@
   .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
   .row{display:flex;align-items:center}
   .grow{flex:1}
-  .sub{color:#8b95a8}
+  .muted{color:#8b95a8}
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
-  .chip{font-size:7.5px;border-radius:999px;padding:0.5px 5px;border:1px solid transparent;white-space:nowrap}
-  /* 模式列：一屏睇到 4 個模式；focus 用 inset 環（scroll 容器都剪唔走） */
-  .modebox{display:flex;flex-direction:column;gap:1px}
-  .mrow{display:flex;align-items:center;gap:7px;padding:3px 6px;border-radius:8px;flex:0 0 auto}
-  .dot{width:7px;height:7px;border-radius:50%;flex:0 0 auto}
-  .mname{font-size:11px;font-weight:600}
-  .msub{font-size:7px;color:#7d8798}
+  .chip{font-size:7.5px;border-radius:999px;padding:0.5px 6px;border:1px solid transparent;white-space:nowrap}
+  /* iOS 日期輪：上一個／目前（焦點）／下一個，重複模式只露三個 */
+  .wheel{position:relative;overflow:hidden}
+  .wheel::before,.wheel::after{
+    content:"";position:absolute;left:0;right:0;height:18px;z-index:2;pointer-events:none}
+  .wheel::before{top:0;background:linear-gradient(#0b0e14cc,transparent)}
+  .wheel::after{bottom:0;background:linear-gradient(transparent,#0b0e14cc)}
+  .wrow{display:flex;align-items:center;justify-content:center;gap:6px}
+  .prev,.next{font-size:9px;color:#6f7a8c;letter-spacing:.02em}
+  .cur{position:relative;display:flex;align-items:center;gap:8px;height:52px;padding:0 10px;
+        border-radius:11px;background:linear-gradient(180deg,#3ddc9714,#42c2ff0d);
+        border:1px solid #3ddc9740;box-shadow:inset 0 0 0 1px #ffffff08}
+  .cur .nm{font-size:16px;font-weight:700;letter-spacing:.01em}
+  .dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726}
+  .pips{display:flex;gap:3px}
+  .pips i{width:4px;height:4px;border-radius:50%;background:#ffffff20;display:block}
 </style></head><body>
-<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:4px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
+<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:5px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
   <div class="row" style="gap:6px;flex:0 0 auto">
     <div style="font-size:12.5px;font-weight:700">控制面板</div>
     <div class="grow"></div>
@@ -25,73 +34,57 @@
       border:1px solid #3ddc9740;border-radius:999px;padding:2px 7px">● 運行中</span>
   </div>
 
-  <div class="glass" style="padding:4px 8px;display:flex;flex-direction:column;gap:1px">
-    <div class="row" style="gap:6px;margin-bottom:1px">
+  <div class="glass wheel" style="height:104px;padding:6px 8px;display:flex;flex-direction:column;justify-content:center;gap:1px;flex:0 0 auto">
+    <div class="row" style="gap:6px;position:absolute;top:6px;left:9px;right:9px;z-index:3">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">模式</span>
       <div class="grow"></div>
       <span class="mono" style="font-size:6.5px;color:#5f6b7f">1 / 4</span>
     </div>
-    <div class="modebox">
-    <div class="mrow" data-nav>
-      <span class="dot" style="background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726"></span>
-      <span class="mname" style="color:#eafff6">Sweet Rain</span>
-      <div class="grow"></div>
-      <span class="msub">16×600 · 50 fps</span>
-      <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">執行中</span>
+    <div class="wrow" style="margin-top:2px">
+      <span class="prev">Aurora</span>
+      <span class="pips"><i></i></span>
     </div>
-    <div class="mrow" data-nav>
-      <span class="dot" style="background:#3d4450"></span>
-      <span class="mname" style="color:#aeb6c4">Aurora</span>
-      <div class="grow"></div>
-      <span class="msub">16×300 · 排隊</span>
-      <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">排隊</span>
+    <div class="wrow">
+      <div class="cur" data-nav>
+        <span class="dot"></span>
+        <span class="nm">Sweet Rain</span>
+        <div class="grow"></div>
+        <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">執行中</span>
+      </div>
     </div>
-    <div class="mrow" data-nav>
-      <span class="dot" style="background:#3d4450"></span>
-      <span class="mname" style="color:#aeb6c4">Ember</span>
-      <div class="grow"></div>
-      <span class="msub">8×600 · 已暫停</span>
-      <span class="chip" style="color:#f5a83c;background:#f5a83c18;border-color:#f5a83c40">已暫停</span>
-    </div>
-    <div class="mrow" data-nav>
-      <span class="dot" style="background:#3d4450"></span>
-      <span class="mname" style="color:#aeb6c4">Tide</span>
-      <div class="grow"></div>
-      <span class="msub">16×600 · 待機</span>
-      <span class="chip" style="color:#8b95a8;background:#ffffff06;border-color:#ffffff14">待機</span>
-    </div>
+    <div class="wrow">
+      <span class="pips"><i></i></span>
+      <span class="next">Ember</span>
     </div>
   </div>
 
-  <div class="glass" style="padding:4px 9px;display:flex;flex-direction:column;gap:2px">
+  <div class="glass" style="height:40px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center;flex:0 0 auto" data-nav>
+    <div class="row">
+      <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">亮度</span>
+      <span class="mono" style="font-size:6.5px;color:#5f6b7f;margin-left:5px">旋鈕調整</span>
+      <div class="grow"></div>
+      <span class="mono" style="font-size:9px;color:#e9eef7">65%</span>
+    </div>
+    <div style="height:4px;border-radius:99px;background:#ffffff10;overflow:hidden">
+      <i style="display:block;width:65%;height:100%;background:linear-gradient(90deg,#3ddc97,#42c2ff)"></i>
+    </div>
+  </div>
+
+  <div class="glass" style="height:34px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center;flex:0 0 auto">
     <div class="row">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">計時</span>
       <div class="grow"></div>
       <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">倒數中</span>
     </div>
     <div class="row" style="gap:8px">
-      <span class="mono" style="font-size:18px;font-weight:700;line-height:1;letter-spacing:.02em">00:30</span>
+      <span class="mono" style="font-size:15px;font-weight:700;line-height:1">00:30</span>
       <div class="grow"></div>
-      <span class="mono" style="font-size:7.5px;color:#8b95a8">每 20 ms 節拍</span>
-    </div>
-    <div style="height:3px;border-radius:99px;background:#ffffff10;overflow:hidden">
-      <i style="display:block;width:60%;height:100%;background:linear-gradient(90deg,#3ddc97,#42c2ff)"></i>
-    </div>
-  </div>
-
-  <div class="glass" style="padding:4px 9px;display:flex;flex-direction:column;gap:2px">
-    <div class="row">
-      <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">亮度</span>
-      <div class="grow"></div>
-      <span class="mono" style="font-size:9px;color:#e9eef7">65%</span>
-    </div>
-    <div style="height:4px;border-radius:99px;background:#ffffff10;overflow:hidden">
-      <i style="display:block;width:65%;height:100%;background:#3ddc97"></i>
+      <span class="mono" style="font-size:7px;color:#7d8798">每 20 ms 節拍</span>
     </div>
   </div>
 
   <div class="row" style="margin-top:auto;flex:0 0 auto">
-    <span class="mono" style="font-size:7px;color:#5f6b7f">旋鈕切換模式 · 確認開始／暫停</span>
+    <span class="mono" style="font-size:7px;color:#5f6b7f">旋鈕切換模式 · 確認進入亮度</span>
     <div class="grow"></div>
     <span class="mono" style="font-size:7px;color:#5f6b7f">heap 98K</span>
   </div>
