@@ -2388,6 +2388,8 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
                 if (s_cp_corners[i]) lv_obj_remove_flag(s_cp_corners[i], LV_OBJ_FLAG_HIDDEN);
             }
             s_cp_frame_shown = true;
+            lv_obj_invalidate(lv_layer_top());
+            lv_obj_invalidate(lv_screen_active());
         }
         return;
     }

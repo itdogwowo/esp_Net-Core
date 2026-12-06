@@ -20769,3 +20769,21 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **IO8/9**
 - 用家會將 IO1/IO2 移到 GPIO8/9 測試；到時要改 hardware.json ENC confirm=8/9
   再 rebuild（GPIO8/9 目前係 SPI1 APA102，enable=0 空閒）。
+
+### 7.684 2026-12-07（encoder resync；初始框強制 invalidate；按鈕改 GPIO8/9）
+
+**Log 問題**
+`ENC raw A=1 B=1` 每 5ms 重複 → invalid 跳變（11→00）時唔更新 `last`，
+`st != prev` 永遠成立，狀態卡死＋log 洗版。
+- 修正：**永遠更新 last**；只有合法 `d != 0` 才計 delta/edges（invalid 跳變只 resync）。
+
+**左上角綠色 ¼ 圓**
+- 初始 place 完成後 `lv_obj_invalidate(lv_layer_top())`＋
+  `lv_obj_invalidate(lv_screen_active())`，強制清走殘影。
+
+**IO8/9**
+- 用家將按鈕移到 GPIO8/9；hardware.json/wiring.json ENC：
+  `confirm: 8, back: 9`。
+- 上傳 `/config/hardware.json`、reboot 後 `input.raw=15`（A/B/C/K 全部 idle high），
+  即 GPIO8/9 已讀到、pull-up 正常；按下應該變 11／7。
+- `edges=0`（開機冇 noise）。

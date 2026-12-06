@@ -154,10 +154,11 @@ void nc_enc_drv_poll_inputs(void)
     const int d = nc_enc_decode_step(prev, st);
     if (st != prev) {
         ESP_LOGI(TAG, "ENC raw A=%d B=%d", (st >> 1) & 1, st & 1);
-        // 只接受合法正交單 bit 轉換；11→00 呢類雙 bit 跳變係 noise／短路，
-        // 唔好更新 last（否則會打亂解碼，令 encoder 亂跳）。
+        // 一定要更新 last：否則 invalid 跳變會令 st != prev 永遠成立，
+        // 每次 poll 都 log 同一行，而且狀態卡死。
+        atomic_store_explicit(&s.last, st, memory_order_relaxed);
+        // 只有合法單 bit 正交轉換才計 delta；11→00 呢類雙 bit 跳變只 resync。
         if (d != 0) {
-            atomic_store_explicit(&s.last, st, memory_order_relaxed);
             int raw = atomic_load_explicit(&s.delta, memory_order_relaxed);
             atomic_store_explicit(&s.delta, raw + d, memory_order_relaxed);
             atomic_fetch_add_explicit(&s.edges, 1, memory_order_relaxed);

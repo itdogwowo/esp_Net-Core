@@ -147,8 +147,8 @@
         "GPIO": {
           "a": 41,
           "b": 42,
-          "confirm": 2,
-          "back": 1
+          "confirm": 8,
+          "back": 9
         }
       }
     ]
