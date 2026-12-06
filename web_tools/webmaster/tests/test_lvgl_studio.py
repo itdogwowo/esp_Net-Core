@@ -75,9 +75,10 @@ def test_lvgl_view_lives_in_spa_shell():
     static = Path(__file__).resolve().parents[1] / "static"
     index = (static / "index.html").read_text(encoding="utf-8")
     assert 'data-view="lvgl"' in index
-    assert 'id="lvglScreen"' in index                 # 模擬器 canvas 喺 view 內
+    assert 'id="lvglSimFrame"' in index               # 左邊設計模擬器（HTML iframe）
+    assert 'id="lvglProjBar"' in index                # 頂部設計項目（風格）按鈕列
+    assert 'id="lvglScreen"' not in index             # 舊 canvas 模擬器已退役
     assert "/static/js/79-lvgl.js" in index           # view 模組由外殼載入
-    assert "/static/js/78-lvfont.js" in index         # 真機 .bin 字型庫
     assert "/static/lvgl/" not in index               # 唔再嵌舊獨立頁
     assert 'id="lvglPreviewFrame"' in index           # HTML 目標預覽用 data URL（唔係另一份頁）
     assert 'id="lvglPreviewPane"' in index            # 預覽固定喺「設計目標」位置

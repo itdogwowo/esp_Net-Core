@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左邊 **LVGL 模擬器**（`ui_design` JSON＋真機 `.bin` 字型、canvas、四操作）、右邊 **HTML 設計**（項目／分頁預覽＋編輯），兩種格式並存，大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.627）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.628）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1275,6 +1275,7 @@ commit message 說明。
 | 2026-12-06 | **RenderDock 設計項目 9 頁補齊**：主控控制台（8 行分頁清單）＋播放器／控制面板／Pixel 實驗／PixelLab／網路／遠端遙控／系統狀態／設定；每頁 320×240、玻璃風格、`data-action=home` 返回、底部 3 格 mini tiles；全部可喺模擬器行主控↔分頁。pytest 309 passed, 1 skipped、9 頁無溢出 | lead（AI） |
 | 2026-12-06 | **LVGL 工具收斂：一個模擬器／主控滾動選單／四個操作**：取消右邊第二個預覽（右邊只做 HTML 編輯器／JSON）；模擬器唔食滑鼠，只留旋鈕◀／▶、確認、返回；主控頁改滾動選單（一屏 3–4 行）。pytest 309 passed, 1 skipped、headless Chrome （scroll 70px／focus 6/8／確認入 remote／返回主控）| lead（AI） |
 | 2026-12-06 | **回到兩種格式：左 LVGL 模擬器／右 HTML 設計**：還原 canvas LV 模擬（ui_design JSON＋.bin 字型）、右邊 HTML 預覽／編輯＋項目下拉；保留 HTML 滾動主控選單、四操作、canvas 唔食滑鼠；兩邊獨立唔互相拉動。pytest 309 passed, 1 skipped、headless Chrome（左 focus 1/10、右 RenderDock 9 頁）| lead（AI） |
+| 2026-12-06 | **回到「左右都顯示設計」那版（9 頁＋頂部風格下拉）**：撤回 LV canvas 模擬器，還原設計模擬器＋HTML 設計目標兩邊同步；保留滾動主控選單、四操作、模擬畫面唔食滑鼠。pytest 309 passed, 1 skipped、headless Chrome（揀 RenderDock → 左右 home → 確認入 player）| lead（AI） |
 
 
 ---

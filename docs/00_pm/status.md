@@ -19544,3 +19544,23 @@ UI loop idle hang 根因。
   preview src 不變（兩邊獨立）；`編輯`／`JSON` 切換正常。
 - WebMaster pytest：**309 passed, 1 skipped**。
 - ui_spec 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未翻譯去 pages。
+
+### 7.628 2026-12-06（回到「左右都顯示設計」那版：9 頁＋頂部風格下拉）
+
+**背景**：上一版（7.627）退得太遠——回到最初 LV canvas（`ui_design`）＋右邊 HTML，變成
+睇唔到風格／揀唔到項目（只見到最原初版本）。用家只要回到**一回合前**：左右都顯示設計、
+頂部可以揀風格那版。
+
+**實作**
+- 還原 5e07b3c 的視圖（9 頁＋頂部「設計項目」下拉＋＋項目）：左邊 **設計模擬器**（HTML 設計稿，
+  focus／導覽）、右邊 **HTML 設計目標**（預覽／編輯），兩邊同一項目／分頁同步。
+- 保留：主控頁**滾動選單**、**操作只有四個**、**模擬畫面唔食滑鼠點擊**。
+- 移除：LV canvas 模擬器＋`78-lvfont.js`（上一版加返嘅嘢）。
+- 文件：`lvgl-studio.md` 改回「左右都顯示設計」；matrix／style note／status／AGENTS；
+  截圖更新。
+
+**驗證**
+- Headless Chrome：頂部下拉 4 個項目；揀 RenderDock → 左 6.1k HTML、右 preview 11.3k、
+  兩邊都係 home；確認 → 左右一齊去 player；返回 → 主控；模擬操作只有 4 個。
+- WebMaster pytest：**309 passed, 1 skipped**；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
