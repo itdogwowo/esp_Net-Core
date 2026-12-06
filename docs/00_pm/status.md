@@ -19458,3 +19458,19 @@ UI loop idle hang 根因。
 
 **未做**
 - 翻譯去 `ui_design/pages/*.json`／C（下一步）；模擬器唔支援真正滾動容器／動畫（HTML 本身有）。
+
+### 7.624 2026-12-06（設計項目選擇：膠囊按鈕 → 下拉選單）
+
+**背景**：用家要求唔好用膠囊／pill 按鈕揀項目，改用**下拉選單**。
+
+**實作**
+- 頂部「設計項目」bar：`#lvglProjSel` `<select>`（`名稱（N 頁）`）＋ `＋ 項目`；保留
+  「揀項目 → 模擬器＋設計目標＋分頁一齊切」行為。移除 pill 按鈕 render／CSS。
+- 同步影響：`renderProjBar()` → `renderProjSel()`；binding 改 `change`；其他（專案／主控／
+  模擬器）不變。
+
+**驗證**
+- WebMaster pytest：**309 passed, 1 skipped**。
+- Headless Chrome：下拉 4 個選項；由 A股 揀 RenderDock → 左右同時切 home（分頁 select 同步、
+  焦點 1/3 `→ player`）；＋項目仍在。
+- uitags：`ui_spec` 11 pages 0 err、page pack OK、baseline 一致；未改 firmware、未上板。

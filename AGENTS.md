@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」bar，切換時左右一齊切；左邊 HTML 設計模擬器（focus／旋鈕／`data-page` 導覽）、右邊 HTML 預覽／編輯器，大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.623）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左邊 HTML 設計模擬器（focus／旋鈕／`data-page` 導覽）、右邊 HTML 預覽／編輯器，大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.624）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1271,6 +1271,7 @@ commit message 說明。
 | 2026-12-06 | **UI 風格提案（三系參考 → HTML 設計項目）**：RenderDock 玻璃膠囊／A股 AMOLED 純黑行情／餃子游青玉金，各自 2 頁 320×240（`ui_design/targets/<slug>/`）；設計文件 `docs/03_notes/ui-style-directions-2026-12-06.md`（色板／節奏／LVGL 落地需求）；對比圖 docs/assets/ui-style-{proposals,secondary}-2026-12-06.png。未揀方向、未轉 pages／未上板 | lead（AI） |
 | 2026-12-06 | **設計目標結構：一項目＝一完整設計；分頁 role=主控／分頁；＋項目返嚟**：`project.json` v2（`home`＋`pages[].role`）、舊 `start` 自動 migrate；開項目／開機＝入主控（可以係播放器）；預覽 footer 補 `＋ 項目`＋`★ 設為主控`，★ 出現喺 dropdown／tabs。RenderDock 項目重做 4 頁（主控控制台／播放器／設定／系統狀態）。pytest **309 passed, 1 skipped**、headless Chrome 驗證主控切換＋reload 直入播放器 | lead（AI） |
 | 2026-12-06 | **LVGL 工具化：設計項目（風格）bar＋左邊 HTML 設計模擬器**：頂部每個風格一個掣（切換時專案／分頁／左右一齊切）＋`＋項目`；左邊同右邊同尺寸對齊，focus 環／旋鈕／確認／返回按 `data-page`／`data-action` 導覽；移除舊 canvas 模擬器＋78-lvfont；JSON 模式保留。pytest 309 passed, 1 skipped、headless Chrome 全流程（切項目→確認入播放器→返回）| lead（AI） |
+| 2026-12-06 | **設計項目選擇改下拉選單**（唔用膠囊按鈕）：`#lvglProjSel` `<select>`（名稱（N 頁））＋`＋項目`；保留「揀項目→模擬器＋設計目標＋分頁一齊切」。pytest 309 passed, 1 skipped、headless Chrome 切換驗證 | lead（AI） |
 
 
 ---

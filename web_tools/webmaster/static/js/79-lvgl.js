@@ -580,30 +580,21 @@ window.LvglStudio = (function () {
   }
   function renderTargetSelect() {
     fillTargetOptions($("#lvglTargetSel"));   // 編輯模式 toolbar（項目下拉）
-    renderProjBar();                          // 頂部「設計項目（風格）」按鈕
+    renderProjSel();                          // 頂部「設計項目（風格）」下拉
   }
-  // 頂部：每個風格／完整設計一個按鈕；切換時模擬器＋設計目標一起跟
-  function renderProjBar() {
-    const box = $("#lvglProjItems");
-    if (!box) return;
-    const frag = document.createDocumentFragment();
-    for (const t of LV.targets) {
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "proj";
-      b.dataset.slug = t.slug;
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(!!LV.target && LV.target.slug === t.slug));
-      b.title = `${t.name}（${t.pages} 分頁${t.home ? " · 主控 " + t.home : ""}）`;
-      const name = document.createElement("span");
-      name.textContent = t.name;
-      const n = document.createElement("span");
-      n.className = "n";
-      n.textContent = `· ${t.pages}`;
-      b.append(name, n);
-      frag.append(b);
-    }
-    box.replaceChildren(frag);
+  // 頂部：設計項目下拉（一個風格／完整設計＝一個項目）；切換時模擬器＋設計目標一起跟
+  function renderProjSel() {
+    const sel = $("#lvglProjSel");
+    if (!sel) return;
+    const opts = LV.targets.map((t) => {
+      const o = document.createElement("option");
+      o.value = t.slug;
+      o.textContent = `${t.name}（${t.pages} 頁）`;
+      return o;
+    });
+    sel.replaceChildren(...opts);
+    if (LV.target) sel.value = LV.target.slug;
+    sel.disabled = !LV.targets.length;
   }
   function renderPreviewPageSel() {
     const sel = $("#lvglPreviewPageSel");
@@ -1011,11 +1002,8 @@ window.LvglStudio = (function () {
     $("#lvglJsonToggle").addEventListener("click", () =>
       setRightMode(LV.mode === "json" ? "preview" : "json"));
 
-    // ── 設計項目（風格）bar：切換時模擬器＋設計目標一起跟 ──
-    $("#lvglProjItems").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-slug]");
-      if (b) selectTarget(b.dataset.slug);
-    });
+    // ── 設計項目（風格）下拉：切換時模擬器＋設計目標一起跟 ──
+    $("#lvglProjSel").addEventListener("change", (e) => selectTarget(e.target.value));
     $("#lvglProjAdd").addEventListener("click", createTarget);
 
     // ── HTML 設計目標：項目內分頁（右邊 select，同左邊同步）──

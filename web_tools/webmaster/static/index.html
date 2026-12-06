@@ -578,20 +578,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 /* 設計項目（風格）列：每個風格一個掣；切換時模擬器＋設計目標一起跟 */
 .lvgl-projbar { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .lvgl-projbar .label { flex: 0 0 auto; }
-.lvgl-projbar-items { display: flex; gap: 6px; overflow-x: auto; min-width: 0; flex: 1; padding-bottom: 2px; }
-.lvgl-projbar .proj {
-  height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer;
-  border: 1px solid var(--bench-700); background: var(--bench-850); color: var(--bench-400);
-  font: 500 11px/1 var(--font-ui); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
-}
-.lvgl-projbar .proj:hover { color: var(--bench-200); border-color: var(--bench-600); }
-.lvgl-projbar .proj[aria-selected="true"] {
-  color: var(--led); border-color: rgb(47 224 168 / .55); background: rgb(47 224 168 / .12);
-}
-.lvgl-projbar .proj .n {
-  font: 400 9.5px/1 var(--font-mono); color: var(--bench-400);
-}
-.lvgl-projbar .proj[aria-selected="true"] .n { color: var(--led); }
+.lvgl-proj-sel { height: 28px; min-width: 200px; max-width: 340px; flex: 0 1 auto; }
+.lvgl-projbar .grow { flex: 1; }
 .lvgl-shell .card {
   margin: 0; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column;   /* stage／pane 要 flex:1 才有高度 */
@@ -966,9 +954,11 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
         <section class="view" data-view="lvgl" aria-label="LVGL Studio">
           <div class="lvgl-shell" id="lvglShell">
             <!-- 頂：設計項目（風格）按鈕——項目／分頁／模擬器一起切換 -->
-            <div class="lvgl-projbar" id="lvglProjBar" role="tablist" aria-label="設計項目（風格）">
+            <div class="lvgl-projbar" id="lvglProjBar" aria-label="設計項目（風格）">
               <span class="label">設計項目</span>
-              <div class="lvgl-projbar-items" id="lvglProjItems" role="presentation"></div>
+              <select id="lvglProjSel" class="sel lvgl-proj-sel"
+                      aria-label="設計項目（風格）"
+                      title="切換設計項目（一個風格／完整設計＝一個項目）"></select>
               <button id="lvglProjAdd" class="btn sm" title="新增設計項目（每個風格／每個完整設計一個項目）">＋ 項目</button>
             </div>
             <!-- 左：設計模擬器（模擬目前項目／分頁的 HTML 設計稿） -->
@@ -1617,7 +1607,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261120b"></script>
 <script src="/static/js/75-shell.js?v=20261206a"></script>
-<script src="/static/js/79-lvgl.js?v=20261206m"></script>
+<script src="/static/js/79-lvgl.js?v=20261206n"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>
