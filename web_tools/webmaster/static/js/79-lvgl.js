@@ -975,7 +975,8 @@ window.LvglStudio = (function () {
     sel.replaceChildren(...pages.map((p) => {
       const o = document.createElement("option");
       o.value = p.id;
-      o.textContent = p.title || p.id;
+      o.textContent = (p.role === "home" ? "★ " : "") + (p.title || p.id);
+      o.title = p.role === "home" ? "主控畫面（開機預設進入）" : "分頁";
       return o;
     }));
     if (LV.targetPageId) sel.value = LV.targetPageId;
@@ -993,8 +994,8 @@ window.LvglStudio = (function () {
       b.dataset.pageId = p.id;
       b.setAttribute("role", "tab");
       b.setAttribute("aria-selected", p.id === LV.targetPageId ? "true" : "false");
-      b.textContent = p.title || p.id;
-      b.title = p.id;
+      b.textContent = (p.role === "home" ? "★ " : "") + (p.title || p.id);
+      b.title = p.role === "home" ? `${p.id}（主控畫面 / 開機進入）` : p.id;
       frag.append(b);
     }
     box.replaceChildren(frag);
@@ -1005,6 +1006,7 @@ window.LvglStudio = (function () {
     renderTargetTabs();
     renderPreviewPageSel();
     updateTargetHint();
+    updateHomeButtons();
     schedulePreview();
     updateDirty();
   }
@@ -1014,7 +1016,8 @@ window.LvglStudio = (function () {
     try {
       const j = await api(`/api/lvgl/targets/${encodeURIComponent(slug)}`);
       LV.target = j.target;
-      LV.targetPageId = j.target.start || (j.target.pages[0] || {}).id || null;
+      // 開項目 → 入「主控畫面」；角色可以係項目入面任何一頁
+      LV.targetPageId = j.target.home || (j.target.pages[0] || {}).id || null;
       LV.targetDirty = false;
       renderTargetSelect();
       loadTargetPage();
@@ -1025,10 +1028,8 @@ window.LvglStudio = (function () {
   async function selectTargetPage(id) {
     if (!LV.target || !id || id === LV.targetPageId) return;
     await flushTarget();
-    LV.targetPageId = id;
-    LV.target.start = id;          // 記住下次開項目去邊一頁
+    LV.targetPageId = id;          // 只切換睇邊頁；主控畫面唔變
     loadTargetPage();
-    markTargetDirty();             // start 改咗 → 自動儲存
   }
   async function ensureTargets() {
     try {
@@ -1050,11 +1051,40 @@ window.LvglStudio = (function () {
       }
     } catch (e) { errToast("設計項目載入失敗", e); }
   }
+  function currentHomeId() {
+    return (LV.target?.pages || []).find((p) => p.role === "home")?.id || null;
+  }
+  function updateHomeButtons() {
+    const isHome = !!LV.target && LV.targetPageId === currentHomeId();
+    [$("#lvglPreviewSetHome"), $("#lvglTargetSetHome")].forEach((b) => {
+      if (!b) return;
+      b.textContent = isHome ? "★ 主控畫面" : "★ 設為主控";
+      b.classList.toggle("amber", isHome);
+      b.disabled = !LV.target || isHome;
+      b.title = isHome
+        ? "目前分頁就係主控畫面（開機預設進入這一頁）"
+        : "把目前分頁設為主控畫面（開機預設進入）";
+    });
+  }
+  async function setHomePage() {
+    if (!LV.target) return;
+    const pages = LV.target.pages || [];
+    const cur = pages.find((p) => p.id === LV.targetPageId);
+    if (!cur) return;
+    if (cur.role === "home") { toast("呢一頁已經係主控畫面", "ok"); return; }
+    pages.forEach((p) => { p.role = p.id === LV.targetPageId ? "home" : "page"; });
+    updateTargetUI();
+    await saveTarget({ quiet: true });
+    updateTargetUI();
+    toast(`「${cur.title || cur.id}」已設為主控畫面（開機進入）`, "ok", 6000);
+    logLine(`LVGL Studio：主控畫面 → ${cur.id}`, "info");
+  }
   function updateTargetUI() {
     renderTargetSelect();
     renderTargetTabs();
     const del = $("#lvglTargetDelete");
     if (del) del.disabled = !LV.target;
+    updateHomeButtons();
     updateTargetHint();
     const pvPane = $("#lvglPreviewPane"), edPane = $("#lvglEditPane");
     const pvFoot = $("#lvglPreviewFoot");
@@ -1123,9 +1153,8 @@ window.LvglStudio = (function () {
     let n = (LV.target.pages || []).length + 1;
     let id = `page-${n}`;
     while (LV.target.pages.some((p) => p.id === id)) { n++; id = `page-${n}`; }
-    LV.target.pages.push({ id, title: `分頁 ${n}`, html: PAGE_STARTER_HTML });
+    LV.target.pages.push({ id, title: `分頁 ${n}`, role: "page", html: PAGE_STARTER_HTML });
     LV.targetPageId = id;
-    LV.target.start = id;
     loadTargetPage();
     markTargetDirty();
   }
@@ -1136,9 +1165,13 @@ window.LvglStudio = (function () {
     const cur = pages.find((p) => p.id === LV.targetPageId);
     if (!confirm(`刪除分頁「${cur?.title || LV.targetPageId}」？`)) return;
     await flushTarget();
+    const wasHome = pages.find((p) => p.id === LV.targetPageId)?.role === "home";
     LV.target.pages = pages.filter((p) => p.id !== LV.targetPageId);
+    // 刪除嘅係主控畫面 → 第一頁接手（保證永遠有一個主控）
+    if (wasHome || !LV.target.pages.some((p) => p.role === "home")) {
+      LV.target.pages.forEach((p, i) => { p.role = i === 0 ? "home" : "page"; });
+    }
     LV.targetPageId = LV.target.pages[0].id;
-    LV.target.start = LV.targetPageId;
     loadTargetPage();
     markTargetDirty();
   }
@@ -1155,15 +1188,21 @@ window.LvglStudio = (function () {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: t.name,
-          start: LV.targetPageId || t.start,
-          pages: (t.pages || []).map((p) => ({ id: p.id, title: p.title, html: p.html })),
+          home: (t.pages || []).find((p) => p.role === "home")?.id || null,
+          pages: (t.pages || []).map((p) => ({
+            id: p.id, title: p.title, role: p.role || "page", html: p.html,
+          })),
         }),
       });
+      const keepPage = LV.targetPageId;
       LV.target = j.target;
-      LV.targetPageId = j.target.start || LV.targetPageId;
+      LV.targetPageId = (j.target.pages || []).some((p) => p.id === keepPage)
+        ? keepPage : (j.target.home || LV.targetPageId);
       LV.targetDirty = false;
       updateDirty();
       renderTargetTabs();
+      renderPreviewPageSel();
+      updateHomeButtons();
       const stamp = new Date().toLocaleTimeString("zh-Hant", { hour12: false });
       updateTargetHint(quiet ? `已自動儲存 ${stamp}` : `已儲存 ${stamp}`);
       if (!quiet) toast("設計項目已儲存", "ok");
@@ -1370,6 +1409,9 @@ window.LvglStudio = (function () {
     $("#lvglTargetSel").addEventListener("change", (e) => selectTarget(e.target.value));
     $("#lvglPreviewProjectSel").addEventListener("change", (e) => selectTarget(e.target.value));
     $("#lvglPreviewPageSel").addEventListener("change", (e) => selectTargetPage(e.target.value));
+    $("#lvglPreviewNewProject").addEventListener("click", createTarget);
+    $("#lvglPreviewSetHome").addEventListener("click", setHomePage);
+    $("#lvglTargetSetHome").addEventListener("click", setHomePage);
     $("#lvglTargetNew").addEventListener("click", createTarget);
     $("#lvglTargetReload").addEventListener("click", () => reloadTargets());
     $("#lvglTargetDelete").addEventListener("click", deleteTarget);

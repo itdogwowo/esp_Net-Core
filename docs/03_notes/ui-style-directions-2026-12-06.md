@@ -7,6 +7,13 @@
 
 ![三系主頁對比](../assets/ui-style-proposals-2026-12-06.png)
 
+> **2026-12-06 決定**：用家選咗 **RenderDock 玻璃膠囊**。該項目已按需求 repo
+> （`mp_Net-Core/slave/ui/lvgl`：launcher 動態分頁＋三層導覽）重做成 4 頁：
+> `home`（主控控制台，★ 開機進入）／`player`（播放器）／`settings`（設定）／`status`（系統狀態）。
+> 播放器等任何一頁都可以用 `★ 設為主控` 變成開機頁（當播放器用，而唔係 control panel）。
+
+![RenderDock 最終方向：主控控制台＋播放器（可設為主控）](../assets/ui-renderedock-final-2026-12-06.png)
+
 | 設計項目（`ui_design/targets/`） | 分頁 | 參考 |
 |---|---|---|
 | `renderdock-glass`（RenderDock 玻璃膠囊） | `home` 主頁 · `status` 系統狀態 | [RenderDock](https://github.com/JarnoNiu/RenderDock)（macOS render 監控） |
@@ -107,8 +114,8 @@
 
 ## 下一步建議
 
-1. **揀一個方向**（或混搭：例如 A 的資訊密度＋C 的品牌色），我再把它落成
-   `ui_design/pages/*.json`＋theme token，跑 `ui_spec check` → build → 上板。
+1. **方向已選 RenderDock**；下一步把它落成 `ui_design/pages/*.json`＋theme token，
+   跑 `ui_spec check` → build → 上板（主控畫面／分頁角色一齊對應 `project.json.start`）。
 2. 三個方向都各有 1–2 個「LVGL 目前 spec 未支援」的點（見上：mono 數字、漸層、
    正圓按鈕、彩色 group label）；揀定方向後我可以先補 spec／widget，再實作。
 3. 這些 HTML 稿係設計目標（唔入 build）；`ui_design/targets/` 可以入 git 做版本比較。

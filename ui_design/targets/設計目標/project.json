@@ -1,13 +1,14 @@
 {
-  "version": 1,
+  "version": 2,
   "id": "設計目標",
   "name": "設計目標",
-  "start": "page-1",
+  "home": "page-1",
   "updated_at": 1796546903,
   "pages": [
     {
       "id": "page-1",
       "title": "分頁 1",
+      "role": "home",
       "file": "pages/page-1.html"
     }
   ]

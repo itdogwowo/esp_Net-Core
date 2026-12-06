@@ -107,33 +107,77 @@ def test_lvgl_targets_crud(targets_client):
     slug = t["slug"]
     assert t["name"] == "unit-target"
     assert [p["id"] for p in t["pages"]] == ["page-1"]
+    assert t["pages"][0]["role"] == "home"            # 新項目第一頁＝主控畫面
+    assert t["home"] == "page-1" and t["start"] == "page-1"
     assert "設計目標" in t["pages"][0]["html"]        # 有 starter 稿
     listed = c.get("/api/lvgl/targets").json()["targets"]
-    assert any(x["slug"] == slug and x["pages"] == 1 for x in listed)
+    assert any(x["slug"] == slug and x["pages"] == 1 and x["home"] == "page-1" for x in listed)
 
     pages = [
-        {"id": "page-1", "title": "首頁", "html": "<h1>a</h1>"},
-        {"id": "page-2", "title": "設定", "html": "<h1>b</h1>"},
+        {"id": "page-1", "title": "首頁", "role": "home", "html": "<h1>a</h1>"},
+        {"id": "page-2", "title": "設定", "role": "page", "html": "<h1>b</h1>"},
     ]
     put = c.put(f"/api/lvgl/targets/{slug}",
-                json={"name": "unit-target-v2", "start": "page-2", "pages": pages})
+                json={"name": "unit-target-v2", "home": "page-2", "pages": pages})
     assert put.status_code == 200, put.text
     t2 = put.json()["target"]
     assert t2["name"] == "unit-target-v2"
     assert [p["id"] for p in t2["pages"]] == ["page-1", "page-2"]
-    assert t2["start"] == "page-2"
+    assert t2["home"] == "page-2"                     # 主控畫面可以係任何一頁
+    assert [p["role"] for p in t2["pages"]] == ["page", "home"]
     assert t2["pages"][1]["html"] == "<h1>b</h1>"
 
-    # 縮回一頁：page-2.html 唔可以留低（孤兒檔）
+    # 縮回一頁：page-2.html 唔可以留低（孤兒檔）；剩低嘅頁自動成主控
     put2 = c.put(f"/api/lvgl/targets/{slug}",
                  json={"pages": [{"id": "page-1", "title": "only", "html": "<p>x</p>"}]})
     t3 = put2.json()["target"]
     assert [p["id"] for p in t3["pages"]] == ["page-1"]
-    assert t3["start"] == "page-1"
+    assert t3["home"] == "page-1" and t3["pages"][0]["role"] == "home"
 
     assert c.delete(f"/api/lvgl/targets/{slug}").status_code == 200
     assert not any(x["slug"] == slug for x in c.get("/api/lvgl/targets").json()["targets"])
     assert c.get(f"/api/lvgl/targets/{slug}").status_code == 404
+
+
+def test_lvgl_targets_home_roles(targets_client, workdir):
+    """主控畫面規則：多個 home 只留第一個；冇 home 用第一頁；舊 start 格式要 migrate。"""
+    c = targets_client
+    slug = c.post("/api/lvgl/targets", json={"name": "roles"}).json()["target"]["slug"]
+    two_home = {"pages": [
+        {"id": "a", "title": "A", "role": "home", "html": ""},
+        {"id": "b", "title": "B", "role": "home", "html": ""},
+    ]}
+    t = c.put(f"/api/lvgl/targets/{slug}", json=two_home).json()["target"]
+    assert t["home"] == "a" and [p["role"] for p in t["pages"]] == ["home", "page"]
+
+    none_home = {"pages": [
+        {"id": "a", "title": "A", "html": ""},
+        {"id": "b", "title": "B", "role": "page", "html": ""},
+    ]}
+    t = c.put(f"/api/lvgl/targets/{slug}", json=none_home).json()["target"]
+    assert t["home"] == "a" and t["pages"][0]["role"] == "home"
+
+    # 舊 client 用 start 指定主控 → 照樣接受
+    legacy_body = {"start": "b", "pages": [
+        {"id": "a", "title": "A", "html": ""},
+        {"id": "b", "title": "B", "html": ""},
+    ]}
+    t = c.put(f"/api/lvgl/targets/{slug}", json=legacy_body).json()["target"]
+    assert t["home"] == "b" and [p["role"] for p in t["pages"]] == ["page", "home"]
+
+    # 舊 project.json（只有 start、冇 role）→ GET 要讀成主控畫面
+    import json as _json
+    legacy_dir = server.LVGL_TARGETS_DIR / "legacy-start"
+    (legacy_dir / "pages").mkdir(parents=True)
+    (legacy_dir / "pages" / "one.html").write_text("<p>1</p>", encoding="utf-8")
+    (legacy_dir / "pages" / "two.html").write_text("<p>2</p>", encoding="utf-8")
+    (legacy_dir / "project.json").write_text(_json.dumps({
+        "version": 1, "id": "legacy-start", "name": "舊格式", "start": "two",
+        "pages": [{"id": "one", "title": "1", "file": "pages/one.html"},
+                  {"id": "two", "title": "2", "file": "pages/two.html"}]}), encoding="utf-8")
+    got = c.get("/api/lvgl/targets/legacy-start").json()["target"]
+    assert got["home"] == "two"
+    assert [p["role"] for p in got["pages"]] == ["page", "home"]
 
 
 def test_lvgl_targets_create_dedupes_slug(targets_client):

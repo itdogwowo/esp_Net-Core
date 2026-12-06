@@ -71,7 +71,7 @@
 | 文件 | 內容 |
 |---|---|
 | [driver-layer.md](03_notes/driver-layer.md) | **驅動與匯流排層（`driver/` / `bus/`）**：舊專案 `slave/driver/*_drv.py` 怎麼落地；**`bus/` 是通用匯流排（NC4／LED(SPI)／LCD(I80) 都係它的 personality，唔綁 NC4）**；driver／bus／sys 三層判準、六條 driver 規則、遷移順序 |
-| [ui-style-directions-2026-12-06.md](03_notes/ui-style-directions-2026-12-06.md) | **UI 風格提案（2026-12-06）**：RenderDock 玻璃膠囊／A股 AMOLED 純黑行情／餃子游青玉金三系，各 2 頁 320×240 HTML 設計稿（`ui_design/targets/`）＋色板／節奏／LVGL 落地需求 |
+| [ui-style-directions-2026-12-06.md](03_notes/ui-style-directions-2026-12-06.md) | **UI 風格提案（2026-12-06；已選 RenderDock 玻璃膠囊）**：RenderDock／A股 AMOLED／餃子游三系，各 2 頁 320×240 HTML 設計稿（`ui_design/targets/`）＋色板／節奏／LVGL 落地需求 |
 | [hw-ownership.md](03_notes/hw-ownership.md) | **硬體門面 `nc_hw`（owner／command／snapshot）**：中央只做目錄＋命令入口＋最新 snapshot；真正寫硬體的是 owner task；UI／NC4 只讀 snapshot 或送 command；GPIO owner 已上板、`ph_hwcheck` 第一版、claim／保留腳位 |
 | [hw-pwm-uart.md](03_notes/hw-pwm-uart.md) | **PWM／UART／PIN 硬體設定與驅動**：舊專案 config 風格、typed `hardware.json`、LEDC PWM、UART／RS485 DE、`0xF039`–`0xF03B`；A 板上板結果 |
 | [led-controller-plan.md](03_notes/led-controller-plan.md) | **LED Controller 規劃（C 版，無 OOP）**：`nc_led` struct＋ops、frame／dStay、I80/SPI/PCA9685 backend、50 FPS 閘門；**尚未實作，等硬件** |

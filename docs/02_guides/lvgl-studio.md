@@ -46,15 +46,34 @@
 
 ## 3. HTML 設計目標（右邊預設：預覽）
 
-**概念**：一個**設計項目**＝一整個設計；項目入面自己一組**分頁**（tabs）。
-可以同時有多個項目，揀唔同嘅嚟畫／比較；每個分頁寫一份 HTML（320×240）。
+**概念**：一個**設計項目**＝一整個設計（一個完整 UI）；項目入面自己一組**分頁**（tabs）。
+**唔同風格／唔同完整設計各自一個項目**（例如 `renderdock-glass`、`ashare-amoled`），
+唔好塞同一個項目嘅不同分頁——咁樣最易理解、亦最容易分別演進。
+可以同時有多個項目，預覽 header 直接揀；`＋ 項目` 開新（預覽 footer 或編輯 toolbar）。
+
+### 3.1 分頁有兩種角色：主控畫面／分頁
+
+每個分頁都有一個 `role`：
+
+| role | 意思 | 顯示 |
+|---|---|---|
+| `home` | **主控畫面**——項目一打開（真機＝開機）直接入呢一頁 | ★ 標記（分頁 dropdown／tabs 前面） |
+| `page` | **分頁**——由主控畫面分支入去嘅頁 | 冇標記 |
+
+- 一個項目**永遠只有一個** `home`（server 會 normalize：冇就第一頁，多過一個只留第一個）。
+- **主控畫面唔一定係 control panel**：可以係播放器。用家要「開機直接做播放器」時，
+  把播放器頁設為主控就得（例：`renderdock-glass` 的 `player`）。
+- 設定方法：預覽 footer 的 `★ 設為主控`（或編輯模式分頁列 `★ 主控`）——
+  把**目前分頁**升為主控，原本主控自動變返普通分頁；即時自動儲存。
+- 工具入項目會自動入 `home`；喺項目內切換睇其他分頁**唔會**改主控。
 
 ![HTML 設計目標：預覽固定在「設計目標」位置](../assets/lvgl-html-target-2026-12-06.png)
 
 | 操作 | 位置／做法 |
 |---|---|
-| 揀項目／開新項目／刪除項目 | 右邊頂部 `設計項目` select、`＋ 項目`、`刪除` |
-| 切分頁／加分頁／刪分頁 | 分頁 tabs、`＋ 分頁`、`✕ 分頁` |
+| 揀項目／開新項目／刪除項目 | 預覽 header `設計項目` select；footer `＋ 項目`；刪除喺編輯 toolbar `刪除` |
+| 切分頁／加分頁／刪分頁 | 預覽 header `分頁` select；編輯模式 tabs、`＋ 分頁`、`✕ 分頁` |
+| 設主控畫面（開機進入） | 預覽 footer `★ 設為主控` 或編輯分頁列 `★ 主控`；★ 表示而家係主控 |
 | 寫 HTML | 按模擬器 header `✎ 編輯` → 同一個位置變編輯器（CodeMirror，HTML tag 高亮）；`Ctrl/Cmd+S` 即刻存 |
 | 預覽 | 按 `◱ 預覽` 返回：設計稿固定坐喺「設計目標」位置（唔浮動），**同左邊模擬器一樣按可用空間等比放大、上下置中**（兩邊畫面大小／高度對齊）；標題列可直接揀項目／分頁 |
 | 儲存 | 改完 **1.2 秒自動儲存**；`儲存`／`Ctrl/Cmd+S` 立即寫檔；dirty chip 顯示「未儲存／已同步」 |
@@ -64,9 +83,21 @@
 
 ```text
 ui_design/targets/<項目>/
-  project.json      version／id／name／start／pages[{id,title,file}]／updated_at
+  project.json      version=2／id／name／home／pages[{id,title,role,file}]／updated_at
   pages/<id>.html   每個分頁一份 HTML（320×240 設計稿）
 ```
+
+```jsonc
+// project.json（v2）
+{ "version": 2, "id": "renderdock-glass", "name": "RenderDock 玻璃膠囊",
+  "home": "home",                       // 主控畫面（開機預設進入）
+  "pages": [
+    { "id": "home",   "title": "主頁",     "role": "home", "file": "pages/home.html" },
+    { "id": "player", "title": "播放器",   "role": "page", "file": "pages/player.html" }
+  ] }
+```
+
+- 舊格式（只有 `start`、冇 `role`）會自動 migrate：`start` 嗰頁當 `home`。
 
 - 呢啲係**設計目標**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
   `ui_design/project.json` 列出的 `pages/*.json`；`ui_spec.py` 只掃 `pages/*.json`）。
@@ -105,10 +136,10 @@ Firmware `hw_action` 收到後注入 `drv_enc` 同一組 counters，UI 當成實
 | `GET /api/lvgl/design` | 讀 `ui_design/`（project／11 pages／theme light+dark／icons／osd／items providers） |
 | `GET /api/lvgl/font?role=zh\|icon` | 回真機 `.bin` 字型 |
 | `GET /api/lvgl/designs`／`POST`／`GET {file}`／`DELETE {file}` | 設計版本（JSON 模式的快照） |
-| `GET /api/lvgl/targets` | 列設計項目（HTML 設計稿） |
+| `GET /api/lvgl/targets` | 列設計項目（HTML 設計稿；含 `home`＝主控畫面） |
 | `POST /api/lvgl/targets` | `{name}` → 建立項目＋預設分頁（starter HTML） |
-| `GET /api/lvgl/targets/{slug}` | 讀整個項目（meta＋每個分頁 HTML） |
-| `PUT /api/lvgl/targets/{slug}` | `{name?,start?,pages:[{id,title,html}]}` → 儲存（刪走嘅分頁檔一齊清） |
+| `GET /api/lvgl/targets/{slug}` | 讀整個項目（meta＋`home`＋每個分頁 HTML＋`role`） |
+| `PUT /api/lvgl/targets/{slug}` | `{name?,home?,pages:[{id,title,role,html}]}` → 儲存（刪走嘅分頁檔一齊清；舊 `start` 仍接受＝設主控） |
 | `DELETE /api/lvgl/targets/{slug}` | 刪除整個項目 |
 | `POST /api/lvgl/hw` | `{type,id,label,value}` → 送 0x1401（單向，不等回覆） |
 | `GET /lvgl` | 相容轉向：307 → `/#lvgl` |

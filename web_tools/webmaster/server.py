@@ -2119,6 +2119,8 @@ def create_app(sim_root: str | Path | None = None,
     def _target_read(slug: str) -> dict:
         d = _target_dir(slug)
         meta = _target_meta(d)
+        # 兼容舊格式：舊 project.json 只有 start（當作主控畫面）。
+        legacy_start = str(meta.get("home") or meta.get("start") or "")
         pages = []
         for item in meta.get("pages") or []:
             if not isinstance(item, dict):
@@ -2127,11 +2129,23 @@ def create_app(sim_root: str | Path | None = None,
             fp = d / "pages" / f"{pid}.html"
             if not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", pid) or not fp.is_file():
                 continue
-            pages.append({"id": pid, "title": item.get("title") or pid,
+            role = item.get("role")
+            if role not in ("home", "page"):
+                role = "home" if pid == legacy_start else "page"
+            pages.append({"id": pid, "title": item.get("title") or pid, "role": role,
                           "html": fp.read_text(encoding="utf-8")})
+        # 只准一個「主控畫面」：冇就第一頁；多過一個就保留第一個。
+        homes = [x for x in pages if x["role"] == "home"]
+        if pages and not homes:
+            pages[0]["role"] = "home"
+        elif len(homes) > 1:
+            for x in homes[1:]:
+                x["role"] = "page"
+        home = next((x["id"] for x in pages if x["role"] == "home"), None)
         return {"slug": d.name,
                 "name": meta.get("name") or d.name,
-                "start": meta.get("start") or (pages[0]["id"] if pages else None),
+                "home": home,
+                "start": home,          # 兼容舊 client（開機頁＝主控畫面）
                 "updated_at": int(meta.get("updated_at") or 0),
                 "pages": pages}
 
@@ -2158,10 +2172,22 @@ def create_app(sim_root: str | Path | None = None,
             if len(html.encode("utf-8")) > 512 * 1024:
                 raise HTTPException(status_code=400, detail=f"{pid} HTML 太大（>512 KiB）")
             title = str(item.get("title") or pid).strip()[:60] or pid
-            norm.append({"id": pid, "title": title, "html": html})
-        start = str(body.get("start") or norm[0]["id"])
-        if start not in seen:
-            start = norm[0]["id"]
+            role = item.get("role")
+            if role not in ("home", "page"):
+                role = "page"
+            norm.append({"id": pid, "title": title, "role": role, "html": html})
+        # 指定「主控畫面」：收 role=home／home 欄位／舊 start 欄位（三者都收）
+        want_home = str(body.get("home") or body.get("start") or "").strip()
+        if want_home in seen:
+            for p in norm:
+                p["role"] = "home" if p["id"] == want_home else "page"
+        homes = [p for p in norm if p["role"] == "home"]
+        if not homes:
+            norm[0]["role"] = "home"      # 冇指定 → 第一頁做主控
+        elif len(homes) > 1:
+            for p in homes[1:]:
+                p["role"] = "page"        # 多過一個 → 只保留第一個
+        home = next(p["id"] for p in norm if p["role"] == "home")
         name = str(body.get("name") or slug).strip()[:80] or slug
         d = _target_dir(slug)
         (d / "pages").mkdir(parents=True, exist_ok=True)
@@ -2173,9 +2199,9 @@ def create_app(sim_root: str | Path | None = None,
         for f in (d / "pages").glob("*.html"):
             if f.name not in keep:
                 f.unlink()
-        meta = {"version": 1, "id": d.name, "name": name, "start": start,
+        meta = {"version": 2, "id": d.name, "name": name, "home": home,
                 "updated_at": int(time.time()),
-                "pages": [{"id": p["id"], "title": p["title"],
+                "pages": [{"id": p["id"], "title": p["title"], "role": p["role"],
                            "file": f'pages/{p["id"]}.html'} for p in norm]}
         (d / "project.json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
@@ -2190,10 +2216,15 @@ def create_app(sim_root: str | Path | None = None,
                     meta = _target_meta(d)
                 except HTTPException:
                     continue                      # 壞項目略過，唔好整個列表 500
+                pages_meta = [p for p in (meta.get("pages") or []) if isinstance(p, dict)]
+                home = meta.get("home")
+                if not home:
+                    roles = [p for p in pages_meta if p.get("role") == "home"]
+                    home = (roles[0].get("id") if roles else None) or meta.get("start")
                 out.append({"slug": d.name,
                             "name": meta.get("name") or d.name,
-                            "pages": len(meta.get("pages") or []),
-                            "start": meta.get("start"),
+                            "pages": len(pages_meta),
+                            "home": home,
                             "updated_at": int(meta.get("updated_at") or 0)})
         return {"ok": True, "targets": out}
 
@@ -2202,7 +2233,8 @@ def create_app(sim_root: str | Path | None = None,
         body = body or {}
         name = str(body.get("name") or "").strip()[:80] or "設計目標"
         base = re.sub(r"[^0-9A-Za-z._\-\u4e00-\u9fff]+", "_", name).strip("._-")[:48] or "target"
-        page = {"id": "page-1", "title": "分頁 1", "html": LVGL_TARGET_STARTER_HTML}
+        page = {"id": "page-1", "title": "主頁", "role": "home",
+                "html": LVGL_TARGET_STARTER_HTML}
         if body.get("html"):
             page["html"] = str(body.get("html"))
         LVGL_TARGETS_DIR.mkdir(parents=True, exist_ok=True)
@@ -2210,7 +2242,7 @@ def create_app(sim_root: str | Path | None = None,
         while (LVGL_TARGETS_DIR / slug).exists():
             slug = f"{base}-{i}"
             i += 1
-        target = _target_write(slug, {"name": name, "start": "page-1", "pages": [page]})
+        target = _target_write(slug, {"name": name, "home": "page-1", "pages": [page]})
         return {"ok": True, "target": target}
 
     @app.get("/api/lvgl/targets/{slug}")

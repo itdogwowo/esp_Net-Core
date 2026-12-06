@@ -19390,3 +19390,43 @@ UI loop idle hang 根因。
 
 **未做**
 - 未揀方向、未轉 `ui_design/pages/*.json`／theme；未上板。等用家揀邊個方向（或混搭）才實作。
+
+### 7.622 2026-12-06（設計目標結構：一項目＝一完整設計；分頁分「主控／分頁」；＋項目返嚟）
+
+**背景**：用家指三件事——(1) 選咗 RenderDock 玻璃風格；(2) 不同風格要用**不同項目**承接
+（唔好一個項目開幾個分頁），並發現預覽介面**冇咗「＋項目」掣**；(3) 舊設計係「主頁＋
+動態分頁分支」，但有時要**開機直接入某一頁**（例如當播放器而唔係 control panel），
+所以每頁要有欄位標明「係主控畫面定係普通分頁」。
+
+**實作**
+- **項目／分頁模型確認**：一個項目＝一整個設計；三系風格本身已係三個項目（`renderdock-glass`／
+  `ashare-amoled`／`dumpling-jade`），今次再喺 UI 講清楚，並喺**預覽 footer 補返 `＋ 項目`**
+  （唔再收埋喺編輯模式）。預覽 footer 亦有 `★ 設為主控`。
+- **分頁角色**：`pages[].role = home | page`；`project.json` 升 v2（`home` 欄＋每頁 `role`）。
+  一個項目只有一個 `home`（server normalize：冇→第一頁、多個→只留第一個）；舊格式只有
+  `start` 會自動當 `home` migrate。開項目＝入主控畫面；喺項目內切頁唔會改主控。
+- 設主控：預覽 footer `★ 設為主控`／編輯分頁列 `★ 主控`；★ 標記出現喺分頁 dropdown／tabs。
+  任何一頁都可以係主控（例：`renderdock-glass` 的 `player`——開機即播放器）。
+- **RenderDock 項目重做**（按 `mp_Net-Core/slave/ui/lvgl` 需求：launcher 動態分頁＋三層導覽）：
+  4 頁 `home`（主控控制台，列出播放器／設定／系統狀態／未啟用的 Pixel 實驗）／`player`（播放器）／
+  `settings`（設定）／`status`（系統狀態）；全部玻璃卡、mint／amber／blue 狀態 chip。
+- Server：`/api/lvgl/targets` 回 `home`＋`pages[].role`；PUT 收 `home`／`role`（舊 `start` 兼容）；
+  新項目第一頁 role=home。
+- 文件：`docs/02_guides/lvgl-studio.md`（項目 vs 分頁、role 表、project.json v2、API）、
+  `ui_design/targets/README.md`、`docs/03_notes/ui-style-directions`（已選 RenderDock＋最終圖）、
+  `ui-feature-matrix` §7.5。
+
+**驗證**
+- WebMaster pytest：**309 passed, 1 skipped**（targets CRUD 改 role/home 斷言＋新增
+  home 規則／舊格式 migrate 測試）。
+- Headless Chrome：renderdock 分頁 dropdown 顯示 `★ 主頁`；選 `player` 後 `★ 設為主控` 可按 →
+  `project.json home=player`、roles 交換、dropdown 變 `★ 播放器`；reload 後再開該項目**直接入
+  播放器**（證明「開機入主控」語義）；再設返 `home` 成功。
+- `＋ 項目` 實測：建立「UI 測試項目」（1 頁、role home）→ 項目清單 5 個 → 已刪除測試項目。
+- RenderDock 4 頁 320×240 預覽正常；`ui_spec` 11 pages 0 error、page pack 11 pages OK、
+  baseline 18 檔一致。
+- 未改 firmware、未轉 `ui_design/pages`、未上板。
+
+**未做**
+- RenderDock 方向落 `ui_design/pages/*.json`＋theme token（下一步）；HTML 稿仍係 320×240
+  設計目標，唔入 build。
