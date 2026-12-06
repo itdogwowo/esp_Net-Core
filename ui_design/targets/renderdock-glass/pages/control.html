@@ -17,14 +17,10 @@
         border-radius:11px;background:linear-gradient(180deg,#3ddc9714,#42c2ff0d);
         border:1px solid #3ddc9740;transition:box-shadow .12s ease}
   .cur .nm{font-size:15.5px;font-weight:700;letter-spacing:.01em}
-  .dot{width:8px;height:8px;border-radius:50%;background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726;flex:0 0 auto}
-  .sdot{width:5px;height:5px;border-radius:50%;background:#3ddc97;display:none;flex:0 0 auto;
-         box-shadow:0 0 0 2px #3ddc9726}
-  /* 進入調整後才亮內框（外框由模擬器 sim-editing 標示） */
-  .modecard.sim-editing .cur{
-    box-shadow:inset 0 0 0 2px #f5a83c, 0 0 0 4px rgb(245 168 60 / .18)}
-  .bcard.sim-editing .track{box-shadow:0 0 0 3px rgb(245 168 60 / .22)}
-  .track{height:4px;border-radius:99px;background:#ffffff10;overflow:hidden;transition:box-shadow .12s}
+  /* 每行固定喺文字左邊一個點：預設灰、選中（運行）才綠 */
+  .dot{width:7px;height:7px;border-radius:50%;background:#3d4450;flex:0 0 auto;transition:background .12s}
+  .dot.on{background:#3ddc97;box-shadow:0 0 0 3px #3ddc9726}
+  .track{height:4px;border-radius:99px;background:#ffffff10;overflow:hidden;flex:0 0 auto}
 </style></head><body>
 <div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:4px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
   <div class="row" style="gap:6px;flex:0 0 auto">
@@ -41,16 +37,14 @@
       <span class="mono" style="font-size:6.5px;color:#5f6b7f" id="mCount">1 / 4</span>
     </div>
     <div class="wheel">
-      <div class="wrow"><span class="sdot" id="dotPrev"></span><span class="prev">Aurora</span></div>
+      <div class="wrow"><span class="dot" id="dotPrev"></span><span class="prev">Aurora</span></div>
       <div class="wrow">
         <div class="cur">
           <span class="dot" id="dotCur"></span>
           <span class="nm">Sweet Rain</span>
-          <div class="grow"></div>
-          <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">執行中</span>
         </div>
       </div>
-      <div class="wrow"><span class="next">Ember</span><span class="sdot" id="dotNext"></span></div>
+      <div class="wrow"><span class="dot" id="dotNext"></span><span class="next">Ember</span></div>
     </div>
   </div>
 
@@ -65,7 +59,7 @@
     <div class="track"><i id="bBar" style="display:block;width:65%;height:100%;background:linear-gradient(90deg,#3ddc97,#42c2ff)"></i></div>
   </div>
 
-  <div class="glass" style="height:38px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center">
+  <div class="glass" style="height:42px;padding:4px 9px;display:flex;flex-direction:column;gap:2px;justify-content:center">
     <div class="row">
       <span class="mono" style="font-size:6.5px;letter-spacing:.06em;color:#8b95a8">計時</span>
       <div class="grow"></div>
@@ -98,10 +92,10 @@
       $(".wheel .cur .nm").textContent = MODES[cursor];
       $(".wheel .next").textContent = MODES[nextIdx];
       $("#mCount").textContent = (cursor + 1) + " / " + n;
-      // 原點只出現在「目前運行模式」那一行；選擇中唔會亮去新位置
-      $("#dotCur").style.display = (cursor === active) ? "" : "none";
-      $("#dotPrev").style.display = (prevIdx === active) ? "inline-block" : "none";
-      $("#dotNext").style.display = (nextIdx === active) ? "inline-block" : "none";
+      // 三行都有點：只有「目前選中（運行）模式」那一點係綠，其餘灰
+      $("#dotPrev").className = "dot" + (prevIdx === active ? " on" : "");
+      $("#dotCur").className = "dot" + (cursor === active ? " on" : "");
+      $("#dotNext").className = "dot" + (nextIdx === active ? " on" : "");
       $("#hint").textContent = (cursor === active)
         ? "旋鈕選區塊 · 確認調整 · 返回"
         : "現在：" + MODES[active] + " · 確認切換";

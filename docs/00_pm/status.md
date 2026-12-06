@@ -19738,3 +19738,28 @@ UI loop idle hang 根因。
 - 亮度：20 / 31 → 確認 → 旋鈕 → 21…31（bar 同步）。9 頁全部 320×240。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.636 2026-12-06（控制面板收斂：內框唔變色、去「執行中」、灰→綠點、點統一左邊）
+
+**背景**：用家三個修正——
+(1) 模式選完之後，內框唔需要再改顏色（外框已經表示切換，能力已足夠）；
+(2) 「執行中」chip 仍然跟住選擇走，好跳脫；而且綠點唔是人人都有——應該全部預設灰色、
+    選中才變綠，咁就唔需要「執行中」字；
+(3) 上下移動時綠點一時在文字左邊、一時在右邊。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 移除 `.modecard.sim-editing .cur`／`.bcard.sim-editing .track` 內框變色；只剩模擬器外框環。
+- 移除中心行「執行中」chip；綠點即係「已選中（運行）模式」。
+- 三行（前／中／後）都固定喺**文字左邊**一粒 `.dot`：預設 `#3d4450` 灰，`active` 那行 `.on` 綠；
+  點用固定尺寸，唔會因為隱藏／出現而令文字左右跳。
+- 旋鈕只移 `cursor`；綠點跟 `active`；確認 `active=cursor` 後綠點移到新行；footer 選擇時顯示
+  「現在：X · 確認切換」。
+- 計時卡高度 38→42、`.track` 加 `flex:0 0 auto`（之前 flex 收縮成 0，進度條睇唔到）。
+- 9 頁 320×240 無溢出；文件／assets（正常＋選擇中截圖）更新。
+
+**驗證**
+- 正常：Aurora 灰／Sweet Rain 綠／Ember 灰、無「執行中」chip、計時進度條 4px 可見。
+- 選擇中：游標移到 Ember（中心）、Sweet Rain（上一行）綠點、footer 現在：Sweet Rain；
+  確認後綠點移到 Ember；返回取消。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
