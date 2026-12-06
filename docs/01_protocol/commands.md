@@ -38,6 +38,7 @@ components/action/
 |---|---|---|
 | `0x1000–0x10FF` | sys 域（REBOOT／SET_MASTER／SYS_TASK_*） | main.c（暫）→ `action/sys_action` |
 | `0x1100–0x11FF` | status／config／route 域 | main.c（暫）→ `action/status_action` |
+| `0x1400–0x14FF` | hw 域（HW_CTL／HW_QUERY） | `action/hw_action`（2026-12-06 舊 hw_actions 遷移） |
 | `0x1800–0x18FF` | bench 域 | main.c（暫） |
 | `0x2000–0x20FF` | file 域 | `action/file_action` |
 | `0x2200–0x22FF` | OTA 域 | `action/ota_action` |
@@ -63,6 +64,32 @@ components/action/
 > 對照舊專案 `mp_Net-Core/slave/action/registry.py`：那邊是「每個 module 自己
 > `register(app)`，`app.py` 只叫 `register_all(app)`」。C 版把 registry 也拿走，
 > 由 linker／constructor 做，所以連 registry 清單都唔需要。
+
+### 1.1.1b `0x14xx` hw 域（舊 hw_actions 遷移，2026-12-06）
+
+舊專案 `mp_Net-Core/slave/schema/hw.json` 嘅 HW_CTL／HW_QUERY 直接搬過嚟；**冇新指令 ID**。
+實作：`firmware/components/action/hw_action/`；wire 解析 host test 16/16。
+
+| CMD | 名稱 | Payload | 行為 |
+|---|---|---|---|
+| `0x1401` | HW_CTL | `type u8` `id u8` `label str_u16len` `value u16` | 單向（唔回覆；廣播都執行） |
+| `0x1402` | HW_QUERY | `type u8` `id u8` | 回 `0x1409` |
+| `0x1409` | HW_QUERY_RSP | `ok u8` `type u8` `id u8` `json str_u16len` |  |
+
+`type`（同舊 `hw_manager.py`）：`0`=PIN、`1`=PWM、`3`=I2C、`8`=VBTN、`0xFE`=encoder event。
+
+- **enc_delta**：`type=0xFE`（或 `label="enc_delta"`），`value` 係 **u16 signed**（`0xFFFF`=-1）。
+  例 +9：payload hex `FE 00 09 00 "enc_delta" 09 00`。
+- **VBTN**：`id=0` → back（舊 `btn`）、`id=1` → confirm（舊 `encC`）；`value=0` = 按下（active-low），
+  只喺 1→0 邊沿注入一次。例 confirm 按下／放開：`08 01 04 00 "vbtn" 00 00`／`... 01 00`。
+- **PIN**：`label="btn"/"back"` → back；`label="encC"/"confirm"` → confirm；
+  其他 label → 經 `hw_gpio` owner 做 GPIO 輸出（唔會繞過 claim）。
+- **PWM**：`nc_pwm_drv_set(id, value)`（未 install 就 log）。
+- **I2C／SPEED_SET 0x1403–0x1408**：未遷移（I2C query 回 `i2c_not_migrated`；speed 由 config 決定）。
+
+注入經 `nc_enc_drv_inject_delta/confirm/back()` 入返 `drv_enc` 同一組 counters；UI 分唔到
+真硬件定命令注入（`status display.input.virt` 有帳面）。`0x1401` 廣播政策係 `EXEC_SILENT`
+（跟舊專案單向行為）。
 
 ### 1.1.2 `0x33xx` 電機域（Motor，新增 2026-11-22）
 

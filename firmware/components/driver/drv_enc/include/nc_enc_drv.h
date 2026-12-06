@@ -61,7 +61,15 @@ bool      nc_enc_drv_take_back(void);
 #define NC_ENC_LONG_BACK    0x02u
 uint8_t   nc_enc_drv_poll(uint32_t now_ms);
 
+// ── 虛擬硬件注入（NC4 0x1401 HW_CTL／舊 hw_actions 遷移）──
+// 同 ISR 一樣入同一組 counters：UI 分唔到真硬件定注入。
+// delta 係「已解碼後」的邏輯增量（唔再乘 steps／invert）。
+void      nc_enc_drv_inject_delta(int delta);
+void      nc_enc_drv_inject_confirm(void);
+void      nc_enc_drv_inject_back(void);
+
 // 帳面（status 用；累計，唔會清零）
+uint32_t  nc_enc_drv_virtual(void);
 uint32_t  nc_enc_drv_longs(void);
 uint32_t  nc_enc_drv_edges(void);
 uint32_t  nc_enc_drv_presses(void);

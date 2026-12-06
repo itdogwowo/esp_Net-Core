@@ -19127,3 +19127,44 @@ OSD 開關 soak。今輪 OFF 釋放資源，加 volatile soak，同埋令用家�
 **已知未做（留俾用家之後決定）**
 - async DMA（P3）、list runtime refresh、chart 多 series／時間軸、pixel／ESP-NOW 子系統實作、
   config 熱重載（pipeline／TFT 幾何仍要 reboot）、touch（硬體冇）。
+
+### 7.614 2026-12-06（舊 hw_actions 遷移：NC4 0x1401 HW_CTL／0x1402 HW_QUERY；真機命令轉頁驗）
+
+**背景**：用家指出舊專案 `mp_Net-Core/slave/schema/hw.json` 同 `slave/action/hw_actions.py`
+有「直接操作／模仿硬件」嘅 NC4 命令（encoder delta、VBTN、PIN、PWM），之前未遷移到新韌體。
+要求照舊做法遷移，**唔新增指令 ID**。
+
+**實作**
+- 新 component `firmware/components/action/hw_action/`（加入 `firmware/CMakeLists.txt` 正式組件）：
+  - `0x1401 HW_CTL`：payload `type u8`／`id u8`／`label str_u16len`／`value u16`；
+    單向、廣播 `EXEC_SILENT`（跟舊專案）。
+    - `enc_delta`（type `0xFE` 或 label）：`value` 當 signed u16，`drv_enc` 注入 delta。
+    - `VBTN`（8）：`id0=back`、`id1=confirm`；active-low，1→0 邊沿注入一次。
+    - `PIN`（0）：`label btn/back`→back、`encC/confirm`→confirm；其他 label 經 `hw_gpio` owner 做輸出。
+    - `PWM`（1）：`nc_pwm_drv_set(id,value)`；PWM 未 install 明示 log。
+    - I2C（3）／SPEED_SET 0x1403–0x1408 未遷移（query 回 `i2c_not_migrated`／speed 由 config 決定）。
+  - `0x1402 HW_QUERY` → `0x1409 HW_QUERY_RSP`（`ok/type/id/json`）；PWM 查詢實作，I2C 未遷移。
+  - wire 解析獨立成 `nc_hw_ctl.c`＋host test（16 項）。
+- `drv_enc` 新增 `nc_enc_drv_inject_delta/confirm/back()`：同 ISR 入同一組 counters／latch，
+  UI 完全分唔到真硬件定命令注入；`nc_enc_drv_virtual()` 帳面接入 `status display.input.virt`。
+- 舊專案語義對照：`VBTN0=btn(back)`、`VBTN1=encC(confirm)`、`enc_delta` signed u16、
+  `PIN` label 映射、PWM duty、單向廣播。
+
+**驗證**
+- host：`hw_action_test` 16/16（valid／truncated／label 長度邊界／多餘 bytes）；
+  run_all 由 37→**38 支**全綠。
+- 真機（fw 本 commit、release image，tests OFF）用 NC4 raw 0x1401 實測：
+  - VBTN0 按下／放開 → 由 detail page back 去 launcher（`virt` +1、history 0）。
+  - `enc_delta +9` → launcher 焦點移到第 9 行；VBTN1 按下／放開 → **轉去 system 頁**
+    （nav=1、history=1、errors=0、`virt=4`）。
+  - `PIN label=encC` 按下 → 當 confirm；system 頁按 back → launcher（`virt=5`）。
+  - `0x1402 HW_QUERY type=PWM id=0` → 收到 `0x1409` `{"err":"no_pwm"}`（本板冇 PWM 配置）。
+  - 全程冇新增 command ID；用返舊專案 0x1401／0x1402。
+
+**未解問題（要跟進）**
+- 測試前塊板已連續運行 8.5 小時，UI loop 卡死：`draws`／`ui.events` 唔再變、`/ui/action` 同
+  `/ui/start` 都冇反應；`0x100F REBOOT` 後即恢復。長時間 idle 後嘅 hang 未查根因
+  （唔關今次 HW_CTL，重啟後即正常）。
+
+**未做**：舊 hw_actions 嘅 I2C query／SPEED_SET 系遷移、VBTN 長按注入（目前只短按邊沿）、
+UI loop idle hang 根因。

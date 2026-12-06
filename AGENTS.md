@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-06（host test **37 支**（disp_pipeline 56 項）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.613）
+> **最後更新**：2026-12-06（host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.614）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -906,9 +906,9 @@ bash tools/hosttest/run_all.sh
   `pxLayer_test`、`pxShow_test`、`pxScan_test`、`pxLayout_test`、`stateBlob_test`、
   `stateFile_test`、`stateSchema_test`、`stateStore_test`、`fpsclock_test`、`sched_test`。
 - 全部 `-Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **41 支**，`run_all.sh` 跑 **37 支**；
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **42 支**，`run_all.sh` 跑 **38 支**；
   其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、`pxMap_bench`、`sin_bench`），
-  唔係正確性測試，所以唔入 run_all。講「37/37」係指 run_all；總數係 41 支，兩者唔好混。
+  唔係正確性測試，所以唔入 run_all。講「38/38」係指 run_all；總數係 42 支，兩者唔好混。
 
 ### 12.2 上板 smoke test
 
@@ -1261,6 +1261,7 @@ commit message 說明。
 | 2026-12-06 | **slider edit soak（真機驗）**：`test.slider N` 非阻塞（control_panel→confirm→±5→退出），soak 期間 `brightness.set` 用 volatile 唔寫 NVS；status `selftest_slider*`；ui_soak --kind slider（順手修工具「未開始就當完成」race）。實測 23 次 fails0、brightness 保持 40%、reboot NVS 仍 40%、PSRAM Δ0、rst 不變。status §7.611 | lead（AI） |
 | 2026-12-06 | **chart widget＋第 11 頁 system（真機驗）**：新 widget `chart`（LVGL line chart、source=數值 binding key、div/points/range_max、每 update 推 sample）；新頁 system（heap 歷史＋節拍／開機秒）自動入 launcher；validator／preview 支援。真機：pages=11、launcher nav=10、page.enter system nav=1 widgets=3 errors=0、draws 59→125（chart 持續更新）、drops=0。status §7.612 | lead（AI） |
 | 2026-12-06 | **探索性建置收尾**：`docs/00_pm/ui-feature-matrix.md` 總覽（11 頁／widget／items／chart／輸入模型／熱載入＋NVS 矩陣／工具／未做）；最後 smoke＋quick soak（input3/osd3 PASS、清 dev 檔）；fw=060ec88 app=68df27fd、pages11 nav10 errors0 drops0。status §7.613 | lead（AI） |
+| 2026-12-06 | **NC4 0x1401 HW_CTL／0x1402 HW_QUERY 遷移（真機驗）**：照舊 `mp_Net-Core/slave/schema/hw.json` 同 `hw_actions.py` 實作（冇新 ID）：type PIN/PWM/I2C/VBTN/0xFE＋label；enc_delta signed u16、VBTN0=back/VBTN1=confirm；注入 `drv_enc` 同一 counters（status input.virt）；0x1402→0x1409；0x1401 廣播 EXEC_SILENT。host hw_action_test 16/16、run_all 38 支。真機：HW_CTL enc_delta 9＋VBTN1 → launcher 轉去 system（nav1/history1）；VBTN0 back、PIN encC confirm、HW_QUERY PWM 都驗過。status §7.614 | lead（AI） |
 
 
 ---

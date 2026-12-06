@@ -28,6 +28,8 @@ typedef struct {
     atomic_uint      edges;
     atomic_uint      presses;
     atomic_uint      longs;
+    atomic_int       virt_delta;    // 虛擬注入（已解碼邏輯增量）
+    atomic_uint      virt;          // 虛擬事件數
     struct {
         bool     down;
         bool     fired;
@@ -158,7 +160,37 @@ bool nc_enc_drv_ready(void)
 int nc_enc_drv_take_delta(void)
 {
     const int raw = atomic_exchange(&s.delta, 0);
-    return nc_enc_apply(raw, s.invert, s.steps);
+    const int virt = atomic_exchange(&s.virt_delta, 0);
+    return nc_enc_apply(raw, s.invert, s.steps) + virt;
+}
+
+void nc_enc_drv_inject_delta(int delta)
+{
+    if (delta == 0) {
+        return;
+    }
+    atomic_fetch_add(&s.virt_delta, delta);
+    atomic_fetch_add(&s.virt, 1);
+    atomic_fetch_add(&s.edges, 1);
+}
+
+void nc_enc_drv_inject_confirm(void)
+{
+    atomic_store(&s.confirm_hit, true);
+    atomic_fetch_add(&s.presses, 1);
+    atomic_fetch_add(&s.virt, 1);
+}
+
+void nc_enc_drv_inject_back(void)
+{
+    atomic_store(&s.back_hit, true);
+    atomic_fetch_add(&s.presses, 1);
+    atomic_fetch_add(&s.virt, 1);
+}
+
+uint32_t nc_enc_drv_virtual(void)
+{
+    return atomic_load(&s.virt);
 }
 
 bool nc_enc_drv_take_confirm(void)

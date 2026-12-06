@@ -80,8 +80,8 @@
 
 | cmd | name | esp | 備註 |
 |---|---|---|---|
-| `0x1401` | HW_CTL | ❌ |  |
-| `0x1402` | HW_QUERY | ❌ |  |
+| `0x1401` | HW_CTL | ✅ | 舊 hw_actions 遷移：PIN／PWM／VBTN／enc_delta（單向；廣播執行） |
+| `0x1402` | HW_QUERY | ✅ | 回 `0x1409`；PWM 有實作，I2C 未遷移 |
 | `0x1403` | SPEED_SET | ❌ | 唔遷移：baud 由 config 決定（手動技巧） |
 | `0x1404` | SPEED_ACK | ❌ | 同上 |
 | `0x1405` | SPEED_COMMIT | ❌ | 同上 |
