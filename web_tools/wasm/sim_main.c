@@ -385,10 +385,10 @@ static void place_focus_frame(lv_obj_t *card, bool animate, bool edit)
     lv_anim_delete(s_focus_frame, frame_w_cb);
     lv_anim_delete(s_focus_frame, frame_h_cb);
     lv_anim_t ax, ay, aw, ah;
-    lv_anim_init(&ax); lv_anim_set_var(&ax, s_focus_frame); lv_anim_set_values(&ax, lv_obj_get_x(s_focus_frame), x); lv_anim_set_time(&ax, 240); lv_anim_set_exec_cb(&ax, frame_x_cb); lv_anim_set_path_cb(&ax, lv_anim_path_ease_in_out); lv_anim_start(&ax);
-    lv_anim_init(&ay); lv_anim_set_var(&ay, s_focus_frame); lv_anim_set_values(&ay, lv_obj_get_y(s_focus_frame), y); lv_anim_set_time(&ay, 240); lv_anim_set_exec_cb(&ay, frame_y_cb); lv_anim_set_path_cb(&ay, lv_anim_path_ease_in_out); lv_anim_start(&ay);
-    lv_anim_init(&aw); lv_anim_set_var(&aw, s_focus_frame); lv_anim_set_values(&aw, lv_obj_get_width(s_focus_frame), w); lv_anim_set_time(&aw, 240); lv_anim_set_exec_cb(&aw, frame_w_cb); lv_anim_set_path_cb(&aw, lv_anim_path_ease_in_out); lv_anim_start(&aw);
-    lv_anim_init(&ah); lv_anim_set_var(&ah, s_focus_frame); lv_anim_set_values(&ah, lv_obj_get_height(s_focus_frame), h); lv_anim_set_time(&ah, 240); lv_anim_set_exec_cb(&ah, frame_h_cb); lv_anim_set_path_cb(&ah, lv_anim_path_ease_in_out); lv_anim_start(&ah);
+    lv_anim_init(&ax); lv_anim_set_var(&ax, s_focus_frame); lv_anim_set_values(&ax, lv_obj_get_x(s_focus_frame), x); lv_anim_set_time(&ax, 260); lv_anim_set_exec_cb(&ax, frame_x_cb); lv_anim_set_path_cb(&ax, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ax); lv_anim_start(&ax);
+    lv_anim_init(&ay); lv_anim_set_var(&ay, s_focus_frame); lv_anim_set_values(&ay, lv_obj_get_y(s_focus_frame), y); lv_anim_set_time(&ay, 260); lv_anim_set_exec_cb(&ay, frame_y_cb); lv_anim_set_path_cb(&ay, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ay); lv_anim_start(&ay);
+    lv_anim_init(&aw); lv_anim_set_var(&aw, s_focus_frame); lv_anim_set_values(&aw, lv_obj_get_width(s_focus_frame), w); lv_anim_set_time(&aw, 260); lv_anim_set_exec_cb(&aw, frame_w_cb); lv_anim_set_path_cb(&aw, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&aw); lv_anim_start(&aw);
+    lv_anim_init(&ah); lv_anim_set_var(&ah, s_focus_frame); lv_anim_set_values(&ah, lv_obj_get_height(s_focus_frame), h); lv_anim_set_time(&ah, 260); lv_anim_set_exec_cb(&ah, frame_h_cb); lv_anim_set_path_cb(&ah, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ah); lv_anim_start(&ah);
 }
 
 static void focus_sections(void)

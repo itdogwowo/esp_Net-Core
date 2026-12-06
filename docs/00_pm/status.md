@@ -20378,3 +20378,23 @@ UI loop idle hang 根因。
 **驗證**
 - rot+ 由 mode 切 brightness：綠色框由 mode 卡飛到 brightness 卡並變形。
 - pytest 309 passed, 1 skipped。
+
+### 7.665 2026-12-06（飛框 easing 改 back，加入中間加速感）
+
+**用家回饋**：飛框太平滑，中間應該有速度變化，感覺更順。
+
+**修正**
+- `place_focus_frame()` 四條 x/y/w/h anim 由 `lv_anim_path_ease_in_out`
+  改 **`lv_anim_path_custom_bezier3`＋`LV_ANIM_SET_EASE_OUT_BACK`**
+  （cubic-bezier 0.34,1.56,0.64,1）；時間 240→**260ms**。
+- 效果：起步加速、中段衝過少少（overshoot）、末段回彈 settle，唔再等速咁平。
+- wasm 版本 x；截圖 `docs/assets/lvgl-flying-ease-2026-12-06.png`。
+
+**限制**
+- 只在 wasm；firmware 未搬。
+- Back overshoot 可能短暫超過目標 2–4px，屬預期彈性感；如果覺得太彈可改
+  `EASE_OUT_CUBIC` 或降低 y1。
+
+**驗證**
+- rot+ 切 brightness：綠框飛到 brightness 卡並變形，settle 後位置正確。
+- pytest 309 passed, 1 skipped。
