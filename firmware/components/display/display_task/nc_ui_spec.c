@@ -2098,6 +2098,7 @@ void nc_ui_tick(uint32_t now_ms)
     }
     if (s_cp_pending_init && s_cp_active) {
         s_cp_pending_init = false;
+        lv_obj_update_layout(lv_screen_active());   // 確保 card coords 已計好
         lv_obj_t *mc = find_widget("mode_card");
         if (mc != NULL) cp_place_frame(mc, false, false);
     }
@@ -2370,7 +2371,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     lv_area_t a;
     lv_obj_get_coords(card, &a);
     const int x = a.x1;
-    const int y = a.y1 + ((card == s_cp_mode_card) ? 2 : 0);  // mode 卡框整體低 2px 校準
+    const int y = a.y1;  // 唔再加 offset；上邊線之前偏低係 +2 造成
     const int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
     const lv_color_t col = lv_color_hex(edit ? 0xF5A83C : 0x3DDC97);
     for (int i = 0; i < 4; i++) {
@@ -2403,7 +2404,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, s_cp_frame_anchor);
     lv_anim_set_values(&anim, 0, 1000);
-    lv_anim_set_time(&anim, 260);
+    lv_anim_set_time(&anim, 220);
     lv_anim_set_exec_cb(&anim, cp_anim_progress);
     lv_anim_set_path_cb(&anim, lv_anim_path_custom_bezier3);
     LV_ANIM_SET_EASE_OUT_CUBIC(&anim);

@@ -20757,3 +20757,15 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 - `nc_enc_drv_poll_inputs()` 只接受合法單 bit 正交轉換（`d != 0`）才更新 `last`；
   11→00 呢類 noise 直接忽略（仍然 log raw 方便診斷）。
 - 重燒後 page=control_panel src=fat errors=0、pipe.fail=0。
+
+### 7.683 2026-12-07（強制 layout 後才放初始框；取消 +2 offset；動畫 220ms）
+
+- 左上角 ¼ 圓仍然初始出現：即使延後到 tick，`lv_obj_get_coords()` 仍可能讀到
+  layout 未計好的 (0,0)；加 `lv_obj_update_layout(lv_screen_active())` 先強制 layout。
+- mode 框上邊線偏低：取消之前 `mode_card y+2` offset，回到 card 真實 y。
+- 動畫 260→220ms（用家覺得慢咗）。
+- 重燒 page=control_panel src=fat errors=0。
+
+**IO8/9**
+- 用家會將 IO1/IO2 移到 GPIO8/9 測試；到時要改 hardware.json ENC confirm=8/9
+  再 rebuild（GPIO8/9 目前係 SPI1 APA102，enable=0 空閒）。
