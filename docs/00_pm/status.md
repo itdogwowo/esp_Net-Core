@@ -19828,3 +19828,24 @@ UI loop idle hang 根因。
 - 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain；確認後綠點移 Ember。
 - WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
 - 未改 firmware、未翻譯去 `ui_design/pages`、未上板。
+
+### 7.640 2026-12-06（維持 iOS 弧形＋點唔再被文字長度推走）
+
+**背景**：用家滿意中間大、上下細的 iOS 弧形，但指文字長度仍會影響原點位置（之前試過
+統一欄寬但變成死板直線；今次要在**保留弧形**的前提下解決文字長短推走點的問題）。
+
+**實作**（`renderdock-glass/pages/control.html`）
+- 每個**行大小**各自量度最長模式名：中心用 17.5px bold、上下用 8.5px，計出兩個固定欄寬
+  `--wcell-c`（約 129px）／`--wcell-s`（約 84px），套落 `.wcell.c/.s`。
+- dot 在固定欄寬內左邊、label `flex:1` 置中：**換唔同模式名，點位置都唔變**；
+  而中心欄闊過上下欄 → 中心點仍自然向外、上下點向內（弧形保留）。
+- 中心大字、上下細字、`rotateX(±16deg) scale(.86)`、貫穿漸變帶、無膠囊全部保留。
+- 9 頁 320×240 無溢出；assets（正常／選擇中）更新。
+
+**驗證**
+- 連續轉 4 次模式，量三粒點 left 都固定（132/101/132，1x）；文字由 Aurora→Sweet Rain→…
+  點都唔會左右跳。
+- 弧形仍在：中心點 101、上下 132（中心向外約 31px）。
+- 選擇中：游標 Ember、Sweet Rain 綠點、footer 現在：Sweet Rain。
+- WebMaster pytest 309 passed, 1 skipped；ui_spec 11 pages 0 err、page pack OK、baseline 一致。
+- 未改 firmware、未翻譯去 `ui_design/pages`、未上板。

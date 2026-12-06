@@ -16,8 +16,11 @@
   .wheel::before,.wheel::after{content:"";position:absolute;left:0;right:0;height:8px;z-index:2;pointer-events:none}
   .wheel::before{top:0;background:linear-gradient(#0b0e14cc,transparent)}
   .wheel::after{bottom:0;background:linear-gradient(transparent,#0b0e14cc)}
-  .wrow{display:flex;align-items:center;justify-content:center;gap:8px;transform-origin:50% 50%;
+  .wrow{display:flex;align-items:center;justify-content:center;transform-origin:50% 50%;
         transition:transform .12s ease,opacity .12s ease}
+  .wcell{display:flex;align-items:center;gap:8px;padding:0 8px;border:1px solid transparent;border-radius:10px}
+  .wcell.s{width:var(--wcell-s,150px)}
+  .wcell.c{width:var(--wcell-c,230px)}
   .wrow.p{transform:rotateX(16deg) scale(.86);opacity:.55}
   .wrow.n{transform:rotateX(-16deg) scale(.86);opacity:.55}
   .wrow.c{transform:none;opacity:1;position:relative;padding:5px 0}
@@ -25,7 +28,7 @@
   .wrow.c::before{content:"";position:absolute;left:-8px;right:-8px;top:0;bottom:0;
     background:linear-gradient(90deg,transparent,#3ddc9712 20%,#42c2ff10 50%,#3ddc9712 80%,transparent);
     border-radius:9px;pointer-events:none}
-  .label{font-size:8.5px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
+  .label{flex:1;text-align:center;font-size:8.5px;color:#6f7a8c;letter-spacing:.02em;white-space:nowrap}
   .wrow.c .label{font-size:17.5px;font-weight:700;color:#e9eef7}
   .dot{width:6px;height:6px;border-radius:50%;background:#3d4450;flex:0 0 auto}
   .wrow.p .dot,.wrow.n .dot{width:4.5px;height:4.5px}
@@ -54,9 +57,9 @@
       <span class="mono" style="font-size:6.5px;color:#5f6b7f" id="mCount">1 / 4</span>
     </div>
     <div class="wheel">
-      <div class="wrow p"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div>
-      <div class="wrow c"><span class="dot" id="dotCur"></span><span class="label" id="labCur">Sweet Rain</span></div>
-      <div class="wrow n"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div>
+      <div class="wrow p"><div class="wcell s"><span class="dot" id="dotPrev"></span><span class="label" id="labPrev">Aurora</span></div></div>
+      <div class="wrow c"><div class="wcell c"><span class="dot" id="dotCur"></span><span class="label" id="labCur">Sweet Rain</span></div></div>
+      <div class="wrow n"><div class="wcell s"><span class="dot" id="dotNext"></span><span class="label" id="labNext">Ember</span></div></div>
     </div>
   </div>
 
@@ -111,6 +114,26 @@
         ? "旋鈕選區塊 · 確認調整 · 返回"
         : "現在：" + MODES[active] + " · 確認切換";
     }
+    // 兩個行大小各自量度「最長模式名」，固定每行寬度：點唔會因文字長短而跳，但大小差保留弧形
+    function measureCells() {
+      var probe = document.createElement("span");
+      probe.style.cssText = "position:absolute;visibility:hidden;white-space:nowrap";
+      document.body.appendChild(probe);
+      function widest(px, weight) {
+        probe.style.font = weight + " " + px + 'px "PingFang TC",system-ui,sans-serif';
+        var max = 0;
+        MODES.forEach(function (m) {
+          probe.textContent = m;
+          max = Math.max(max, probe.getBoundingClientRect().width);
+        });
+        return max;
+      }
+      var cw = Math.round(widest(17.5, 700) + 9 + 8 + 16 + 2 + 8);
+      var sw = Math.round(widest(8.5, 400) + 4.5 + 8 + 16 + 2 + 8);
+      document.documentElement.style.setProperty("--wcell-c", cw + "px");
+      document.documentElement.style.setProperty("--wcell-s", sw + "px");
+      probe.remove();
+    }
     var segs = [];
     function buildSegs() {
       var box = $("#bSegs");
@@ -130,7 +153,7 @@
       else if (kind === "brightness") { bright = clamp(bright + d, 0, MAXB); drawBright(); }
     };
     window.simCommit = function (kind) { if (kind === "mode") { active = cursor; draw(); } };
-    buildSegs(); draw(); drawBright();
+    measureCells(); buildSegs(); draw(); drawBright();
   })();
 </script>
 </body></html>
