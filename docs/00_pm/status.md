@@ -20140,3 +20140,31 @@ UI loop idle hang 根因。
 
 **驗證**
 - 中心／上下行／計數／dot 全部跟隨；ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped。
+
+### 7.655 2026-12-06（實機視覺修正＋由 HTML 設計開始搬遷 LV 版面）
+
+**背景**：用家實機測試發現「同模擬器完全不一樣、按鈕冇反應」。兩個根因已修。
+
+**Firmware 修正**
+- `nc_ui_spec.c apply_obj_style()` 只接受字串 radius，**數字 radius 被忽略** →
+  實機卡片／膠囊全部變直角；改為數字直接套用。
+- 預設 `pad_all=0`（之前子元素被預設 padding 推歪）＋移除 object scrollable。
+- 頁面補 `nav`（`mode_prev/mode_cur/mode_next/bright_sl`），實機 `nav=4`；
+  旋鈕可移動焦點、slider 確認入 edit、再轉改值、返回退出。
+- 已重燒 CP display release、上傳頁面、reboot；`page=control_panel, src=fat, nav=4, errors=0`。
+
+**HTML → LVGL 搬遷（第 1 步：版面）**
+- 依 HTML 控制面板比例重排 LVGL 頁：mode 卡 96、亮度 38、計時 38、
+  底部 hint＋heap（`旋鈕選區塊 · 確認調整 · 返回`）。
+- 移除 8-digit alpha 邊框色（schema 只收 0xRRGGBB），改 0x3DDC97。
+- wasm 重建（index_20261206h.*）；WebMaster 開機時左右都同步去 control 頁。
+- 截圖 `docs/assets/lvgl-html-migrate-2026-12-06.png`。
+
+**下一步（未做）**
+- Wheel 的 cursor／active 兩態、roll 動畫（HTML 版有）。
+- 亮度 31 格 segments（HTML）vs LVGL 連續 slider（firmware 0–100）。
+- HTML 漸變／玻璃陰影（LVGL 無 gradient，只能近似）。
+
+**驗證**
+- 實機 ui `nav=4, errors=0`；wasm 畫面同步新版面；pytest 309 passed, 1 skipped；
+  ui_spec 11 頁 0 err；baseline 更新。

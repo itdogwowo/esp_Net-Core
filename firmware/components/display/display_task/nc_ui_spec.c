@@ -987,9 +987,15 @@ static void apply_obj_style(lv_obj_t *o, const cJSON *node)
     if (cJSON_IsNumber(opa)) {
         lv_obj_set_style_bg_opa(o, (lv_opa_t)opa->valueint, 0);
     }
-    const char *radius = jstr(st, "radius");
-    if (radius != NULL) {
-        lv_obj_set_style_radius(o, resolve_radius(radius, 0), 0);
+    lv_obj_set_style_pad_all(o, 0, 0);
+    const cJSON *rad = cJSON_GetObjectItemCaseSensitive(st, "radius");
+    if (cJSON_IsNumber(rad)) {
+        lv_obj_set_style_radius(o, (lv_coord_t)rad->valueint, 0);
+    } else {
+        const char *radius = jstr(st, "radius");
+        if (radius != NULL) {
+            lv_obj_set_style_radius(o, resolve_radius(radius, 0), 0);
+        }
     }
     const cJSON *border = cJSON_GetObjectItemCaseSensitive(st, "border");
     if (cJSON_IsNumber(border)) {
@@ -1001,6 +1007,7 @@ static void apply_obj_style(lv_obj_t *o, const cJSON *node)
     if (cJSON_IsNumber(pad)) {
         lv_obj_set_style_pad_all(o, pad->valueint, 0);
     }
+    lv_obj_remove_flag(o, LV_OBJ_FLAG_SCROLLABLE);
 }
 
 static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *where);

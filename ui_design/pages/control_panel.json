@@ -1,5 +1,4 @@
 {
-  "_comment": "RenderDock 控制面板（實機版：以 16px 中文字＋Montserrat 12/16/22 重排，避免重疊）",
   "version": 1,
   "meta": {
     "id": "control_panel",
@@ -9,6 +8,24 @@
     "order": 1,
     "accent": "success"
   },
+  "nav": [
+    {
+      "id": "mode_prev",
+      "kind": "button"
+    },
+    {
+      "id": "mode_cur",
+      "kind": "button"
+    },
+    {
+      "id": "mode_next",
+      "kind": "button"
+    },
+    {
+      "id": "bright_sl",
+      "kind": "slider"
+    }
+  ],
   "root": {
     "type": "screen",
     "style": {
@@ -19,14 +36,14 @@
         "type": "label",
         "text": "控制面板",
         "x": 14,
-        "y": 6,
+        "y": 8,
         "font": "zh",
         "color": "0xE9EEF7"
       },
       {
         "type": "obj",
         "x": 242,
-        "y": 4,
+        "y": 6,
         "w": 64,
         "h": 24,
         "style": {
@@ -49,9 +66,9 @@
       {
         "type": "obj",
         "x": 12,
-        "y": 34,
+        "y": 32,
         "w": 296,
-        "h": 104,
+        "h": 96,
         "style": {
           "bg": "0x121722",
           "radius": 12,
@@ -70,39 +87,39 @@
           {
             "type": "label",
             "text": "2 / 4",
-            "x": 250,
+            "id": "mode_count",
+            "x": 266,
             "y": 7,
             "font": "numS",
-            "color": "0x6F7A8C",
-            "id": "mode_count"
+            "color": "0x6F7A8C"
           },
           {
             "type": "label",
             "text": "●",
-            "x": 112,
-            "y": 22,
+            "id": "dot_prev",
+            "x": 108,
+            "y": 20,
             "font": "zh",
-            "color": "0x6A7280",
-            "id": "dot_prev"
+            "color": "0x6A7280"
           },
           {
             "type": "label",
             "text": "Aurora",
-            "x": 128,
-            "y": 22,
+            "id": "mode_prev",
+            "x": 124,
+            "y": 23,
             "font": "numS",
-            "color": "0x6F7A8C",
-            "id": "mode_prev"
+            "color": "0x6F7A8C"
           },
           {
             "type": "obj",
             "x": 24,
-            "y": 40,
+            "y": 36,
             "w": 248,
-            "h": 42,
+            "h": 40,
             "style": {
               "bg": "0x16211D",
-              "radius": 21,
+              "radius": 20,
               "border": 1,
               "border_color": "0x3DDC97"
             },
@@ -110,49 +127,49 @@
               {
                 "type": "label",
                 "text": "●",
+                "id": "dot_cur",
                 "x": 14,
-                "y": 11,
+                "y": 10,
                 "font": "zh",
-                "color": "0x3DDC97",
-                "id": "dot_cur"
+                "color": "0x3DDC97"
               },
               {
                 "type": "label",
                 "text": "Sweet Rain",
+                "id": "mode_cur",
                 "x": 36,
-                "y": 6,
+                "y": 5,
                 "font": "numL",
-                "color": "0xE9EEF7",
-                "id": "mode_cur"
+                "color": "0xE9EEF7"
               }
             ]
           },
           {
             "type": "label",
             "text": "●",
-            "x": 116,
-            "y": 84,
+            "id": "dot_next",
+            "x": 112,
+            "y": 74,
             "font": "zh",
-            "color": "0x6A7280",
-            "id": "dot_next"
+            "color": "0x6A7280"
           },
           {
             "type": "label",
             "text": "Ember",
-            "x": 132,
-            "y": 84,
+            "id": "mode_next",
+            "x": 128,
+            "y": 77,
             "font": "numS",
-            "color": "0x6F7A8C",
-            "id": "mode_next"
+            "color": "0x6F7A8C"
           }
         ]
       },
       {
         "type": "obj",
         "x": 12,
-        "y": 142,
+        "y": 132,
         "w": 296,
-        "h": 40,
+        "h": 38,
         "style": {
           "bg": "0x121722",
           "radius": 12,
@@ -164,45 +181,45 @@
             "type": "label",
             "text": "亮度",
             "x": 10,
-            "y": 5,
+            "y": 3,
             "font": "zh",
             "color": "0x8B95A8"
           },
           {
             "type": "label",
             "text": "20 / 31",
-            "x": 242,
-            "y": 4,
+            "id": "bright_val",
+            "x": 240,
+            "y": 2,
             "font": "numM",
-            "color": "0xE9EEF7",
-            "id": "bright_val"
+            "color": "0xE9EEF7"
           },
           {
             "type": "slider",
             "id": "bright_sl",
             "x": 10,
-            "y": 24,
+            "y": 21,
             "w": 276,
             "h": 10,
+            "min": 0,
+            "max": 31,
+            "value": 20,
             "color": "0x3DDC97",
             "track": "0x1F242C",
             "knob": "0x3DDC97",
             "bind": {
               "value": "state:disp.brightness"
             },
-            "on_change": "brightness.set",
-            "min": 0,
-            "max": 31,
-            "value": 20
+            "on_change": "brightness.set"
           }
         ]
       },
       {
         "type": "obj",
         "x": 12,
-        "y": 186,
+        "y": 174,
         "w": 296,
-        "h": 46,
+        "h": 38,
         "style": {
           "bg": "0x121722",
           "radius": 12,
@@ -214,7 +231,7 @@
             "type": "label",
             "text": "計時",
             "x": 10,
-            "y": 4,
+            "y": 3,
             "font": "zh",
             "color": "0x8B95A8"
           },
@@ -222,7 +239,7 @@
             "type": "label",
             "text": "倒數中",
             "x": 244,
-            "y": 4,
+            "y": 3,
             "font": "zh",
             "color": "0x42C2FF"
           },
@@ -230,16 +247,16 @@
             "type": "label",
             "text": "00:30",
             "x": 10,
-            "y": 20,
+            "y": 17,
             "font": "numM",
             "color": "0xE9EEF7"
           },
           {
             "type": "obj",
             "x": 10,
-            "y": 40,
+            "y": 33,
             "w": 276,
-            "h": 4,
+            "h": 3,
             "style": {
               "bg": "0x1F242C",
               "radius": 2,
@@ -249,9 +266,9 @@
           {
             "type": "obj",
             "x": 10,
-            "y": 40,
+            "y": 33,
             "w": 165,
-            "h": 4,
+            "h": 3,
             "style": {
               "bg": "0x42C2FF",
               "radius": 2,
@@ -259,6 +276,22 @@
             }
           }
         ]
+      },
+      {
+        "type": "label",
+        "text": "旋鈕選區塊 · 確認調整 · 返回",
+        "x": 12,
+        "y": 215,
+        "font": "zh",
+        "color": "0x5F6B7F"
+      },
+      {
+        "type": "label",
+        "text": "heap 98K",
+        "x": 248,
+        "y": 215,
+        "font": "numS",
+        "color": "0x5F6B7F"
       }
     ]
   }
