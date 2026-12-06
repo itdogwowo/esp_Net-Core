@@ -785,7 +785,8 @@
             "align": "center",
             "dy": 36
           }
-        ]
+        ],
+        "id": "mode_card"
       },
       {
         "type": "obj",
@@ -1244,7 +1245,8 @@
               "border": 0
             }
           }
-        ]
+        ],
+        "id": "bright_card"
       },
       {
         "type": "obj",

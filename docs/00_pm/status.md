@@ -20247,3 +20247,29 @@ UI loop idle hang 根因。
 
 **驗證**
 - ui_spec 11 頁 0 err；baseline 3 字型；pytest 309 passed, 1 skipped；firmware build OK。
+
+### 7.659 2026-12-06（wasm 兩層操作：選區塊 → 入 edit → 旋鈕調整 → 確認／返回）
+
+**用家回饋**：而家只可以在模式中選擇，唔係開頭設計的一層一層操作。
+
+**實作（wasm sim_main.c）**
+- 新增 state machine：`s_section`（0=mode、1=brightness）、`s_edit`、
+  `s_cursor_mode`（轉住睇）、`s_active_mode`（確認後生效）、`s_bright`。
+- 頁面加 card id：`mode_card`／`bright_card`。
+- Level 0（選區塊）：rotary 切 mode／brightness 卡片，綠色 outline。
+- confirm 進入 edit：該卡轉琥珀色 outline；mode 入 edit 時 cursor=active。
+- Edit 內：
+  - mode：rotary 改 cursor（wheel 中心字跟 cursor，dot 指示 active）；
+    confirm 提交 active=cursor 並退出；back 取消（cursor 回 active）。
+  - brightness：rotary 改 0–31（label＋31 格 segments 同步）；confirm 退出；back 退出。
+- 移除 LVGL group focus 路徑，改由 state machine 控制（避免一次過在 label/slider 間跳）。
+- wasm 版本 r；截圖 `docs/assets/lvgl-hierarchy-2026-12-06.png`。
+
+**仍未做**
+- **firmware 仍然用 flat nav**（mode_prev/cur/next/bright_sl 逐個 focus），未搬兩層 state machine。
+- wheel roll 動畫、fixed-cell 精準對齊。
+
+**驗證**
+- 實測：初始 mode 卡綠框 → rot+ 轉 brightness 卡 → confirm 琥珀框（edit）→
+  rotary 改值；層級正確。
+- ui_spec 11 頁 0 err；pytest 309 passed, 1 skipped；baseline 更新。
