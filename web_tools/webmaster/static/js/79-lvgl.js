@@ -1013,6 +1013,48 @@ window.LvglStudio = (function () {
     updateDirty();
   }
   const PROJ_PAGE = { "renderdock-glass": "control_panel" };
+  const FW_TO_PAGE = {
+    control_panel: "control",
+    pixel_controller: "pixel",
+    pixel_lab_rgb: "lab",
+    now_setting: "network",
+    remote: "remote",
+    system: "status",
+    settings: "settings",
+  };
+
+  function syncLeftToRight(fwId) {
+    if (!LV.target) return;
+    const pageId = FW_TO_PAGE[fwId];
+    if (!pageId) return;
+    if (!(LV.target.pages || []).some((p) => p.id === pageId)) return;
+    if (LV.targetPageId !== pageId) selectTargetPage(pageId);
+  }
+
+  const PAGE_TO_FW = {
+    home: "control_panel",
+    control: "control_panel",
+    "control-list": "control_panel",
+    pixel: "pixel_controller",
+    lab: "pixel_lab_rgb",
+    network: "now_setting",
+    remote: "remote",
+    status: "system",
+    settings: "settings",
+  };
+
+  function applyPreviewPage(pageId) {
+    const fw = PAGE_TO_FW[pageId];
+    if (!fw) return;
+    const sel = $("#lvglPageSel");
+    if (sel) sel.value = fw;
+    LV.pageId = fw;
+    LV.history = [];
+    LV.focus = 0;
+    LV.edit = false;
+    try { syncEditor(); render(); } catch (e) { /* canvas 未 ready 時忽略 */ }
+    wasmLoadPage(fw);
+  }
 
   function applyProjectPage(slug) {
     const id = PROJ_PAGE[slug];
@@ -1048,6 +1090,7 @@ window.LvglStudio = (function () {
     await flushTarget();
     LV.targetPageId = id;          // 只切換睇邊頁；主控畫面唔變
     loadTargetPage();
+    applyPreviewPage(id);
   }
   async function ensureTargets() {
     try {
@@ -1427,6 +1470,7 @@ window.LvglStudio = (function () {
       setWasm(!$("#lvglStage").classList.contains("wasm")));
     $("#lvglPageSel").addEventListener("change", (e) => {
       wasmLoadPage(e.target.value);
+      syncLeftToRight(e.target.value);
       LV.pageId = e.target.value;
       LV.history = [];
       LV.focus = 0;

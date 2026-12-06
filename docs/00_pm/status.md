@@ -20101,3 +20101,22 @@ UI loop idle hang 根因。
 
 **驗證**
 - ui_spec 11 頁 0 err；baseline 更新；pytest 309 passed, 1 skipped。
+
+### 7.653 2026-12-06（wasm 與 HTML 分頁雙向同步）
+
+**已完成**
+- `applyPreviewPage(pageId)`：右邊 HTML 分頁（home/control/control-list/pixel/lab/network/
+  remote/status/settings）→ 對應 firmware 頁（control_panel／pixel_controller／
+  pixel_lab_rgb／now_setting／remote／system／settings），同步左 `#lvglPageSel`＋wasm。
+- `syncLeftToRight(fwId)`：左邊選頁（pixel_controller 等）→ 反向切右邊 HTML 分頁
+  （只限 RenderDock 現有分頁，避免 A股 空白）。
+- 實測：右選 Pixel 實驗 → 左變 pixel_controller；左選 pixel_controller → 右變 Pixel 實驗。
+- 截圖 `docs/assets/lvgl-wasm-page-sync-2026-12-06.png`。
+
+**仍未做**
+- 實機 framebuffer 截圖對照（device 未有 dump 指令）。
+- mode 選中只改字色；wheel 中心字／上下行未跟隨。
+- control-list 暫時映射 control_panel（列表版未有 firmware 頁）。
+
+**驗證**
+- 左右頁 select 值互相跟隨；wasm 畫面同步切頁；pytest 未跑（純 JS；稍後一併）。
