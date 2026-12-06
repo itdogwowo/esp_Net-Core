@@ -61,6 +61,8 @@ static const char *TAG = "ui_spec";
 // 前置宣告（theme 熱載入會 rebuild 當前 page）
 static bool load_page_any(const char *id);
 static void nc_cp_on_page_loaded(const char *id);
+static bool s_cp_pending_init;
+static void cp_place_frame(lv_obj_t *card, bool animate, bool edit);
 static bool s_cp_active;
 static void cp_rotary(int delta);
 static void cp_confirm(void);
@@ -2094,6 +2096,11 @@ void nc_ui_tick(uint32_t now_ms)
     if (!s_loaded) {
         return;
     }
+    if (s_cp_pending_init && s_cp_active) {
+        s_cp_pending_init = false;
+        lv_obj_t *mc = find_widget("mode_card");
+        if (mc != NULL) cp_place_frame(mc, false, false);
+    }
     s_tick++;
     selftest_step();
     soak_step();
@@ -2267,6 +2274,8 @@ static lv_obj_t *s_cp_frame_anchor;
 static lv_obj_t *s_cp_bars[4];
 static lv_obj_t *s_cp_corners[4];
 static bool s_cp_frame_shown;
+static int s_cp_from_x, s_cp_from_y, s_cp_from_w, s_cp_from_h;
+static int s_cp_to_x, s_cp_to_y, s_cp_to_w, s_cp_to_h;
 
 static void cp_layout_bars(void)
 {
@@ -2291,10 +2300,26 @@ static void cp_layout_bars(void)
     if (s_cp_corners[3]) lv_obj_set_pos(s_cp_corners[3], x, y + h - 2 * r);
 }
 
-static void cp_frame_x(void *v, int32_t x) { lv_obj_set_x((lv_obj_t *)v, x); cp_layout_bars(); }
-static void cp_frame_y(void *v, int32_t x) { lv_obj_set_y((lv_obj_t *)v, x); cp_layout_bars(); }
-static void cp_frame_w(void *v, int32_t x) { lv_obj_set_width((lv_obj_t *)v, x); cp_layout_bars(); }
-static void cp_frame_h(void *v, int32_t x) { lv_obj_set_height((lv_obj_t *)v, x); cp_layout_bars(); }
+static void cp_anim_progress(void *v, int32_t p)
+{
+    lv_obj_t *a = (lv_obj_t *)v;
+    const int x = s_cp_from_x + (s_cp_to_x - s_cp_from_x) * p / 1000;
+    const int y = s_cp_from_y + (s_cp_to_y - s_cp_from_y) * p / 1000;
+    const int w = s_cp_from_w + (s_cp_to_w - s_cp_from_w) * p / 1000;
+    const int h = s_cp_from_h + (s_cp_to_h - s_cp_from_h) * p / 1000;
+    lv_obj_set_pos(a, x, y);
+    lv_obj_set_size(a, w, h);
+    cp_layout_bars();
+}
+
+static void cp_anim_done(lv_anim_t *a)
+{
+    (void)a;
+    if (s_cp_frame_anchor == NULL) return;
+    lv_obj_set_pos(s_cp_frame_anchor, s_cp_to_x, s_cp_to_y);
+    lv_obj_set_size(s_cp_frame_anchor, s_cp_to_w, s_cp_to_h);
+    cp_layout_bars();
+}
 
 static void cp_ensure_frame(void)
 {
@@ -2365,15 +2390,25 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
         }
         return;
     }
-    lv_anim_delete(s_cp_frame_anchor, cp_frame_x);
-    lv_anim_delete(s_cp_frame_anchor, cp_frame_y);
-    lv_anim_delete(s_cp_frame_anchor, cp_frame_w);
-    lv_anim_delete(s_cp_frame_anchor, cp_frame_h);
-    lv_anim_t ax, ay, aw, ah;
-    lv_anim_init(&ax); lv_anim_set_var(&ax, s_cp_frame_anchor); lv_anim_set_values(&ax, lv_obj_get_x(s_cp_frame_anchor), x); lv_anim_set_time(&ax, 260); lv_anim_set_exec_cb(&ax, cp_frame_x); lv_anim_set_path_cb(&ax, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ax); lv_anim_start(&ax);
-    lv_anim_init(&ay); lv_anim_set_var(&ay, s_cp_frame_anchor); lv_anim_set_values(&ay, lv_obj_get_y(s_cp_frame_anchor), y); lv_anim_set_time(&ay, 260); lv_anim_set_exec_cb(&ay, cp_frame_y); lv_anim_set_path_cb(&ay, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_BACK(&ay); lv_anim_start(&ay);
-    lv_anim_init(&aw); lv_anim_set_var(&aw, s_cp_frame_anchor); lv_anim_set_values(&aw, lv_obj_get_width(s_cp_frame_anchor), w); lv_anim_set_time(&aw, 260); lv_anim_set_exec_cb(&aw, cp_frame_w); lv_anim_set_path_cb(&aw, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_CUBIC(&aw); lv_anim_start(&aw);
-    lv_anim_init(&ah); lv_anim_set_var(&ah, s_cp_frame_anchor); lv_anim_set_values(&ah, lv_obj_get_height(s_cp_frame_anchor), h); lv_anim_set_time(&ah, 260); lv_anim_set_exec_cb(&ah, cp_frame_h); lv_anim_set_path_cb(&ah, lv_anim_path_custom_bezier3); LV_ANIM_SET_EASE_OUT_CUBIC(&ah); lv_anim_start(&ah);
+    s_cp_from_x = lv_obj_get_x(s_cp_frame_anchor);
+    s_cp_from_y = lv_obj_get_y(s_cp_frame_anchor);
+    s_cp_from_w = lv_obj_get_width(s_cp_frame_anchor);
+    s_cp_from_h = lv_obj_get_height(s_cp_frame_anchor);
+    s_cp_to_x = x;
+    s_cp_to_y = y;
+    s_cp_to_w = w;
+    s_cp_to_h = h;
+    lv_anim_delete(s_cp_frame_anchor, cp_anim_progress);
+    lv_anim_t anim;
+    lv_anim_init(&anim);
+    lv_anim_set_var(&anim, s_cp_frame_anchor);
+    lv_anim_set_values(&anim, 0, 1000);
+    lv_anim_set_time(&anim, 260);
+    lv_anim_set_exec_cb(&anim, cp_anim_progress);
+    lv_anim_set_path_cb(&anim, lv_anim_path_custom_bezier3);
+    LV_ANIM_SET_EASE_OUT_CUBIC(&anim);
+    lv_anim_set_completed_cb(&anim, cp_anim_done);
+    lv_anim_start(&anim);
     if (!s_cp_frame_shown) {
         for (int i = 0; i < 4; i++) {
             if (s_cp_bars[i]) lv_obj_remove_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
@@ -2493,6 +2528,7 @@ static void nc_cp_reset(void)
 {
     s_cp_active = false;
     s_cp_frame_shown = false;
+    s_cp_pending_init = false;
     for (int i = 0; i < 4; i++) {
         if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
         if (s_cp_corners[i] != NULL) { lv_obj_delete(s_cp_corners[i]); s_cp_corners[i] = NULL; }
@@ -2541,7 +2577,7 @@ static void nc_cp_on_page_loaded(const char *id)
     cp_setup_cells();
     cp_draw_wheel();
     cp_draw_bright(false);
-    cp_place_frame(s_cp_mode_card, false, false);
+    s_cp_pending_init = true;
     // 移除 flat nav 外框，改由 focus frame 顯示
     for (int i = 0; i < s_nnav; i++) lv_obj_set_style_outline_width(s_nav[i], 0, 0);
 }

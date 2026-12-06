@@ -20716,3 +20716,25 @@ UI loop idle hang 根因。
   （idle 高→active-low、idle 低→active-high）。
 - 但實測 C/K 從未變高、A/B 會在 0↔3 自己跳 → 似線浮空／未接，
   唔係單純 pull-up/down 設定可以修。
+
+### 7.681 2026-12-07（初始框延後到 layout 後才放；焦點動畫改單一 progress）
+
+**用家回饋**
+- 左上角綠色 ¼ 圓仍然初始化就出現，任何操作後才歸位。
+- 焦點框動畫偶爾跳咗出邊框、冇返到最後位置，似最後一幀冇 render。
+
+**原因**
+- `nc_cp_on_page_loaded()` 喺 LVGL layout 完成前 `lv_obj_get_coords()` 讀到 (0,0)，
+  初始框放喺左上角；之後動畫才用正確座標。
+- 焦點框用 4 條獨立 lv_anim（x/y/w/h）同時行；快速連續操作時互相競爭，
+  偶爾最後一幀未完全 settle。
+
+**修正**
+- 初始放置延後到 `nc_ui_tick()`（layout 已完成）：`s_cp_pending_init`，
+  用 `find_widget("mode_card")` 重新攞座標；bars/corners 仍然 hidden 到 place 完成。
+- 焦點動畫改成 **單一 progress anim 0→1000**：
+  `cp_anim_progress()` 一次過插值 x/y/w/h 並 layout bars；
+  completed callback `cp_anim_done()` 強制 snap 到 target。
+  不再有四條 anim 競爭／最後一步丟失。
+- Easing 用 EASE_OUT_CUBIC（無 overshoot），260ms。
+- 重燒後 page=control_panel src=fat errors=0、pipe.fail=0。
