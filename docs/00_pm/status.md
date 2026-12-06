@@ -20337,3 +20337,23 @@ UI loop idle hang 根因。
 - mode edit rot+ 後：中心 Ember、active dot（Sweet Rain）綠、3/4、琥珀框；
   dot 動畫完結後尺寸正常（256）。
 - pytest 309 passed, 1 skipped（純 C/wasm 改動）。
+
+### 7.663 2026-12-06（最外層綠色選擇框加動畫）
+
+**用家回饋**：外層綠色選擇框想加動畫，外面範例有好看的動畫。
+
+**實作（wasm sim_main.c）**
+- `focus_sections()` 由即時改寬改為 **180ms ease-out 寬度動畫**（0↔2／edit 3）。
+- 選中卡片加 **呼吸 pulse**：outline_opa 140↔255、700ms 一去一回、
+  `LV_ANIM_REPEAT_INFINITE`。
+- 切換區塊時先 `lv_anim_delete` 舊寬度／opacity 動畫，避免衝突；取消 focus 時 opa 復 255。
+- 顏色：普通 focus 綠 `0x3DDC97`、edit 琥珀 `0xF5A83C`（同前）。
+- wasm 版本 v；截圖 `docs/assets/lvgl-focus-anim-2026-12-06.png`。
+
+**限制**
+- 動畫只在 wasm；firmware flat nav 未搬。
+- 靜態截圖見不到呼吸效果，要實際切換區塊觀察。
+
+**驗證**
+- 切 mode ↔ brightness：舊框寬度收、新框寬度展；focus 框 opacity 呼吸。
+- pytest 309 passed, 1 skipped。
