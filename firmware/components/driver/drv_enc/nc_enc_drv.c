@@ -109,6 +109,10 @@ esp_err_t nc_enc_drv_install(const nc_enc_drv_cfg_t *cfg)
     atomic_store(&s.last, (gpio_get_level((gpio_num_t)s.a) << 1) |
                           gpio_get_level((gpio_num_t)s.b));
     s.ready = true;
+    ESP_LOGI(TAG, "ENC 初始電平：A=%d B=%d C=%d K=%d",
+             gpio_get_level((gpio_num_t)s.a), gpio_get_level((gpio_num_t)s.b),
+             s.confirm >= 0 ? gpio_get_level((gpio_num_t)s.confirm) : -1,
+             s.back >= 0 ? gpio_get_level((gpio_num_t)s.back) : -1);
     ESP_LOGI(TAG, "編碼器就緒：A=%d B=%d confirm=%d back=%d%s（steps %u）",
              s.a, s.b, s.confirm, s.back, s.invert ? " inverted" : "",
              (unsigned)s.steps);
@@ -144,6 +148,7 @@ void nc_enc_drv_poll_inputs(void)
     const int prev = atomic_load_explicit(&s.last, memory_order_relaxed);
     const int d = nc_enc_decode_step(prev, st);
     if (st != prev) {
+        ESP_LOGI(TAG, "ENC raw A=%d B=%d", (st >> 1) & 1, st & 1);
         atomic_store_explicit(&s.last, st, memory_order_relaxed);
         if (d != 0) {
             int raw = atomic_load_explicit(&s.delta, memory_order_relaxed);
@@ -184,6 +189,17 @@ void nc_enc_drv_inject_back(void)
     atomic_fetch_add(&s.virt, 1);
 }
 
+int nc_enc_drv_raw(void)
+{
+    if (!s.ready) return -1;
+    int v = 0;
+    if (gpio_get_level((gpio_num_t)s.a)) v |= 0x1;
+    if (gpio_get_level((gpio_num_t)s.b)) v |= 0x2;
+    if (s.confirm >= 0 && gpio_get_level((gpio_num_t)s.confirm)) v |= 0x4;
+    if (s.back >= 0 && gpio_get_level((gpio_num_t)s.back)) v |= 0x8;
+    return v;
+}
+
 uint32_t nc_enc_drv_virtual(void)
 {
     return atomic_load(&s.virt);
@@ -214,6 +230,7 @@ uint8_t nc_enc_drv_poll(uint32_t now_ms)
                 s.btn[i].down = true;
                 s.btn[i].fired = false;
                 s.btn[i].t0 = now_ms;
+                ESP_LOGI(TAG, "BTN %s down（GPIO %d）", i == 0 ? "confirm" : "back", pins[i]);
                 if (i == 0) atomic_store(&s.confirm_hit, true);
                 else atomic_store(&s.back_hit, true);
                 atomic_fetch_add(&s.presses, 1);

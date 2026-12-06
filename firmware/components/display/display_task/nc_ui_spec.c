@@ -2306,13 +2306,17 @@ static void cp_ensure_frame(void)
     lv_obj_set_style_border_width(s_cp_frame_anchor, 0, 0);
     for (int i = 0; i < 4; i++) {
         lv_obj_t *c = lv_arc_create(lv_layer_top());
+        lv_obj_remove_style_all(c);       // 清走 theme 的 knob／indicator 藍點
         lv_obj_set_size(c, 24, 24);
         lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(c, 0, 0);
+        lv_obj_set_style_radius(c, 0, 0);
+        lv_obj_set_style_pad_all(c, 0, 0);
         lv_obj_set_style_arc_width(c, 2, LV_PART_MAIN);
         lv_obj_set_style_arc_opa(c, LV_OPA_COVER, LV_PART_MAIN);
         lv_obj_set_style_arc_color(c, lv_color_hex(0x3DDC97), LV_PART_MAIN);
         lv_obj_set_style_arc_opa(c, LV_OPA_TRANSP, LV_PART_INDICATOR);
+        lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_KNOB);
         lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
         lv_arc_set_bg_angles(c, i == 0 ? 180 : (i == 1 ? 270 : (i == 2 ? 0 : 90)),
                                i == 0 ? 270 : (i == 1 ? 360 : (i == 2 ? 90 : 180)));

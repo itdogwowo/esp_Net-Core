@@ -52,6 +52,7 @@ bool      nc_enc_drv_ready(void);
 
 // 消費累積值（回傳後清零）。delta 已套 invert／steps。
 void      nc_enc_drv_poll_inputs(void);
+int       nc_enc_drv_raw(void);
 int       nc_enc_drv_take_delta(void);
 bool      nc_enc_drv_take_confirm(void);
 bool      nc_enc_drv_take_back(void);

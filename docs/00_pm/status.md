@@ -20657,3 +20657,13 @@ UI loop idle hang 根因。
 **仍待確認**
 - 如果實體仍然冇 edges／presses，就是 GPIO 41/42/2/1 接線或按鈕極性問題，
   唔再係 UI／driver 邏輯；要用家量度或確認板子接線。
+
+### 7.677 2026-12-07（圓角藍點修正；input.raw 電平診斷）
+
+- 圓角 arc 用 `lv_obj_remove_style_all()` 清走 theme 的 knob／indicator，
+  再自設 2px MAIN arc；之前四個藍點係 arc 預設 knob。
+- `nc_enc_drv_raw()` 回傳 A/B/confirm/back 電平 bitmask，加入 `display.input.raw`；
+  polling 會 log `ENC raw A=..B=..`、`BTN confirm/back down`。
+- 重燒後實機：`input.raw=3`（A=1、B=1）、`edges=10`（物理 encoder 有動過）、
+  `presses=0`；confirm/back 電平讀到 0（可能 active-high 或未接）。
+- 下一步：用家實按 IO1/IO2，睇 raw 由 3 變 7/11 定係維持 3，判定極性／接線。
