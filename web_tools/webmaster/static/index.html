@@ -570,34 +570,41 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-shell {
   position: absolute; inset: 12px 14px;
   display: grid;
-  /* 兩邊平均：模擬器 canvas 係 320×240（4:3），左邊再闊都只會多空白；
-     右邊 HTML 預覽／編輯器反而需要寬度。所以 1fr／1fr（右邊最少 340px）。 */
+  /* 頂：設計項目（風格）按鈕；下面兩邊平均（模擬器／設計目標同尺寸） */
   grid-template-columns: minmax(0, 1fr) minmax(340px, 1fr);
-  grid-template-rows: minmax(0, 1fr) auto;
-  gap: 10px;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 8px;
 }
+/* 設計項目（風格）列：每個風格一個掣；切換時模擬器＋設計目標一起跟 */
+.lvgl-projbar { grid-column: 1 / -1; grid-row: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lvgl-projbar .label { flex: 0 0 auto; }
+.lvgl-projbar-items { display: flex; gap: 6px; overflow-x: auto; min-width: 0; flex: 1; padding-bottom: 2px; }
+.lvgl-projbar .proj {
+  height: 26px; padding: 0 10px; border-radius: 999px; cursor: pointer;
+  border: 1px solid var(--bench-700); background: var(--bench-850); color: var(--bench-400);
+  font: 500 11px/1 var(--font-ui); white-space: nowrap; display: inline-flex; align-items: center; gap: 6px;
+}
+.lvgl-projbar .proj:hover { color: var(--bench-200); border-color: var(--bench-600); }
+.lvgl-projbar .proj[aria-selected="true"] {
+  color: var(--led); border-color: rgb(47 224 168 / .55); background: rgb(47 224 168 / .12);
+}
+.lvgl-projbar .proj .n {
+  font: 400 9.5px/1 var(--font-mono); color: var(--bench-400);
+}
+.lvgl-projbar .proj[aria-selected="true"] .n { color: var(--led); }
 .lvgl-shell .card {
   margin: 0; min-height: 0; overflow: hidden;
   display: flex; flex-direction: column;   /* stage／pane 要 flex:1 才有高度 */
 }
 .lvgl-shell .card-h { gap: 6px; height: 40px; }   /* 兩欄 header 同高，左右畫面才對得齊 */
-.lvgl-stage-card { grid-column: 1; grid-row: 1; }
-.lvgl-design-card { grid-column: 2; grid-row: 1; }
+.lvgl-stage-card { grid-column: 1; grid-row: 2; }
+.lvgl-design-card { grid-column: 2; grid-row: 2; }
 .lvgl-stage {
   flex: 1; min-height: 0; overflow: hidden;
   display: flex; align-items: center; justify-content: center; padding: 10px;
   background-color: var(--bench-950);
   background-image: radial-gradient(circle at 1px 1px, rgb(38 43 52 / .5) 1px, transparent 0);
   background-size: 16px 16px;
-}
-.lvgl-device {
-  background: #05070a; border: 1px solid var(--bench-600); border-radius: 12px;
-  padding: 8px; display: flex; max-width: 100%; max-height: 100%;
-  box-shadow: 0 18px 44px -18px #000;
-}
-.lvgl-device canvas {
-  display: block; width: 640px; height: 480px; max-width: 100%; max-height: 100%;
-  image-rendering: pixelated; border-radius: 5px; background: #000;
 }
 .lvgl-stage-foot {
   display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
@@ -671,7 +678,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   font: 400 12px/1 var(--font-mono); outline: none;
 }
 .lvgl-input:focus { border-color: var(--solder); }
-.lvgl-ops { grid-column: 1 / -1; grid-row: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lvgl-ops { grid-column: 1 / -1; grid-row: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .lvgl-op-group {
   min-width: 0; padding: 7px 12px 9px;
   border: 1px solid var(--bench-700); border-radius: 8px; background: var(--bench-900);
@@ -715,6 +722,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   display: block; width: 320px; height: 240px;
   border: 0; border-radius: 5px; background: #fff;
 }
+#lvglSimDevice iframe { background: #05070a; }
+/* 設計模擬器：iframe 內 focus 環（由 lvgl.js 注入） */
 .lvgl-edit-pane { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .lvgl-edit-pane.hidden { display: none; }
 /* header 內的項目／分頁 dropdown（預覽模式用，唔另佔一行） */
@@ -724,9 +733,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   /* 窄窗：自動高度＋可捲，避免預覽（240 高）被夾扁裁走 */
   .lvgl-shell {
     grid-template-columns: 1fr;
-    grid-template-rows: auto auto auto;
+    grid-template-rows: auto auto auto auto;
     align-content: start; overflow-y: auto;
   }
+  .lvgl-projbar { grid-column: 1; grid-row: auto; }
   .lvgl-stage-card, .lvgl-design-card { grid-column: 1; grid-row: auto; }
   .lvgl-ops { grid-column: 1; grid-row: auto; grid-template-columns: 1fr; }
   .lvgl-stage-card { min-height: 320px; }
@@ -955,33 +965,38 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
         <!-- LVGL Studio：左邊 JS 模擬／右邊設計目標／底部模擬與真機操作分開 -->
         <section class="view" data-view="lvgl" aria-label="LVGL Studio">
           <div class="lvgl-shell" id="lvglShell">
-            <!-- 左：JS 模擬器（真機 .bin 字型） -->
+            <!-- 頂：設計項目（風格）按鈕——項目／分頁／模擬器一起切換 -->
+            <div class="lvgl-projbar" id="lvglProjBar" role="tablist" aria-label="設計項目（風格）">
+              <span class="label">設計項目</span>
+              <div class="lvgl-projbar-items" id="lvglProjItems" role="presentation"></div>
+              <button id="lvglProjAdd" class="btn sm" title="新增設計項目（每個風格／每個完整設計一個項目）">＋ 項目</button>
+            </div>
+            <!-- 左：設計模擬器（模擬目前項目／分頁的 HTML 設計稿） -->
             <section class="card lvgl-stage-card">
               <div class="card-h">
-                <span class="label">JS 模擬器</span>
+                <span class="label">設計模擬器</span>
                 <span class="chip">320×240</span>
                 <span class="grow"></span>
-                <select id="lvglPageSel" class="sel lvgl-page-sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
+                <select id="lvglPageSel" class="sel lvgl-page-sel" aria-label="模擬分頁"
+                        title="切換模擬分頁（同右邊設計目標同步）"></select>
                 <button id="lvglEditToggle" class="btn sm" aria-pressed="false"
                         title="右邊切換：HTML 預覽 ⇄ HTML 編輯">✎ 編輯</button>
                 <button id="lvglJsonToggle" class="btn sm ghost" aria-pressed="false"
                         title="右邊切換去 JSON 設計（頁面 JSON／元件樹／設計版本）">JSON</button>
-                <button id="lvglReload" class="btn sm ghost" title="由 ui_design/ 重新載入" aria-label="重新載入">⟳</button>
+                <button id="lvglReload" class="btn sm ghost" title="重新讀取設計項目" aria-label="重新載入">⟳</button>
               </div>
               <div class="lvgl-stage" id="lvglStage">
-                <div class="lvgl-device">
-                  <canvas id="lvglScreen" width="640" height="480" aria-label="LVGL 模擬畫面"></canvas>
+                <div class="lvgl-preview-fit" id="lvglSimFit">
+                  <div class="lvgl-preview-device" id="lvglSimDevice">
+                    <iframe id="lvglSimFrame" title="設計模擬畫面"></iframe>
+                  </div>
                 </div>
               </div>
               <div class="lvgl-stage-foot">
                 <span id="lvglPageMeta" class="mono">—</span>
                 <span class="grow"></span>
                 <span id="lvglFocusInfo" class="mono">焦點 —</span>
-                <span id="lvglHistoryInfo" class="chip">history 0</span>
-                <select id="lvglThemeSel" class="sel lvgl-theme-sel" aria-label="模擬主題" title="模擬主題">
-                  <option value="light">light</option>
-                  <option value="dark">dark</option>
-                </select>
+                <span id="lvglHistoryInfo" class="chip">主控畫面</span>
               </div>
             </section>
 
@@ -992,8 +1007,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="chip led" id="lvglDesignModeChip">預覽</span>
                 <span class="chip" id="lvglUiDir">ui_design/targets/</span>
                 <span class="grow"></span>
-                <!-- 預覽模式：項目／分頁直接用 dropdown（唔另佔一行，右邊畫面才撐得高） -->
-                <select id="lvglPreviewProjectSel" class="sel lvgl-hdr-sel hidden" aria-label="設計項目" title="設計項目"></select>
+                <!-- 分頁 dropdown（項目切換喺頂部 bar） -->
                 <select id="lvglPreviewPageSel" class="sel lvgl-hdr-sel hidden" aria-label="設計分頁" title="設計分頁"></select>
                 <span id="lvglDirty" class="chip">已同步</span>
               </div>
@@ -1010,8 +1024,6 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   </div>
                 </div>
                 <div class="lvgl-json-actions lvgl-target-foot" id="lvglPreviewFoot">
-                  <button id="lvglPreviewNewProject" class="btn sm"
-                          title="新增設計項目（每個風格／每個完整設計各自一個項目）">＋ 項目</button>
                   <button id="lvglPreviewSetHome" class="btn sm ghost"
                           title="把目前分頁設為主控畫面（開機預設進入）">★ 設為主控</button>
                   <span id="lvglHtmlHint" class="hint">即時預覽</span>
@@ -1056,7 +1068,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 </div>
                 <div class="lvgl-pane" data-lvpane="json">
                   <div class="lvgl-json-actions">
-                    <button id="lvglApply" class="btn sm primary">套用到模擬</button>
+                    <select id="lvglJsonPageSel" class="sel" aria-label="JSON 頁面" title="ui_design 頁面"
+                            style="max-width:132px;height:26px"></select>
+                    <button id="lvglApply" class="btn sm primary">套用到 JSON</button>
                     <button id="lvglFormat" class="btn sm">格式化</button>
                     <button id="lvglRevert" class="btn sm ghost">還原</button>
                     <span class="grow"></span>
@@ -1603,8 +1617,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261120b"></script>
 <script src="/static/js/75-shell.js?v=20261206a"></script>
-<script src="/static/js/78-lvfont.js?v=20261206a"></script>
-<script src="/static/js/79-lvgl.js?v=20261206h"></script>
+<script src="/static/js/79-lvgl.js?v=20261206m"></script>
 <script src="/static/js/80-ide.js?v=20261120b"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

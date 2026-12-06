@@ -26,19 +26,20 @@
 
 | 區 | 做什麼 |
 |---|---|
-| 左：JS 模擬器 | 320×240 canvas，真機 `zh_hant_16.bin`／`icons_16.bin` 字型；list 自動 nav／滾動；focus 藍框；theme light／dark；頁面 select；footer 顯示頁面 meta／焦點／history |
-| 右：設計目標 | **預設 HTML 預覽**（設計稿固定在這個位置，唔浮動；多項目、每項目多分頁）；模擬器 header 的 `✎ 編輯` 切去寫 HTML、`JSON` 切去頁面 JSON／元件樹／設計版本（原本功能保留） |
-| 下左：模擬 UI 操作 | 旋鈕 ◀／▶、確認、返回，只影響左邊 JS 模擬；鍵盤 ← →／Enter／Esc |
+| 頂：設計項目（風格）列 | 每個**風格／完整設計一個按鈕**（例：`RenderDock 玻璃膠囊`、`A股 AMOLED 看板`、`餃子游 青玉金`）；撳一下**模擬器＋設計目標一齊切**；右邊 `＋ 項目` 新增 |
+| 左：設計模擬器 | 直接模擬目前項目／分頁的 **HTML 設計稿**（320×240），有 focus 環、旋鈕／確認／返回可操作；footer 顯示頁名／焦點／主控或分頁 |
+| 右：設計目標 | **預設 HTML 預覽**（同左邊同一個項目／分頁、大小同高度對齊）；`✎ 編輯` 切去寫 HTML、`JSON` 切去 ui_design 的頁面 JSON／元件樹／設計版本（舊功能保留） |
+| 下左：模擬 UI 操作 | 旋鈕 ◀／▶、確認、返回 → **左邊設計模擬器**；鍵盤 ← →／Enter／Esc 一樣 |
 | 下右：真機硬件操作 | 同一組操作，但會送 `0x1401 HW_CTL` 去已連接實板；**唔會**影響左邊模擬 |
 | 外殼（共用） | rail／頂部連線 strip／底部終端＋活動／status bar 都係 WebMaster 本身；真機送出會入終端同「活動」 |
 
-- 版面：左右**各半**（1fr／1fr，右邊最少 340px）。左邊模擬器畫面係 320×240（4:3），
-  再闊都只會多空白；所以右邊預覽／編輯器攞返應有寬度。
-- 兩邊**畫面一樣大、對齊**：預覽用同 `fitCanvas` 一樣的算法（reference＝左邊 canvas 實際闊度）
-  等比放大；兩張 card header 同高（40px），所以兩個畫面 top／尺寸一致。
-- 預覽模式 header 直接放「項目／分頁」dropdown（唔另佔一行），工具列（＋項目／刪除／＋分頁…）
-  只喺**編輯模式**出現——咁右邊畫面才有位撐到同左邊一樣大。
+- 版面：頂部項目列 ＋ 左右**各半**（1fr／1fr，右邊最少 340px）。
+- 兩邊**畫面一樣大、上下對齊**：`fitScreens()` 用同一個 scale（同時受 stage／pane 尺寸限制），
+  右邊再按實際高度差 `translateY` 對齊 top。
+- 預覽模式 header 直接放「分頁」dropdown；管理工具列（＋分頁／刪除項目…）只喺**編輯模式**出現。
 - 窄窗（≤1000px）會自動改成上下排、可捲，預覽唔會被夾扁。
+- **呢個工具係用嚟設計＋模擬，唔負責拼入 firmware**：左邊模擬器做好「主控／分頁＋旋鈕操作」
+  模擬之後，下一步才翻譯去 `ui_design/pages/*.json`／C。
 - 切換右邊位置：模擬器 header 的 **`✎ 編輯`**（HTML 預覽 ⇄ 編輯）同 **`JSON`**（JSON 設計）；
   記住上次模式（預覽／編輯／JSON）。
 - 真機操作只有外殼連到**實板**才啟用；連「模擬裝置」時 disable 並講明原因。
@@ -50,6 +51,28 @@
 **唔同風格／唔同完整設計各自一個項目**（例如 `renderdock-glass`、`ashare-amoled`），
 唔好塞同一個項目嘅不同分頁——咁樣最易理解、亦最容易分別演進。
 可以同時有多個項目，預覽 header 直接揀；`＋ 項目` 開新（預覽 footer 或編輯 toolbar）。
+
+### 3.0 儲存模型：一個風格＝一個項目
+
+- 每個**風格／完整設計**各自一個**項目**（唔好塞同一個項目嘅分頁）：頂部 bar 每個項目一個掣，
+  撳邊個就切邊個——**模擬器同設計目標一齊切**，唔會左邊還原舊設計。
+- 項目入面才有「分頁」；分頁有 **主控畫面**／**分頁**兩種角色（見下）。
+
+### 3.0.1 模擬器（左邊）嘅操作約定
+
+左邊模擬器會讀你 HTML 稿裡面的屬性來模擬真機操作（**唔使寫 JS**）：
+
+| 屬性 | 模擬器行為 |
+|---|---|
+| `data-page="<pageId>"` | 確認／點擊 = 跳去該分頁（模擬器＋右邊一起切） |
+| `data-action="home"` | 確認／點擊 = 返主控畫面 |
+| `data-nav` | 可以聚焦，但確認唔跳頁（交俾稿內 JS） |
+| `button`／`a`／`[role=button]` | 自動加入聚焦清單 |
+| （冇上述屬性） | 純顯示，唔會入焦點 |
+
+- 旋鈕 ◀／▶（或鍵盤 ←→）：移動 focus；確認（Enter）：按上面規則跳頁／click；
+  返回（Esc）：返主控畫面（已經喺主控就唔動）。
+- focus 環係模擬器注入的 `outline`，**唔會**寫入你份稿。
 
 ### 3.1 分頁有兩種角色：主控畫面／分頁
 
@@ -149,9 +172,8 @@ Firmware `hw_action` 收到後注入 `drv_enc` 同一組 counters，UI 當成實
 | 檔案 | 作用 |
 |---|---|
 | `static/index.html` 的 `<style>` | view CSS：`.lvgl-shell`／`.lvgl-stage`／`.lvgl-target-*`／`.lvgl-preview`…（全部用 `--bench-*` token） |
-| `static/index.html` 的 `<section data-view="lvgl">` | view markup（模擬器／右邊三種模式：預覽／編輯／JSON／兩組操作） |
-| `static/js/78-lvfont.js` | 真機 `.bin` 字型解析＋量測＋繪製（原 `static/lvgl/lib/font.js`，改傳統 script 掛 `window.LVFontLib`） |
-| `static/js/79-lvgl.js` | view 模組：layout／render／HTML 目標／設計版本／API；用外殼的 `$`／`state`／`toast`／`api`／`logLine` |
+| `static/index.html` 的 `<section data-view="lvgl">` | view markup（項目 bar／設計模擬器／右邊三種模式：預覽／編輯／JSON／兩組操作） |
+| `static/js/79-lvgl.js` | view 模組：設計模擬器（HTML iframe＋focus/nav）／設計項目 bar／HTML 編輯預覽／JSON 模式／API；用外殼的 `$`／`state`／`toast`／`api`／`logLine` |
 | `static/js/75-shell.js` | `switchView("lvgl")` 叫 `LvglStudio.onShow()` |
 | `static/js/10-connection.js` | `setConnected()` 之後叫 `LvglStudio.syncConnection()`（真機按鈕開關） |
 

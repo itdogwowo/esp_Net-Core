@@ -19430,3 +19430,31 @@ UI loop idle hang 根因。
 **未做**
 - RenderDock 方向落 `ui_design/pages/*.json`＋theme token（下一步）；HTML 稿仍係 320×240
   設計目標，唔入 build。
+
+### 7.623 2026-12-06（LVGL 工具化：頂部「設計項目（風格）」bar＋左邊 HTML 設計模擬器）
+
+**背景**：用家指見唔到「以風格分開的項目選擇按鈕」，而且項目切換要同模擬器一齊；
+並強調呢個係**工具**——先在模擬器做好，之後才翻譯去核心，唔需要考慮 firmware 整合。
+
+**實作**
+- 頂部「設計項目（風格）」bar：每個項目一個掣（名＋頁數）＋ `＋ 項目`；撳一個＝項目＋分頁＋
+  左右兩邊一次過切（取代原本 preview header 項目 dropdown 同 footer ＋項目）。
+- 左邊由 canvas／ui_design JSON 模擬器 → **HTML 設計模擬器**（same-origin iframe）：
+  - `fitScreens()` 左右同一個 scale（各自放得入自己格）＋ translateY 對齊 top；
+  - focus 環由模擬器注入；旋鈕／←→ 移焦點；確認＝跳頁／click；返回＝返主控；
+  - 稿件約定：`data-page`（跳頁）／`data-action="home"`（返主控）／`data-nav`（可聚焦）／
+    `button`·`a` 自動入清單；唔使寫 JS。
+- 左邊頁面 select 同右邊分頁 select 同步；左 footer 顯示頁名／焦點／「主控畫面｜分頁」。
+- 移除舊 canvas 渲染器同 78-lvfont 字型庫（已無用）；JSON 模式（ui_design JSON／樹／版本）
+  保留但唔再影響左邊；JSON 頁面 select 移入 JSON 工具列。
+- RenderDock／A股／餃子游頁面加 `data-page`／`data-action`，做「主控→分頁→返回」模擬示範。
+
+**驗證**
+- WebMaster pytest：**309 passed, 1 skipped**（frontend 模組清單／SPA 結構測試更新）。
+- Headless Chrome：項目 bar 4 個掣；撳 RenderDock → 左右同時切到 home（379×284、top 一致）；
+  焦點 1/3 `→ player`；確認 → 左右一齊轉 player（footer「分頁」）；返回 → 主控；
+  左右分頁 select 同步；頁名／焦點／主控 chip 正常。
+- `ui_spec` 11 pages 0 error、`ui_page_pack --check` OK、baseline 18 檔一致；未改 firmware。
+
+**未做**
+- 翻譯去 `ui_design/pages/*.json`／C（下一步）；模擬器唔支援真正滾動容器／動畫（HTML 本身有）。

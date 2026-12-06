@@ -19,3 +19,17 @@ WebMaster「LVGL」view 右邊的 **HTML 設計目標** 存在呢度。
 - 呢啲係**設計目標**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
   `project.json` 的 `pages/*.json`）。傾好之後由 agent 照稿轉去 `ui_design/pages/*.json`。
 - 可以入 git 做版本／比較；刪除項目＝刪呢個資料夾。
+
+## 模擬器約定（左邊「設計模擬器」用）
+
+在 HTML 上加呢啲屬性，模擬器就會模擬真機操作（唔使寫 JS）：
+
+| 屬性 | 行為 |
+|---|---|
+| `data-page="<pageId>"` | 確認／點擊＝跳去該分頁 |
+| `data-action="home"` | 確認／點擊＝返主控畫面 |
+| `data-nav` | 可聚焦，但確認唔跳頁 |
+| `button`／`a`／`[role=button]` | 自動加入聚焦清單 |
+
+- 旋鈕 ◀／▶（←→）＝移動 focus；確認（Enter）＝跳頁／click；返回（Esc）＝返主控。
+- focus 環係模擬器注入，唔會寫入 HTML 檔。
