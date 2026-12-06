@@ -2322,18 +2322,12 @@ static void cp_anim_done(lv_anim_t *a)
     cp_layout_bars();
 }
 
-static void cp_ensure_frame(void)
+static void cp_make_corners(void)
 {
-    if (s_cp_frame_anchor != NULL) return;
-    s_cp_frame_anchor = lv_obj_create(lv_layer_top());
-    lv_obj_remove_flag(s_cp_frame_anchor, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_remove_flag(s_cp_frame_anchor, LV_OBJ_FLAG_SCROLLABLE);
-    lv_obj_add_flag(s_cp_frame_anchor, LV_OBJ_FLAG_HIDDEN);
-    lv_obj_set_style_bg_opa(s_cp_frame_anchor, LV_OPA_TRANSP, 0);
-    lv_obj_set_style_border_width(s_cp_frame_anchor, 0, 0);
+    if (s_cp_corners[0] != NULL) return;
     for (int i = 0; i < 4; i++) {
         lv_obj_t *c = lv_arc_create(lv_layer_top());
-        lv_obj_remove_style_all(c);       // 清走 theme 的 knob／indicator 藍點
+        lv_obj_remove_style_all(c);
         lv_obj_set_size(c, 24, 24);
         lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, 0);
         lv_obj_set_style_border_width(c, 0, 0);
@@ -2345,11 +2339,21 @@ static void cp_ensure_frame(void)
         lv_obj_set_style_arc_opa(c, LV_OPA_TRANSP, LV_PART_INDICATOR);
         lv_obj_set_style_bg_opa(c, LV_OPA_TRANSP, LV_PART_KNOB);
         lv_obj_remove_flag(c, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
         lv_arc_set_bg_angles(c, i == 0 ? 180 : (i == 1 ? 270 : (i == 2 ? 0 : 90)),
                                i == 0 ? 270 : (i == 1 ? 360 : (i == 2 ? 90 : 180)));
         s_cp_corners[i] = c;
     }
+}
+
+static void cp_ensure_frame(void)
+{
+    if (s_cp_frame_anchor != NULL) return;
+    s_cp_frame_anchor = lv_obj_create(lv_layer_top());
+    lv_obj_remove_flag(s_cp_frame_anchor, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_remove_flag(s_cp_frame_anchor, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_cp_frame_anchor, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_style_bg_opa(s_cp_frame_anchor, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(s_cp_frame_anchor, 0, 0);
     for (int i = 0; i < 4; i++) {
         lv_obj_t *b = lv_obj_create(lv_layer_top());
         lv_obj_set_style_bg_color(b, lv_color_hex(0x3DDC97), 0);
@@ -2368,6 +2372,7 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
 {
     if (card == NULL) return;
     cp_ensure_frame();
+    cp_make_corners();
     lv_area_t a;
     lv_obj_get_coords(card, &a);
     const int x = a.x1;

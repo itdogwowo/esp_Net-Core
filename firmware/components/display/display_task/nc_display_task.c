@@ -1031,7 +1031,6 @@ static void display_loop(void *arg)
             nc_ui_demo_tick();
         }
         if (s_enc_on) {
-            nc_enc_drv_poll_inputs();
             int d = nc_enc_drv_take_delta();
             while (d > 0) {
                 nc_ui_adjust(1);

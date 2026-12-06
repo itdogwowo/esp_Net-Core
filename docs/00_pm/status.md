@@ -20787,3 +20787,15 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 - 上傳 `/config/hardware.json`、reboot 後 `input.raw=15`（A/B/C/K 全部 idle high），
   即 GPIO8/9 已讀到、pull-up 正常；按下應該變 11／7。
 - `edges=0`（開機冇 noise）。
+
+### 7.685 2026-12-07（encoder 改 1kHz 專用 task；按鈕 confirm/back 對調；圓角改 place 時才建）
+
+- Encoder 轉動仍然「每隔幾格跳一批」：display loop poll 約 5ms，會漏正交狀態
+  （log 10→00→01→11，有時缺 01）。改成 **獨立 enc_poll task 1kHz** 讀 A/B，
+  UI 唔再 poll A/B，避免漏格。
+- 按鈕 confirm/back 對調：ENC `confirm=9`、`back=8`（用家指實機反轉）。
+- 左上角 ¼ 圓：之前角落 arc 在 `cp_ensure_frame()` 已建立，未 place 前仍有
+  極短時間喺 (0,0)。改成 **`cp_place_frame()` 內 `cp_make_corners()`**，
+  建立同一 call 即 layout，唔會再有未配置位置顯示。
+- 上傳 `/config/hardware.json`、reboot：`input.raw=15`（A/B/C/K idle high）、
+  `edges=0`。

@@ -7,6 +7,8 @@
 #include "driver/gpio.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "drv_enc";
 
@@ -40,6 +42,8 @@ typedef struct {
 } enc_state_t;
 
 static enc_state_t s;
+static TaskHandle_t s_poll_task;
+static void enc_poll_task(void *arg);
 
 static void IRAM_ATTR enc_isr(void *arg)
 {
@@ -114,6 +118,7 @@ esp_err_t nc_enc_drv_install(const nc_enc_drv_cfg_t *cfg)
     s.btn_active_high[0] = (s.confirm >= 0) && (gpio_get_level((gpio_num_t)s.confirm) == 0);
     s.btn_active_high[1] = (s.back >= 0) && (gpio_get_level((gpio_num_t)s.back) == 0);
     s.ready = true;
+    xTaskCreate(enc_poll_task, "enc_poll", 3072, NULL, 10, &s_poll_task);
     ESP_LOGI(TAG, "ENC 初始電平：A=%d B=%d C=%d K=%d",
              gpio_get_level((gpio_num_t)s.a), gpio_get_level((gpio_num_t)s.b),
              s.confirm >= 0 ? gpio_get_level((gpio_num_t)s.confirm) : -1,
@@ -128,6 +133,10 @@ void nc_enc_drv_uninstall(void)
 {
     if (!s.ready) {
         return;
+    }
+    if (s_poll_task != NULL) {
+        vTaskDelete(s_poll_task);
+        s_poll_task = NULL;
     }
     gpio_isr_handler_remove((gpio_num_t)s.a);
     gpio_isr_handler_remove((gpio_num_t)s.b);
@@ -163,6 +172,15 @@ void nc_enc_drv_poll_inputs(void)
             atomic_store_explicit(&s.delta, raw + d, memory_order_relaxed);
             atomic_fetch_add_explicit(&s.edges, 1, memory_order_relaxed);
         }
+    }
+}
+
+static void enc_poll_task(void *arg)
+{
+    (void)arg;
+    while (1) {
+        nc_enc_drv_poll_inputs();
+        vTaskDelay(pdMS_TO_TICKS(1));
     }
 }
 
