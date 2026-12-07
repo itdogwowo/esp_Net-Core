@@ -1,0 +1,5 @@
+# 模式管線測試：開 pixel＋content，後端用 driver.json 的 mock（唔碰腳位）。
+CONFIG_NETCORE_PIXEL=y
+CONFIG_NETCORE_PIXEL_LEDS=64
+CONFIG_NETCORE_PIXEL_FORMAT="ws2812"
+CONFIG_NETCORE_CONTENT=y

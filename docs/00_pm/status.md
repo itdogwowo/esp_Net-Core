@@ -21204,3 +21204,34 @@ CP-F 冇 pixel → `0x3101` 連 handler 都冇（timeout），UI 只可以顯示
 - 面板 remote fetch client：`0x3101→0x3102`、逐筆 `0x3107→0x3108` 寫入目錄。
 - UI 模式卡改讀目錄（`CP_MODES` 仍然寫死）。
 - 選擇持久化（`last_mode_id` 入 NCSTORE）＋UI confirm 時送 `0x3105`。
+
+### 7.699 2026-12-07（模式流程測試環境：乾淨底＋harness；CP-F mock 映像 panic）
+
+**用家指示**：先建立「乾淨、乜模式都冇」嘅底，再按
+① JSON 文件建立模式 → ② 倒數發送 → ③ 緩衝文件輸入 → ④ 指令取回 測試。
+
+**做咗**
+- `tools/mode_test.py`（新）：`status／clean／json／set／buffer／fetch／all` 七個 stage，
+  每步印 PASS／SKIP／FAIL 同證據；SKIP = 目標板冇 pixel（唔當失敗）。
+- **乾淨底實測（CP-F，display 映像）**：
+  `status cfg.modes={src:0,n:0}`、`0x3101` 回 0 筆、`mode_test.py clean` PASS。
+- 為跑 ②③，建了測試 project `ports/project/S3/ESP32-S3-Control-Panel-F-ModeTest`
+  （CP-F 硬件＋pixel＋content、driver.json LED **mock**、唔開 display），build OK
+  （840.8 KB），OTA 後 `act.run` 有 led；上傳樣本 content（effects／map／modes／registry）。
+
+**結果：pixel 任務一起就 panic（已回復）**
+- 開機 `tm: start [pixel_encode_task]` 之後即刻 `Guru Meditation (LoadProhibited)`，
+  連續 3 次 → 自動入安全模式（跳過 pixel／render）。
+- backtrace（addr2line）：`heap_caps_get_largest_free_block` ←
+  `spi_flash` get_buffer_malloc ← FAT/WL 讀取（`ff_wl_read`）；即係**讀 FAT 時
+  heap 已經爛咗**。
+- 未定論：可能係該板 pixel／content 路徑本身、或者樣本只有 `*.json` 而冇
+  `*.nce` 編譯效果（loader 用 `.nce` 認 effect）。唔係 catalog 寫入路徑
+  （開機只讀目錄，`save_now` 未跑過）。
+- **已復原**：刷返 display 映像（`ESP32-S3-Control-Panel-F.bin`）、還原
+  tasks／driver、清走樣本 pixel 內容；board 回到 `act=sdio,spi,tft,usb`、
+  `modes={0,0}`。
+
+**下一步（等拍板）**
+- 用有 pixel 的板（Matrix／Show）跑 `mode_test.py all`；或者
+- 先補齊 `.nce` 效果模組再試 CP-F mock 映像。

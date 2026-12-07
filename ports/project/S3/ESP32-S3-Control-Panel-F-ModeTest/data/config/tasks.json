@@ -1,0 +1,40 @@
+{
+  "version": 1,
+  "_comment": [
+    "模式管線測試：四任務（render／encode／paint／effect），冇 display。"
+  ],
+  "tasks": [
+    {
+      "name": "render",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "pixel_encode_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "pixel_paint_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "pixel_effect_task",
+      "level": 4,
+      "affinity": [
+        1,
+        0
+      ]
+    }
+  ]
+}

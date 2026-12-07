@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.698）
+> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.699）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1380,3 +1380,4 @@ commit message 說明。
 | 2026-12-07 | **manifest → `NCMANIF`＋自動記錄**：`/cache/manifest.ncst`（header 16 B、SET／DEL／FLAG、逐筆 CRC、append-only）；`FILE_END`／`DELETE`／`CONFIRM` 排隊、tick 套用（實測 0.5 s），`UNDO`／開機冇檔才全量重建；舊 `manifest.json` 自動刪。WebMaster 新 `ncmanif.py`（API 形狀不變）＋檢視器支援。host 39/39（golden bytes）、web 333。status §7.696 | lead（AI） |
 | 2026-12-07 | **WebMaster 刷新／重建分開**：檔案頁「⟳ 刷新」（只讀索引）＋「重建索引」（FILE_SCAN）；IDE 拆成 ⟳／⟲；存檔／上傳／刪除改為只刷新（§7.696 自動記錄），undo 等 1.2 s。實測 toast「12 個檔」、重建 compact 1044→776 B。status §7.697 | lead（AI） |
 | 2026-12-07 | **模式目錄（`NCMODES`）**：抽 `components/sys/mode`，local 掃描／remote 查詢寫同一本（單一目錄、last-writer-wins、先 id 後詳情）；`0x3101/0x3107` 由它答（pixel 重複 handler 刪）；pixel 掃描後 `set_local()`；B02 開機載目錄。CP-F 上板：`0x3101` timeout→回 count 0。Matrix build OK。status §7.698 | lead（AI） |
+| 2026-12-07 | **模式測試 harness**：`tools/mode_test.py`（clean／json／set／buffer／fetch）；CP-F 乾淨底實測（0x3101=0、clean PASS）。建 `...-ModeTest` project（pixel+mock）跑流程，但開 pixel 即 heap panic（FAT 讀取時 heap walk），已刷返 display 映像並清理。status §7.699 | lead（AI） |

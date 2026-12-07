@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "_comment": [
+    "應用硬件（device）層：呢份係 build 時由 ports/hardware/.../driver.json 產生的預置。",
+    "現場可以直接改 /data/config/devices.json（USB 或 WebMaster），**reboot 生效**，唔使重 build。",
+    "規則：device 只寫 bus:{type,index}＋型號參數；**腳位只在 hardware.json**（I80/SPI/RMT…）。",
+    "目前 firmware 真正支援：LED（ws2812 via i80／spi／rmt）。其餘 device 寫 enable=1 會開機大聲 warn（唔會靜默）。",
+    "呢個檔缺少都開得機：render 會退回 build-time 的 driver.json 設定。"
+  ],
+  "TFT": {
+    "enable": 1,
+    "bus": {
+      "type": "spi",
+      "index": 0
+    },
+    "profile": "ST7789",
+    "width": 240,
+    "height": 320,
+    "rotation": 90,
+    "color_order": "RGB",
+    "invert": 0,
+    "init_variant": 0
+  },
+  "APA102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "spi",
+          "index": 1
+        },
+        "profile": "APA102"
+      }
+    ]
+  },
+  "PCA9685": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "i2c",
+          "index": 0
+        },
+        "profile": "PCA9685"
+      }
+    ]
+  },
+  "Audio": {
+    "mode": "block"
+  },
+  "PCM5102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "i2s",
+          "index": -1
+        },
+        "GPIO": {
+          "xsmt": null
+        },
+        "profile": "PCM5102"
+      }
+    ]
+  },
+  "GT1151Q": {
+    "enable": 0,
+    "bus": {
+      "type": "i2c",
+      "index": -1
+    },
+    "int": null,
+    "profile": "GT1151Q"
+  },
+  "HUSB238": {
+    "enable": 0,
+    "bus": {
+      "type": "i2c",
+      "index": -1
+    },
+    "profile": "HUSB238"
+  },
+  "uartMotor": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {
+          "type": "uart",
+          "index": -1
+        },
+        "profile": "UART_MOTOR"
+      }
+    ]
+  },
+  "LED": {
+    "_comment": [
+      "測試用：mock 後端（只計數，唔驅動任何腳位）。"
+    ],
+    "enable": 1,
+    "backend": "mock",
+    "lanes": 1,
+    "px": 64,
+    "format": "ws2812"
+  }
+}

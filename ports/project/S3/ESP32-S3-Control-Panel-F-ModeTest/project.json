@@ -1,0 +1,13 @@
+{
+  "_comment": "模式管線測試專用（CP-F 硬件＋pixel mock 後端＋content 四層、唔開 display）。⚠ 2026-12-07 首測：開 pixel 後在 content 載入期間 heap panic（backtrace 在 FAT/wear-levelling 讀取 → heap walk），已進安全模式；原因待查，先用有 pixel 的板（Matrix/Show）或補齊 .nce 效果模組再試。見 status §7.699。",
+  "version": 1,
+  "name": "ESP32-S3-Control-Panel-F-ModeTest",
+  "hardware": "S3/ESP32-S3-Control-Panel-F",
+  "seed": [
+    "hardware",
+    "system",
+    "network",
+    "tasks"
+  ],
+  "display": false
+}
