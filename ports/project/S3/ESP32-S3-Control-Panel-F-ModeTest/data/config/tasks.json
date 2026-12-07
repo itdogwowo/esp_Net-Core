@@ -1,19 +1,11 @@
 {
   "version": 1,
   "_comment": [
-    "模式管線測試：四任務（render／encode／paint／effect），冇 display。"
+    "隔離：render＋paint＋effect、內容齊 → 對比 panic 類型。"
   ],
   "tasks": [
     {
       "name": "render",
-      "level": 4,
-      "affinity": [
-        0,
-        1
-      ]
-    },
-    {
-      "name": "pixel_encode_task",
       "level": 4,
       "affinity": [
         0,
