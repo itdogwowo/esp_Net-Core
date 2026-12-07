@@ -445,6 +445,15 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 實作：`nc_action_t` 維持 3 欄；廣播例外表另外登記（`NC_ACTION_BCAST_DEF(rules)`，
 預設 DROP）→ 新指令默認安全，唔使改幾百條現有表。
 
+**去重（`force` 的意思）**：節點對**同一個問者**的廣播點名有記憶
+（`disc_ff_recent()`：USB 用 link 名、有 source MAC 就用 MAC），回過就**唔再回**
+——所以「廣播點名冇回覆」不代表節點唔在，只代表**佢上次已經答過你**。
+要它再答一次就帶 `force=1`（會先清記錄再回）。
+
+> 客戶端實務：重連時**先記住學過的 cid**、用普通單播請求驗證（例如
+> `0x1101 STATUS_GET sys`），驗證唔到（換機／換 port）才 force 重點名。
+> WebMaster 2026-12-07 就是這樣修：唔會再把「唔回」當成失敗。
+
 **抖動＋重試**（照 `mp_Net-Core` 2026-10 真機定案）：
 - `timeout_ms` = 抖動視窗；節點喺窗內抽 **k=1** 個隨機時刻回覆（真隨機 `esp_random`；舊項目預設單次，漏的靠主控再掃）。
 - `timeout_ms = 0` → 立即回（舊客戶端兼容）。

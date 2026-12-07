@@ -89,6 +89,21 @@ USB-Serial-JTAG 的 TX FIFO 是 **64 B**：最後一次寫入若剛好把 FIFO �
   檔案檢視器一直開唔到它。
 - CDC（TinyUSB）是同類問題；未在 CDC 板上實測，先當**未驗證**。
 
+#### 3.5.1 逐條線路檢查（2026-12-07）
+
+| 線路 | 送出方式 | 會不會中 64 B 界？ | 依據 |
+|---|---|---|---|
+| **USJ**（USB-Serial-JTAG） | `jtag_write()` 直接寫 LL FIFO | **會** → 已修（`len % 64 == 0` 補 ZLP） | 上板實測 64／128／192／320 B |
+| **CDC**（TinyUSB） | `cdc_send()` → `tud_cdc_n_write()` | **唔會**：TinyUSB 自己在 transfer-complete 補 ZLP（`cdc_device.c` 呼叫 `tu_edpt_stream_write_zlp_if_needed()`） | vendored 源碼 |
+| UART | `nc4_link_send()` → UART driver | 唔會（byte stream，冇 packet 邊界） |  |
+| TCP／WebSocket | `send_all()` | 唔會（stream；WS 另有 frame 長度） |  |
+| UDP | `sendto()` | 唔會（datagram 自帶長度） |  |
+| `nc4_bus` 轉寄 | 落到目的 link 的 send | 跟目的 link |  |
+
+> 結論：只有「應用自己管 USB FIFO」的 USJ 要補 ZLP；CDC 由 TinyUSB 處理；
+> 其餘全部是 stream／datagram，冇「短包結束 transfer」這個概念。
+> 所以 **不需要** 為 UART／TCP／UDP／WS 加任何東西。
+
 ---
 
 ## 4. `8192` 到底是什麼

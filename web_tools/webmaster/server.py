@@ -139,6 +139,10 @@ class State:
     def __init__(self, sim_root: Path | None):
         self._admin = threading.RLock()
         self.devices: dict[str, Device] = {}
+        # 每個 port 學過嘅 cid（NC4 單播位址）。firmware 對同一個問者的
+        # 0x100D 廣播點名有去重（回過就唔回）—— 重連時再問只會白等，
+        # 而且「唔回」本身代表「上次已經答過」，所以先記住、再驗證。
+        self.cids: dict[str, int] = {}
         self.active: str | None = None
         self._empty_events = events.EventLog(8)
         self._fallback_lock = threading.RLock()
@@ -304,6 +308,8 @@ def _identify_addr(link) -> int | None:
     # force=1 係必要：firmware 對同一個問者的廣播點名有「回過就唔回」去重
     # （disc_ff_recent）。WebMaster 每次重連都係同一條 link → 唔 force 就
     # 永遠學唔到 cid，之後全部請求用廣播 → 全部 timeout（2026-12-07 實測）。
+    # 只在「完全唔知 cid」時才叫用；force=1 清 firmware 的去重記錄，
+    # 保證一定答（正常重連會先用記住的 cid，唔會行到這裡）。
     req = bytes([1, 0xFF, 0xFF, 0x00, 0x00, 0x01])
     # 剛開 port 時第一幀可能未打通（USJ 要等 driver settle），單次失敗 = 之後所有
     # 請求都用廣播 = 全部 timeout（2026-12-07 實測：addr 停在 0xffff，連
@@ -320,6 +326,21 @@ def _identify_addr(link) -> int | None:
                 return cid
         time.sleep(0.3)
     return None
+
+
+def _probe_addr(link, cid: int) -> bool:
+    """用記住的 cid 發一個最便宜的請求，確認對面仍然是同一部機。
+
+    STATUS_GET sys ≈ 200 B，比再點名一次便宜；而且唔會撞到 0x100D 的去重
+    （去重只記「廣播點名」，唔記普通單播請求）。
+    """
+    link.addr = cid
+    try:
+        cmd, _ = link.request(0x1101, nc4.str_u16("sys"),
+                              expect={0x1102, 0x2010}, timeout=1.5)
+    except LinkError:
+        return False
+    return cmd == 0x1102
 
 
 def _connect(state: State, body: dict) -> dict:
@@ -350,10 +371,18 @@ def _connect(state: State, body: dict) -> dict:
                 link = SimLink(SimDevice(state.sim_root))
             else:
                 link = SerialLink(port)
-                # 廣播查詢會被新 firmware DROP：連上即刻學 cid，之後用單播。
-                cid = _identify_addr(link)
+                # 廣播查詢會被新 firmware DROP，所以要有單播 cid：
+                #   ① 先用記住的（重連最常見；「0x100D 唔回」不代表錯，
+                #      只代表上次已經答過）；
+                #   ② 驗證唔到（換機／換 port）才 force 重點名。
+                cid = state.cids.get(key)
+                if cid is not None and not _probe_addr(link, cid):
+                    cid = None
+                if cid is None:
+                    cid = _identify_addr(link)
                 if cid is not None:
                     link.addr = cid
+                    state.cids[key] = cid
         except LinkError as e:
             raise HTTPException(status_code=400, detail=str(e))
 

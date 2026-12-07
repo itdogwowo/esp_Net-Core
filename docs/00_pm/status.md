@@ -21047,14 +21047,29 @@ OTA 由 `f7b486e-dirty` → 新 image **1,495,072 B**（+96 B vs §7.693 那顆�
 - 教訓：**這不是 DB 邏輯問題**，只是 `store.ncst` 恰好 109 B（`FILE_READ` 回覆
   = `n+19` = 128 B）踩中。任何 108 B／173 B／… 的檔都會踩，遲早要修。
 
-**NG 2：WebMaster 重連學唔到 cid（addr 停在 0xFFFF）**
+**NG 2：WebMaster 重連之後用廣播（firmware 其實冇錯）**
 - 症狀：重連之後 `addr=0xffff`，STATUS／FILE／OTA 全部 timeout（廣播被 DROP）。
-- 原因：0x100D handler 對同一個問者有 `disc_ff_recent()` 去重（回過就唔回）；
-  WebMaster 每次重連都係同一條 link，而 `_identify_addr()` 只試一次。
-- 修：identify 帶 **`force=1`**（清去重）＋重試 3 次。實測連續 3 次重連都學到 0x9830。
+- **先講清楚：0x100D 唔回覆係設計正確**。firmware 對同一個問者的廣播點名有
+  `disc_ff_recent()` 去重（回過就唔回），所以「唔回」＝「上次已經答過你」。
+  （用家 2026-12-07 指出：唔回覆本身就代表設定好。）firmware 一行都冇改。
+- 真正的問題在客戶端：WebMaster 重連時**把 cid 丟了**，然後用 0xFFFF 發車。
+- 修（兩層）：
+  ① 記住每個 port 學過的 cid（`state.cids`）；重連先用它發一個最便宜的
+     `STATUS_GET sys` 驗證，成功就直接用（**唔會再行 0x100D**）。
+  ② 只有完全未知／驗證失敗（換機、換 port）才 force 點名（`force=1`）＋重試 3 次。
+- 實測：重連 **0.35 s**、每次都係 0x9830；server 重啟後第一次 0.20 s（要 force 一次）。
+
+**逐條線路審查（用家問「需不需要檢查所有線路？」）**
+- **USJ**：中招（已修，上面的 NG 1）。
+- **CDC（TinyUSB）**：**唔會中** —— TinyUSB 自己在 transfer-complete 補 ZLP
+  （`cdc_device.c` 的 `tu_edpt_stream_write_zlp_if_needed()`），所以 `cdc_send()` 不用改。
+- **UART／TCP／WebSocket／UDP**：全部是 stream／datagram，冇「短包結束 transfer」
+  這個概念，不受影響。
+- **`nc4_bus` 轉寄**：落到目的 link 的 send，跟上面。
+- 結論：只有「應用自己管 USB FIFO」的 USJ 需要補 ZLP；其餘線路**不需要**動。
+  詳見 [frame.md §3.5.1](01_protocol/frame.md)。
 
 **未做／要注意**
-- **CDC（TinyUSB）板未驗**同類 64 B 問題；`cdc_send()` 未改（USJ 同 CDC 是兩條路）。
 - 板上測試憑證已 clear（`cred=0`），board 留乾淨。
 
 **驗證**：host **38/38**、WebMaster pytest **327 passed / 1 skipped**、
