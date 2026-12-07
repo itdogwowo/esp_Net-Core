@@ -34,16 +34,8 @@ extern "C" {
 #define NC_DB_VAL_MAX       96                          // 單一值上限（bytes）
 #define NC_DB_FILE_MAX      (4u * 1024u)                // 檔案上限
 
-// meta 記錄（同普通記錄一樣，唔加 header 欄位）
-#define NC_DB_KEY_META_GEN  0x0E00FF00u   // u32：每次成功 flush +1（單調遞增）
-#define NC_DB_KEY_META_LAST 0x0E00FF01u   // u32：最後更新原因（診斷用，見 nc_db_reason_t）
-
-typedef enum {
-    NC_DB_REASON_NONE = 0,
-    NC_DB_REASON_CRED = 1,
-    NC_DB_REASON_MODE = 2,
-    NC_DB_REASON_OTHER = 9,
-} nc_db_reason_t;
+// generation 唔另開記錄：直接寫入 header 的 flags（每次成功 flush +1），
+// 所以一條 record 都唔會為咗元資料而佔位。
 
 // 讀入 DB（缺檔 → 空 DB，仍然 ESP_OK）。可以重複呼叫（換 path／reload）。
 esp_err_t nc_db_load(const char *path);

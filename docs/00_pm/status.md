@@ -21000,6 +21000,8 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **Repo 清潔**
 - `a103ba5` 誤 commit `.devtmp/` 35 個檔（含 `.devtmp/pytest/*` 暫存與手動 dump）：
   已 `git rm --cached`（本機檔案保留）＋`.gitignore` 加 `.devtmp/`。
+- 移除未用的 `NC_DB_KEY_META_GEN`／`NC_DB_KEY_META_LAST`／`nc_db_reason_t`：
+  generation 實際存喺 header `flags`（16 bit 會 wrap），留低只會多一個「第二個真相」。
 - 補回兩個手寫 stub（`pxLayer_test`／`pxProgram_test` 的 `sdkconfig.h`）：
   `.gitignore` 的 `!tools/hosttest/*/include/sdkconfig.h` 已放行，但一直冇 `git add`。
 
