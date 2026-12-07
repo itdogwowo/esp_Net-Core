@@ -4002,7 +4002,7 @@ static esp_err_t ph_storage(void)
         s_state_sync_us = (uint32_t)(esp_timer_get_time() - t0);
     }
     {
-        // 權威 DB（/data/config/store.ncst，NCSTORE）：憑證住這裡。
+        // 權威 DB（/data/cache/store.ncst，NCSTORE）：憑證住這裡。
         // 一定讀，**同 CONFIG_NETCORE_WIFI 無關**——冇編 WiFi 都要睇得到／寫得入
         // （換 firmware 之後即刻用得著，而且網頁工具可以直接檢視）。
         const int64_t t0 = esp_timer_get_time();

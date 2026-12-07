@@ -106,7 +106,7 @@ Record（自描述，逐筆）：
 | **cfg hash** | `sys/config/nc_cfg.c/h` | boot 讀 JSON 時順便累計原始 hash（表驅動 CRC）；state／FAT 比對共用 |
 | **driver 讀 state** | `tasks/render_task/nc_render_task.c` | LED 10 個 key 由 state store 覆寫（冇就用 cfg，安全 fallback） |
 | **activation** | `tools/ncportgen.py` → `nc_port.c/h` | 生成期表 `s_act[]`（unit／level／enabled）＋src_hash＋config hash |
-| **權威 DB** | `sys/state/nc_state_db.c/h`＋`nc_cred.c/h` | **NCSTORE**（`/data/config/store.ncst`）：任意 key／bytes、atomic 覆寫、`.bak` 復原、同值唔寫；WiFi 憑證住這裡（見 [wifi-credentials.md](wifi-credentials.md)） |
+| **權威 DB** | `sys/state/nc_state_db.c/h`＋`nc_cred.c/h` | **NCSTORE**（`/data/cache/store.ncst`）：任意 key／bytes、atomic 覆寫、`.bak` 復原、同值唔寫；WiFi 憑證住這裡（見 [wifi-credentials.md](wifi-credentials.md)） |
 | **status** | `main.c` `status_put_cfg` | `"t"`（cfg_us／state_us／store_us）、`"state"`（hit／cmp／mism／**fast**／**fp**／**nfiles**／n／bytes／store）、`"db"`（**n／gen／dirty**）、`"act"`（src／n／en／units／fat／match）、`"schema"`（ver／crc／keys／units／bad／dirty） |
 
 ### 現時 key（18 筆＝Matrix 實際有值）

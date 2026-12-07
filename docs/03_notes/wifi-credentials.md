@@ -1,7 +1,7 @@
 # Wi-Fi 憑證管理（SSID／Password，最多 10 組）
 
 > 2026-11-10 參考舊專案 `slave/lib/sys/network_manager.py` 移植到 C。
-> **2026-12-07 儲存改到 NCSTORE**（`/data/config/store.ncst`）：
+> **2026-12-07 儲存改到 NCSTORE**（`/data/cache/store.ncst`）：
 > 唔再用 NVS `nccred`，因為憑證係**權威用家資料**，要一個位置存多組、
 > 要睇得到（WebMaster）、而且**冇編 WiFi 都要寫得入／讀得到**。
 > 格式與寫入規則見 [state-storage-format.md §13](state-storage-format.md)。
@@ -28,7 +28,7 @@
 
 | 項 | 值 |
 |---|---|
-| 檔案 | `/data/config/store.ncst`（權威，**唔可以刪**；`.bak` 為 last-known-good） |
+| 檔案 | `/data/cache/store.ncst`（權威，**唔可以刪**；`.bak` 為 last-known-good） |
 | magic | `"NCSTORE\0"`（8 B，同 NCSTATE 同信封、同 record 格式） |
 | key | `0x0E <slot> 01` = ssid（BYTES ≤32）、`0x0E <slot> 02` = pw（BYTES ≤64） |
 | last_good | `0x0E0000FF`（u32；`0xFFFFFFFF` = 冇） |
@@ -71,7 +71,7 @@ size_t    nc_cred_json(char *buf, size_t cap); // count／last／ssids（冇密�
 
 ```text
 nc_cred_boot()（B02 之後）
-  → 冇 load 過就 nc_db_load(/data/config/store.ncst)
+  → 冇 load 過就 nc_db_load(/data/cache/store.ncst)
   → 主檔壞／唔見 → 試 .bak（log 明示）
 nc_wifi_boot()
   → 讀 network.json（wifi.enable / mode / ssid / ssid_pw / credentials[]）

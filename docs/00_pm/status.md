@@ -21074,3 +21074,32 @@ OTA 由 `f7b486e-dirty` → 新 image **1,495,072 B**（+96 B vs §7.693 那顆�
 
 **驗證**：host **38/38**、WebMaster pytest **327 passed / 1 skipped**、
 build `0x16d020`＝1,495,072 B、OTA 成功（sha256 `5c107701…`）。
+
+### 7.695 2026-12-07（`store.ncst` 搬去 `/data/cache`：config 只放人改的 JSON）
+
+**用家指示**：「`/config/store.ncst` — 所有緩衝累積都要放去 cache」。
+**規則（定案）**：`/data/config` 只放**人改**的 `*.json`；由機器寫入／累積的
+一律放 `/data/cache`（`state.ncst`、`store.ncst`、layout…）。
+
+**改動**
+- `NC_DB_PATH`：`/data/config/store.ncst` → **`/data/cache/store.ncst`**（`.bak` 跟住）。
+- 一次性遷移 `migrate_legacy()`：開機見新位冇檔、舊位有 → `mkdir cache` →
+  `rename`（連 `.bak` 一齊）→ 照讀。rename 失敗就**今次照讀舊檔**、下次再試
+  （唔可以因為搬檔失敗而冇咗憑證）。
+- `nc_db_flush()` 寫入前自己 `mkdir /data/cache`（空目錄唔會入 FAT 映像）。
+- 文件：state-storage-format §13／新增 §13.1（遷移）、wifi-credentials、
+  state-system、state-activation、commands.md、docs/README 全部改路徑。
+
+**上板實測（CP-F，OTA 1,495,696 B／sha `e39e4dd5…`）**
+- 升級後：`/config/store.ncst` **404**、`/cache/store.ncst` **200**，
+  `db {n:1,gen:5}` 與升級前一樣（憑證／generation 冇變）。
+- 遷移後寫入：`add` → `{n:3,gen:6}`；`.bak` 出現在 `/cache/`。
+- 重開機：`{n:3,gen:6}`（由 cache 讀返）；`clear` → `{n:1,gen:7}`、`.bak` 消失。
+- `state.fast=1`；第一次開機 `store_us` 61 ms（遷移＋讀檔，一次性）。
+
+**注意**
+- `cache/` 由「可以全刪」變成「**只有 store.ncst 唔可以刪**」；
+  將來如果有「清 cache」功能／腳本，要跳過它（header 已寫明）。
+- 舊路徑 `/data/config/store.ncst` 遷移後唔會留副本；之後只寫 cache。
+
+**驗證**：host 38/38（`ncStore_test` 用 temp path，唔受遷移影響）。

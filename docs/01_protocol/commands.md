@@ -268,7 +268,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 ### `0x1103 STATUS_SET`：`wifi.cred` = 多組 WiFi 憑證（NCSTORE）
 
 憑證唔用 NVS、唔用 NCSTATE：它是**用家資料**（cache 可以刪、憑證唔可以），
-住 `/data/config/store.ncst`（magic `NCSTORE`，見
+住 `/data/cache/store.ncst`（magic `NCSTORE`，見
 [state-storage-format.md §13](../03_notes/state-storage-format.md)）。
 一個檔案裝 10 組 SSID，**次序 = 嘗試次序**（最近連上的排最後）。
 

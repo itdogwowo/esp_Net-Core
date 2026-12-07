@@ -5,9 +5,11 @@
 // 唔值得為佢做 arena 或者長駐大緩衝。
 #include "nc_state_db.h"
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>        // mkdir／stat（遷移舊路徑用）
 #include <unistd.h>          // fsync／fileno（ESP-IDF VFS 同 host 都有）
 
 #include "esp_heap_caps.h"
@@ -96,6 +98,57 @@ static esp_err_t on_rec(void *ud, const nc_state_rec_t *r)
     return ESP_OK;
 }
 
+// /data/cache 可能未存在（空目錄唔會入 FAT 映像）→ 寫入前自己建一層。
+static void ensure_parent_dir(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    if (slash == NULL || slash == path) {
+        return;
+    }
+    char dir[96];
+    const size_t n = (size_t)(slash - path);
+    if (n == 0 || n >= sizeof(dir)) {
+        return;
+    }
+    memcpy(dir, path, n);
+    dir[n] = '\0';
+    if (mkdir(dir, 0777) != 0 && errno != EEXIST) {
+        ESP_LOGW(TAG, "NCSTORE：建目錄失敗 %s（errno=%d）", dir, errno);
+    }
+}
+
+// 一次性遷移（2026-12-07 用家定案：機器累積一律放 cache）：
+//   舊 /data/config/store.ncst → 新 /data/cache/store.ncst。
+// 只在「新路徑未有檔、舊路徑有」時做，用 rename（唔 copy、唔留兩份）。
+// 回傳「今次要讀邊個檔」：正常係新路徑；rename 失敗就照讀舊檔（唔可以冇咗憑證）。
+static const char *migrate_legacy(const char *path)
+{
+    if (strcmp(path, NC_DB_PATH) != 0) {
+        return path;                 // 測試／自訂 path 唔搬
+    }
+    struct stat st;
+    if (stat(NC_DB_PATH, &st) == 0) {
+        return path;                 // 已經在新位
+    }
+    if (stat(NC_DB_PATH_LEGACY, &st) != 0) {
+        return path;                 // 全新機：兩邊都冇
+    }
+    ensure_parent_dir(NC_DB_PATH);
+    if (rename(NC_DB_PATH_LEGACY, NC_DB_PATH) != 0) {
+        ESP_LOGW(TAG, "NCSTORE：搬 %s → %s 失敗（errno=%d）→ 今次照讀舊檔",
+                 NC_DB_PATH_LEGACY, NC_DB_PATH, errno);
+        return NC_DB_PATH_LEGACY;
+    }
+    char bak_new[96];
+    char bak_old[96];
+    (void)snprintf(bak_new, sizeof(bak_new), "%s.bak", NC_DB_PATH);
+    (void)snprintf(bak_old, sizeof(bak_old), "%s.bak", NC_DB_PATH_LEGACY);
+    (void)rename(bak_old, bak_new);  // 舊備份有就一齊搬
+    ESP_LOGW(TAG, "NCSTORE：已由 %s 搬到 %s（config 只放人改的 JSON）",
+             NC_DB_PATH_LEGACY, NC_DB_PATH);
+    return path;
+}
+
 // 讀一個檔入 RAM 表：ESP_OK＝成功；ESP_ERR_NOT_FOUND＝冇檔；其他＝壞／讀唔到。
 // 唔會改 s_path（s_path 永遠係主檔）。
 static esp_err_t load_file(const char *path)
@@ -155,16 +208,17 @@ esp_err_t nc_db_load(const char *path)
     (void)snprintf(s_path, sizeof(s_path), "%s", path);
     s_loaded = true;
 
-    const esp_err_t e = load_file(path);
+    const char *read_path = migrate_legacy(path);
+    const esp_err_t e = load_file(read_path);
     if (e == ESP_OK) {
-        ESP_LOGI(TAG, "NCSTORE：%s 讀到 %u 筆、gen=%u", path, (unsigned)s_n,
+        ESP_LOGI(TAG, "NCSTORE：%s 讀到 %u 筆、gen=%u", read_path, (unsigned)s_n,
                  (unsigned)s_gen);
         return ESP_OK;
     }
 
     // 主檔唔可用：再試 .bak。唔會寫任何東西（覆寫要等真係有 API 改資料）。
     char bak[96];
-    (void)snprintf(bak, sizeof(bak), "%s.bak", path);
+    (void)snprintf(bak, sizeof(bak), "%s.bak", read_path);
     const esp_err_t be = load_file(bak);
     if (be == ESP_OK) {
         s_from_bak = true;
@@ -385,6 +439,7 @@ esp_err_t nc_db_flush(void)
     }
 
     const char *path = s_path;
+    ensure_parent_dir(path);
     char tmp[96];
     char bak[96];
     (void)snprintf(tmp, sizeof(tmp), "%s.tmp", path);

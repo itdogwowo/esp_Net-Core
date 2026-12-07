@@ -3,11 +3,14 @@
 // 同 NCSTATE 用**同一個信封／record 格式**，只係 magic 唔同（`NCSTORE\0`）：
 //   身份由檔頭 magic 決定，reader 唔會靠檔名或路徑靜靜讀錯格式。
 //
-// 分工（2026-12-07 定案）：
+// 分工（2026-12-07 定案，同日按用家要求調整路徑）：
 //   NCSTATE（/data/cache/state.ncst）  派生快取，刪咗自動重生
-//   NCSTORE（/data/config/store.ncst） 權威 DB，只可以由 API 改，永不自動重建
-// 清理安全靠**目錄分離**（/data/cache 可以全刪、/data/config 唔可以），
-// 唔靠 parse magic 猜。
+//   NCSTORE（/data/cache/store.ncst）  權威 DB，只可以由 API 改，永不自動重建
+//
+// **目錄規則**：`/data/config` 只放**人改**的東西（`*.json`）；
+// 由機器寫入／累積的一律放 `/data/cache`（state.ncst、store.ncst、layout…）。
+// 所以 store.ncst 雖然係權威，都唔擺 config — 但佢唔係「快取」：
+// `cache/` 入面只有它唔可以刪（清 cache 的功能／腳本要跳過它）。
 //
 // 內容：任意 (key u32, value) 記錄；字串／bytes 直接入 DB（NCSTATE 的 store
 // 只准數字，因為它要長駐 RAM；DB 例外：唔長駐、用到才讀）。
@@ -28,7 +31,8 @@
 extern "C" {
 #endif
 
-#define NC_DB_PATH          "/data/config/store.ncst"   // 權威：唔可以刪
+#define NC_DB_PATH          "/data/cache/store.ncst"    // 機器累積 → cache（但唔可以刪）
+#define NC_DB_PATH_LEGACY   "/data/config/store.ncst"   // 2026-12-07 前的路徑（見到就搬）
 #define NC_DB_PATH_BAK      NC_DB_PATH ".bak"
 #define NC_DB_MAX_RECS      32                          // 記錄上限（夠 10 組憑證＋meta）
 #define NC_DB_VAL_MAX       96                          // 單一值上限（bytes）

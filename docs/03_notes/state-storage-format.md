@@ -14,7 +14,7 @@
 | 用途 | 檔案 | magic（8 byte ASCII） | 內容 |
 |---|---|---|---|
 | **狀態／設定值**（派生） | `/data/cache/state.ncst` | `"NCSTATE"`＋`\0` | 所有 unit／裝置嘅值（sparse、self-describing） |
-| **權威用家 DB**（2026-12-07） | `/data/config/store.ncst` | `"NCSTORE"`＋`\0` | WiFi 憑證等**唔可以重建**嘅資料（key 空間 `0x0E……`） |
+| **權威用家 DB**（2026-12-07） | `/data/cache/store.ncst` | `"NCSTORE"`＋`\0` | WiFi 憑證等**唔可以重建**嘅資料（key 空間 `0x0E……`） |
 | **pixel layout 快取**（例外） | `/pixel/cache/<key>.layout` | `"NCLAYOUT"` | 編譯後嘅大 binary 表（aprog／job／runs） |
 
 - **格式仍然只有一個（NCSTATE 信封＋TLV record）**；`NCSTORE` 只係換了 magic，
@@ -45,7 +45,7 @@
 | 人改 pixel 內容 | `effects／map／modes／registry.json` | 四層 pixel JSON（program／group+sel／mode／list） | `nc_px_*` 掃描／編譯；**唔入 config schema** | pixel 自己的 `NCLAYOUT` 快取 |
 | **狀態值（machine）** | `/data/cache/state.ncst` | **NCSTATE**：header＋TLV record（varint） | `nc_state_*` | 派生快取；可由 JSON 重建 |
 | **layout 快取（machine）** | `/pixel/cache/<key>.layout` | **NCLAYOUT**：aprog／job／runs | `nc_px_layout_*` | 純快取；刪咗自動重建 |
-| **權威用家資料（machine）** | `/data/config/store.ncst` | **NCSTORE**：同 NCSTATE 信封、key 空間 `0x0E` | `nc_db_*`／`nc_cred_*` | **權威；唔可以重建**（只可以由 API 改） |
+| **權威用家資料（machine）** | `/data/cache/store.ncst` | **NCSTORE**：同 NCSTATE 信封、key 空間 `0x0E` | `nc_db_*`／`nc_cred_*` | **權威；唔可以重建**（只可以由 API 改） |
 | 模組容器 | `.nct`／`.nce` | manifest v1＋binary | `nc_mod`／`ncm` 工具 | 外掛任務／效果 |
 | 固件／分區 | `.bin`／`partitions.csv`／NVS | OTA image／build-time 分區／舊 NVS 世代 | `ota.py`／`make.py`／`nc_state.c`（v1） | 燒錄／build |
 
@@ -176,7 +176,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | magic | 用途 | 狀態 |
 |---|---|---|
 | `"NCSTATE"` | 狀態／設定值（派生快取，可重建） | ✅ 已上板（ver 2，30 B header） |
-| `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/config/store.ncst`） |
+| `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/cache/store.ncst`） |
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
@@ -256,15 +256,35 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 `NCSTATE` 係**派生**：刪了可以由 L1 JSON 重生（最多 miss 一次）。但 WiFi 密碼
 這類**用家資料**刪了就冇，而用家又明確要「一個位置一次過存多個 SSID、而且要睇得到」。
 NVS 已經退役（舊專案的 `secrets.db` 係 btree 迷你 DB，唔想再引入第二套）。
-所以：**同一個信封、另一個 magic、另一個目錄**。
+所以：**同一個信封、另一個 magic**。
+
+**目錄規則（2026-12-07 用家定案）**：`/data/config` **只放人改的 JSON**；
+由機器寫入／累積的一律放 `/data/cache`（`state.ncst`、`store.ncst`、layout…）。
+所以 `store.ncst` 擺 cache，唔擺 config。之前放過 `/data/config`
+（同日較早的版本），開機會**自動 rename 過去 cache**（見 §13.1）。
 
 | | NCSTATE | NCSTORE |
 |---|---|---|
-| 檔案 | `/data/cache/state.ncst` | `/data/config/store.ncst` |
+| 檔案 | `/data/cache/state.ncst` | `/data/cache/store.ncst` |
 | 身份 | 派生快取，刪了自動重生 | **權威，永不自動重建** |
 | 誰寫 | 開機 `nc_state_boot_sync()` | 只可以由 API（`nc_db_put*`／`nc_cred_*`） |
 | 內容 | 只准數值（要長駐 RAM） | 任意 bytes／字串（**唔長駐**，用到才讀） |
-| 清理 | `/data/cache` 可以全刪 | `/data/config` 唔可以清 |
+| 清理 | 可以全刪 | **`/data/cache` 裡唯一唔可以刪的檔**（清 cache 要跳過它） |
+
+### 13.1 由舊路徑遷移（一次性）
+
+```text
+開機 nc_db_load(/data/cache/store.ncst)
+├─ 新路徑有檔 → 照讀
+└─ 新路徑冇、舊路徑 /data/config/store.ncst 有
+   → mkdir /data/cache → rename（連 .bak 一齊搬）→ 照讀
+   └─ rename 失敗 → 今次照讀舊檔（唔可以冇咗憑證），下次開機再試
+```
+
+- 只搬 `NC_DB_PATH`（測試／自訂 path 唔搬）。
+- rename 係同一個 FAT 分區，唔會 copy，亦唔會留兩份。
+- 上板實測（CP-F，2026-12-07）：升級後 `/config/store.ncst` 404、`/cache/store.ncst` 200，
+  `db {n:1,gen:5}` 不變；寫入、重開機、clear 全部正常。
 
 ### 佈局
 

@@ -1253,7 +1253,7 @@ static void on_status_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
 
     // ── WiFi 憑證：{"wifi":{"cred":{"add":{"ssid","pw"}}}} ──
-    // 一個檔案裝多組 SSID（/data/config/store.ncst），次序 = 嘗試次序。
+    // 一個檔案裝多組 SSID（/data/cache/store.ncst），次序 = 嘗試次序。
     // 刻意唔經 schema：憑證係用家資料（key 空間 0x0E…），同派生 state 分開，
     // 而且冇編 WiFi 都要寫得入（換 firmware 之後即刻用）。
     cJSON *wifi = cJSON_GetObjectItemCaseSensitive(root, "wifi");

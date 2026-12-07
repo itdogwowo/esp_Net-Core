@@ -1,4 +1,4 @@
-// ncStore_test — NCSTORE 權威 DB（/data/config/store.ncst）＋ WiFi 憑證。
+// ncStore_test — NCSTORE 權威 DB（/data/cache/store.ncst）＋ WiFi 憑證。
 //
 // 覆蓋：
 //   1. 空 DB（未有檔）→ 可用，唔會自己建立檔案

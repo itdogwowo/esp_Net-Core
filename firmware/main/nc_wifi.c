@@ -69,7 +69,7 @@ size_t nc_wifi_json(char *buf, size_t cap)
 #include "freertos/task.h"
 
 // 憑證的持久化已經搬去 NCSTORE（見 nc_cred.h／nc_state_db.h）：
-//   一個檔案（/data/config/store.ncst）、多組 SSID、可以喺網頁工具睇，
+//   一個檔案（/data/cache/store.ncst）、多組 SSID、可以喺網頁工具睇，
 //   而且**唔受 CONFIG_NETCORE_WIFI 開關影響**（冇編 WiFi 都寫得入、讀得到）。
 // 這裡只保留 NVS 的 include 給其他用途？
 #define WIFI_CRED_MAX_SCAN  32
@@ -290,7 +290,7 @@ static bool cfg_read(char *ssid, size_t cap, char *pw, size_t pwcap,
     snprintf(mode, modecap, "%s", nc_cfg_str(w, "mode", "sta"));
 
     // 舊專案風格：config 內可以放 credentials[] 作**初始清單**。
-    // 由 2026-12-07 起，憑證的權威位置係 NCSTORE（/data/config/store.ncst）；
+    // 由 2026-12-07 起，憑證的權威位置係 NCSTORE（/data/cache/store.ncst）；
     // config 只喺 DB 完全空白時做一次 seed —— 之後以 DB 為準（最多 10 組），
     // 唔會每次開機都用 JSON 覆寫（否則用家新加嘅 SSID 會被舊 JSON 蓋走）。
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(w, "credentials");
