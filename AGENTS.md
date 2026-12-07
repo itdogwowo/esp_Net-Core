@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.703）
+> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.704）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1385,3 +1385,4 @@ commit message 說明。
 | 2026-12-08 | **UI＋模式融合**：paint 對外 `nc_px_paint_request_mode/current_mode`（weak，產品冇 pixel 只顯示）；UI confirm 套用＋3s 倒數＋NCSTORE last_mode_id；id 命名空間修正。display loop 建立失敗真因＝內部 RAM 用盡 → pipeline slots=2/lines=16。板上驗證 `UI 請求 mode=260 → 3s 後 demo_buf 開播`。OTA `esp_ota_end` 驗證失敗待查（今次 USB 直刷）。status §7.701 | lead（AI） |
 | 2026-12-08 | **UI 倒數＋指令模式反映**：paint 暴露 pending mode/ms；UI 250ms 更新倒數（demo_buf 3 s）；0x3105 與 UI confirm 同一條隊。**內部 RAM 見底**（sdmmc allocate_dma_buf 0x101、manifest 變 16 B）→ SPIRAM_MALLOC_ALWAYSINTERNAL=512＋RESERVE_INTERNAL=32768，h_int 3 KB→45 KB，索引重建 22 檔。板上 A/B 兩路倒數驗證通過。status §7.702 | lead（AI） |
 | 2026-12-08 | **NCMODES 檢視＋自我取得／注入**：`ncbin.py` 支援 `NCMODES`（nccatalog，3 測試）；新 `0xF085 MODE_FETCH_SELF`（dispatch 自問自答 0x3101/0x3107，細節先收後整份換）＋`0xF086` reload；目錄加 gen，UI 注入後 1 秒重畫。板上驗證 self-fetch `{n:2,src:2}`、注入 INJ-A/B 後 0x3101/0x3107 與 UI 重畫 log。status §7.703 | lead（AI） |
+| 2026-12-08 | **modes.ncst 消失＝FatFS rename 不覆蓋**：失敗路徑把主檔搬走後沒補回 → 加 remove+retry＋直接寫 fallback（free 次序修正）。檔案回復 38 B、重開機與重存都在、manifest 22 項含它。**OTA 不是太大**（分區 4 MB／映像 1.6 MB）：同版 1,599,664 B OTA 成功並重開機生效；之前 validate fail 與存檔失敗拖累 flash 狀態有關。status §7.704 | lead（AI） |

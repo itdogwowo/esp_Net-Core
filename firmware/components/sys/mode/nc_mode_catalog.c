@@ -127,17 +127,38 @@ static esp_err_t save_now(void)
     }
     bool ok = (fwrite(buf, 1, total, f) == total) && (fflush(f) == 0) &&
               (fsync(fileno(f)) == 0) && (fclose(f) == 0);
-    free(buf);
     if (!ok) {
         (void)remove(NC_MODE_TMP);
+        free(buf);
         ESP_LOGW(TAG, "寫 %s 失敗", NC_MODE_TMP);
         return ESP_FAIL;
     }
     (void)remove(NC_MODE_BAK);
     (void)rename(NC_MODE_PATH, NC_MODE_BAK);   // last-known-good（有舊檔先會成功）
-    if (rename(NC_MODE_TMP, NC_MODE_PATH) != 0) {
-        (void)remove(NC_MODE_TMP);
-        ESP_LOGW(TAG, "rename %s 失敗", NC_MODE_PATH);
+    // FatFS 的 f_rename 唔會覆蓋已存在的目標：主檔若仍存在（例如上面 rename
+    // 因某些原因冇搬走），先 remove 再 rename，否則會靜靜失敗、檔案消失。
+    esp_err_t mv = (rename(NC_MODE_TMP, NC_MODE_PATH) == 0) ? ESP_OK : ESP_FAIL;
+    if (mv != ESP_OK) {
+        (void)remove(NC_MODE_PATH);
+        mv = (rename(NC_MODE_TMP, NC_MODE_PATH) == 0) ? ESP_OK : ESP_FAIL;
+    }
+    if (mv != ESP_OK) {
+        // 最後手段：非原子直接寫（寧願有一份，也不要消失）。
+        FILE *f2 = fopen(NC_MODE_PATH, "wb");
+        if (f2 != NULL) {
+            const bool ok2 = (fwrite(buf, 1, total, f2) == total) &&
+                             (fflush(f2) == 0) && (fsync(fileno(f2)) == 0) &&
+                             (fclose(f2) == 0);
+            if (ok2) {
+                mv = ESP_OK;
+                ESP_LOGW(TAG, "rename 失敗 → 已用直接寫補回 %s", NC_MODE_PATH);
+            }
+        }
+    }
+    (void)remove(NC_MODE_TMP);
+    free(buf);
+    if (mv != ESP_OK) {
+        ESP_LOGW(TAG, "寫 %s 失敗（rename＋直接寫都唔得）", NC_MODE_PATH);
         return ESP_FAIL;
     }
     s_dirty = false;

@@ -21373,3 +21373,23 @@ UI log：模式目錄已更新（gen=2、2 筆）→ 重畫模式卡
 
 **測試**：WebMaster 336 passed／1 skipped；host 全過。
 **未解**：OTA `esp_ota_end` 仍驗證失敗（用 USB 直刷）。
+
+### 7.704 2026-12-08（`modes.ncst` 消失的真因：FatFS rename 不覆蓋；OTA 也一併回復）
+
+**用家回報**：`/cache/modes.ncst` 在檔案頁看不見（sha256 那個檔）。
+**不是搬位**，是 `save_now()` 的原子替換在 FatFS 上失敗：
+
+- FatFS 的 `f_rename()` **不會覆蓋已存在的目標**；失敗路徑先把主檔搬到 `.bak`，
+  再 `rename(.tmp → 主檔)` 失敗 → `remove(.tmp)` → 主檔消失（只剩 `.bak`）。
+- 另外 fallback 用到已 `free()` 的 `buf`（編譯期抓到）。
+- 修法：rename 失敗 → `remove(主檔)` 再試一次 → 仍失敗就 **直接寫**（非原子、
+  但保證有檔）；`free(buf)` 移到最後。
+- 驗證：`modes.ncst` 38 B 存在；`0xF06F` 再存一次仍是 38 B；重開機
+  `modes={src:1,n:2}`；`FILE_SCAN` 後 manifest 22 項 **包含 `/cache/modes.ncst`**。
+
+**OTA「太大」？不是**
+- 分區：ota_0／ota_1 各 **4 MB**，映像 1.6 MB → 遠未超出。
+- 同一版 **1,599,664 B 經 OTA 成功**（`OTA_END 驗證通過`、`OTA_APPLY → ota_0`），
+  重開機跑新映像、`fps 15`、`page control_panel`。
+- 之前 `err_end_validate_fail` 應與 catalog 存檔失敗（半寫／rename 失敗）拖累
+  flash 狀態有關；存檔修好後不再發生。
