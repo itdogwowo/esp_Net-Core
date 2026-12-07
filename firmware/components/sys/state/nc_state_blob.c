@@ -3,7 +3,8 @@
 
 #include <string.h>
 
-static const uint8_t k_magic[NC_STATE_BLOB_MAGIC_BYTES] = {'N','C','S','T','A','T','E', 0};
+const uint8_t NC_MAGIC_STATE[NC_STATE_BLOB_MAGIC_BYTES] = {'N','C','S','T','A','T','E', 0};
+const uint8_t NC_MAGIC_STORE[NC_STATE_BLOB_MAGIC_BYTES] = {'N','C','S','T','O','R','E', 0};
 
 static uint32_t crc32_bytes(const uint8_t *p, size_t n)
 {
@@ -163,10 +164,11 @@ size_t nc_state_blob_size(const nc_state_rec_t *recs, size_t nrec)
     return total;
 }
 
-size_t nc_state_blob_encode(uint8_t *out, size_t cap, const nc_state_meta_t *meta,
-                            const nc_state_rec_t *recs, size_t nrec)
+size_t nc_state_blob_encode_as(const uint8_t magic[NC_STATE_BLOB_MAGIC_BYTES],
+                               uint8_t *out, size_t cap, const nc_state_meta_t *meta,
+                               const nc_state_rec_t *recs, size_t nrec)
 {
-    if (out == NULL || meta == NULL) {
+    if (out == NULL || meta == NULL || magic == NULL) {
         return 0;
     }
     const size_t need = nc_state_blob_size(recs, nrec);
@@ -202,14 +204,21 @@ size_t nc_state_blob_encode(uint8_t *out, size_t cap, const nc_state_meta_t *met
         }
     }
 
-    memcpy(&out[0], k_magic, NC_STATE_BLOB_MAGIC_BYTES);
+    memcpy(&out[0], magic, NC_STATE_BLOB_MAGIC_BYTES);
     put_u16(&out[8], meta->ver);
     put_u16(&out[10], meta->flags);
     put_u16(&out[12], (uint16_t)nrec);
-    put_u32(&out[14], meta->src_hash);
-    put_u32(&out[18], (uint32_t)(pos - NC_STATE_BLOB_HDR));
-    put_u32(&out[22], crc32_bytes(&out[NC_STATE_BLOB_HDR], pos - NC_STATE_BLOB_HDR));
+    put_u32(&out[14], meta->file_fp);
+    put_u32(&out[18], meta->src_hash);
+    put_u32(&out[22], (uint32_t)(pos - NC_STATE_BLOB_HDR));
+    put_u32(&out[26], crc32_bytes(&out[NC_STATE_BLOB_HDR], pos - NC_STATE_BLOB_HDR));
     return pos;
+}
+
+size_t nc_state_blob_encode(uint8_t *out, size_t cap, const nc_state_meta_t *meta,
+                            const nc_state_rec_t *recs, size_t nrec)
+{
+    return nc_state_blob_encode_as(NC_MAGIC_STATE, out, cap, meta, recs, nrec);
 }
 
 // 從 [p, p+len) 讀一個 varint，成功回 consumed（1..5），失敗回 0。
@@ -227,11 +236,53 @@ static size_t get_varint(const uint8_t *p, size_t len, uint32_t *out)
     return 0;
 }
 
-esp_err_t nc_state_blob_decode(const uint8_t *buf, size_t len,
-                               nc_state_rec_cb_t cb, void *ud,
-                               nc_state_info_t *info)
+esp_err_t nc_state_blob_peek_hdr_as(const uint8_t magic[NC_STATE_BLOB_MAGIC_BYTES],
+                                    const uint8_t *buf, size_t file_size,
+                                    nc_state_info_t *info)
 {
-    if (buf == NULL) {
+    if (buf == NULL || magic == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (info != NULL) {
+        memset(info, 0, sizeof(*info));
+    }
+    if (file_size < NC_STATE_BLOB_HDR) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (memcmp(&buf[0], magic, NC_STATE_BLOB_MAGIC_BYTES) != 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const uint16_t ver = get_u16(&buf[8]);
+    if (ver != NC_STATE_BLOB_VER) {
+        return ESP_ERR_INVALID_STATE;   // 舊 ver（例如 1）＝ 由 L1 重生
+    }
+    const uint32_t payload_len = get_u32(&buf[22]);
+    if ((size_t)payload_len != file_size - NC_STATE_BLOB_HDR) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (info != NULL) {
+        info->ver = ver;
+        info->flags = get_u16(&buf[10]);
+        info->file_fp = get_u32(&buf[14]);
+        info->src_hash = get_u32(&buf[18]);
+        info->n_records = get_u16(&buf[12]);
+        info->n_skipped = 0;            // header 冇這個資訊（要 load 才知道）
+    }
+    return ESP_OK;
+}
+
+esp_err_t nc_state_blob_peek_hdr(const uint8_t *buf, size_t file_size,
+                                 nc_state_info_t *info)
+{
+    return nc_state_blob_peek_hdr_as(NC_MAGIC_STATE, buf, file_size, info);
+}
+
+esp_err_t nc_state_blob_decode_as(const uint8_t magic[NC_STATE_BLOB_MAGIC_BYTES],
+                                  const uint8_t *buf, size_t len,
+                                  nc_state_rec_cb_t cb, void *ud,
+                                  nc_state_info_t *info)
+{
+    if (buf == NULL || magic == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     if (info != NULL) {
@@ -240,15 +291,16 @@ esp_err_t nc_state_blob_decode(const uint8_t *buf, size_t len,
     if (len < NC_STATE_BLOB_HDR) {
         return ESP_ERR_INVALID_SIZE;
     }
-    if (memcmp(&buf[0], k_magic, NC_STATE_BLOB_MAGIC_BYTES) != 0) {
+    if (memcmp(&buf[0], magic, NC_STATE_BLOB_MAGIC_BYTES) != 0) {
         return ESP_ERR_INVALID_STATE;
     }
     const uint16_t ver = get_u16(&buf[8]);
     const uint16_t flags = get_u16(&buf[10]);
     const uint16_t count = get_u16(&buf[12]);
-    const uint32_t src_hash = get_u32(&buf[14]);
-    const uint32_t payload_len = get_u32(&buf[18]);
-    const uint32_t crc = get_u32(&buf[22]);
+    const uint32_t file_fp = get_u32(&buf[14]);
+    const uint32_t src_hash = get_u32(&buf[18]);
+    const uint32_t payload_len = get_u32(&buf[22]);
+    const uint32_t crc = get_u32(&buf[26]);
     if (ver != NC_STATE_BLOB_VER) {
         return ESP_ERR_INVALID_STATE;
     }
@@ -336,8 +388,16 @@ esp_err_t nc_state_blob_decode(const uint8_t *buf, size_t len,
         info->ver = ver;
         info->flags = flags;
         info->src_hash = src_hash;
+        info->file_fp = file_fp;
         info->n_records = count;
         info->n_skipped = skipped;
     }
     return ESP_OK;
+}
+
+esp_err_t nc_state_blob_decode(const uint8_t *buf, size_t len,
+                               nc_state_rec_cb_t cb, void *ud,
+                               nc_state_info_t *info)
+{
+    return nc_state_blob_decode_as(NC_MAGIC_STATE, buf, len, cb, ud, info);
 }

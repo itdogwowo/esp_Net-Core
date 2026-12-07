@@ -35,14 +35,22 @@ static uint32_t crc32_bytes(const uint8_t *p, size_t n)
     return ~crc;
 }
 
+// header 欄位偏移（ver 2、30 B）：唔用魔術數字，改格式時只改一處。
+#define OFF_VER   8
+#define OFF_FLAGS 10
+#define OFF_COUNT 12
+#define OFF_FP    14
+#define OFF_SRC   18
+#define OFF_PLEN  22
+#define OFF_CRC   26
+
 static void fix_crc(uint8_t *buf, size_t len)
 {
     const size_t payload = len - NC_STATE_BLOB_HDR;
     const uint32_t crc = crc32_bytes(&buf[NC_STATE_BLOB_HDR], payload);
-    buf[22] = (uint8_t)(crc & 0xFFu);
-    buf[23] = (uint8_t)((crc >> 8) & 0xFFu);
-    buf[24] = (uint8_t)((crc >> 16) & 0xFFu);
-    buf[25] = (uint8_t)((crc >> 24) & 0xFFu);
+    for (int i = 0; i < 4; i++) {
+        buf[OFF_CRC + i] = (uint8_t)((crc >> (8 * i)) & 0xFFu);
+    }
 }
 
 typedef struct {
@@ -76,7 +84,8 @@ static void test_roundtrip(void)
         {.key = 0x000C0007, .type = NC_STATE_T_BYTES, .bytes = empty, .bytes_len = 0},
     };
     const size_t nrec = sizeof(recs) / sizeof(recs[0]);
-    const nc_state_meta_t meta = {.ver = NC_STATE_BLOB_VER, .flags = 0, .src_hash = 0xDEADBEEFu};
+    const nc_state_meta_t meta = {.ver = NC_STATE_BLOB_VER, .flags = 0, .src_hash = 0xDEADBEEFu,
+                                  .file_fp = 0xC0FFEEu};
     uint8_t buf[512];
     const size_t need = nc_state_blob_size(recs, nrec);
     CHECK(need > NC_STATE_BLOB_HDR, "size() 應該大過 header（%zu）", need);
@@ -89,6 +98,7 @@ static void test_roundtrip(void)
     CHECK(e == ESP_OK, "decode 失敗 %d", (int)e);
     CHECK(info.ver == NC_STATE_BLOB_VER, "ver %u", info.ver);
     CHECK(info.src_hash == meta.src_hash, "src_hash %08x", info.src_hash);
+    CHECK(info.file_fp == meta.file_fp, "file_fp %08x != %08x", info.file_fp, meta.file_fp);
     CHECK(info.n_records == nrec, "count %u != %zu", info.n_records, nrec);
     CHECK(info.n_skipped == 0, "skipped %u", info.n_skipped);
     CHECK(c.n == nrec, "callback 收到 %zu 筆（預期 %zu）", c.n, nrec);
@@ -135,15 +145,15 @@ static void test_bad_header(void)
     CHECK(nc_state_blob_decode(tmp, got, NULL, NULL, NULL) == ESP_ERR_INVALID_STATE, "壞 magic");
 
     memcpy(tmp, buf, got);
-    tmp[8] = 2;   // ver = 2
+    tmp[OFF_VER] = NC_STATE_BLOB_VER + 1;   // ver 唔夾（舊 ver 1 亦會咁樣被拒）
     CHECK(nc_state_blob_decode(tmp, got, NULL, NULL, NULL) == ESP_ERR_INVALID_STATE, "ver 唔夾");
 
     memcpy(tmp, buf, got);
-    tmp[22] ^= 0xFFu;   // 改 CRC（4 bytes @22）
+    tmp[OFF_CRC] ^= 0xFFu;   // 改 CRC（4 bytes @OFF_CRC）
     CHECK(nc_state_blob_decode(tmp, got, NULL, NULL, NULL) == ESP_FAIL, "CRC 錯");
 
     memcpy(tmp, buf, got);
-    tmp[18] ^= 0x01u;   // 改 payload_len（LE 最低 byte）
+    tmp[OFF_PLEN] ^= 0x01u;   // 改 payload_len（LE 最低 byte）
     CHECK(nc_state_blob_decode(tmp, got, NULL, NULL, NULL) == ESP_ERR_INVALID_SIZE,
           "payload_len 唔夾");
 
@@ -182,12 +192,51 @@ static void test_bool_invalid(void)
 {
     nc_state_rec_t rec = {.key = 0x000C0001, .type = NC_STATE_T_BOOL, .u = 1};
     const nc_state_meta_t meta = {.ver = NC_STATE_BLOB_VER, .flags = 0, .src_hash = 0};
-    uint8_t buf[32];
+    uint8_t buf[64];
     const size_t got = nc_state_blob_encode(buf, sizeof(buf), &meta, &rec, 1);
     CHECK(got > NC_STATE_BLOB_HDR, "前置 encode 失敗");
+    if (got <= NC_STATE_BLOB_HDR) {
+        return;
+    }
     buf[got - 1] = 2;   // bool 值只准 0/1
     fix_crc(buf, got);
     CHECK(nc_state_blob_decode(buf, got, NULL, NULL, NULL) == ESP_ERR_INVALID_SIZE, "bool 值 2");
+}
+
+// 開機快路徑靠 peek（只讀 header）判斷要唔要 rebuild —— 一定要驗得準。
+static void test_peek_hdr(void)
+{
+    puts("[7] peek_hdr：只讀 header 的驗證（開機快路徑）");
+    nc_state_rec_t rec = {.key = 0x00000002, .type = NC_STATE_T_UINT, .u = 20};
+    const nc_state_meta_t meta = {.ver = NC_STATE_BLOB_VER, .flags = 3,
+                                  .src_hash = 0x11223344u, .file_fp = 0x55667788u};
+    uint8_t buf[64];
+    const size_t got = nc_state_blob_encode(buf, sizeof(buf), &meta, &rec, 1);
+    CHECK(got > NC_STATE_BLOB_HDR, "前置 encode 失敗");
+
+    nc_state_info_t info;
+    CHECK(nc_state_blob_peek_hdr(buf, got, &info) == ESP_OK, "peek 應該成功");
+    CHECK(info.file_fp == 0x55667788u, "file_fp %08x", info.file_fp);
+    CHECK(info.src_hash == 0x11223344u, "src_hash %08x", info.src_hash);
+    CHECK(info.flags == 3, "flags %u", info.flags);
+    CHECK(NC_STATE_FLAG_NFILES(info.flags) == 3, "n_files %u", NC_STATE_FLAG_NFILES(info.flags));
+    CHECK(info.n_records == 1, "count %u", info.n_records);
+    CHECK(info.n_skipped == 0, "peek 冇 payload，skipped 要 0（%u）", info.n_skipped);
+
+    CHECK(nc_state_blob_peek_hdr(buf, got - 1, NULL) == ESP_ERR_INVALID_SIZE, "檔大小唔夾");
+    CHECK(nc_state_blob_peek_hdr(buf, NC_STATE_BLOB_HDR - 1, NULL) == ESP_ERR_INVALID_SIZE,
+          "細過 header");
+    uint8_t bad[64];
+    memcpy(bad, buf, got);
+    bad[0] = 'X';
+    CHECK(nc_state_blob_peek_hdr(bad, got, NULL) == ESP_ERR_INVALID_STATE, "壞 magic");
+    memcpy(bad, buf, got);
+    bad[OFF_VER] = 1;   // 舊版（ver 1，26 B header）
+    CHECK(nc_state_blob_peek_hdr(bad, got, NULL) == ESP_ERR_INVALID_STATE, "舊 ver 要拒絕");
+    memcpy(bad, buf, got);
+    bad[OFF_PLEN] ^= 0x01u;
+    CHECK(nc_state_blob_peek_hdr(bad, got, NULL) == ESP_ERR_INVALID_SIZE, "payload_len 唔夾");
+    CHECK(nc_state_blob_peek_hdr(NULL, got, NULL) == ESP_ERR_INVALID_ARG, "NULL");
 }
 
 static void test_cap(void)
@@ -234,6 +283,7 @@ int main(void)
     test_bool_invalid();
     printf("[6] encode cap／size\n");
     test_cap();
+    test_peek_hdr();
     test_rec_crc();
     if (g_fail == 0) {
         printf("stateBlob_test OK\n");

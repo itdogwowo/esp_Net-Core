@@ -22,6 +22,7 @@
 #include "nc_state_api.h"       // S3：{"state":{key,value,persist}}
 #include "nc_state_boot.h"
 #include "nc_state_schema.h"
+#include "nc_cred.h"            // {"wifi":{"cred":…}}：多組 SSID（NCSTORE）
 
 static const char *TAG = "nc_file_action";
 
@@ -1167,6 +1168,22 @@ static void ack(nc4_ctx_t *ctx, bool ok, const char *msg)
     send_payload(ctx, STATUS_ACK, b, n);
 }
 
+// JSON 真假：true／非 0 數字都算真。手寫 JSON 同工具兩種寫法都要收
+//（cJSON_IsTrue 只認 true，唔認 1 —— 之前 "clear":1 就靜靜當冇寫）。
+static bool j_truthy(const cJSON *j)
+{
+    if (j == NULL) {
+        return false;
+    }
+    if (cJSON_IsBool(j)) {
+        return cJSON_IsTrue(j);
+    }
+    if (cJSON_IsNumber(j)) {
+        return j->valuedouble != 0;
+    }
+    return false;
+}
+
 static void on_status_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     char json[256] = {0};
@@ -1174,8 +1191,7 @@ static void on_status_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
     if (used == 0) {
         ack(ctx, false, "bad payload");
         return;
-    }
-    const uint8_t persist = (f->len > used) ? f->data[used] : 0;
+    }    const uint8_t persist = (f->len > used) ? f->data[used] : 0;
     (void)persist;    // file_mode 是執行期狀態，不落盤
 
     cJSON *root = cJSON_Parse(json);
@@ -1233,6 +1249,72 @@ static void on_status_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
         }
         ESP_LOGI(TAG, "STATUS_SET state %s", msg);
         ack(ctx, r == NC_STATE_SET_OK, msg);
+        return;
+    }
+
+    // ── WiFi 憑證：{"wifi":{"cred":{"add":{"ssid","pw"}}}} ──
+    // 一個檔案裝多組 SSID（/data/config/store.ncst），次序 = 嘗試次序。
+    // 刻意唔經 schema：憑證係用家資料（key 空間 0x0E…），同派生 state 分開，
+    // 而且冇編 WiFi 都要寫得入（換 firmware 之後即刻用）。
+    cJSON *wifi = cJSON_GetObjectItemCaseSensitive(root, "wifi");
+    cJSON *cred = cJSON_IsObject(wifi) ? cJSON_GetObjectItemCaseSensitive(wifi, "cred") : NULL;
+    if (cJSON_IsObject(cred)) {
+        const cJSON *jadd = cJSON_GetObjectItemCaseSensitive(cred, "add");
+        const cJSON *jdel = cJSON_GetObjectItemCaseSensitive(cred, "del");
+        const cJSON *jgood = cJSON_GetObjectItemCaseSensitive(cred, "good");
+        const cJSON *jclr = cJSON_GetObjectItemCaseSensitive(cred, "clear");
+        const cJSON *jlist = cJSON_GetObjectItemCaseSensitive(cred, "list");
+        esp_err_t ce = ESP_ERR_INVALID_ARG;
+        char what[24] = "";
+        if (cJSON_IsObject(jadd)) {
+            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jadd, "ssid");
+            const cJSON *jp = cJSON_GetObjectItemCaseSensitive(jadd, "pw");
+            const char *ssid = cJSON_IsString(js) ? js->valuestring : NULL;
+            const char *pw = cJSON_IsString(jp) ? jp->valuestring : "";
+            ce = nc_cred_add(ssid, pw);
+            (void)snprintf(what, sizeof(what), "add");
+        } else if (cJSON_IsObject(jdel)) {
+            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jdel, "ssid");
+            ce = nc_cred_remove(cJSON_IsString(js) ? js->valuestring : NULL);
+            (void)snprintf(what, sizeof(what), "del");
+        } else if (cJSON_IsObject(jgood)) {
+            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jgood, "ssid");
+            ce = nc_cred_mark_good(cJSON_IsString(js) ? js->valuestring : NULL);
+            (void)snprintf(what, sizeof(what), "good");
+        } else if (j_truthy(jclr)) {
+            ce = nc_cred_clear();
+            (void)snprintf(what, sizeof(what), "clear");
+        } else if (jlist != NULL) {
+            ce = ESP_OK;                       // 只讀：下面一齊回覆
+            (void)snprintf(what, sizeof(what), "list");
+        }
+        char msg[192];
+        char ssids[128];
+        // 唔會露密碼：只列 ssid（次序 = 嘗試次序）。
+        {
+            size_t o = 0;
+            const int n = nc_cred_count();
+            for (int i = 0; i < n && o + 1 < sizeof(ssids); i++) {
+                char s[NC_CRED_SSID_MAX + 1] = {0};
+                if (nc_cred_get(i, s, sizeof(s), NULL, 0) != ESP_OK) {
+                    continue;
+                }
+                const int w = snprintf(ssids + o, sizeof(ssids) - o, "%s\"%s\"",
+                                       (o > 0) ? "," : "", s);
+                if (w <= 0 || (size_t)w >= sizeof(ssids) - o) {
+                    break;
+                }
+                o += (size_t)w;
+            }
+            ssids[o] = '\0';
+        }
+        (void)snprintf(msg, sizeof(msg), "cred %s -> %s；n=%d last=\"%s\" ssids=[%s]",
+                       (what[0] != '\0') ? what : "?",
+                       (ce == ESP_OK) ? "ok" : esp_err_to_name(ce),
+                       nc_cred_count(), nc_cred_last_good(), ssids);
+        cJSON_Delete(root);
+        ESP_LOGI(TAG, "STATUS_SET %s", msg);
+        ack(ctx, ce == ESP_OK, msg);
         return;
     }
 

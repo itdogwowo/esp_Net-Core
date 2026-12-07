@@ -1,0 +1,10 @@
+{
+  "name": "ESP-SIM",
+  "usb": {
+    "msc": 1,
+    "cdc_log": 1
+  },
+  "log": {
+    "level": "I"
+  }
+}

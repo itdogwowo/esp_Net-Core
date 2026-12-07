@@ -187,6 +187,14 @@ function act(text, fn, cls = "") {
 }
 
 async function openFile(path) {
+  // 機器檔（.ncst／.ncc）同容器（.nct／.nce）：唔下載、唔塞 textarea，
+  // 直接交俾 IDE 的檢視器（同一個實作，唔會兩邊唔一致）。
+  if ((typeof isNcBinPath === "function" && isNcBinPath(path)) ||
+      (typeof isContainerPath === "function" && isContainerPath(path))) {
+    switchView("ide");
+    await ideOpen(path);
+    return;
+  }
   try {
     const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
     if (!r.ok) {

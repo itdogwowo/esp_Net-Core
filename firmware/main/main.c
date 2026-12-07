@@ -148,6 +148,7 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state.h"
 #include "nc_state_api.h"
 #include "nc_state_boot.h"
+#include "nc_cred.h"        // 權威 DB：WiFi 憑證（多組 SSID），開機一定讀
 #include "nc_state_file.h"
 #include "nc_state_schema.h"
 #include "nc4_diag.h"
@@ -1594,6 +1595,7 @@ static int s_cfg_fat_match = -1;   // -1 = 未計／讀唔到
 // B02 分段計時（us）：決定「hit 時跳過 JSON parse」值唔值得做。
 static uint32_t s_cfg_parse_us;    // nc_cfg_boot()：讀 JSON + cJSON + 型別化
 static uint32_t s_state_sync_us;   // nc_state_boot_sync()：hash + 讀寫 state.ncst
+static uint32_t s_cred_boot_us;    // nc_cred_boot()：讀 store.ncst（權威 DB）
 static uint32_t s_state_apply_n;   // nc_state_apply_to_cfg()：套用幾多筆 override
 
 static size_t status_put_cfg(char *buf, size_t cap)
@@ -1664,8 +1666,9 @@ static size_t status_put_cfg(char *buf, size_t cap)
                 (unsigned)s_cfg_fat_hash, s_cfg_fat_match);
     }
     jappend(buf, cap, &off,
-            ",\"t\":{\"cfg_us\":%u,\"state_us\":%u}",
-            (unsigned)s_cfg_parse_us, (unsigned)s_state_sync_us);
+            ",\"t\":{\"cfg_us\":%u,\"state_us\":%u,\"store_us\":%u}",
+            (unsigned)s_cfg_parse_us, (unsigned)s_state_sync_us,
+            (unsigned)s_cred_boot_us);
     if (nc_cfg_system() != NULL) {
         uint32_t fmv = 0;
         const bool fm_ok = nc_state_get_u32(NC_KEY_SYS_FRAME_MS, &fmv);
@@ -1681,10 +1684,13 @@ static size_t status_put_cfg(char *buf, size_t cap)
     const nc_state_boot_result_t *st = nc_state_boot_last();
     if (st != NULL) {
         jappend(buf, cap, &off,
-                ",\"state\":{\"hit\":%u,\"cmp_ok\":%u,\"rebuilt\":%u,"
+                ",\"state\":{\"hit\":%u,\"cmp_ok\":%u,\"rebuilt\":%u,\"fast\":%u,"
+                "\"fp\":%u,\"nfiles\":%u,"
                 "\"src\":%u,\"n\":%u,\"bytes\":%u,\"mism\":%u,\"first\":%u,"
                 "\"store\":%u,\"cap\":%u,\"apply\":%u,\"inactive\":%u}",
                 st->hit ? 1u : 0u, st->cmp_ok ? 1u : 0u, st->rebuilt ? 1u : 0u,
+                st->fast_path ? 1u : 0u,
+                (unsigned)nc_state_boot_file_fp(), (unsigned)nc_state_boot_n_files(),
                 (unsigned)st->src_hash, (unsigned)st->n_records,
                 (unsigned)st->bytes, (unsigned)st->n_mismatch,
                 (unsigned)st->first_diff,
@@ -3966,6 +3972,18 @@ static esp_err_t ph_storage(void)
         // 派生狀態快取：hash 對得上就 hit；唔對就由 config 重建（舊檔 → .bak）。
         (void)nc_state_boot_sync(NULL);
         s_state_sync_us = (uint32_t)(esp_timer_get_time() - t0);
+    }
+    {
+        // 權威 DB（/data/config/store.ncst，NCSTORE）：憑證住這裡。
+        // 一定讀，**同 CONFIG_NETCORE_WIFI 無關**——冇編 WiFi 都要睇得到／寫得入
+        // （換 firmware 之後即刻用得著，而且網頁工具可以直接檢視）。
+        const int64_t t0 = esp_timer_get_time();
+        esp_err_t derr = nc_cred_boot();
+        s_cred_boot_us = (uint32_t)(esp_timer_get_time() - t0);
+        ESP_LOGI(TAG, "NCSTORE：%d 組 WiFi 憑證（last=%s）%s（%u us）",
+                 nc_cred_count(), nc_cred_last_good(),
+                 (derr == ESP_OK) ? "" : "［壞檔：唔會覆寫，等改動時才重生］",
+                 (unsigned)s_cred_boot_us);
     }
     // S2：把 state override 蓋回 cfg —— **一定要喺 B05（hardware）之前**，
     // 因為 driver 裝機時讀的是 cfg；太遲套 = pin／freq 類 override 靜默失效。

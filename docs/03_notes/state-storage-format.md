@@ -51,18 +51,34 @@
 
 ## 2. `NCSTATE` 佈局（內部自描述）
 
-### Header（26 B，固定）
+### Header（30 B，固定；ver 2）
 
 ```text
 offset  size  field
 0       8     magic = "NCSTATE\0"
-8       2     ver        （=1；格式版本，改 schema 就 bump）
-10      2     flags      （保留；bit0=有 src_hash）
+8       2     ver        （=2；格式版本，改 schema 就用 file_fp 失效，唔使 bump）
+10      2     flags      （低 8 bit = 造檔時讀到幾個 config 檔；0 = 全部缺檔）
 12      2     count      （record 數）
-14      4     src_hash   （值集的 CRC32，唔係 JSON bytes；版本確認用）
-18      4     payload_len
-22      4     blob_crc   （payload CRC32）
+14      4     file_fp    （config bytes 的 CRC32 ＋ schema 版本 → 開機快路徑守門）
+18      4     src_hash   （值集的 CRC32，唔係 JSON bytes；判斷「值有冇變」）
+22      4     payload_len
+26      4     payload_crc（payload CRC32）
 ```
+
+> **ver 1（26 B）**：冇 `file_fp`，`src_hash`／`payload_len`／`payload_crc` 各前移 4 B。
+> firmware 只寫 ver 2；舊 ver 1 cache 會當「唔夾」→ 由 L1 JSON 重生一次（cache 係派生，
+> 冇資料損失）。web 檢視器（`ncbin.py`）兩種都讀，`.bak` 可能仍然係 ver 1。
+
+### 兩個 CRC，唔同用途（2026-12-07 定案）
+
+| | 計法 | 用途 | 幾時失效 |
+|---|---|---|---|
+| `file_fp` | `crc32("名\0"+raw bytes)` 逐個 config 檔（`nc_cfg` 開機讀檔時累計）＋`NC_STATE_KEYS_VERSION` | **快路徑**：一樣就完全唔 `build_records`，直接讀快取 | 任何 config 檔內容／檔名／數量變、schema 版本變 |
+| `src_hash` | `nc_state_blob_rec_crc()`：record 序列的 canonical 編碼（type＋key＋len＋value） | 判斷「**值**有冇變」：一樣＝cache 贏（保留 override）、唔使重寫盤 | 真係改到有 key 的值（改 `_comment`／排版唔算） |
+
+> 為什麼要兩個：`file_fp` 便宜（開機本來就要讀 JSON）而且寧緊勿鬆；但佢太緊
+> （改個註解就變），所以**唔可以**用佢決定「重建」。用佢決定「唔使重建」就最好。
+> 反過來 `src_hash` 太鬆（新增 key 但值一樣唔會變），唔可以單靠佢做快路徑。
 
 ### Record（自描述，逐筆）
 
@@ -83,8 +99,8 @@ value  ...     （varint／zigzag／raw bytes）
 
 ```text
 4e 43 53 54 41 54 45 00    "NCSTATE\0"
-01 00 00 00 09 00           ver=1 flags=0 count=9
-... src_hash / payload_len / blob_crc ...
+02 00 05 00 09 00           ver=2 flags=5（讀到 5 個 config 檔）count=9
+... file_fp（4） / src_hash（4） / payload_len（4） / payload_crc（4） ...
 01 81 0e 01 01             type=uint key=0x901 len=1 val=1   （i80.data count）
 02 82 0e 01 01             type=sint key=0x902 len=1 val=-1  （wr）
 ...
@@ -98,7 +114,7 @@ value  ...     （varint／zigzag／raw bytes）
 | 項目 | 大小 |
 |---|---:|
 | Matrix hardware.json＋driver.json | 8,822 B |
-| **NCSTATE blob（統一格式）** | **80 B**（26 header＋54 records／9 筆） |
+| **NCSTATE blob（統一格式）** | **84 B**（30 header＋54 records／9 筆） |
 | 每筆平均 | 6.0 B（type 1＋key 1–2＋len 1＋value 1–5） |
 | 舊構想（id＋值，無 type/len） | ~52 B |
 | **統一格式代價** | +28 B（換嚟自描述＋可跳過未知欄位） |
@@ -113,14 +129,20 @@ value  ...     （varint／zigzag／raw bytes）
 ## 4. 開機流程（版本確認）
 
 ```text
-讀 FAT JSON → 由 cfg 造 records → 對 records 算 src_hash（值的 CRC）
-├─ state.ncst 存在 && ver 夾 && src_hash 同 && blob_crc 過 → 【hit】直接載入
-└─ 否則 → parse JSON → 重新生成 state.ncst（atomic：.tmp → rename）→ log【miss old→new】
-             └─ JSON 壞 → 回 L0 出廠預設（大聲 warn）
+讀 state.ncst（一次開檔，讀成個檔）→ 解 30 B header
+├─ ① file_fp 同 && 檔案數同 → 【fast】直接 decode 入 RAM store
+│                            （完全唔 build_records、唔對拍、唔寫盤）
+├─ ② config 檔數變少（有 JSON 唔見咗）→ 【keep】保留快取，唔重建
+│                            （缺檔重建 = 用出廠預設蓋掉回寫值）
+└─ ③ 由 cfg 造 records → 算 src_hash（值的 CRC）
+   ├─ src_hash 同 → 【hit】cache 贏（保留 override；只 prune 停用 unit）→ 唔重寫
+   └─ 唔同／舊版／壞檔 → 重建 → atomic 寫（.tmp → fsync → .bak → rename）→【miss】
 ```
 
-- **hit**：開機唔使 parse JSON，直接將 record 填入 state（快）。
-- **miss**：重建一次；下次 hit。
+- **fast**：實測 `state_us` 由 9.6 ms → **4.3 ms**（FAT 開檔 ~3 ms／次，所以一次讀完再決定）。
+- **hit**：回寫值唔會因為重啟消失（2026-11-27 的 `frame_ms=25→20` 迴歸）。
+- **keep**（②）：拔卡／檔案暫時讀唔到都唔會清掉回寫值。
+- **miss**：重建一次（FAT 寫 ~762 ms，只在真係要寫時做）。
 - 舊版本／壞檔：**明示**（log＋`status`），唔靜默。
 - 檔案可以手動刪：刪完只係 miss 一次，唔會失資料（JSON 仍係源頭）。
 
@@ -192,20 +214,25 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 
 ---
 
-## 12. src_hash 的算法、次序同開機成本（2026-11-26 實測）
+## 12. 兩個 CRC 的算法、次序同開機成本（2026-12-07 更新）
 
-- `src_hash = crc32("<檔名>.json\0" + raw_bytes)`，按**cfg boot 開檔次序**累加：
-  `system` → `hardware` → `tasks` → `resources` → `driver`。
+- **`file_fp`** = `crc32("<檔名>.json\0" + raw_bytes)`，按**cfg boot 開檔次序**累加，
+  最後混入 `NC_STATE_KEYS_VERSION`：
+  `system` → `hardware` → `tasks` → `resources` → `driver`（`devices` 有都會計）。
   * 由 `nc_cfg_boot()` 讀檔時**順便計**（表驅動 CRC，唔重讀）；
   * `ncportgen` 的 `nc_port_config_hash()` 只計 `hardware`、`driver`（同格式、同次序），
     用嚟比對 FAT 同 build-time 預置（`status cfg.act.fat/match`）。
+- **`src_hash`** = `nc_state_blob_rec_crc(recs)`：record 序列 canonical 編碼的 CRC32
+  （2026-11-27 由「檔案 bytes」改成「值」，改 `_comment` 唔會令回寫值失效）。
 
 | 階段 | 優化前 | 現在 | 備註 |
 |---|---:|---:|---|
-| `cfg_us`（5 個 JSON parse＋型別化＋hash） | 29.1 ms | **30.1 ms** | 加 raw hash（表驅動 CRC）＋~1 ms |
-| `state_us`（hit） | 24.4 ms | **8.2 ms** | 原本重讀 13 KB JSON → 改成共享 hash，**−16.2 ms** |
-| `state_us`（config 改動後第一 boot，miss 寫檔） | — | **762 ms** | WL FAT 寫 124 B＋commit（一次性） |
+| `cfg_us`（5 個 JSON parse＋型別化＋hash） | 29.1 ms | **32.6 ms** | 加 raw hash（表驅動 CRC） |
+| `state_us`（hit，build_records＋對拍） | 24.4 ms | **9.6 ms** | 共享 hash，唔重讀 JSON |
+| `state_us`（**fast**：file_fp 命中） | — | **4.3 ms** | 一次開檔讀完 → 唔 build_records／唔對拍／唔寫 |
+| `state_us`（config 改動後第一 boot，miss 寫檔） | — | **762 ms** | WL FAT 寫＋commit（一次性） |
 
-> 量度方法：B02 用 `esp_timer_get_time()` 包住兩個 call，`status cfg.t = {cfg_us, state_us}`。
-> 結論：skip JSON parse 最多省 ~30 ms（但要 schema 覆蓋 links/routes/tasks/resources，
-> 工作量大）；**miss 寫檔 762 ms** 反而更值得處理（可延後到 boot 後 idle 才寫）。
+> 量度方法：B02 用 `esp_timer_get_time()` 包住兩個 call，`status cfg.t = {cfg_us, state_us}`；
+> `status cfg.state.fast` = 有冇走快路徑。真機（CP-F，fw `5dd97fa0`）連續三次開機：
+> 4.295 / 4.276 ms（fast）、7.274 ms（`file_fp` 唔中，靠 `src_hash` 命中）。
+> 剩下的 4.3 ms 幾乎全部係 FAT 開檔＋讀 93 B（~3 ms／次），已無 CPU 可省。

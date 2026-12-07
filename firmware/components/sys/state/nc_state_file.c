@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>   // fsync／fileno（ESP-IDF VFS 同 host 都有）
 
 #include "esp_log.h"
 
@@ -132,6 +133,24 @@ size_t nc_state_file_size(const char *path)
     return sz;
 }
 
+esp_err_t nc_state_file_read(const char *path, uint8_t **out_buf, size_t *out_len)
+{
+    if (path == NULL || out_buf == NULL || out_len == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out_buf = NULL;
+    *out_len = 0;
+    size_t len = 0;
+    uint8_t *buf = read_file(path, &len);
+    if (buf == NULL) {
+        // read_file 分唔到「冇檔」同「太細」；再 stat 一次只係為咗報得準。
+        return (nc_state_file_size(path) == 0) ? ESP_ERR_NOT_FOUND : ESP_ERR_INVALID_SIZE;
+    }
+    *out_buf = buf;
+    *out_len = len;
+    return ESP_OK;
+}
+
 esp_err_t nc_state_file_load(const char *path, nc_state_rec_cb_t cb, void *ud,
                              nc_state_info_t *info)
 {
@@ -150,7 +169,25 @@ esp_err_t nc_state_file_load(const char *path, nc_state_rec_cb_t cb, void *ud,
 
 esp_err_t nc_state_file_peek(const char *path, nc_state_info_t *info)
 {
-    return nc_state_file_load(path, NULL, NULL, info);
+    if (path == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    // 只讀 header：開機要靠它判斷「要唔要 rebuild」，唔想為咗一個判斷讀成個檔。
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    uint8_t hdr[NC_STATE_BLOB_HDR];
+    const size_t got = fread(hdr, 1, sizeof(hdr), f);
+    long total = -1;
+    if (got == sizeof(hdr) && fseek(f, 0, SEEK_END) == 0) {
+        total = ftell(f);
+    }
+    (void)fclose(f);
+    if (got < sizeof(hdr) || total < (long)NC_STATE_BLOB_HDR) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    return nc_state_blob_peek_hdr(hdr, (size_t)total, info);
 }
 
 esp_err_t nc_state_file_save(const char *path, const nc_state_meta_t *meta,
@@ -187,9 +224,12 @@ esp_err_t nc_state_file_save(const char *path, const nc_state_meta_t *meta,
     }
     const size_t w = fwrite(buf, 1, n, f);
     const int flushed = fflush(f);
+    // 落盤（fsync）：rename 係原子的，但 rename 之前資料仍可能只喺 VFS cache；
+    // 斷電會變成「新檔名＋舊／空內容」——比唔寫更差，所以寧願慢幾 ms。
+    const int synced = (flushed == 0) ? fsync(fileno(f)) : -1;
     const int closed = fclose(f);
     free(buf);
-    if (w != n || flushed != 0 || closed != 0) {
+    if (w != n || flushed != 0 || synced != 0 || closed != 0) {
         (void)remove(tmp);
         return ESP_FAIL;
     }

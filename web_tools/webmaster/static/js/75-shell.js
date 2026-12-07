@@ -10,7 +10,10 @@
 function switchView(name) {
   if (name === "files") name = "ide";   // 舊「檔案」頁已併入 IDE
   state.view = name;
-  if (location.hash !== `#${name}`) history.replaceState(null, "", `#${name}`);
+  // hash 可以帶參數（`#lvgl?t=<項目>&p=<分頁>`）：同一個 view 唔好洗走它
+  const want = `#${name}`;
+  const cur = (location.hash || "").split("?")[0];
+  if (cur !== want) history.replaceState(null, "", want);
   $$(".rail .nav[data-view]").forEach((b) =>
     b.setAttribute("aria-current", b.dataset.view === name ? "true" : "false"));
   $$(".view").forEach((v) => v.dataset.on = v.dataset.view === name ? "true" : "false");

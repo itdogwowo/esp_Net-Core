@@ -608,6 +608,18 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 }
 .lvgl-stage.wasm iframe.lvgl-wasm { display: block; }
 .lvgl-stage.wasm .lvgl-device { display: none; }
+/* 未復現空狀態：蓋住 canvas／wasm，唔好偷偷顯示另一個項目或者韌體內建的舊頁 */
+.lvgl-nofw {
+  position: absolute; inset: 0; z-index: 5; display: grid; place-items: center;
+  padding: 16px; background: rgb(7 8 12 / .9); backdrop-filter: blur(2px);
+}
+.lvgl-nofw.hidden { display: none; }
+.lvgl-nofw .nofw-card {
+  max-width: 340px; text-align: center; display: grid; gap: 8px; justify-items: center;
+}
+.lvgl-nofw .nofw-title { font-size: 14px; font-weight: 600; color: var(--bench-100); }
+.lvgl-nofw .nofw-hint { margin: 0; font-size: 12px; line-height: 1.5; color: var(--bench-400); }
+.lvgl-nofw .nofw-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
 .lvgl-stage-foot {
   display: flex; align-items: center; gap: 8px; flex-wrap: nowrap;
   padding: 5px 12px; border-top: 1px solid var(--bench-700);
@@ -974,6 +986,14 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                       aria-label="設計項目"
                       title="切換設計項目（一個完整設計＝一個項目）"></select>
               <button id="lvglProjAdd" class="btn sm" title="新增設計項目（每個完整設計一個項目）">＋ 項目</button>
+              <span class="grow"></span>
+              <span id="lvglFwChip" class="chip" title="呢個項目自己的 LVGL 復現">復現 —</span>
+              <button id="lvglFwAdd" class="btn sm"
+                      title="為目前 HTML 分頁開一頁 LVGL 復現（寫入 <項目>/fw/<分頁id>.json）">＋ 復現</button>
+              <button id="lvglFwImport" class="btn sm ghost"
+                      title="由韌體內建 ui_design/pages 匯入復現頁（已存在的不覆蓋）">匯入</button>
+              <button id="lvglFwDelete" class="btn sm ghost"
+                      title="刪除目前復現頁（HTML 分頁唔受影響）">刪復現</button>
             </div>
             <div class="lvgl-shell" id="lvglShell">
             <!-- 左：JS 模擬器（真機 .bin 字型） -->
@@ -996,6 +1016,20 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <canvas id="lvglScreen" width="640" height="480" aria-label="LVGL 模擬畫面"></canvas>
                 </div>
                 <iframe id="lvglWasmFrame" class="lvgl-wasm" title="真 LVGL WebAssembly 模擬畫面"></iframe>
+                <div class="lvgl-nofw hidden" id="lvglNoFw" role="status">
+                  <div class="nofw-card">
+                    <div class="nofw-title">呢個設計項目未有 LVGL 復現</div>
+                    <p class="nofw-hint">
+                      設計原意：一個項目＝一套 HTML 設計 ＋ 一套對應的模擬器復現。<br>
+                      呢個項目仲未有 <code>fw/</code>；可以自己開一頁，或者由韌體內建匯入。
+                    </p>
+                    <div class="nofw-actions">
+                      <button id="lvglNoFwAdd" class="btn sm primary">＋ 開一頁復現</button>
+                      <button id="lvglNoFwImport" class="btn sm">由韌體內建匯入</button>
+                      <button id="lvglNoFwJson" class="btn sm ghost">去 JSON 睇</button>
+                    </div>
+                  </div>
+                </div>
               </div>
               <div class="lvgl-stage-foot">
                 <span id="lvglPageMeta" class="mono">—</span>
@@ -1619,7 +1653,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/10-connection.js?v=20261206a"></script>
 <script src="/static/js/20-terminal.js?v=20261129a"></script>
 <script src="/static/js/30-status.js?v=20261120b"></script>
-<script src="/static/js/40-files.js?v=20261129a"></script>
+<script src="/static/js/40-files.js?v=20261207n2"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261120b"></script>
 <script src="/static/js/61-build.js?v=20261122a"></script>
@@ -1629,8 +1663,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/75-shell.js?v=20261206a"></script>
 <script src="/static/js/78-lvfont.js?v=20261206lv1"></script>
 <script src="/static/js/79-lvgl.js?v=20261207lv5"></script>
-<script src="/static/js/80-ide.js?v=20261120b"></script>
+<script src="/static/js/80-ide.js?v=20261207n2"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
+<script src="/static/js/86-ncbin.js?v=20261207n3"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>
 <script src="/static/js/95-wave.js?v=20261120c"></script>
 <script src="/static/js/96-mode.js?v=20261122a"></script>

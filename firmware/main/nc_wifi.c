@@ -9,6 +9,7 @@
 
 #include "nc_cfg.h"
 #include "nc_core.h"
+#include "nc_cred.h"
 #include "nc_wifi.h"
 
 static const char *TAG = "wifi";
@@ -46,31 +47,14 @@ size_t nc_wifi_json(char *buf, size_t cap)
     if (buf == NULL || cap == 0) {
         return 0;
     }
+    // 未編 WiFi 都報得出「有幾多組憑證」（憑證住喺 NCSTORE，同 WiFi 編譯開關無關）。
+    char cre[256];
+    const size_t cn = nc_cred_json(cre, sizeof(cre));
     return (size_t)snprintf(buf, cap,
                             "{\"compiled\":0,\"state\":\"off_compile\","
                             "\"enabled\":0,\"ssid\":\"\",\"ip\":0,\"ip_str\":\"0.0.0.0\","
-                            "\"rssi\":0,\"cred\":0,\"scanning\":0}");
-}
-
-int nc_wifi_cred_count(void) { return 0; }
-int nc_wifi_cred_ssids(char out[][33], int max) { (void)out; (void)max; return 0; }
-esp_err_t nc_wifi_cred_add(const char *ssid, const char *pw)
-{
-    (void)ssid; (void)pw;
-    return ESP_ERR_NOT_SUPPORTED;
-}
-esp_err_t nc_wifi_cred_remove(const char *ssid)
-{
-    (void)ssid;
-    return ESP_ERR_NOT_SUPPORTED;
-}
-esp_err_t nc_wifi_cred_clear(void) { return ESP_ERR_NOT_SUPPORTED; }
-size_t nc_wifi_cred_json(char *buf, size_t cap)
-{
-    if (buf == NULL || cap == 0) {
-        return 0;
-    }
-    return (size_t)snprintf(buf, cap, "{\"count\":0,\"ssids\":[]}");
+                            "\"rssi\":0,\"cred\":%d,\"scanning\":0,\"creds\":%s}",
+                            nc_cred_count(), (cn > 0) ? cre : "{}");
 }
 
 // ───────────────────────── 已編入：兩道閘都在才配置 ─────────────────────────
@@ -83,29 +67,15 @@ size_t nc_wifi_cred_json(char *buf, size_t cap)
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/task.h"
-#include "nvs.h"
 
-#define WIFI_CRED_MAX       NC_WIFI_CRED_MAX
-#define WIFI_CRED_MAGIC     0x57494649u   // "WIFI"
-#define WIFI_CRED_VER       1
-#define WIFI_CRED_NVS_NS    "nccred"
-#define WIFI_CRED_NVS_KEY   "creds"
+// 憑證的持久化已經搬去 NCSTORE（見 nc_cred.h／nc_state_db.h）：
+//   一個檔案（/data/config/store.ncst）、多組 SSID、可以喺網頁工具睇，
+//   而且**唔受 CONFIG_NETCORE_WIFI 開關影響**（冇編 WiFi 都寫得入、讀得到）。
+// 這裡只保留 NVS 的 include 給其他用途？
 #define WIFI_CRED_MAX_SCAN  32
 
 #define WIFI_BIT_GOT_IP     (1u << 0)
 #define WIFI_BIT_FAIL       (1u << 1)
-
-typedef struct {
-    char ssid[33];
-    char pw[65];
-} wifi_cred_t;
-
-typedef struct {
-    uint32_t magic;
-    uint16_t ver;
-    uint16_t count;
-    wifi_cred_t list[WIFI_CRED_MAX];
-} wifi_cred_blob_t;
 
 static nc_wifi_state_t s_state = NC_WIFI_OFF_COMPILE;
 static esp_netif_t *s_netif;
@@ -119,202 +89,7 @@ static EventGroupHandle_t s_evt;
 static TaskHandle_t s_task;
 static volatile bool s_wake;
 
-static wifi_cred_t s_creds[WIFI_CRED_MAX];
 static wifi_ap_record_t s_aps[WIFI_CRED_MAX_SCAN];   // 32 筆很大，唔好放 task stack
-static int s_ncreds;
-static bool s_cred_loaded;
-
-// ── NVS 憑證 ────────────────────────────────────────────────────────────
-
-static void cred_load_nvs(void)
-{
-    if (s_cred_loaded) {
-        return;
-    }
-    s_cred_loaded = true;
-    s_ncreds = 0;
-    nvs_handle_t h;
-    if (nvs_open(WIFI_CRED_NVS_NS, NVS_READONLY, &h) != ESP_OK) {
-        return;
-    }
-    static wifi_cred_blob_t b;      // 1 KB：唔放 task stack（handler stack 只有幾 KB）
-    size_t len = sizeof(b);
-    const esp_err_t e = nvs_get_blob(h, WIFI_CRED_NVS_KEY, &b, &len);
-    nvs_close(h);
-    if (e != ESP_OK || len < sizeof(uint32_t) * 2 ||
-        b.magic != WIFI_CRED_MAGIC || b.ver != WIFI_CRED_VER) {
-        return;
-    }
-    const int n = (b.count < WIFI_CRED_MAX) ? b.count : WIFI_CRED_MAX;
-    for (int i = 0; i < n; i++) {
-        b.list[i].ssid[sizeof(b.list[i].ssid) - 1] = '\0';
-        b.list[i].pw[sizeof(b.list[i].pw) - 1] = '\0';
-        if (b.list[i].ssid[0] != '\0') {
-            s_creds[s_ncreds++] = b.list[i];
-        }
-    }
-    ESP_LOGI(TAG, "NVS 憑證：%d 組", s_ncreds);
-}
-
-static esp_err_t cred_save_nvs(void)
-{
-    nvs_handle_t h;
-    esp_err_t e = nvs_open(WIFI_CRED_NVS_NS, NVS_READWRITE, &h);
-    if (e != ESP_OK) {
-        return e;
-    }
-    static wifi_cred_blob_t b;
-    memset(&b, 0, sizeof(b));
-    b.magic = WIFI_CRED_MAGIC;
-    b.ver = WIFI_CRED_VER;
-    b.count = (uint16_t)s_ncreds;
-    for (int i = 0; i < s_ncreds; i++) {
-        b.list[i] = s_creds[i];
-    }
-    e = nvs_set_blob(h, WIFI_CRED_NVS_KEY, &b, sizeof(b));
-    if (e == ESP_OK) {
-        e = nvs_commit(h);
-    }
-    nvs_close(h);
-    return e;
-}
-
-// 記憶體版本：move-to-end；滿了就丟最舊；persist=false 給 config 預設用。
-static esp_err_t cred_add_mem(const char *ssid, const char *pw, bool persist)
-{
-    if (ssid == NULL || ssid[0] == '\0' || strlen(ssid) >= sizeof(s_creds[0].ssid)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    if (pw == NULL) {
-        pw = "";
-    }
-    if (strlen(pw) >= sizeof(s_creds[0].pw)) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    int idx = -1;
-    for (int i = 0; i < s_ncreds; i++) {
-        if (strcmp(s_creds[i].ssid, ssid) == 0) {
-            idx = i;
-            break;
-        }
-    }
-    wifi_cred_t c;
-    memset(&c, 0, sizeof(c));
-    snprintf(c.ssid, sizeof(c.ssid), "%s", ssid);
-    snprintf(c.pw, sizeof(c.pw), "%s", pw);
-    if (idx >= 0) {
-        for (int i = idx; i + 1 < s_ncreds; i++) {
-            s_creds[i] = s_creds[i + 1];
-        }
-        s_ncreds--;
-    } else if (s_ncreds >= WIFI_CRED_MAX) {
-        for (int i = 1; i < s_ncreds; i++) {
-            s_creds[i - 1] = s_creds[i];
-        }
-        s_ncreds--;
-    }
-    s_creds[s_ncreds++] = c;
-    if (persist) {
-        return cred_save_nvs();
-    }
-    return ESP_OK;
-}
-
-int nc_wifi_cred_count(void)
-{
-#if CONFIG_NETCORE_WIFI
-    cred_load_nvs();
-#endif
-    return s_ncreds;
-}
-
-int nc_wifi_cred_ssids(char out[][33], int max)
-{
-    if (out == NULL || max <= 0) {
-        return 0;
-    }
-#if CONFIG_NETCORE_WIFI
-    cred_load_nvs();
-#endif
-    const int n = (s_ncreds < max) ? s_ncreds : max;
-    for (int i = 0; i < n; i++) {
-        const size_t l = strnlen(s_creds[i].ssid, 32);
-        memcpy(out[i], s_creds[i].ssid, l);
-        out[i][l] = '\0';
-    }
-    return n;
-}
-
-esp_err_t nc_wifi_cred_add(const char *ssid, const char *pw)
-{
-#if CONFIG_NETCORE_WIFI
-    cred_load_nvs();
-    s_wake = true;
-#endif
-    return cred_add_mem(ssid, pw, true);
-}
-
-esp_err_t nc_wifi_cred_remove(const char *ssid)
-{
-    if (ssid == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-#if CONFIG_NETCORE_WIFI
-    cred_load_nvs();
-#endif
-    for (int i = 0; i < s_ncreds; i++) {
-        if (strcmp(s_creds[i].ssid, ssid) == 0) {
-            for (int k = i; k + 1 < s_ncreds; k++) {
-                s_creds[k] = s_creds[k + 1];
-            }
-            s_ncreds--;
-#if CONFIG_NETCORE_WIFI
-            s_wake = true;
-#endif
-            return cred_save_nvs();
-        }
-    }
-    return ESP_ERR_NOT_FOUND;
-}
-
-esp_err_t nc_wifi_cred_clear(void)
-{
-    s_ncreds = 0;
-#if CONFIG_NETCORE_WIFI
-    s_wake = true;
-#endif
-    return cred_save_nvs();
-}
-
-size_t nc_wifi_cred_json(char *buf, size_t cap)
-{
-    if (buf == NULL || cap == 0) {
-        return 0;
-    }
-#if CONFIG_NETCORE_WIFI
-    cred_load_nvs();
-#endif
-    cJSON *root = cJSON_CreateObject();
-    if (root == NULL) {
-        return 0;
-    }
-    cJSON_AddNumberToObject(root, "count", s_ncreds);
-    cJSON *arr = cJSON_AddArrayToObject(root, "ssids");
-    for (int i = 0; i < s_ncreds; i++) {
-        cJSON_AddItemToArray(arr, cJSON_CreateString(s_creds[i].ssid));
-    }
-    char *s = cJSON_PrintUnformatted(root);
-    cJSON_Delete(root);
-    if (s == NULL) {
-        return 0;
-    }
-    const size_t n = strlen(s);
-    const size_t c = (n < cap - 1) ? n : cap - 1;
-    memcpy(buf, s, c);
-    buf[c] = '\0';
-    cJSON_free(s);
-    return c;
-}
 
 // ── 連線 / 掃描 ─────────────────────────────────────────────────────────
 
@@ -414,7 +189,8 @@ static void wifi_mgr_task(void *arg)
             vTaskDelay(pdMS_TO_TICKS(1000));
             continue;
         }
-        if (s_ncreds == 0) {
+        const int ncred = nc_cred_count();
+        if (ncred == 0) {
             vTaskDelay(pdMS_TO_TICKS(5000));
             continue;
         }
@@ -427,7 +203,7 @@ static void wifi_mgr_task(void *arg)
                      a, (const char *)s_aps[a].ssid, s_aps[a].rssi,
                      (unsigned)s_aps[a].primary, (int)s_aps[a].authmode);
         }
-        bool tried[WIFI_CRED_MAX] = {false};
+        bool tried[NC_CRED_MAX] = {false};
 
         // ① 掃描得到、又有憑證的，按 RSSI 強弱試。
         for (int a = 0; a < n; a++) {
@@ -435,28 +211,38 @@ static void wifi_mgr_task(void *arg)
             if (ssid[0] == '\0') {
                 continue;
             }
-            for (int c = 0; c < s_ncreds; c++) {
-                if (tried[c] || strcmp(s_creds[c].ssid, ssid) != 0) {
+            for (int c = 0; c < ncred; c++) {
+                char c_ssid[NC_CRED_SSID_MAX + 1];
+                char c_pw[NC_CRED_PW_MAX + 1];
+                if (nc_cred_get(c, c_ssid, sizeof(c_ssid), c_pw, sizeof(c_pw)) != ESP_OK) {
+                    continue;
+                }
+                if (tried[c] || strcmp(c_ssid, ssid) != 0) {
                     continue;
                 }
                 tried[c] = true;
                 ESP_LOGI(TAG, "掃描配對：%s（RSSI %d）", ssid, s_aps[a].rssi);
-                if (try_connect(ssid, s_creds[c].pw, 15000)) {
-                    (void)cred_add_mem(ssid, s_creds[c].pw, true);
+                if (try_connect(ssid, c_pw, 15000)) {
+                    (void)nc_cred_mark_good(ssid);      // 最近成功 → 排最後
                     goto connected;
                 }
             }
         }
 
         // ② 掃描不到的（hidden）／其餘憑證：盲連一次。
-        for (int c = 0; c < s_ncreds; c++) {
+        for (int c = 0; c < ncred; c++) {
             if (tried[c]) {
                 continue;
             }
             tried[c] = true;
-            ESP_LOGI(TAG, "盲連：%s", s_creds[c].ssid);
-            if (try_connect(s_creds[c].ssid, s_creds[c].pw, 15000)) {
-                (void)cred_add_mem(s_creds[c].ssid, s_creds[c].pw, true);
+            char c_ssid[NC_CRED_SSID_MAX + 1];
+            char c_pw[NC_CRED_PW_MAX + 1];
+            if (nc_cred_get(c, c_ssid, sizeof(c_ssid), c_pw, sizeof(c_pw)) != ESP_OK) {
+                continue;
+            }
+            ESP_LOGI(TAG, "盲連：%s", c_ssid);
+            if (try_connect(c_ssid, c_pw, 15000)) {
+                (void)nc_cred_mark_good(c_ssid);
                 goto connected;
             }
         }
@@ -478,7 +264,7 @@ static void wifi_mgr_task(void *arg)
 
 connected:
         s_connected = true;
-        ESP_LOGW(TAG, "Wi-Fi 已連上：%s（憑證數 %d）", s_ssid, s_ncreds);
+        ESP_LOGW(TAG, "Wi-Fi 已連上：%s（憑證數 %d）", s_ssid, nc_cred_count());
         s_wake = false;
     }
 }
@@ -503,15 +289,23 @@ static bool cfg_read(char *ssid, size_t cap, char *pw, size_t pwcap,
     snprintf(pw, pwcap, "%s", p);
     snprintf(mode, modecap, "%s", nc_cfg_str(w, "mode", "sta"));
 
-    // 舊專案風格：config 內可以放 credentials[] 作初始清單；
-    // 連線成功後會寫入 NVS，之後以 NVS 為準（最多 10 組）。
+    // 舊專案風格：config 內可以放 credentials[] 作**初始清單**。
+    // 由 2026-12-07 起，憑證的權威位置係 NCSTORE（/data/config/store.ncst）；
+    // config 只喺 DB 完全空白時做一次 seed —— 之後以 DB 為準（最多 10 組），
+    // 唔會每次開機都用 JSON 覆寫（否則用家新加嘅 SSID 會被舊 JSON 蓋走）。
     const cJSON *arr = cJSON_GetObjectItemCaseSensitive(w, "credentials");
     const cJSON *it = NULL;
-    cJSON_ArrayForEach(it, arr) {
-        const cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
-        const cJSON *p = cJSON_GetObjectItemCaseSensitive(it, "pw");
-        if (cJSON_IsString(s) && cJSON_IsString(p)) {
-            (void)cred_add_mem(s->valuestring, p->valuestring, false);
+    if (nc_cred_count() == 0) {
+        cJSON_ArrayForEach(it, arr) {
+            const cJSON *s = cJSON_GetObjectItemCaseSensitive(it, "ssid");
+            const cJSON *p = cJSON_GetObjectItemCaseSensitive(it, "pw");
+            if (cJSON_IsString(s) && cJSON_IsString(p)) {
+                (void)nc_cred_add(s->valuestring, p->valuestring);
+            }
+        }
+        if (nc_cred_count() > 0) {
+            ESP_LOGI(TAG, "憑證：由 network.json credentials[] seed %d 組入 NCSTORE",
+                     nc_cred_count());
         }
     }
     nc_cfg_close(cfg);
@@ -610,7 +404,7 @@ nc_wifi_state_t nc_wifi_boot(void)
     char mode[8] = {0};
     bool enabled = false;
 
-    cred_load_nvs();            // 先 NVS，cfg_read 再把 config 預設／credentials 疊上
+    (void)nc_cred_boot();       // 讀 NCSTORE（憑證的權威位置；冇檔＝空）
     if (!cfg_read(ssid, sizeof(ssid), pw, sizeof(pw), mode, sizeof(mode), &enabled)) {
         s_state = NC_WIFI_OFF_CONFIG;
         ESP_LOGI(TAG, "Wi-Fi：讀不到 network.json → 唔初始化（0 B）");
@@ -630,10 +424,11 @@ nc_wifi_state_t nc_wifi_boot(void)
         return s_state;
     }
 
-    if (ssid[0] != '\0') {
-        (void)cred_add_mem(ssid, pw, false);   // config 預設先入記憶體，成功才寫 NVS
+    if (ssid[0] != '\0' && nc_cred_count() == 0) {
+        // network.json 的 ssid／pw 只做一次性 seed；之後以 NCSTORE 為準。
+        (void)nc_cred_add(ssid, pw);
     }
-    if (s_ncreds == 0) {
+    if (nc_cred_count() == 0) {
         s_state = NC_WIFI_OFF_NO_CRED;
         ESP_LOGW(TAG, "Wi-Fi：enable=1 但冇任何 SSID／憑證 → 唔初始化（0 B heap）");
         return s_state;
@@ -689,7 +484,7 @@ nc_wifi_state_t nc_wifi_boot(void)
     snprintf(s_ssid, sizeof(s_ssid), "%s", ssid);
     s_state = NC_WIFI_ON;
     ESP_LOGW(TAG, "Wi-Fi 啟動：manager 掃描／配對（憑證 %d 組；驅動約 90–120 KB heap）",
-             s_ncreds);
+             nc_cred_count());
     return s_state;
 
 fail:
@@ -725,7 +520,55 @@ size_t nc_wifi_json(char *buf, size_t cap)
                             nc_wifi_state_name(s_state), s_state == NC_WIFI_ON ? 1 : 0,
                             (s_state == NC_WIFI_ON && s_connected) ? s_ssid : "",
                             s_got_ip ? 1 : 0, ip, (s_connected ? (int)s_rssi : 0),
-                            s_ncreds, s_scanning ? 1 : 0, s_connected ? 1 : 0);
+                            nc_cred_count(), s_scanning ? 1 : 0, s_connected ? 1 : 0);
 }
 
 #endif  // CONFIG_NETCORE_WIFI
+
+// ── 憑證 API：對外介面唔變，但實作喺 nc_cred（NCSTORE），同 WiFi 編譯開關無關 ──
+// 為什麼要搬出 #if：板子今次冇編 WiFi，仍然要可以預先寫入／讀取多組 SSID
+// （換 firmware 之後即刻用），而且網頁工具要睇得到。
+
+int nc_wifi_cred_count(void)
+{
+    return nc_cred_count();
+}
+
+int nc_wifi_cred_ssids(char out[][33], int max)
+{
+    if (out == NULL || max <= 0) {
+        return 0;
+    }
+    const int n = nc_cred_count();
+    const int lim = (n < max) ? n : max;
+    int k = 0;
+    for (int i = 0; i < lim; i++) {
+        char ssid[NC_CRED_SSID_MAX + 1] = {0};
+        if (nc_cred_get(i, ssid, sizeof(ssid), NULL, 0) != ESP_OK) {
+            continue;
+        }
+        (void)snprintf(out[k], 33, "%s", ssid);
+        k++;
+    }
+    return k;
+}
+
+esp_err_t nc_wifi_cred_add(const char *ssid, const char *pw)
+{
+    return nc_cred_add(ssid, pw);
+}
+
+esp_err_t nc_wifi_cred_remove(const char *ssid)
+{
+    return nc_cred_remove(ssid);
+}
+
+esp_err_t nc_wifi_cred_clear(void)
+{
+    return nc_cred_clear();
+}
+
+size_t nc_wifi_cred_json(char *buf, size_t cap)
+{
+    return nc_cred_json(buf, cap);
+}

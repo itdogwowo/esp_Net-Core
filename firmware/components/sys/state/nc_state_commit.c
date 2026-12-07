@@ -53,8 +53,9 @@ esp_err_t nc_state_persist_path(const char *path)
     }
     const nc_state_meta_t meta = {
         .ver = NC_STATE_BLOB_VER,
-        .flags = 0,
+        .flags = nc_state_boot_n_files(),      // 造檔時讀到幾個 config 檔
         .src_hash = nc_state_boot_src_hash(),
+        .file_fp = nc_state_boot_file_fp(),    // 檔案指紋：開機快路徑要靠它命中
     };
     const esp_err_t se = nc_state_file_save(path, &meta, recs, st->n);
     heap_caps_free(recs);
