@@ -19,7 +19,11 @@
     "rotation": 90,
     "color_order": "RGB",
     "invert": 0,
-    "init_variant": 0
+    "init_variant": 0,
+    "pipeline": {
+      "slots": 2,
+      "tile_lines": 16
+    }
   },
   "APA102": {
     "enable": 0,

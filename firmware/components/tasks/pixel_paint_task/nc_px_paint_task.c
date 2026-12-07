@@ -66,6 +66,7 @@
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
 #include "nc_mode_catalog.h"   // 模式目錄：local 掃描嘅結果餵返唯一一本
+#include "nc_px_paint_api.h"   // UI／本機入口（同 0x3105 語義）
 #include "nc_px_layout.h"
 #include "nc_px_show.h"
 #include "nc_render.h"
@@ -152,6 +153,42 @@ static volatile uint32_t s_cur_mode_start_ms;  // 真正開始嗰刻（elapsed �
 
 // 排隊一個 mode；**最後才寫 s_pending_mode**：paint loop 見到 pending 時
 // start_ms 一定已經寫好（decode 同 paint 兩個任務，避免睇到半套）。
+static void mode_request(uint16_t id, uint32_t delay_ms);
+
+// ── 對外入口（UI 直接叫；同 0x3105 語義）────────────────────────
+esp_err_t nc_px_paint_request_mode(uint16_t id, uint16_t delay_ms)
+{
+    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+    if (tbl == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    // 目錄的 id 是 (mode_type<<8)|mode_id；paint 表存 raw mode_id。
+    const uint16_t raw = (uint16_t)(id & 0xFFu);
+    for (uint32_t i = 0; i < tbl->n; i++) {
+        if (tbl->item[i].id == raw || tbl->item[i].id == id) {
+            s_pending_stop = false;
+            mode_request(raw, delay_ms);
+            ESP_LOGI(TAG, "UI 請求 mode=%u（raw %u）delay=%u ms",
+                     (unsigned)id, (unsigned)raw, (unsigned)delay_ms);
+            return ESP_OK;
+        }
+    }
+    ESP_LOGW(TAG, "UI 請求 mode=%u：表入面冇（現有 %u 個）", (unsigned)id, (unsigned)tbl->n);
+    return ESP_ERR_NOT_FOUND;
+}
+
+uint16_t nc_px_paint_current_mode(void)
+{
+    // 回目錄命名空間（type<<8|id），同 nc_mode_catalog 一致。
+    return (s_cur_mode_id != 0) ? (uint16_t)(0x0100u | (s_cur_mode_id & 0xFFu)) : 0;
+}
+
+esp_err_t nc_px_paint_stop(void)
+{
+    s_pending_stop = true;
+    return ESP_OK;
+}
+
 static void mode_request(uint16_t id, uint32_t delay_ms)
 {
     const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);

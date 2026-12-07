@@ -16,6 +16,18 @@
 // 未知 type／token／key／action／缺字一律大聲報錯，唔會靜默畫錯。
 #include "nc_ui_spec.h"
 #include "nc_mode_catalog.h"
+#include "nc_state_db.h"
+
+// UI（控制面板）→ pixel 管線：產品冇 pixel 時呢兩個符號唔存在（weak → NULL），
+// 卡片就只顯示；有 pixel（Show／測試映像）就真係「選了就播」。
+__attribute__((weak)) esp_err_t nc_px_paint_request_mode(uint16_t id, uint16_t delay_ms);
+__attribute__((weak)) uint16_t  nc_px_paint_current_mode(void);
+
+// NCSTORE 的 key：上次選的模式（(type<<8)|id；0 = 未選）。
+#define NC_DB_KEY_LAST_MODE 0x4D4F4445u   // 'MODE'
+static void cp_draw_wheel(void);
+static int cp_mode_count(void);
+static const char *cp_mode_name(int idx);
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2101,6 +2113,23 @@ void nc_ui_tick(uint32_t now_ms)
     if (!s_loaded) {
         return;
     }
+    // 模式卡：目錄被 local 掃描／remote 查詢更新、或者播放中的 mode 變了 → 重畫。
+    if (s_cp_active) {
+        static uint32_t s_cp_seen_ms;
+        static int      s_cp_seen_n = -1;
+        static uint16_t s_cp_seen_cur = 0xFFFF;
+        if ((uint32_t)(now_ms - s_cp_seen_ms) >= 1000u) {
+            s_cp_seen_ms = now_ms;
+            const int n = cp_mode_count();
+            const uint16_t cur = (nc_px_paint_current_mode != NULL)
+                                     ? nc_px_paint_current_mode() : 0;
+            if (n != s_cp_seen_n || cur != s_cp_seen_cur) {
+                s_cp_seen_n = n;
+                s_cp_seen_cur = cur;
+                cp_draw_wheel();
+            }
+        }
+    }
     if (s_cp_pending_init && s_cp_active) {
         s_cp_pending_init = false;
         lv_obj_update_layout(lv_screen_active());   // 確保 card coords 已計好
@@ -2467,6 +2496,19 @@ static void cp_draw_wheel(void)
     }
     if (s_cp_cursor >= n) s_cp_cursor = n - 1;
     if (s_cp_active_idx >= n) s_cp_active_idx = n - 1;
+    // 真正播放中的 mode（有 pixel 管線才問得到）優先決定綠點。
+    if (nc_px_paint_current_mode != NULL) {
+        const uint16_t cur = nc_px_paint_current_mode();
+        if (cur != 0) {
+            for (int i = 0; i < n; i++) {
+                const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)i);
+                if (e != NULL && e->id == cur) {
+                    s_cp_active_idx = i;
+                    break;
+                }
+            }
+        }
+    }
     if (s_cp_dot[0]) lv_obj_clear_flag(s_cp_dot[0], LV_OBJ_FLAG_HIDDEN);
     if (s_cp_dot[1]) lv_obj_clear_flag(s_cp_dot[1], LV_OBJ_FLAG_HIDDEN);
     if (s_cp_dot[2]) lv_obj_clear_flag(s_cp_dot[2], LV_OBJ_FLAG_HIDDEN);
@@ -2614,8 +2656,19 @@ static void nc_cp_on_page_loaded(const char *id)
     s_cp_active = true;
     s_cp_section = 0;
     s_cp_edit = 0;
-    s_cp_cursor = 1;
-    s_cp_active_idx = 1;
+    // 還原上次選擇（NCSTORE last_mode_id）——跨開機／斷電都記得。
+    s_cp_cursor = 0;
+    s_cp_active_idx = 0;
+    const uint32_t last = nc_db_get_u32(NC_DB_KEY_LAST_MODE, NULL);
+    if (last != 0) {
+        for (uint32_t i = 0; i < nc_mode_catalog_count(); i++) {
+            const nc_mode_ent_t *e = nc_mode_catalog_at(i);
+            if (e != NULL && e->id == (uint16_t)last) {
+                s_cp_cursor = s_cp_active_idx = (int)i;
+                break;
+            }
+        }
+    }
     s_cp_bright = 20;
     cp_setup_cells();
     cp_draw_wheel();
@@ -2659,7 +2712,21 @@ static void cp_confirm(void)
         cp_place_frame(s_cp_section == 0 ? s_cp_mode_card : s_cp_bright_card, true, true);
         return;
     }
-    if (s_cp_section == 0) s_cp_active_idx = s_cp_cursor;
+    if (s_cp_section == 0) {
+        s_cp_active_idx = s_cp_cursor;
+        const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)s_cp_active_idx);
+        if (e != NULL) {
+            (void)nc_db_put_u32(NC_DB_KEY_LAST_MODE, e->id);   // 記住選擇
+            if (nc_px_paint_request_mode != NULL) {
+                const esp_err_t re = nc_px_paint_request_mode(e->id, 3000);
+                ESP_LOGI(TAG, "CP 套用 mode %u（3s 倒數，%s）",
+                         (unsigned)e->id, esp_err_to_name(re));
+            } else {
+                ESP_LOGI(TAG, "CP 選 mode %u：本機冇 pixel 管線 → 只顯示",
+                         (unsigned)e->id);
+            }
+        }
+    }
     s_cp_edit = 0;
     cp_draw_wheel();
     cp_place_frame(s_cp_section == 0 ? s_cp_mode_card : s_cp_bright_card, true, false);

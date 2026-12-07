@@ -21278,3 +21278,37 @@ CP-F 冇 pixel → `0x3101` 連 handler 都冇（timeout），UI 只可以顯示
 
 **目前板子狀態**：跑 `ESP32-S3-Control-Panel-F-ModeTest`（display＋pixel mock＋
 content），`act=sdio,spi,led,tft,usb`、`0x3101` 2 筆、目錄 `source=1`。
+
+### 7.701 2026-12-08（UI＋模式融合：板上「選了就播」；display loop 建立失敗的真因）
+
+**用家要求**：唔係「UI 或模式」二選一，而係兩者融合——UI 的模式卡要真係
+控制模式管線，同一塊板驗證。
+
+**先撞到：display 兩個 loop 建立失敗（UI 凍結）**
+- `task: loop [display] 建立失敗（stack=6144）`、`[display_out] 建立失敗（4096）`
+- 真因：combined 映像（display＋pixel＋content）把**內部 RAM** 用盡（boot 時
+  int free 118 KB → display on_start 之後只剩 4.2 KB）；pipeline 3 格 × 20 行
+  ＋ pixel 任務就爆。
+- 修法：測試 project `driver.json` → `TFT.pipeline = {slots:2, tile_lines:16}`
+  （省一格＋每格細 20%）。之後 display loop 正常跑：`draws=30、fps=13`。
+
+**UI → 模式管線（融合）**
+- 新 `nc_px_paint_api.h`：`nc_px_paint_request_mode(id, delay_ms)`（同 0x3105
+  語義）、`nc_px_paint_current_mode()`、`nc_px_paint_stop()`。
+- display 用 **weak symbol**：有 pixel 就真播；產品（冇 pixel）只顯示。
+- `cp_confirm` 第二次按 = 套用：寫 NCSTORE `last_mode_id`、3 s 倒數、
+  綠點跟「真正播放中」的 mode；目錄／播放中 mode 變了每秒刷新。
+- id 命名空間修正：目錄係 `(type<<8)|id`、paint 表係 raw id →
+  request 取 low byte、current_mode 回 `0x01xx`。
+
+**板上驗證（最終映像，USB 直刷）**
+```
+CP confirm：section=0 edit=1
+px_paint: UI 請求 mode=260（raw 4）delay=3000 ms
+ui_spec: CP 套用 mode 260（3s 倒數，ESP_OK）
+（3 秒後）px_paint: 選中 mode：demo_buf（id=4）… 環 mock.prd
+```
+→ UI 選單真的驅動模式管線，倒數後開播。
+
+**待查**：這個映像經 OTA 會 `esp_ota_end` 驗證失敗（written=size 但 hash 不合），
+今次改用 USB `esptool write_flash`（hash verified）繞過；OTA 路徑要另開 bug。
