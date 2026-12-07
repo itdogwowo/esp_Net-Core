@@ -26,6 +26,7 @@ static uint32_t      s_n;
 static uint8_t       s_src = NC_MODE_SRC_NONE;
 static bool          s_dirty;
 static bool          s_loaded;
+static uint32_t      s_gen;            // 內容版本（每次寫入 +1）
 static int64_t       s_last_save_us;      // 節流：對上一次成功落盤
 
 // ── CRC32（同 Python zlib.crc32 一致）────────────────────────────
@@ -250,6 +251,21 @@ esp_err_t nc_mode_catalog_boot(void)
     return ESP_OK;
 }
 
+uint32_t nc_mode_catalog_gen(void)
+{
+    return s_gen;
+}
+
+esp_err_t nc_mode_catalog_reload(void)
+{
+    s_gen++;
+    s_loaded = false;
+    s_n = 0;
+    s_src = NC_MODE_SRC_NONE;
+    s_dirty = false;
+    return nc_mode_catalog_boot();
+}
+
 uint8_t nc_mode_catalog_source(void)
 {
     return s_src;
@@ -287,6 +303,7 @@ esp_err_t nc_mode_catalog_set_local(const nc_mode_ent_t *list, uint32_t n)
     s_n = n;
     s_src = NC_MODE_SRC_LOCAL;
     s_dirty = true;
+    s_gen++;
     return save_now();                     // 整份覆蓋：立即落盤
 }
 
@@ -314,6 +331,7 @@ esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n)
     s_n = k;
     s_src = NC_MODE_SRC_REMOTE;
     s_dirty = true;
+    s_gen++;
     return save_now();
 }
 
@@ -348,6 +366,7 @@ esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name)
         s_src = NC_MODE_SRC_REMOTE;        // 有細節即係有遠端來源
     }
     s_dirty = true;
+    s_gen++;
     return nc_mode_catalog_flush(false);   // 節流；最後一筆由 tick 補
 }
 

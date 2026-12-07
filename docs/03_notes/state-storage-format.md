@@ -179,7 +179,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/cache/store.ncst`） |
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
 | `"NCMANIF"` | 檔案索引（manifest，取代舊 `manifest.json`） | ✅ 已上板（`/data/cache/manifest.ncst`） |
-| `"NCMODES"` | 模式目錄（local 掃描＋remote 查詢共用一本） | ⏳ 實作中（`/data/cache/modes.ncst`，見 [mode-catalog.md](mode-catalog.md)） |
+| `"NCMODES"` | 模式目錄（local 掃描＋remote 查詢共用一本） | ✅ 已實作（`/data/cache/modes.ncst`；header 20 B：magic/ver/source/count/records_crc，record = id u16 + len u8 + name） |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
 **命名規矩**：
@@ -379,3 +379,16 @@ Record     ： type u8 | path_len u16 | path[path_len] | payload | crc32 u32
 - 覆寫同一檔 → `p=1`（有 `.bak`）；`FILE_CONFIRM` → `p=0`；`FILE_DELETE` → 條目消失。
 - 重開機：照讀 NCMANIF（12 筆），唔會重新掃描。
 - 檢視器：`/api/ncbin?path=/cache/manifest.ncst` → kind `ncmanifest`。
+
+### 14.1 NCMODES（模式目錄）
+
+```
+header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
+              count u32 | records_crc u32（LE，CRC32 of records）
+record     ： id u16 | name_len u8 | name[name_len]（UTF-8）
+```
+
+- `source`：0 = 未定、1 = local（pixel 掃描）、2 = remote（`0x3101／0x3107`）。
+- 整份原子覆寫（`.tmp` → `fsync` → `.bak` → `rename`）；主檔壞 → `.bak` 復原。
+- WebMaster 檢視器（`ncbin.py`）支援此格式（kind=`nccatalog`），逐筆顯示 id／name。
+- 直接注入：寫檔之後用 `0xF086` reload（見 commands.md），UI 1 秒內重畫。

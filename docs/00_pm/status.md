@@ -21343,3 +21343,33 @@ B（指令 0x3105 id=3 delay=4000）：
 ```
 
 **未解**：OTA `esp_ota_end` 驗證失敗（今次用 USB esptool 直刷）。
+
+### 7.703 2026-12-08（NCMODES 檢視器＋自我取得模式指令＋直接注入目錄）
+
+**用家回報**：WebMaster 的 `ncbin` 對 `/cache/modes.ncst` 報
+「magic 唔認得：'NCMODES'」。→ `ncbin.py` 加 `nccatalog`（header＋逐筆
+id/name；CRC 檢查），不再報錯；測試 3 條（真機 38 B bytes、CRC 錯、注入檔）。
+
+**用家要求**：用測試指令讓板子**自己**取得模式；以及直接注入 `modes.ncst`
+也要顯示。
+
+- 新 `0xF085 MODE_FETCH_SELF`：用同一個 dispatch 表自己發 `0x3101`、
+  逐筆 `0x3107`，收 `0x3102`／`0x3108`，整份寫入目錄（source=remote）。
+  **踩過的坑**：先 `set_remote_ids`（清名）再問 detail → 答案變空（自己清掉
+  自己）；改成**先收齊細節、最後才整份換**。
+- 新 `0xF086 MODE_CAT_RELOAD`：由 `/cache/modes.ncst` 重新載入（注入後用）。
+- 目錄加 `gen`（每次寫入 +1）；UI tick 比較 gen → 注入後 1 秒內重畫模式卡。
+
+**板上驗證**
+```
+0xF085 → {"ok":1,"n":2,"named":2,"src":2}
+0x3101 → 0x103/0x104；0x3107 → demo / demo_buf；status modes={src:2,n:2}
+
+注入 36 B NCMODES（INJ-A/INJ-B）→ 0xF086 → {"ok":1,"n":2,"src":2}
+0x3101 → 0x105/0x106；0x3107 → INJ-A / INJ-B
+UI log：模式目錄已更新（gen=2、2 筆）→ 重畫模式卡
+（還原：0xF06F → src=1、demo/demo_buf）
+```
+
+**測試**：WebMaster 336 passed／1 skipped；host 全過。
+**未解**：OTA `esp_ota_end` 仍驗證失敗（用 USB 直刷）。

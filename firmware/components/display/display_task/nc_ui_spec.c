@@ -2131,7 +2131,8 @@ void nc_ui_tick(uint32_t now_ms)
         static uint32_t s_cp_seen_ms;
         static int      s_cp_seen_n = -1;
         static uint16_t s_cp_seen_cur = 0xFFFF;
-        static int32_t s_cp_seen_secs = -1;
+        static int32_t  s_cp_seen_secs = -1;
+        static uint32_t s_cp_seen_gen = 0xFFFFFFFFu;
         const uint16_t pend = (nc_px_paint_pending_mode != NULL)
                                   ? nc_px_paint_pending_mode() : 0xFFFF;
         const int32_t left = (nc_px_paint_pending_ms != NULL)
@@ -2143,10 +2144,17 @@ void nc_ui_tick(uint32_t now_ms)
             const uint16_t cur = (nc_px_paint_current_mode != NULL)
                                      ? nc_px_paint_current_mode() : 0;
             const int32_t secs = (left > 0) ? (left + 999) / 1000 : -1;
-            if (n != s_cp_seen_n || cur != s_cp_seen_cur || secs != s_cp_seen_secs) {
+            const uint32_t gen = nc_mode_catalog_gen();
+            if (n != s_cp_seen_n || cur != s_cp_seen_cur || secs != s_cp_seen_secs ||
+                gen != s_cp_seen_gen) {
                 s_cp_seen_n = n;
                 s_cp_seen_cur = cur;
                 s_cp_seen_secs = secs;
+                if (gen != s_cp_seen_gen) {
+                    s_cp_seen_gen = gen;
+                    ESP_LOGI(TAG, "模式目錄已更新（gen=%u、%d 筆）→ 重畫模式卡",
+                             (unsigned)gen, n);
+                }
                 if (pend != 0xFFFF && left > 0) {
                     ESP_LOGI(TAG, "UI 倒數 %d s（mode %u）", (int)secs,
                              (unsigned)pend);

@@ -94,9 +94,142 @@ static void on_mode_detail(nc4_ctx_t *ctx, const nc4_frame_t *f)
     reply(ctx, CMD_MODE_DETAIL_RSP, p, off);
 }
 
+
+// ── 測試／自控指令（0xF085／0xF086）────────────────────────────
+// 用家要求：唔靠另一塊板，讓板子**自己**發 0x3101／0x3107、自己收 0x3102／0x3108，
+// 把結果寫入模式目錄；另外可以直接注入 modes.ncst 之後 reload 顯示。
+//
+// 做法：直接叫同一份 handler（dispatch 表），用一個「捕捉回覆」的 ctx，
+// 所以走的是真正的請求／回覆路徑（pack、JSON、parse 全部真跑），只係唔經線路。
+#define CMD_MODE_SELF_FETCH 0xF085
+#define CMD_MODE_CAT_RELOAD 0xF086
+
+typedef struct {
+    bool     got;
+    uint16_t cmd;
+    uint16_t len;
+    uint8_t  data[512];
+} cap_t;
+
+static esp_err_t cap_send(void *arg, const uint8_t *frame, size_t len)
+{
+    cap_t *c = (cap_t *)arg;
+    if (frame == NULL || len < (size_t)NC4_HDR_LEN + NC4_CRC_LEN) {
+        return ESP_FAIL;
+    }
+    const uint16_t dlen = (uint16_t)(frame[7] | (frame[8] << 8));
+    if ((size_t)NC4_HDR_LEN + dlen + NC4_CRC_LEN > len || dlen > sizeof(c->data)) {
+        return ESP_FAIL;
+    }
+    c->cmd = (uint16_t)(frame[5] | (frame[6] << 8));
+    c->len = dlen;
+    memcpy(c->data, frame + NC4_HDR_LEN, dlen);
+    c->got = true;
+    return ESP_OK;
+}
+
+static nc4_handler_t find_handler(nc4_decoder_t *d, uint16_t cmd)
+{
+    const size_t n = nc4_decoder_count(d);
+    for (size_t i = 0; i < n; i++) {
+        uint16_t c;
+        const char *owner;
+        nc4_handler_t fn;
+        if (nc4_decoder_at(d, i, &c, &owner, &fn) && c == cmd) {
+            return fn;
+        }
+    }
+    return NULL;
+}
+
+static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    static cap_t cap;                 // 唔放棧（512 B）
+    static char js[640];
+    if (ctx->decoder == NULL) {
+        reply(ctx, CMD_MODE_SELF_FETCH, (const uint8_t *)"{\"ok\":0}", 10);
+        return;
+    }
+    nc4_handler_t h_list = find_handler(ctx->decoder, CMD_MODE_LIST);
+    nc4_handler_t h_det = find_handler(ctx->decoder, CMD_MODE_DETAIL);
+    if (h_list == NULL || h_det == NULL) {
+        snprintf(js, sizeof js, "{\"ok\":0,\"err\":\"no handler\"}");
+        goto out;
+    }
+    const uint16_t self = nc4_decoder_cid(ctx->decoder);
+    nc4_ctx_t sub = { .decoder = ctx->decoder, .send = cap_send,
+                      .send_arg = &cap, .source = "self" };
+    // ① 0x3101 清單（自己答 0x3102）
+    const uint8_t q_type = 0;
+    nc4_frame_t q = { .addr = self, .cmd = CMD_MODE_LIST, .data = &q_type, .len = 1 };
+    cap.got = false;
+    h_list(&sub, &q);
+    if (!cap.got || cap.cmd != CMD_MODE_LIST_RSP || cap.len < 2) {
+        snprintf(js, sizeof js, "{\"ok\":0,\"err\":\"list\"}");
+        goto out;
+    }
+    const uint8_t cnt = cap.data[1];
+    uint16_t ids[NC_MODE_CAT_MAX];
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < cnt && n < NC_MODE_CAT_MAX; i++) {
+        const uint32_t off = 2 + i * 2;
+        if (off + 2 > cap.len) {
+            break;
+        }
+        ids[n++] = (uint16_t)(cap.data[off] | (cap.data[off + 1] << 8));
+    }
+    // ② 先逐筆 0x3107（自己答 0x3108）收名，**最後才整份換**——
+    //    如果先 set_remote_ids（清名），再問 detail，答案會係空（目錄被自己清掉）。
+    static char names[NC_MODE_CAT_MAX][NC_MODE_NAME_MAX + 1];
+    uint32_t named = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        const uint8_t t = (uint8_t)(((ids[i] >> 8) & 0xFF) ? ((ids[i] >> 8) & 0xFF) : 1);
+        const uint8_t p[2] = { t, (uint8_t)(ids[i] & 0xFF) };
+        nc4_frame_t q2 = { .addr = self, .cmd = CMD_MODE_DETAIL, .data = p, .len = 2 };
+        cap.got = false;
+        h_det(&sub, &q2);
+        if (!cap.got || cap.cmd != CMD_MODE_DETAIL_RSP || cap.len < 8) {
+            continue;
+        }
+        const uint16_t nl = (uint16_t)(cap.data[6] | (cap.data[7] << 8));
+        if (8 + nl > cap.len) {
+            continue;
+        }
+        const size_t cpy = (nl > NC_MODE_NAME_MAX) ? NC_MODE_NAME_MAX : nl;
+        memcpy(names[i], cap.data + 8, cpy);
+        names[i][cpy] = '\0';
+        named++;
+    }
+    // ③ 整份換入（source=remote），再補名。
+    (void)nc_mode_catalog_set_remote_ids(ids, n);
+    for (uint32_t i = 0; i < n; i++) {
+        if (names[i][0] != '\0') {
+            (void)nc_mode_catalog_set_remote_name(ids[i], names[i]);
+        }
+    }
+    snprintf(js, sizeof js, "{\"ok\":1,\"n\":%u,\"named\":%u,\"src\":%u}",
+             (unsigned)n, (unsigned)named, (unsigned)nc_mode_catalog_source());
+out:
+    reply(ctx, CMD_MODE_SELF_FETCH, (const uint8_t *)js, strlen(js));
+}
+
+static void on_mode_cat_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    const esp_err_t e = nc_mode_catalog_reload();
+    char js[96];
+    snprintf(js, sizeof js, "{\"ok\":%d,\"n\":%u,\"src\":%u}",
+             (e == ESP_OK) ? 1 : 0, (unsigned)nc_mode_catalog_count(),
+             (unsigned)nc_mode_catalog_source());
+    reply(ctx, CMD_MODE_CAT_RELOAD, (const uint8_t *)js, strlen(js));
+}
+
 static const nc_action_t s_actions[] = {
     { CMD_MODE_LIST,   on_mode_list,   "mode" },
     { CMD_MODE_DETAIL, on_mode_detail, "mode" },
+    { CMD_MODE_SELF_FETCH, on_mode_self_fetch, "mode" },
+    { CMD_MODE_CAT_RELOAD, on_mode_cat_reload, "mode" },
 };
 
 NC_ACTION_TABLE_DEF(nc_mode_action_table, "mode", s_actions);

@@ -52,9 +52,13 @@ typedef struct {
 
 // 開機：讀 /data/cache/modes.ncst（缺檔／壞檔 = 空目錄，唔會死）。
 esp_err_t nc_mode_catalog_boot(void);
+// 重新由磁碟載入（測試／直接注入 modes.ncst 之後用）；會清走 RAM 再讀。
+esp_err_t nc_mode_catalog_reload(void);
 
 uint8_t  nc_mode_catalog_source(void);          // nc_mode_src_t
 uint32_t nc_mode_catalog_count(void);
+// 內容版本：每次成功寫入／reload +1。UI／快取用來判斷「有冇變」。
+uint32_t nc_mode_catalog_gen(void);
 const nc_mode_ent_t *nc_mode_catalog_at(uint32_t i);
 const nc_mode_ent_t *nc_mode_catalog_find(uint16_t id);
 

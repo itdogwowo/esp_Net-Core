@@ -72,6 +72,7 @@ _KINDS: dict[bytes, tuple[str, str, str, bool]] = {
     b"NCNAMES\x00": ("ncnames", "NCNAMES", "名稱字典快取", True),
     b"NCLAYOUT": ("nclayout", "NCLAYOUT", "pixel layout 快取", True),
     b"NCMANIF\x00": ("ncmanifest", "NCMANIF", "檔案索引（manifest）", True),
+    b"NCMODES\x00": ("nccatalog", "NCMODES", "模式目錄（local／remote）", True),
 }
 
 
@@ -527,6 +528,71 @@ def _parse_ncmanifest(data: bytes) -> dict[str, Any]:
     return out
 
 
+def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
+    """NCMODES：模式目錄（同 nc_mode_catalog.c 一對一）。
+
+    header 20 B：magic[8] | ver u16 | source u8 | reserved u8 |
+                  count u32 | records_crc u32
+    record     ： id u16 | name_len u8 | name
+    """
+    out: dict[str, Any] = {
+        "kind": "nccatalog",
+        "identity": "模式目錄（local／remote）",
+        "valid": True,
+        "rebuildable": True,
+        "errors": [],
+        "warnings": [],
+        "header": {},
+        "records": [],
+    }
+    HDR = 20
+    if len(data) < HDR:
+        out["valid"] = False
+        out["errors"].append(f"太短：{len(data)} B < header {HDR} B")
+        return out
+    ver = int.from_bytes(data[8:10], "little")
+    src = data[10]
+    count = int.from_bytes(data[12:16], "little")
+    crc = int.from_bytes(data[16:20], "little")
+    recs = data[HDR:]
+    src_name = {0: "none", 1: "local", 2: "remote"}.get(src, f"?{src}")
+    out["header"] = {"ver": ver, "source": src, "source_name": src_name,
+                     "count": count, "records_crc": f"{crc:08x}"}
+    if ver != 1:
+        out["warnings"].append(f"ver={ver}（預期 1）")
+    calc = zlib.crc32(recs) & 0xFFFFFFFF
+    if calc != crc:
+        out["valid"] = False
+        out["errors"].append(f"records CRC 唔對：header {crc:08x}，實際 {calc:08x}")
+    off = 0
+    for i in range(count):
+        if off + 3 > len(recs):
+            out["valid"] = False
+            out["errors"].append(f"第 {i + 1} 筆被截斷（off={off}）")
+            break
+        mid = int.from_bytes(recs[off:off + 2], "little")
+        nlen = recs[off + 2]
+        if off + 3 + nlen > len(recs):
+            out["valid"] = False
+            out["errors"].append(f"第 {i + 1} 筆 name 被截斷")
+            break
+        name = recs[off + 3:off + 3 + nlen].decode("utf-8", "replace")
+        off += 3 + nlen
+        out["records"].append({
+            "n": i + 1,
+            "type_name": "mode",
+            "key": f"{mid:04x}",
+            "name": name,
+            "id": mid,
+            "mode_type": (mid >> 8) & 0xFF or 1,
+            "mode_id": mid & 0xFF,
+            "bytes": 3 + nlen,
+        })
+    if off != len(recs):
+        out["warnings"].append(f"尾段多咗 {len(recs) - off} B（count={count}）")
+    return out
+
+
 def parse(data: bytes, path: str = "") -> dict[str, Any]:
     """解析一個 `.ncst`／`.ncc` 檔；唔認得 magic 就回 `kind="unknown"`。"""
     out: dict[str, Any] = {
@@ -554,6 +620,8 @@ def parse(data: bytes, path: str = "") -> dict[str, Any]:
         body = _parse_envelope(data, k, idname, rebuild)
     elif k == "ncmanifest":
         body = _parse_ncmanifest(data)
+    elif k == "nccatalog":
+        body = _parse_ncmode_catalog(data)
     elif k == "ncnames":
         body = _parse_ncnames(data)
     else:

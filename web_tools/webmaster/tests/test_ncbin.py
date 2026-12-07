@@ -268,3 +268,45 @@ def test_nclayout_payload_length_mismatch():
     assert r["valid"] is False                # CRC 對唔上
     assert any("CRC" in e for e in r["errors"])
     assert any("長度" in w for w in r["warnings"])
+
+
+# ── NCMODES（模式目錄）：38 B 真機 bytes＋注入檔 36 B ──────────────
+MODES_DEVICE = bytes.fromhex(
+    "4e434d4f44455300"      # magic "NCMODES\0"
+    "0100"                  # ver 1
+    "01"                    # source 1 = local
+    "00"                    # reserved
+    "02000000"              # count 2
+    "addf6fe5"              # records CRC（LE；真機 /cache/modes.ncst）
+    "0301" "04" "64656d6f"          # id 0x0103 "demo"
+    "0401" "08" "64656d6f5f627566"  # id 0x0104 "demo_buf"
+)
+
+
+def test_ncmodes_device_bytes():
+    d = ncbin.parse(MODES_DEVICE, "/cache/modes.ncst")
+    assert d["kind"] == "nccatalog"
+    assert d["valid"] is True
+    assert d["header"]["source_name"] == "local"
+    assert [r["name"] for r in d["records"]] == ["demo", "demo_buf"]
+    assert [r["key"] for r in d["records"]] == ["0103", "0104"]
+
+
+def test_ncmodes_crc_bad():
+    bad = bytearray(MODES_DEVICE)
+    bad[16] ^= 0xFF
+    d = ncbin.parse(bytes(bad), "/x")
+    assert d["valid"] is False
+    assert any("CRC" in e for e in d["errors"])
+
+
+def test_ncmodes_injected_remote():
+    recs = b""
+    for mid, name in ((0x0105, b"INJ-A"), (0x0106, b"INJ-B")):
+        recs += mid.to_bytes(2, "little") + bytes([len(name)]) + name
+    blob = (b"NCMODES\x00" + (1).to_bytes(2, "little") + bytes([2, 0]) +
+            (2).to_bytes(4, "little") + zlib.crc32(recs).to_bytes(4, "little") + recs)
+    d = ncbin.parse(blob, "/cache/modes.ncst")
+    assert d["valid"] is True
+    assert d["header"]["source_name"] == "remote"
+    assert [r["name"] for r in d["records"]] == ["INJ-A", "INJ-B"]
