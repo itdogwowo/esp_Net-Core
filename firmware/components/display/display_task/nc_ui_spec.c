@@ -2289,9 +2289,25 @@ static lv_obj_t *s_cp_count, *s_cp_bval, *s_cp_slider;
 static lv_obj_t *s_cp_segs[31];
 static const char *const CP_MODES[4] = { "Aurora", "Sweet Rain", "Ember", "Tide" };
 static lv_obj_t *s_cp_frame;
+static lv_obj_t *s_cp_bars[4];
+static bool s_cp_anim_running;
 static bool s_cp_frame_shown;
 static int s_cp_from_x, s_cp_from_y, s_cp_from_w, s_cp_from_h;
 static int s_cp_to_x, s_cp_to_y, s_cp_to_w, s_cp_to_h;
+
+static void cp_set_bars(int x, int y, int w, int h)
+{
+    if (s_cp_bars[0] == NULL) return;
+    const int t = 2;
+    lv_obj_set_pos(s_cp_bars[0], x, y);
+    lv_obj_set_size(s_cp_bars[0], w, t);
+    lv_obj_set_pos(s_cp_bars[1], x, y + h - t);
+    lv_obj_set_size(s_cp_bars[1], w, t);
+    lv_obj_set_pos(s_cp_bars[2], x, y);
+    lv_obj_set_size(s_cp_bars[2], t, h);
+    lv_obj_set_pos(s_cp_bars[3], x + w - t, y);
+    lv_obj_set_size(s_cp_bars[3], t, h);
+}
 
 static void cp_anim_progress(void *v, int32_t p)
 {
@@ -2302,14 +2318,20 @@ static void cp_anim_progress(void *v, int32_t p)
     const int h = s_cp_from_h + (s_cp_to_h - s_cp_from_h) * p / 1000;
     lv_obj_set_pos(a, x, y);
     lv_obj_set_size(a, w, h);
+    cp_set_bars(x, y, w, h);
 }
 
 static void cp_anim_done(lv_anim_t *a)
 {
     (void)a;
+    s_cp_anim_running = false;
     if (s_cp_frame == NULL) return;
     lv_obj_set_pos(s_cp_frame, s_cp_to_x, s_cp_to_y);
     lv_obj_set_size(s_cp_frame, s_cp_to_w, s_cp_to_h);
+    for (int i = 0; i < 4; i++) {
+        if (s_cp_bars[i]) lv_obj_add_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
     s_cp_need_snap = true;
     s_cp_need_final_refr = true;
 }
@@ -2326,6 +2348,26 @@ static void cp_ensure_frame(void)
     lv_obj_set_style_radius(s_cp_frame, 12, 0);
     lv_obj_set_style_pad_all(s_cp_frame, 0, 0);
     lv_obj_add_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) {
+        lv_obj_t *b = lv_obj_create(lv_layer_top());
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_color(b, lv_color_hex(0x3DDC97), 0);
+        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(b, 0, 0);
+        lv_obj_set_style_radius(b, 0, 0);
+        lv_obj_set_style_pad_all(b, 0, 0);
+        lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
+        s_cp_bars[i] = b;
+    }
+}
+
+static void cp_set_color(lv_color_t col)
+{
+    lv_obj_set_style_border_color(s_cp_frame, col, 0);
+    for (int i = 0; i < 4; i++) {
+        if (s_cp_bars[i]) lv_obj_set_style_bg_color(s_cp_bars[i], col, 0);
+    }
 }
 
 static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
@@ -2339,13 +2381,17 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     const int y = a.y1;
     const int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
     if (w <= 0 || h <= 0) return;
-    lv_obj_set_style_border_color(s_cp_frame, lv_color_hex(edit ? 0xF5A83C : 0x3DDC97), 0);
+    cp_set_color(lv_color_hex(edit ? 0xF5A83C : 0x3DDC97));
     lv_obj_set_style_border_width(s_cp_frame, edit ? 3 : 2, 0);
     if (!animate) {
+        s_cp_anim_running = false;
+        for (int i = 0; i < 4; i++) {
+            if (s_cp_bars[i]) lv_obj_add_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
+        }
         lv_obj_set_pos(s_cp_frame, x, y);
         lv_obj_set_size(s_cp_frame, w, h);
+        lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
         if (!s_cp_frame_shown) {
-            lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
             s_cp_frame_shown = true;
             lv_obj_invalidate(lv_screen_active());
             lv_refr_now(NULL);
@@ -2357,6 +2403,13 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     s_cp_from_w = lv_obj_get_width(s_cp_frame);
     s_cp_from_h = lv_obj_get_height(s_cp_frame);
     s_cp_to_x = x; s_cp_to_y = y; s_cp_to_w = w; s_cp_to_h = h;
+    lv_obj_add_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
+    for (int i = 0; i < 4; i++) {
+        if (s_cp_bars[i]) lv_obj_remove_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    cp_set_bars(s_cp_from_x, s_cp_from_y, s_cp_from_w, s_cp_from_h);
+    s_cp_anim_running = true;
+    s_cp_frame_shown = true;
     lv_anim_delete(s_cp_frame, cp_anim_progress);
     lv_anim_t anim;
     lv_anim_init(&anim);
@@ -2368,10 +2421,6 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     LV_ANIM_SET_EASE_OUT_CUBIC(&anim);
     lv_anim_set_completed_cb(&anim, cp_anim_done);
     lv_anim_start(&anim);
-    if (!s_cp_frame_shown) {
-        lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
-        s_cp_frame_shown = true;
-    }
 }
 
 static void cp_setup_cells(void)
@@ -2489,6 +2538,9 @@ static void nc_cp_reset(void)
     s_cp_need_snap = false;
     s_cp_target_card = NULL;
     s_cp_frame_shown = false;
+    for (int i = 0; i < 4; i++) {
+        if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
+    }
     if (s_cp_frame != NULL) {
         lv_obj_delete(s_cp_frame);
         s_cp_frame = NULL;

@@ -20899,3 +20899,28 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 **跟進**
 - 如果動畫又變卡／撕裂，下一步做混合：靜止用 rounded outline，
   動畫期間才換 4 幼邊（但兩者共用同一 final geometry）。
+
+### 7.691 2026-12-07（回顧 §7.680–7.690；焦點框改混合：靜止 rounded outline、動畫幼邊）
+
+**今日更新回顧**（§7.680–7.690）
+- encoder：ISR→poll→1kHz task；`steps=4` 除數；invalid 跳變 resync；
+  `input.raw` 診斷；按鈕移到 GPIO8/9、confirm/back 對調。
+- 焦點框：bar/arc→cover→移除，最後改單一 rounded outline；
+  初始 placement 延後到 layout 完成；動畫 260→170ms；
+  完成後 fresh place＋final refresh（用家觀察「最後一格冇推送」）。
+- 仍未實機確認：左上 ¼ 圓、線條粗細、動畫撕裂、長按 back。
+
+**本輪（未上機）**
+- 焦點框改 **混合模式**（§7.690 follow-up）：
+  - 靜止：單一 rounded outline（radius12、2/3px）。
+  - 動畫：隱藏 outline，改用 4 條 2px 幼邊（無 arc）；
+    progress anim 同時更新隱藏 outline 幾何＋可見幼邊。
+  - 完成：隱藏幼邊、顯示 rounded outline、fresh place＋final refresh。
+  - 目的：保留圓角＋正確位置，同時避免 outline 每幀 invalidate 全矩形。
+- 已 build 成功；**裝置未連線**（`/dev/cu.usbmodem11401` 不在），未 flash／未實測。
+- web tests 309 passed, 1 skipped。
+
+**下次上機先做**
+1. flash 7.691，確認 ¼ 圓已消失、框貼邊。
+2. 測動畫有冇撕裂／線條粗細；如仍撕裂，檢討 bar 2px 與 outline 3px edit 差異。
+3. encoder 1kHz／按鈕 8/9／長按 back 700ms 實測。
