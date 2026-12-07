@@ -21232,6 +21232,17 @@ CP-F 冇 pixel → `0x3101` 連 handler 都冇（timeout），UI 只可以顯示
   tasks／driver、清走樣本 pixel 內容；board 回到 `act=sdio,spi,tft,usb`、
   `modes={0,0}`。
 
+**隔離結果（同日第二輪）**
+- `tasks=[render]` → **正常**（mock 輸出層 OK，環建立）。
+- `tasks=[paint, effect]`（冇 render／環）→ 正常；paint 只 log「找不到 prd 環」，
+  而且 `content_start_pipeline` 喺冇環時**提早 return**，所以 catalog 唔會被餵
+  （解釋了為何 modes 一直 0）。
+- `tasks=[render, paint]`＋**空內容** → **Interrupt WDT**。
+- `tasks=[render, paint, effect]`＋有內容 → **LoadProhibited**（heap 損壞，FAT 讀取時）。
+- 結論：**catalog 服務本身正常**（0x3101/0x3107 有答）；係 CP-F 這塊板的 pixel
+  **paint 路徑（mock 後端）本身會死**，同 catalog 無關。已再度刷返 display 映像、
+  還原 configs、清空 `/pixel`（`modes={0,0}`、`act=sdio,spi,tft,usb`）。
+
 **下一步（等拍板）**
 - 用有 pixel 的板（Matrix／Show）跑 `mode_test.py all`；或者
-- 先補齊 `.nce` 效果模組再試 CP-F mock 映像。
+- 另開一條 bug 查「paint＋mock 環」的 IWDT／heap 損壞（呢個係獨立嘅 pixel bug）。

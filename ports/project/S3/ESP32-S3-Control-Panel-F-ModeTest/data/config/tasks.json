@@ -1,11 +1,19 @@
 {
   "version": 1,
   "_comment": [
-    "隔離：render＋paint＋effect、內容齊 → 對比 panic 類型。"
+    "模式管線測試：四任務。⚠ 2026-12-07 在 CP-F＋mock 上 paint 路徑會死（空內容 IWDT／有內容 LoadProhibited）；catalog 本身正常。見 status §7.699。"
   ],
   "tasks": [
     {
       "name": "render",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ]
+    },
+    {
+      "name": "pixel_encode_task",
       "level": 4,
       "affinity": [
         0,
