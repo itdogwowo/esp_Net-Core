@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.693）
+> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.694）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1375,3 +1375,4 @@ commit message 說明。
   （卡 registry＋raw sector＋`__wrap_sdmmc_*` 計數），見 status §7.459。
 | 2026-12-07 | **NCSTATE ver 2（兩個 CRC）＋FILE_FP 快路徑＋WebMaster NC 檔檢視器**：header 26→**30 B**（加 `file_fp`＝config 檔案 bytes CRC＋schema 版本；`flags` 低 8 bit＝讀到幾個 config 檔）；開機三條路（① fp 同→fast 唔 build／唔對拍／唔寫 ② 檔案數變少→保留快取 ③ 造 records→src_hash 同→hit／唔同→重建）；`save` 加 fsync；`status cfg.state` 加 `fast/fp/nfiles`。真機 `state_us` **9.6→4.3 ms**（fast，一次開檔讀完）、miss 一次 93 B；WebMaster 新增 `ncbin.py`／`/api/ncbin`／`86-ncbin.js`，IDE 點 `.ncst`／`.ncc` 由下載改成睇（magic 決定身份）。status §7.692 | lead（AI） |
 | 2026-12-07 | **NCSTORE 收尾**：`.bak` 復原（主檔壞救 last-known-good、復原後唔蓋備份）、同值寫入唔算 dirty（`status cfg.db.gen`）、`clear` 連 `.bak` 刪；補 NCSTORE 格式／magic／`wifi.cred` 協議文件；清走誤 commit 的 `.devtmp` 35 檔。host 38/38、build +784 B、web 327 passed。status §7.693 | lead（AI） |
+| 2026-12-07 | **上板驗證 §7.693＋修兩個傳輸 bug**：① USJ 回覆幀剛好 64 的倍數（64/128/192/320 B）被主機扣押 → `jtag_write` 補 ZLP（`store.ncst` 109 B 中招，WebMaster 檢視器開唔到）；② WebMaster identify 被 firmware 去重 → `force=1`＋重試。實測 fast 4.16 ms、同值唔寫（gen 不變）、`.bak` 復原、clear 刪 `.bak`。host 38/38、web 327、OTA 1,495,072 B。status §7.694 | lead（AI） |

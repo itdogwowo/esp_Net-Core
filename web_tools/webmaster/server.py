@@ -300,15 +300,26 @@ def _identify_addr(link) -> int | None:
     所以 WebMaster 唔可以再用 0xFFFF 問 STATUS／FILE／OTA——會全部 timeout。
     呢個 handshake 係廣播，舊 firmware 唔識就冇回覆 → 維持廣播（向後兼容）。
     """
-    req = bytes([1, 0xFF, 0xFF, 0x00, 0x00, 0x00])   # ver, reply_cid=FF, timeout_ms=0, force=0
-    try:
-        cmd, rsp = link.request(0x100D, req, expect={0x100E}, timeout=1.2)
-    except LinkError:
-        return None
-    if cmd != 0x100E or len(rsp) < 3:
-        return None
-    cid = rsp[1] | (rsp[2] << 8)
-    return cid if 0 < cid < 0xFFFF else None
+    # ver, reply_cid=FF, timeout_ms=0, **force=1**
+    # force=1 係必要：firmware 對同一個問者的廣播點名有「回過就唔回」去重
+    # （disc_ff_recent）。WebMaster 每次重連都係同一條 link → 唔 force 就
+    # 永遠學唔到 cid，之後全部請求用廣播 → 全部 timeout（2026-12-07 實測）。
+    req = bytes([1, 0xFF, 0xFF, 0x00, 0x00, 0x01])
+    # 剛開 port 時第一幀可能未打通（USJ 要等 driver settle），單次失敗 = 之後所有
+    # 請求都用廣播 = 全部 timeout（2026-12-07 實測：addr 停在 0xffff，連
+    # FILE_QUERY 都回唔到）。所以重試 3 次、每次 1.5 s。
+    for attempt in range(3):
+        try:
+            cmd, rsp = link.request(0x100D, req, expect={0x100E}, timeout=1.5)
+        except LinkError:
+            time.sleep(0.3)
+            continue
+        if cmd == 0x100E and len(rsp) >= 3:
+            cid = rsp[1] | (rsp[2] << 8)
+            if 0 < cid < 0xFFFF:
+                return cid
+        time.sleep(0.3)
+    return None
 
 
 def _connect(state: State, body: dict) -> dict:

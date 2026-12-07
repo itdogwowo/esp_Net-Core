@@ -21014,3 +21014,48 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 - **未上板**：`/dev/cu.usbmodem1401` 開唔到（`Operation not permitted`）。
   下次上板先做：① 連續開機兩次睇 `status cfg.db.gen` 不變；② 手動寫壞
   `store.ncst` 再開機，確認 log 有「由 .bak 復原」而且憑證仍連得上。
+
+### 7.694 2026-12-07（上板驗證 §7.693；抓到兩個真 bug：USJ 64 B 回覆扣押、WebMaster identify 被去重）
+
+**上板環境**：CP-F（`/dev/cu.usbmodem1401`，USJ 303A:1001），WebMaster `127.0.0.1:8011`。
+OTA 由 `f7b486e-dirty` → 新 image **1,495,072 B**（+96 B vs §7.693 那顆）。
+
+**§7.692／§7.693 逐項實測**
+- 升級後第一次開機：舊 ver 1 cache 被拒 → 重建 93 B（`state_us` 269 ms，一次性）。
+- 第二次開機：`state.fast=1`、`state_us` **4.16 ms**（§7.692 的 4.3 ms 重現）。
+- `db` 新欄位：加第 1 組憑證 → `{n:2,gen:1}`；第 2 組 → `{n:4,gen:2}`。
+- **同值唔寫**（§7.693 修 2）：重複 add 同一個 ssid+pw → `gen 2` **唔變**；
+  `mark_good` 第一次 `gen 2→3`（LAST 由無變有）、第二次 **gen 3 唔變**。
+  （舊碼兩個情況都會重寫。）
+- **`.bak` 復原**（§7.693 修 1）：把 `store.ncst` 覆寫成 22 B 垃圾（`.bak` 留 gen3）
+  → reboot → `db {n:5,gen:3}`、3 組憑證仍在、**主檔仍然係垃圾**（復原唔寫盤）；
+  再加一組 → 主檔寫返好（gen4、109 B）、**`.bak` 仍是 gen3，冇被垃圾覆蓋**。
+- **clear 刪 `.bak`**（§7.693 修 3）：clear 之後 `.bak` 消失，`db {n:1,gen:5}`。
+- WebMaster 檢視器：`/api/ncbin?path=/config/store.ncst` → magic `NCSTORE`、
+  「權威資料 DB」、7 筆 record、密碼顯示 `••••••（已遮蔽）`。
+
+**NG 1：USJ 回覆幀剛好 64 的倍數 → 主機永遠收唔到**
+- 症狀：`/api/file` 下載 `store.ncst`（109 B）一直 504；`FILE_QUERY` 反而正常。
+- 量法：raw serial 逐個 `want` 掃（`/config/hardware.json` 做對照）：
+  **frame 64／128／192／320 B 全部冇回覆**，127／129／198／262 B 0.2 s 內到；
+  下一個請求一到，前一個「遲到」的幀先吐出（所以看起來像延遲）。
+- 原因：USJ TX FIFO 64 B，最後一筆剛好填滿 → 硬體自動 flush → 主機視為
+  「未完成的 USB transaction」。ESP-IDF 的 `usb_serial_jtag_ll.h`
+  （`txfifo_flush` 註解）已寫明：FIFO 滿時要**等 FIFO 空再 flush 一次**＝補 ZLP。
+- 修：`main.c` 的 `jtag_write()`，`len % 64 == 0` 時補一個 ZLP（流內容不變）。
+- 上板驗證：64／128／192／320 B 全部即到；`/api/file` 109 B、`/api/ncbin` 都通。
+- 教訓：**這不是 DB 邏輯問題**，只是 `store.ncst` 恰好 109 B（`FILE_READ` 回覆
+  = `n+19` = 128 B）踩中。任何 108 B／173 B／… 的檔都會踩，遲早要修。
+
+**NG 2：WebMaster 重連學唔到 cid（addr 停在 0xFFFF）**
+- 症狀：重連之後 `addr=0xffff`，STATUS／FILE／OTA 全部 timeout（廣播被 DROP）。
+- 原因：0x100D handler 對同一個問者有 `disc_ff_recent()` 去重（回過就唔回）；
+  WebMaster 每次重連都係同一條 link，而 `_identify_addr()` 只試一次。
+- 修：identify 帶 **`force=1`**（清去重）＋重試 3 次。實測連續 3 次重連都學到 0x9830。
+
+**未做／要注意**
+- **CDC（TinyUSB）板未驗**同類 64 B 問題；`cdc_send()` 未改（USJ 同 CDC 是兩條路）。
+- 板上測試憑證已 clear（`cred=0`），board 留乾淨。
+
+**驗證**：host **38/38**、WebMaster pytest **327 passed / 1 skipped**、
+build `0x16d020`＝1,495,072 B、OTA 成功（sha256 `5c107701…`）。

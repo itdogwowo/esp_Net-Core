@@ -72,6 +72,25 @@
 
 ---
 
+### 3.5 傳輸層的坑：USJ 每次 transfer 剛好 64 B 的倍數
+
+USB-Serial-JTAG 的 TX FIFO 是 **64 B**：最後一次寫入若剛好把 FIFO 填滿，
+硬體會自動 flush，主機收到 64 B 的**整包**但當成「未完成的 USB transaction」，
+要等下一個 transfer（或 ZLP）才會交出來。
+
+- 症狀：**回覆幀總長剛好 64／128／192／320 B 就無聲無息**；下一個請求一到，
+  兩幀一齊吐出（看起來像「延遲」，其實是「扣押」）。
+- ESP-IDF 的 `usb_serial_jtag_ll_txfifo_flush()` 註解已寫明正解：
+  FIFO 滿時要**等 FIFO 空再 flush 一次**（等於補一個 zero-length packet）。
+- `firmware/main/main.c` 的 `jtag_write()` 已照做（2026-12-07 上板實測
+  64／128／192／320 B 全部即到）。
+- 為什麼會撞上：`FILE_READ` 的回覆幀 = `9 + 6 + n + 4` = **`n + 19`**。
+  一個 109 B 的檔（`store.ncst`）→ 回覆幀正好 **128 B** → WebMaster 的
+  檔案檢視器一直開唔到它。
+- CDC（TinyUSB）是同類問題；未在 CDC 板上實測，先當**未驗證**。
+
+---
+
 ## 4. `8192` 到底是什麼
 
 **不是協議規定，是一個經驗參數（magic number）。**

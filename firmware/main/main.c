@@ -1143,6 +1143,25 @@ static size_t jtag_write(const uint8_t *p, size_t len, int64_t deadline_us)
         vTaskDelay(1);          // FIFO 滿：讓 USB 那邊排空
     }
     usb_serial_jtag_ll_txfifo_flush();
+
+    // ★ 整段剛好 64 的倍數時，最後一次寫入把 64 B FIFO 填滿，硬體自動 flush，
+    //   主機會把它當成「未完成的 USB transaction」而扣押 —— 資料要等下一個
+    //   transfer（或 ZLP）才送得到。ESP-IDF 自己的 HAL 註解就是這樣寫
+    //   （usb_serial_jtag_ll.h：txfifo_flush 的 note），正解是 **等 FIFO 空再
+    //   flush 一次**＝補一個 zero-length packet。
+    //
+    //   2026-12-07 上板實測（CP-F / fw 1b08942）：回覆幀 64／128／192／320 B
+    //   全部收不到；127／129／198／262 B 即到。最痛的一個：FILE_READ 一個
+    //   109 B 檔（store.ncst）→ 回覆幀剛好 128 B → WebMaster 永遠下載唔到。
+    if (len > 0 && (len % 64u) == 0u) {
+        while (!usb_serial_jtag_ll_txfifo_writable()) {
+            if (esp_timer_get_time() > deadline_us) {
+                break;
+            }
+            vTaskDelay(1);
+        }
+        usb_serial_jtag_ll_txfifo_flush();      // ZLP：正式結束這個 transaction
+    }
     return off;
 }
 
