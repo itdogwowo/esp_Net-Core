@@ -328,11 +328,13 @@ const ModeSim = (function () {
   async function loadTree() {
     const base = ($("#modeBase") && $("#modeBase").value || "/pixel").replace(/\/+$/, "");
     try {
-      // 先重建 manifest，確保新上傳／seed 的檔案出現在預覽（0x200B FILE_SCAN）。
-      try { await fetch("/api/scan", { method: "POST" }); } catch (_) { /* 冇連線都照試 manifest */ }
+      // 只讀索引（NCMANIF 由 firmware 自動記錄）；唔好再偷偷叫 FILE_SCAN
+      // —— 入一次 mode 預覽就全樹重掃（27 檔 ~2 s）係之前嘅痛點。
       const mf = await (await fetch("/api/manifest")).json();
       const paths = Object.keys(mf.data || {});
-      if (!paths.length) { throw new Error("manifest 空：先按『重建索引』"); }
+      if (!paths.length) {
+        throw new Error("索引空：去 IDE 檔案樹按「重建」一次");
+      }
       const effPath = paths.find((p) => p === base + "/effects/effects.json");
       if (!effPath) { throw new Error("搵唔到 " + base + "/effects/effects.json"); }
       const effDoc = await apiFile(effPath);
