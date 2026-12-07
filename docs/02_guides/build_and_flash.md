@@ -241,6 +241,27 @@ tools/ota.py --port /dev/cu.usbmodem* artifacts/ESP32-P4-ETH.bin
 tools/ota.py --port /dev/cu.usbmodem* --abort      # 清掉中斷／超時留下的 OTA session
 ```
 
+### 5.4 USB-Serial/JTAG 板（CP-F）實際踩過的三個坑（2026-12-07）
+
+| 坑 | 症狀 | 正確做法 |
+|---|---|---|
+| **WebMaster 佔住序列埠** | `ota.py` → `PermissionError(13)`；`nc4.py status` → 冇回覆 | server 係 single-owner：先停 server（或 `POST /api/port/release`）再燒，燒完開返；或者直接用 server 的 `POST /api/flash/esptool?offset=0x20000`（自己放埠、燒、重連） |
+| **pyserial 開埠 = reset** | 讀 log 得 `0 bytes`、之後 `沒有收到 STATUS_RSP`；板子似死機 | 直接 `serial.Serial(port, …)` 會寫 DTR／RTS，S3 USJ 當成 reset 序列（甚至入 download mode）。一律用 `nc4_demux.open_serial()`（Windows 會設 `dtr=False`／`rts=False`，冇邊沿） |
+| **WSL 建置揀錯 IDF** | `✘ 建置失敗（0s）`，log 只有一行；`export.sh: line 2: $'\r': command not found` | repo 內 `.idf/esp-idf`（Windows checkout，CRLF）優先於 `~/esp/esp-idf`。WSL 建置要明確：`IDF_PATH=/home/user/esp/esp-idf python3 make.py build <board>` |
+
+`esptool` v5 的 CLI 語法同 v4 唔同（幫手記低）：
+
+```bash
+# v5：write-flash 係子命令，flash 參數掛在子命令上；@flash_args 唔會展開
+python -m esptool --chip esp32s3 -p COM11 -b 460800 \
+  write-flash -fm dio -ff 80m -fs 16MB \
+  0x0 bootloader.bin 0x8000 partition-table.bin 0xf000 ota_data_initial.bin 0x20000 esp_net_core.bin
+```
+
+> 全片燒完之後 app 正常起返（`state.ncst`／`store.ncst` 喺 FAT 分區，燒 app 唔會清）。
+> 只燒 app 用 `POST /api/flash/esptool?offset=0x20000` 最快，但 server 之後可能連唔返，
+> 要重開 server（`/api/connect` 報 `connected` 都未必真係通）。
+
 ### 外部任務（ncm / WAMR）
 
 只有開 `NC_ENABLE_NCM`（測試映像自動開）的建置才會拉入 `espressif/wasm-micro-runtime`；
@@ -291,6 +312,9 @@ python3 tools/nc4_log.py --port /dev/cu.usbmodem*
 | `esp_tinyusb` 抓不到 | component manager 沒網路 | 檢查 `dependencies.lock` 與網路 |
 | **Windows 建 P4**：`ninja: fatal: CreateProcess: The parameter is incorrect (is the command line too long?)` | P4 會拉 `esp_hosted`／`wifi_remote`，include 路徑令命令列超過 Windows 的 ~32 KB 上限（**不是程式不相容**；同一棵樹在 WSL／Linux 建得過） | 建置時加 `-DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON`（把命令列寫進 response file）<br>例：`idf.py -C firmware -B <build> -DIDF_TARGET=esp32p4 -DPORT=P4/ESP32-P4-ETH -DCMAKE_NINJA_FORCE_RESPONSE_FILE=ON build` |
 | 建 P4/C3 時 `Target 'esp32s3' in sdkconfig … does not match IDF_TARGET` | `firmware/sdkconfig` 是上一次 S3 建置留下的（沒傳 `-DSDKCONFIG`） | 刪 `firmware/sdkconfig`，或每次都傳 `-DSDKCONFIG=<build>/sdkconfig` |
+| **WSL 建置 0 秒失敗、log 得一行** | 揀了 repo 內 `.idf/esp-idf`（CRLF，bash 讀唔到） | `IDF_PATH=/home/user/esp/esp-idf python3 make.py build <board>`（見 §5.4） |
+| **`ota.py`：`could not open port 'COM11': PermissionError`** | WebMaster server 佔住埠（single-owner） | 停 server／`POST /api/port/release`；或經 `POST /api/flash/esptool`（見 §5.4） |
+| **自己寫工具讀 log 之後板子「死咗」** | pyserial `open()` 寫 DTR／RTS = reset 序列 | 用 `nc4_demux.open_serial()`（見 §5.4） |
 
 ---
 

@@ -161,3 +161,28 @@ nc_wifi_boot()
 A 板 `wifi.enable=1` 掃描→配對→連上 TestAP。過程修了兩個 reset：
 NVS namespace `wifi` → `nccred`；`wifi_ap_record_t aps[32]` 由 task stack 移去 BSS。
 （NVS 儲存已於 2026-12-07 被 NCSTORE 取代，以上只作歷史。）
+
+---
+
+## 8. 上板實測：NCSTORE 憑證（CP-F，2026-12-07）
+
+CP-F **冇編 Wi-Fi**（內部 RAM 差 ~85 KB），但憑證層照跑 —— 正好驗證
+「先寫入、後編 WiFi」：換 firmware（把 WiFi 編入）之後同一份 DB 即刻用得著。
+
+| 動作 | 結果 |
+|---|---|
+| `add Lab-A-2G` | `n=1`；`/data/cache/store.ncst` 62 B（之前冇檔） |
+| `add Lab-B-5G` | `n=2`；86 B、`generation 2` |
+| `good Lab-A-2G` | 次序 `["Lab-B-5G","Lab-A-2G"]`、`last="Lab-A-2G"`、93 B |
+| reboot | `status?keys=wifi` → `cred:2`、`creds.ssids:["Lab-B-5G","Lab-A-2G"]`（由檔案重新載入）✅ |
+| `del Lab-B-5G` | `n=1`；`del No-Such` → `ESP_ERR_NOT_FOUND` |
+| `clear` | `n=0`；41 B（只剩 `cred.last = 0xFFFFFFFF`）、`generation 6` |
+| 開機成本 | `status cfg.t`：`cfg_us 32024`、`state_us 4188`（fast）、`store_us 3150` |
+| Web 檢視器 | magic `NCSTORE`、`generation`、`cred[slot].ssid`、pw 顯示「已遮蔽」 |
+
+- **`last_good` 跟 slot 移位**：add／remove 會令 slot 前移，所以重排之後用 **ssid**
+  重新定位（刪走前面一組唔會指錯／指空；刪走它本身才清成 `NONE`）。
+  host test `ncStore_test` §5b 有覆蓋。
+- **密碼唔會經任何介面輸出**：`creds` JSON 只有 ssid；WebMaster `ncbin` 把
+  `cred[*].pw` 的 `value_text` 換成「••••••（已遮蔽）」，連工具／截圖／log 都冇明文。
+

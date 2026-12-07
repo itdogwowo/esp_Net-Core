@@ -21393,3 +21393,45 @@ UI log：模式目錄已更新（gen=2、2 筆）→ 重畫模式卡
   重開機跑新映像、`fps 15`、`page control_panel`。
 - 之前 `err_end_validate_fail` 應與 catalog 存檔失敗（半寫／rename 失敗）拖累
   flash 狀態有關；存檔修好後不再發生。
+
+### 7.705 2026-12-08（NCSTORE 憑證層文件化＋CP-F 實測；last_good 跟 slot 移位、密碼遮蔽）
+
+**用家要求**：「有一些東西例如 WiFi 密碼、ssid，一次過能儲存多個 ssid 這些好像仍未處理好」
+＋「網頁工具要能夠直接讀取現在的情況」。
+
+**這一輪嘅實際工作**（程式主體較早已喺 NCSTORE 線落地；今次補齊行為、修一個真 bug、寫文件）
+
+1. **開機一定讀 DB**：`ph_storage()`（B02）加 `nc_cred_boot()`，**同
+   `CONFIG_NETCORE_WIFI` 無關** → 冇編 WiFi 都讀得到、寫得入。
+   `status cfg.t` 加 `store_us`。
+2. **NC4 寫入介面**：`STATUS_SET`（0x1103）加 `{"wifi":{"cred":{add/del/good/clear/list}}}`，
+   回 `STATUS_ACK`（0x1104）帶 `n`／`last`／`ssids`。修 `cJSON_IsTrue()` 唔認數字 1
+   （`"clear":1` 靜靜當冇寫）→ 加 `j_truthy()`。
+3. **修 `last_good` 指錯（真 bug）**：`last_good` 用 slot 存，但 add／remove 會令
+   slot 前移。實測：`[Lab-B(0), Lab-A(1)] last=1` 刪走 slot 0 → `last` 指向空槽，
+   `last_good` 變 `""`。修法：重排後用 **ssid** 重新定位（搵唔到才清 `NONE`）。
+   host test 新增 §5b 覆蓋「刪前面一組」「刪它本身」「重複 add 移去最後」。
+4. **WebMaster 檢視器**：`ncbin.py` 補憑證人讀名（`cred[slot].ssid/pw`、`cred.last`）、
+   **密碼一律遮蔽**（`value_text` 唔會有明文）；`NCSTORE` header 顯示 `generation`
+   （唔再扮 `n_files`／`src_hash`，value_crc 顯示「呢個格式冇 src_hash 可對」）。
+5. **Docs**：`state-storage-format` §13.2／§13.3＋magic 表補 `NCNAMES`＋路徑統一
+   `/data/cache`；`wifi-credentials` §8 上板紀錄；`build_and_flash` §5.4 三個坑
+   （WebMaster 佔埠／pyserial 開埠＝reset／WSL 要 `IDF_PATH`）。
+
+**CP-F 上板實測**（fw +3280 B，`wifi compiled:0`）
+
+| 動作 | 結果 |
+|---|---|
+| `add Lab-A-2G` / `add Lab-B-5G` | `n=1` → `n=2`；`/cache/store.ncst` 62 B → 86 B |
+| `good Lab-A-2G` | 次序 `["Lab-B-5G","Lab-A-2G"]`、`last="Lab-A-2G"`、93 B |
+| reboot | `cred:2`、`creds.ssids:["Lab-B-5G","Lab-A-2G"]`（由檔案載入）✅ |
+| `del Lab-B-5G` / `del No-Such` | `n=1` / `ESP_ERR_NOT_FOUND` |
+| `clear` | `n=0`、41 B（只剩 `cred.last=NONE`）、`generation 6` |
+| 開機成本 | `cfg_us 32024`、`state_us 4188`（fast）、**`store_us 3150`** |
+| Web 檢視器 | magic `NCSTORE`、`generation 4`、`cred[0..1].ssid`、pw「已遮蔽」 |
+
+**測試**：host `ncStore_test`（8 節，含新增 §5b）＋全套 **39 個全綠**；
+webmaster **326 passed, 2 skipped**；firmware 建置 +3280 B。
+
+**未做**：把 WiFi 編入 CP-F（內部 RAM 差 ~85 KB）、AP fallback、憑證加密。
+

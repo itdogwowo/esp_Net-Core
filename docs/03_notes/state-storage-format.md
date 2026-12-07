@@ -22,7 +22,8 @@
   身份由檔頭 magic 決定 —— reader 唔會靠檔名或目錄猜，亦唔會靜靜讀錯格式。
 - **為什麼要多一個 magic 而唔係直接寫入 NCSTATE**：`NCSTATE` 住 `/data/cache`，
   設計上**可以全刪、可以重生**；但 WiFi 密碼刪了就冇，唔可以同 cache 同歸於盡。
-  分開 magic ＋ 分開目錄（`/data/config` 唔可以清）＝ 清理策略靠目錄，唔靠猜內容。
+  分開 magic ＋ 分開檔（`/data/cache/store.ncst` 係 cache 目錄裡唯一唔可以刪的檔）
+  ＝ 清理策略靠目錄／檔名，唔靠猜內容。
 - 之前提過嘅 `NCB2`／`NCC2`／`PXA2`／`NCS1`／`NCLT` **全部作廢**，
   只喺文件保留一行「作廢」防撞名。
 - **為什麼 magic 唔加 `1`**：版本係 header 嘅 `ver u16`（NCSTATE 現時 =2；NCSTORE 亦寫 2）負責；
@@ -46,11 +47,16 @@
 | **狀態值（machine）** | `/data/cache/state.ncst` | **NCSTATE**：header＋TLV record（varint） | `nc_state_*` | 派生快取；可由 JSON 重建 |
 | **layout 快取（machine）** | `/pixel/cache/<key>.layout` | **NCLAYOUT**：aprog／job／runs | `nc_px_layout_*` | 純快取；刪咗自動重建 |
 | **權威用家資料（machine）** | `/data/cache/store.ncst` | **NCSTORE**：同 NCSTATE 信封、key 空間 `0x0E` | `nc_db_*`／`nc_cred_*` | **權威；唔可以重建**（只可以由 API 改） |
+| 檔案索引（machine） | `/data/cache/manifest.ncst` | **NCMANIF**：逐筆 path＋size＋CRC | `nc_manif_*` | 快取（可重建，見 §14） |
+| 模式目錄（machine） | `/data/cache/modes.ncst` | **NCMODES**：id／名 | `nc_modes_*` | 快取（見 §14.1） |
+| 名快取（machine） | `/pixel/cache/names.ncc` | **NCNAMES**：`magic|ver|flags|count|len|crc`＋字串表 | `nc_px_name_dict.c` | 純快取；效果名 → id |
 | 模組容器 | `.nct`／`.nce` | manifest v1＋binary | `nc_mod`／`ncm` 工具 | 外掛任務／效果 |
 | 固件／分區 | `.bin`／`partitions.csv`／NVS | OTA image／build-time 分區／舊 NVS 世代 | `ota.py`／`make.py`／`nc_state.c`（v1） | 燒錄／build |
 
-> 一句：**machine 檔只有一個信封、三個 magic（NCSTATE／NCSTORE／NCLAYOUT）**；6 款 JSON 係人寫輸入，
-> 靠 schema registry（4 款）＋逐個 parser（tasks／resources／network）理解。
+> 一句：**狀態信封只有一個、三個 magic（NCSTATE／NCSTORE／NCLAYOUT）**；
+> 另外三個 machine 快取各自一個 magic（NCMANIF／NCMODES／NCNAMES，見 §6）；
+> 6 款 JSON 係人寫輸入，靠 schema registry（4 款）＋逐個 parser（tasks／resources／
+> network）理解。
 > 各 JSON 的結構／欄位語義見 [`config-layers.md`](config-layers.md)、
 > [`driver-config.md`](../02_guides/driver-config.md)；值會佔幾多見
 > [`state-storage-budget.md`](state-storage-budget.md)。
@@ -132,6 +138,19 @@ value  ...     （varint／zigzag／raw bytes）
 > 80 B vs 8,822 B = **省 99.1%**；而且因為 sparse（只存同預設唔同嘅值），
 > 用戶改幾項就只寫幾項。
 
+`NCSTORE`（憑證 DB）實測（CP-F，2026-12-07）：
+
+| 內容 | 大小 |
+|---|---:|
+| 0 組（只留 `cred.last = NONE`） | 41 B（30 header＋11 payload） |
+| 1 組（ssid 8 B＋pw 8 B） | 62 B |
+| 2 組 | 86 B |
+| 2 組＋`last_good` | 93 B |
+| 10 組（上限，ssid／pw 各 8 B） | ≈ 30＋10×(14＋14)＋14 ≈ **314 B** |
+
+> 每組兩個 record：`bytes|key|len|value` ＝ 1＋3＋1＋n（key 3 B 因為 0x0E…… 要 4 B varint）。
+> 一個 4 KB 分頁都用唔到，所以 DB 冇上限壓力；上限 10 組係跟舊專案行為，唔係容量。
+
 ---
 
 ## 4. 開機流程（版本確認）
@@ -180,12 +199,13 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
 | `"NCMANIF"` | 檔案索引（manifest，取代舊 `manifest.json`） | ✅ 已上板（`/data/cache/manifest.ncst`） |
 | `"NCMODES"` | 模式目錄（local 掃描＋remote 查詢共用一本） | ✅ 已實作（`/data/cache/modes.ncst`；header 20 B：magic/ver/source/count/records_crc，record = id u16 + len u8 + name） |
+| `"NCNAMES"` | pixel 效果名 → id 快取（`/pixel/cache/names.ncc`） | ✅ 已上板 |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
 **命名規矩**：
 1. magic 用 ASCII 全名、**唔加版本數字**（版本喺 header `ver`）。
-2. 檔案名講用途（`state.ncst`、`<key>.layout`）。
-3. 新格式先登記呢張表。
+2. 檔案名講用途（`state.ncst`、`store.ncst`、`<key>.layout`、`names.ncc`）。
+3. 新格式先登記呢張表；**身份由 magic 決定，唔靠檔名／副檔名**。
 
 ---
 
@@ -214,7 +234,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | **L1 FAT JSON** | `/data/config/*.json`（完整、非 sparse、人手改） | 壞／失 → 回 L0（同以前一樣） |
 | **L2 state.ncst** | FAT（派生快取、CRC＋src_hash） | 壞／版本唔夾 → 由 L1 重生 |
 | **L2b state.ncst.bak** | FAT（每次寫新檔前保留上一份） | last-known-good，可手動還原 |
-| **L3 store.ncst（NCSTORE）** | `/data/config/`（權威、唔可重建） | 主檔壞／唔見 → **自動讀 `.bak` 復原**；`.bak` 都壞 → 明示失敗，唔覆寫 |
+| **L3 store.ncst（NCSTORE）** | `/data/cache/`（權威、唔可重建） | 主檔壞／唔見 → **自動讀 `.bak` 復原**；`.bak` 都壞 → 明示失敗，唔覆寫 |
 | **預設值唔變** | schema default 喺 flash；bitmap 未 set = 用 default | 讀到的永遠係有效值，唔會「零」 |
 
 上板實測（fw `b455bd1-dirty`、app `2bc43408`、idf=v6.1.1 WSL）：
@@ -328,6 +348,59 @@ Header／record 同 §2 **完全一樣**（30 B header、`ver=2`、TLV＋varint�
 
 DB 唔會長佔 RAM：每次 `nc_cred_*` 由檔案／RAM 表掃 ≤10 組（成本可忽略），
 `nc_cred` 只用一塊 PSRAM 暫存（10 × 97 B ≈ 970 B，第一次用到才配）。
+
+### 13.2 憑證語義（`nc_cred`）：一次過存多組 SSID
+
+| 行為 | 現在 |
+|---|---|
+| 上限 | `NC_CRED_MAX = 10` 組；滿了丟最舊（同舊專案 `secrets.db` 的 `CRED_MAX` 一致） |
+| 新增／更新 | 已存在 → 更新密碼並**移去最後**（＝最近用） |
+| 連線成功 | `nc_cred_mark_good(ssid)`：移去最後＋記 `last_good`（密碼保留） |
+| 重排 | add／remove 會令 slot 移位 → 之後用 **ssid** 重新定位 `last_good`（刪走前面一組唔會指錯／指空；刪走它本身才清成 `NONE`） |
+| 對外輸出 | `nc_cred_json()` ＝ `{"count":N,"last":"…","ssids":[…]}`，**冇密碼** |
+
+```c
+// nc_cred.h：唔受 CONFIG_NETCORE_WIFI 影響，任何板子都編得入
+esp_err_t   nc_cred_boot(void);                        // 可重複呼叫（已讀就 no-op）
+int         nc_cred_count(void);
+esp_err_t   nc_cred_get(int i, char *ssid, size_t scap, char *pw, size_t pcap);
+esp_err_t   nc_cred_add(const char *ssid, const char *pw);
+esp_err_t   nc_cred_remove(const char *ssid);
+esp_err_t   nc_cred_clear(void);                       // 連 .bak 一齊刪
+esp_err_t   nc_cred_mark_good(const char *ssid);
+const char *nc_cred_last_good(void);
+size_t      nc_cred_json(char *buf, size_t cap);
+// 舊名（nc_wifi.h）保留做薄 wrapper：nc_wifi_cred_count/get/add/remove/clear/json
+```
+
+`ph_storage()`（B02）一定 `nc_cred_boot()`，**同 `CONFIG_NETCORE_WIFI` 無關** →
+冇編 WiFi 都讀得到、寫得入；換 firmware（把 WiFi 編入）之後同一份 DB 即刻用得著，
+唔使再輸一次密碼（CP-F 就係咁驗證：`compiled:0` 但憑證照存、重開機照讀返）。
+
+### 13.3 寫入／查詢介面
+
+| 介面 | 用法 |
+|---|---|
+| NC4 `STATUS_SET`（0x1103） | `{"wifi":{"cred":{"add":{"ssid":"…","pw":"…"}}}}`／`del`／`good`／`clear`／`list`；回 `STATUS_ACK`（0x1104）帶 `n`／`last`／`ssids` |
+| `status?keys=wifi` | `cred`（數量）＋`creds.{count,last,ssids[]}`；**`compiled:0` 都照報** |
+| Web 檢視器 | 點 `store.ncst` → magic `NCSTORE`、`generation`、`cred[slot].ssid`／`cred[slot].pw`（**pw 一律遮蔽**，`value_text` 都冇明文） |
+| WebMaster `/api/cmd` | `cmd=0x1103`＋`payload_hex`（`str_u16(json)`＋`00`）可以直接送同一個 JSON |
+
+> `"clear":1`／`"list":1` 係數字唔係 `true`：`cJSON_IsTrue()` 唔認 1，所以 firmware 用
+> `j_truthy()`（true 或非 0 數字都算真）。手寫 JSON 兩種寫法都收。
+
+實測大小（CP-F，2026-12-07；ssid／pw 各 8 B）：
+
+| 內容 | 大小 |
+|---|---:|
+| 0 組（只留 `cred.last = NONE`） | 41 B（30 header＋11 payload） |
+| 1 組 | 62 B |
+| 2 組 | 86 B |
+| 2 組＋`last_good` | 93 B |
+| 10 組（上限） | ≈ 314 B |
+
+> 每組兩個 record：`bytes|key|len|value`；一個 4 KB 分頁都用唔到，所以 10 組上限係
+> 跟舊專案行為，唔係容量限制。
 
 ### 診斷
 
