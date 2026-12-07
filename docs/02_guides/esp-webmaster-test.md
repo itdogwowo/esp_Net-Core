@@ -64,7 +64,7 @@ COM13）；JTAG 孔（COM21）只係 console。
 ## 2. 檔案（CDC FAT）
 
 ### 2.1 索引 / 檔案樹（**刷新** 與 **重建** 是兩件事）
-- 檔案頁標題列有兩粒：
+- **IDE 檔案樹**左上角有兩粒（舊「檔案」頁已併入 IDE）：
   - **⟳ 刷新**：只 `GET /api/manifest` 重讀索引（**唔會掃描**，即時）。
   - **重建索引**：`0x200B FILE_SCAN` 全量重掃（重算所有 sha，幾百 KB FAT 約 1–2 s）。
 - 索引檔係 **`/cache/manifest.ncst`（NCMANIF）**，唔再係 `/manifest.json`。
