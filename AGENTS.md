@@ -1373,3 +1373,4 @@ commit message 說明。
 - **CDC bench（0xF00D／0xF011）同 SD bench（0xF012–0xF019）已經搬晒去 lab**：
   CDC 經 production `driver/drv_usb`，SD 經 production `driver/drv_sd`
   （卡 registry＋raw sector＋`__wrap_sdmmc_*` 計數），見 status §7.459。
+| 2026-12-07 | **NCSTATE ver 2（兩個 CRC）＋FILE_FP 快路徑＋WebMaster NC 檔檢視器**：header 26→**30 B**（加 `file_fp`＝config 檔案 bytes CRC＋schema 版本；`flags` 低 8 bit＝讀到幾個 config 檔）；開機三條路（① fp 同→fast 唔 build／唔對拍／唔寫 ② 檔案數變少→保留快取 ③ 造 records→src_hash 同→hit／唔同→重建）；`save` 加 fsync；`status cfg.state` 加 `fast/fp/nfiles`。真機 `state_us` **9.6→4.3 ms**（fast，一次開檔讀完）、miss 一次 93 B；WebMaster 新增 `ncbin.py`／`/api/ncbin`／`86-ncbin.js`，IDE 點 `.ncst`／`.ncc` 由下載改成睇（magic 決定身份）。status §7.692 | lead（AI） |

@@ -34,6 +34,7 @@ import files
 import flash
 import formatting
 import nc4
+import ncbin
 import ota
 import scripts
 import settings
@@ -877,6 +878,41 @@ def create_app(sim_root: str | Path | None = None,
         except LinkError as e:
             raise HTTPException(status_code=504, detail=str(e))
         return {"ok": True, "data": container.parse_container(data, path)}
+
+    @app.get("/api/ncbin")
+    def api_ncbin(path: str = Query(...)):
+        """讀 `.ncst`／`.ncc` 機器檔 → 信封＋記錄，**唔下載，直接睇**。
+
+        身份由檔頭 magic 決定（NCSTATE／NCSTORE／NCNAMES／NCLAYOUT），
+        唔靠檔名或路徑 —— 同 firmware loader 同一條規矩。
+        """
+        link = state.require()
+        # 文件樹用「FAT 根相對」路徑（/cache/state.ncst），但 firmware 內部常數
+        # 係 VFS 全路徑（/data/cache/state.ncst，mount 點 = /data）。兩種都收，
+        # 免得照文檔貼路徑時無故 404。
+        cands = [path]
+        if path.startswith("/data/"):
+            cands.append(path[len("/data"):])
+        err: Exception | None = None
+        data = None
+        for cand in cands:
+            try:
+                with state.lock:
+                    data = files.download(link, cand)
+                path = cand
+                break
+            except files.FileError as e:
+                err = e
+                if e.kind != "not_found":
+                    break
+            except LinkError as e:
+                raise HTTPException(status_code=504, detail=str(e))
+        if data is None:
+            e = err if isinstance(err, files.FileError) else None
+            raise HTTPException(status_code=404 if e and e.kind == "not_found" else 400,
+                                detail={"kind": e.kind if e else "error",
+                                        "msg": str(e) if e else "讀唔到檔"})
+        return {"ok": True, "data": ncbin.parse(data, path)}
 
     @app.put("/api/file")
     def api_file_put(path: str = Query(...), body: bytes = Body(b""),
@@ -2116,6 +2152,105 @@ def create_app(sim_root: str | Path | None = None,
             raise HTTPException(status_code=500, detail="project.json 格式錯")
         return doc
 
+    # ── 每個設計項目自帶一套「模擬器真實復現」──────────────────
+    # 設計原意：一個項目＝一套 HTML 設計 ＋ 同一套嘅 LVGL 復現。
+    # 復現檔放 <項目>/fw/<頁面id>.json（同 firmware ui_design/pages 同一種 spec），
+    # 頁面 id 同 HTML 分頁 id 對應；唔對應嘅就喺 project.json 的 fw.bind 寫明。
+    FW_PAGE_RE = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+
+    def _fw_meta(d: Path) -> dict:
+        p = d / "project.json"
+        if not p.is_file():
+            return {}
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return {}
+        fw = (doc or {}).get("fw")
+        return fw if isinstance(fw, dict) else {}
+
+    def _fw_pages(d: Path) -> list[dict]:
+        """讀 <項目>/fw/*.json（firmware 用的同一種頁面 spec）。"""
+        out = []
+        fw_dir = d / "fw"
+        if not fw_dir.is_dir():
+            return out
+        for p in sorted(fw_dir.glob("*.json")):
+            if p.stem == "project":
+                continue
+            try:
+                doc = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if not isinstance(doc, dict):
+                continue
+            meta = doc.get("meta") if isinstance(doc.get("meta"), dict) else {}
+            out.append({"id": p.stem, "file": p.name,
+                        "title": meta.get("title") or p.stem,
+                        "meta": meta, "doc": doc})
+        return out
+
+    def _fw_state(d: Path) -> dict:
+        """項目復現狀態：頁面清單＋起始頁＋HTML↔復現綁定＋覆蓋率。"""
+        fw = _fw_meta(d)
+        pages = _fw_pages(d)
+        ids = {p["id"] for p in pages}
+        bind = fw.get("bind") if isinstance(fw.get("bind"), dict) else {}
+        bind = {str(k): str(v) for k, v in bind.items() if str(v) in ids}
+        start = fw.get("start")
+        if start not in ids:
+            start = pages[0]["id"] if pages else None
+        return {"pages": pages, "start": start, "bind": bind, "ids": ids}
+
+    def _html_pages_of(d: Path) -> list[str]:
+        """project.json 內的 HTML 分頁 id（唔讀 html 內文，夠快）。"""
+        try:
+            doc = json.loads((d / "project.json").read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return []
+        return [str(p.get("id")) for p in (doc.get("pages") or [])
+                if isinstance(p, dict) and p.get("id")]
+
+    def _fw_summary(d: Path) -> dict:
+        st = _fw_state(d)
+        html_ids = _html_pages_of(d)
+        bound = [h for h in html_ids if (st["bind"].get(h) or h) in st["ids"]]
+        return {"pages": [p["id"] for p in st["pages"]],
+                "titles": {p["id"]: p["title"] for p in st["pages"]},
+                "start": st["start"],
+                "bind": st["bind"],
+                "html": len(html_ids),
+                "bound": len(bound),
+                "covered": bound}
+
+    def _fw_check(doc: Any) -> dict:
+        if not isinstance(doc, dict):
+            raise HTTPException(status_code=400, detail="頁面 JSON 要係物件")
+        root = doc.get("root")
+        if root is None and isinstance(doc.get("children"), list):
+            root = doc                        # 容許直接寫 root 節點
+            doc = {"root": root}
+        if not isinstance(root, dict):
+            raise HTTPException(status_code=400, detail="頁面 JSON 要有一個 root 物件")
+        if not isinstance(root.get("type"), str):
+            raise HTTPException(status_code=400, detail="root 要有一個 type（obj／label／slider／bar）")
+        return doc
+
+    def _proj_write(d: Path, doc: dict) -> None:
+        (d / "project.json").write_text(
+            json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def _fw_write_page(slug: str, page: str, doc: Any) -> dict:
+        if not FW_PAGE_RE.match(str(page or "")):
+            raise HTTPException(status_code=400, detail="頁面 id 唔合法")
+        doc = _fw_check(doc)
+        d = _target_dir(slug)
+        _target_meta(d)                        # 項目要存在（project.json 有檔）
+        (d / "fw").mkdir(parents=True, exist_ok=True)
+        (d / "fw" / f"{page}.json").write_text(
+            json.dumps(doc, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        return {"id": page, "file": f"{page}.json"}
+
     def _target_read(slug: str) -> dict:
         d = _target_dir(slug)
         meta = _target_meta(d)
@@ -2147,6 +2282,7 @@ def create_app(sim_root: str | Path | None = None,
                 "home": home,
                 "start": home,          # 兼容舊 client（開機頁＝主控畫面）
                 "updated_at": int(meta.get("updated_at") or 0),
+                "fw": _fw_summary(d),
                 "pages": pages}
 
     def _target_write(slug: str, body: dict) -> dict:
@@ -2190,6 +2326,15 @@ def create_app(sim_root: str | Path | None = None,
         home = next(p["id"] for p in norm if p["role"] == "home")
         name = str(body.get("name") or slug).strip()[:80] or slug
         d = _target_dir(slug)
+        # 保留 fw（復現綁定）等舊欄位：HTML 存檔唔應該清走復現設定
+        old: dict[str, Any] = {}
+        if (d / "project.json").is_file():
+            try:
+                loaded = json.loads((d / "project.json").read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    old = loaded
+            except (OSError, json.JSONDecodeError):
+                old = {}
         (d / "pages").mkdir(parents=True, exist_ok=True)
         keep = set()
         for p in norm:
@@ -2199,10 +2344,13 @@ def create_app(sim_root: str | Path | None = None,
         for f in (d / "pages").glob("*.html"):
             if f.name not in keep:
                 f.unlink()
-        meta = {"version": 2, "id": d.name, "name": name, "home": home,
-                "updated_at": int(time.time()),
-                "pages": [{"id": p["id"], "title": p["title"], "role": p["role"],
-                           "file": f'pages/{p["id"]}.html'} for p in norm]}
+        meta = dict(old)
+        meta.update({
+            "version": 2, "id": d.name, "name": name, "home": home,
+            "updated_at": int(time.time()),
+            "pages": [{"id": p["id"], "title": p["title"], "role": p["role"],
+                       "file": f'pages/{p["id"]}.html'} for p in norm],
+        })
         (d / "project.json").write_text(
             json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         return _target_read(d.name)
@@ -2225,6 +2373,7 @@ def create_app(sim_root: str | Path | None = None,
                             "name": meta.get("name") or d.name,
                             "pages": len(pages_meta),
                             "home": home,
+                            "fw": _fw_summary(d),
                             "updated_at": int(meta.get("updated_at") or 0)})
         return {"ok": True, "targets": out}
 
@@ -2259,6 +2408,132 @@ def create_app(sim_root: str | Path | None = None,
         if d.is_dir():
             shutil.rmtree(d)
         return {"ok": True}
+
+    @app.get("/api/lvgl/targets/{slug}/fw")
+    def api_lvgl_fw_get(slug: str):
+        """項目自己那套 LVGL 復現：頁面 JSON 全文（前端注入 wasm MEMFS 用）。"""
+        d = _target_dir(slug)
+        _target_meta(d)
+        st = _fw_state(d)
+        return {"ok": True,
+                "fw": {"start": st["start"], "bind": st["bind"],
+                       "pages": st["pages"],
+                       "summary": _fw_summary(d)}}
+
+    @app.put("/api/lvgl/targets/{slug}/fw")
+    def api_lvgl_fw_meta(slug: str, body: dict = Body(...)):
+        """改復現的起始頁／HTML 分頁綁定（寫入 project.json 的 fw 區塊）。"""
+        d = _target_dir(slug)
+        proj = _target_meta(d)
+        st = _fw_state(d)
+        fw = _fw_meta(d)
+        if "start" in body:
+            v = str(body.get("start") or "")
+            fw["start"] = v if v in st["ids"] else None
+        if isinstance(body.get("bind"), dict):
+            fw["bind"] = {str(k): str(v) for k, v in (body.get("bind") or {}).items()
+                          if str(v) in st["ids"]}
+        proj["fw"] = fw
+        proj["updated_at"] = int(time.time())
+        _proj_write(d, proj)
+        return {"ok": True, "fw": _fw_summary(d)}
+
+    @app.put("/api/lvgl/targets/{slug}/fw/{page}")
+    def api_lvgl_fw_put(slug: str, page: str, body: dict = Body(...)):
+        """寫一頁復現 JSON（firmware ui_design/pages 同一種 spec）。"""
+        doc = body.get("doc") if isinstance(body.get("doc"), dict) else body
+        _fw_write_page(slug, page, doc)
+        d = _target_dir(slug)
+        fw = _fw_meta(d)
+        if not fw.get("start"):
+            fw["start"] = page
+            proj = _target_meta(d)
+            proj["fw"] = fw
+            proj["updated_at"] = int(time.time())
+            _proj_write(d, proj)
+        return {"ok": True, "page": page, "fw": _fw_summary(d)}
+
+    @app.delete("/api/lvgl/targets/{slug}/fw/{page}")
+    def api_lvgl_fw_delete(slug: str, page: str):
+        d = _target_dir(slug)
+        _target_meta(d)
+        if not FW_PAGE_RE.match(str(page or "")):
+            raise HTTPException(status_code=400, detail="頁面 id 唔合法")
+        p = d / "fw" / f"{page}.json"
+        if p.is_file():
+            p.unlink()
+        fw = _fw_meta(d)
+        changed = False
+        if fw.get("start") == page:
+            fw.pop("start", None)
+            changed = True
+        if isinstance(fw.get("bind"), dict) and page in fw["bind"].values():
+            fw["bind"] = {k: v for k, v in fw["bind"].items() if v != page}
+            changed = True
+        if changed:
+            proj = _target_meta(d)
+            fw = {k: v for k, v in fw.items() if v}     # 清走空 start／空 bind
+            if fw:
+                proj["fw"] = fw
+            else:
+                proj.pop("fw", None)                    # 冇復現就唔好留一個空區塊
+            proj["updated_at"] = int(time.time())
+            _proj_write(d, proj)
+        return {"ok": True, "fw": _fw_summary(d)}
+
+    @app.post("/api/lvgl/targets/{slug}/fw/import")
+    def api_lvgl_fw_import(slug: str, body: dict | None = Body(default=None)):
+        """由韌體內建（ui_design/pages）或者另一個項目抄復現頁入嚟。"""
+        body = body or {}
+        d = _target_dir(slug)
+        _target_meta(d)
+        src = str(body.get("from") or "ui_design")
+        want = body.get("ids")
+        want = {str(x) for x in want} if isinstance(want, list) and want else None
+        force = bool(body.get("force"))
+        docs: dict[str, Any] = {}
+        if src in ("ui_design", "firmware", "build"):
+            pages_dir = LVGL_UI_DIR / "pages"
+            if pages_dir.is_dir():
+                for p in sorted(pages_dir.glob("*.json")):
+                    if not FW_PAGE_RE.match(p.stem):
+                        continue
+                    try:
+                        docs[p.stem] = json.loads(p.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+        else:
+            if Path(src).name == d.name:
+                raise HTTPException(status_code=400, detail="唔可以由自己匯入")
+            src_d = _target_dir(src)
+            _target_meta(src_d)
+            docs = {p["id"]: p["doc"] for p in _fw_pages(src_d)}
+        if want is not None:
+            docs = {k: v for k, v in docs.items() if k in want}
+        if not docs:
+            raise HTTPException(status_code=404, detail=f"{src} 冇可匯入的復現頁")
+        (d / "fw").mkdir(parents=True, exist_ok=True)
+        imported, skipped = [], []
+        for pid, doc in docs.items():
+            if (d / "fw" / f"{pid}.json").exists() and not force:
+                skipped.append(pid)
+                continue
+            try:
+                _fw_write_page(slug, pid, doc)
+            except HTTPException:
+                skipped.append(pid)
+                continue
+            imported.append(pid)
+        if imported:
+            fw = _fw_meta(d)
+            if not fw.get("start"):
+                fw["start"] = imported[0]
+                proj = _target_meta(d)
+                proj["fw"] = fw
+                proj["updated_at"] = int(time.time())
+                _proj_write(d, proj)
+        return {"ok": True, "imported": imported, "skipped": skipped,
+                "fw": _fw_summary(d)}
 
     @app.post("/api/lvgl/hw")
     def api_lvgl_hw(body: dict = Body(...)):

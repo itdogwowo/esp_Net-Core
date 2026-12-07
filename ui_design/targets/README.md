@@ -1,26 +1,62 @@
-# 設計目標（HTML 設計稿）
+# 設計目標（一個項目＝一套 HTML ＋ 一套 LVGL 復現）
 
-WebMaster「LVGL」view 右邊的 **HTML 設計目標** 存在呢度。
+WebMaster「LVGL」view 的左右兩邊都跟住**同一個設計項目**：
 
-- 一個資料夾＝一整個**設計項目**；項目入面自己一組**分頁**：
+- 右邊 **HTML 設計**（設計稿，人睇／人改）
+- 左邊 **LVGL 模擬器**（同一套設計的 **真實復現**：真 LVGL 畫的 widget 樹）
+
+- 一個資料夾＝一整個**設計項目**；項目入面自己一組**分頁**，每頁可以自己一頁復現：
 
   ```
   targets/<項目>/
-    project.json          name／home（主控畫面）／pages[{id,title,role,file}]
+    project.json          name／home（主控畫面）／pages[{id,title,role,file}]／fw{start,bind}
     pages/<id>.html       每個分頁一份 HTML（320×240）
+    fw/<id>.json          該分頁的 LVGL 復現（同 firmware ui_design/pages 同一種 spec）
   ```
 
 - **一個項目＝一整個設計**；唔同風格／唔同完整設計用**唔同項目**，唔好塞同一項目嘅分頁。
 - 每頁有 `role`：`home`＝主控畫面（項目一打開／真機開機直接入呢頁，可以係播放器而唔係
   control panel）；`page`＝由主控分支入去嘅分頁。一個項目只有一個 `home`。
 
+## HTML 分頁 ⇄ 復現頁（`fw/`）
+
+- **預設同名綁定**：`pages/control.html` ⇄ `fw/control.json`。
+- 唔同名就喺 `project.json` 寫死：
+
+  ```json
+  "fw": { "start": "control_panel", "bind": { "control": "control_panel" } }
+  ```
+
+  `start`＝呢個項目在模擬器打開時先畫邊頁；`bind`＝HTML 分頁 id → 復現頁 id。
+- **冇 `fw/` 就等於「未復現」**：左邊會出「呢個設計項目未有 LVGL 復現」空狀態，
+  唔會偷偷顯示另一個項目或者韌體內建的舊頁。項目列有 `復現 n 頁 · 覆蓋 x/y` chip。
+- 喺 studio 可以直接：`＋ 復現`（開一頁，跟目前 HTML 分頁同名）、`匯入`（由韌體內建
+  `ui_design/pages` 抄）、`刪復現`；也可以喺「JSON」分頁改完按「套用到模擬」→ 即時
+  寫入 `fw/<id>.json` 並叫真 LVGL 重畫。
+- 復現頁**唔會**入 firmware build（`ui_page_pack.py` 只讀 `ui_design/pages/*.json`）。
+  要落地去韌體，仍然係「傾好之後照稿轉去 `ui_design/pages/`」。
+
+## 寫復現 JSON 的四個硬限制（用真 LVGL wasm 就要知）
+
+1. **顏色只認 hex**：`"bg": "0x07080C"`（可 8 位帶 alpha `0xRRGGBBAA`）。`wasm` 唔會
+   resolve theme token（`"bg"`／`"text"`），寫 token 會變成默認色。
+2. **字型只有兩級中文**：`zh`＝`zh_hant_16.bin`（cmap 1213）、`zh_s`＝`zh_hant_12.bin`
+   （**只有 221 個字**）；數字用 `numS/numM/numL/numXL`（montserrat）。`zh_s` 冇的字
+   （例如「連續競價」「時鐘」「手動順序」）要改用 `zh`，或者會畫空白。
+3. **真 LVGL wasm 只建 `obj`／`label`／`slider`／`bar`**：`list`／`switch`／`chart`／
+   `icon` 只有左邊 **JS canvas**（按「真 LVGL」切換）畫得到。復現要用「兩邊都畫得出」
+   的類型，或者接受 wasm 少畫嗰幾件。
+4. `sim_main.c` 係**控制面板專用** harness（輪式模式／亮度／焦點框）。非控制面板頁面
+   加一個 0×0、擺喺畫面外的 `{"type":"obj","id":"mode_card",…}`，令殘留的焦點框收細
+   到睇唔到（見 `ashare-amoled/fw/home.json`）。
+
+## 寫稿與版本
+
 - 用家喺 WebMaster 直接寫 HTML／CSS，浮動預覽即時 render；改完 1.2 s 自動儲存
   （`Ctrl/Cmd+S` 即刻存）。項目／分頁可以新增、切換、刪除。
-- 呢啲係**設計目標**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
-  `project.json` 的 `pages/*.json`）。傾好之後由 agent 照稿轉去 `ui_design/pages/*.json`。
 - 可以入 git 做版本／比較；刪除項目＝刪呢個資料夾。
 
-## 模擬器約定（左邊「設計模擬器」用）
+## 模擬器約定（HTML 分頁用）
 
 在 HTML 上加呢啲屬性，模擬器就會模擬真機操作（唔使寫 JS）：
 

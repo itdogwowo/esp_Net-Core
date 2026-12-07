@@ -1,0 +1,11 @@
+{
+  "wiring": {
+    "led": {
+      "gpio": 48,
+      "count": 64
+    }
+  },
+  "pixel": {
+    "fps": 40
+  }
+}

@@ -1,12 +1,14 @@
 // 開機 sync state.ncst：由 config 派生＋對拍（P3 第一步）。
 //
-// 流程（定案：開機對哈希；一樣＝直接載入；唔一樣＝重新生成）：
-//   1. 由 cfg 造 records，算**值**的 src_hash（nc_state_blob_rec_crc）
-//   2. peek state.ncst：ver／magic／CRC／src_hash 全中 → 載入 RAM store
-//   3. 同「由已 parse 的 cfg 造出的 records」**對拍**：
-//        - 全中 → hit（log: 一致 n/n）
-//        - 有唔同 → 當 miss（log: 唔一致 first key）→ 重寫（self-heal，防舊 cache 靜默生效）
-//   4. 檔案唔存在／壞／版本唔夾 → 由 cfg 造 records → atomic 寫檔（舊檔 → .bak）
+// 流程（2026-12-07 定案：**兩層 CRC**，先掃檔再決定要唔要重建）：
+//   ① FILE_FP 快路徑：nc_cfg 開機讀 JSON 時累計的 raw bytes hash（＋schema 版本）
+//      同 header 的 file_fp 一樣、檔案數又一樣 → **連 build_records 都唔做**，
+//      直接讀快取入 RAM store（用家要的「掃描 JSON CRC，一樣就唔重建」）。
+//   ② 有 JSON 唔見咗（n_files 變少，包括一個都冇）→ **保留快取**，唔可以用預設重建
+//      （否則一拔 SD／暫時讀唔到檔就會清掉所有回寫值）。
+//   ③ 正常路徑：由 cfg 造 records，算**值**的 src_hash（nc_state_blob_rec_crc）：
+//        - src_hash 一樣 → hit（state 贏：保留 override，只 prune 停用 unit）
+//        - src_hash 唔同／冇檔／壞檔 → 由 cfg 重建 → atomic 寫檔（舊檔 → .bak）
 //
 // 保護層：L0 出廠預設（firmware const）／L1 JSON（權威）／L2 state.ncst（快取）／
 //         L2b .bak（last-known-good）。任何一層壞都唔會令設定「靜靜變零」。
@@ -89,6 +91,8 @@ static bool store_ensure(uint16_t need)
 static nc_state_boot_result_t s_result;
 static bool s_result_valid;
 static uint32_t s_src_hash;      // 值集 hash（commit 沿用）
+static uint32_t s_file_fp;       // config bytes hash＋schema 版本（commit 沿用）
+static uint16_t s_n_files;       // 造檔時讀到幾個 config 檔（commit 沿用）
 
 static size_t put_u(nc_state_rec_t *recs, size_t n, uint32_t key, uint32_t v)
 {
@@ -204,45 +208,138 @@ static bool save_records(const nc_state_meta_t *meta, const nc_state_rec_t *recs
     return true;
 }
 
+// ── 兩個指紋 ────────────────────────────────────────────────────
+// FILE_FP：config 檔案 bytes 的 hash（nc_cfg 開機讀檔時順便累計，唔使再讀一次）
+//          ＋ schema 版本。混版本的原因：加／改 key 之後 cfg bytes 冇變，
+//          但舊快取少咗新 key，一定要重建（同 NCLAYOUT 的 cache ver 同一個道理）。
+static uint32_t state_file_fp(void)
+{
+    uint32_t h = nc_cfg_raw_hash();
+    h ^= (uint32_t)NC_STATE_KEYS_VERSION * 2654435761u;
+    h *= 16777619u;
+    return (h != 0) ? h : 1u;    // 0 留給「未算過」
+}
+
+// 啟動中的 unit（開機由 cfg 決定；未啟動 = 唔造 record、set 回 not_active）。
+static void apply_active_units(void)
+{
+    uint16_t mask = (uint16_t)((1u << NC_UNIT_SYS) | (1u << NC_UNIT_NET));
+    const nc_hardware_cfg_t *hw0 = nc_cfg_hardware();
+    if (hw0 != NULL) {
+        if (hw0->n_i80 > 0 && hw0->i80[0].enable) mask |= (uint16_t)(1u << NC_UNIT_I80);
+        if (hw0->n_spi > 0 && hw0->spi[0].enable) mask |= (uint16_t)(1u << NC_UNIT_SPI);
+    }
+    const nc_devices_cfg_t *dv0 = nc_cfg_devices();
+    if (dv0 != NULL && dv0->present && dv0->led_decl && dv0->led.enable) {
+        mask |= (uint16_t)(1u << NC_UNIT_LED);
+    }
+    nc_state_active_units_set(mask);
+    s_result.n_inactive = 0;
+    for (uint32_t i = 0; i < nc_state_key_count(); i++) {
+        const nc_state_keydef_t *d = nc_state_key_at(i);
+        if (d != NULL && d->cls == NC_STATE_CLS_VALUE && !nc_state_unit_active(d->unit)) {
+            s_result.n_inactive++;
+        }
+    }
+}
+
+// 把快取讀入 RAM store（唔重建）。fast = 走 FILE_FP 快路徑（config bytes 冇變）。
+// buf/len 係呼叫端已經讀好的檔案內容（唔再開檔）。
+static bool load_cache(const uint8_t *buf, size_t len, const nc_state_info_t *info, bool fast)
+{
+    if (!store_ensure((uint16_t)(info->n_records + NC_STATE_DYN_RESERVE))) {
+        return false;
+    }
+    nc_state_info_t li;
+    nc_state_store_clear(&s_store);
+    const esp_err_t le = nc_state_blob_decode(buf, len, nc_state_store_cb, &s_store, &li);
+    if (le != ESP_OK) {
+        ESP_LOGW(TAG, "NCSTATE 快取讀入失敗（%s）→ 準備重建", esp_err_to_name(le));
+        return false;
+    }
+    s_src_hash = li.src_hash;
+    s_file_fp = li.file_fp;
+    s_n_files = NC_STATE_FLAG_NFILES(li.flags);
+    s_result.hit = true;
+    s_result.fast_path = fast;
+    s_result.cmp_ok = fast;          // 快路徑＝cache 就係真相（config bytes 一樣）
+    s_result.bytes = len;
+    s_result.src_hash = li.src_hash;
+    s_result.n_records = li.n_records;
+    s_result.n_skipped = li.n_skipped;
+    return true;
+}
+
 esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
 {
     memset(&s_result, 0, sizeof(s_result));
     memset(&s_store, 0, sizeof(s_store));
 
-    if (nc_cfg_raw_hash_files() == 0) {
-        ESP_LOGW(TAG, "NCSTATE：cfg 未 boot（冇 hash）→ 跳過 state sync");
+    const uint16_t n_files = nc_cfg_raw_hash_files();
+    const uint32_t file_fp = state_file_fp();
+    apply_active_units();           // 三條路都要（apply_to_cfg 睇 unit_active）
+
+    // 一次過讀成個檔（幾十至幾百 B）：header 同 payload 都用同一份 buffer。
+    // FAT 開檔實測 3–7 ms／次，唔想為咗「睇 header」再開一次檔。
+    uint8_t *fbuf = NULL;
+    size_t flen = 0;
+    const esp_err_t re = nc_state_file_read(NC_STATE_PATH, &fbuf, &flen);
+    nc_state_info_t info;
+    const bool peek_ok = (re == ESP_OK) &&
+                         (nc_state_blob_peek_hdr(fbuf, flen, &info) == ESP_OK);
+    const uint16_t cached_files = peek_ok ? NC_STATE_FLAG_NFILES(info.flags) : 0;
+
+    // ── ① 快路徑：config 檔案 bytes 冇變（＋schema 版本／檔案數一樣）──
+    //   build_records（~32 ms）／store 對拍／寫盤全部跳過，直接載入快取。
+    if (peek_ok && info.file_fp == file_fp && cached_files == n_files) {
+        const bool ok = load_cache(fbuf, flen, &info, true);
+        free(fbuf);
+        if (ok) {
+            s_result_valid = true;
+            ESP_LOGI(TAG, "NCSTATE fast：file_fp=0x%08x 冇變、%u 筆、%u B（跳過重建）",
+                     (unsigned)file_fp, (unsigned)s_result.n_records,
+                     (unsigned)s_result.bytes);
+            if (out != NULL) {
+                *out = s_result;
+            }
+            return ESP_OK;
+        }
+    }
+
+    // ── ② 有 JSON 唔見咗（n_files 變少，包括一個都冇）──
+    //   缺檔重建＝用出廠預設蓋掉回寫值；寧願用舊快取，等檔案回來再講。
+    if (peek_ok && n_files < cached_files) {
+        const bool ok = load_cache(fbuf, flen, &info, false);
+        free(fbuf);
+        if (ok) {
+            s_result.why = "config 檔案少了（保留快取）";
+            s_result_valid = true;
+            ESP_LOGW(TAG, "NCSTATE：config 檔 %u → %u 個（少咗）→ 保留快取 %u 筆，唔重建",
+                     (unsigned)cached_files, (unsigned)n_files, (unsigned)s_result.n_records);
+            if (out != NULL) {
+                *out = s_result;
+            }
+            return ESP_OK;
+        }
+    }
+
+    // ── ③ 正常路徑：由 cfg 造 records → 比值集 CRC → 決定要唔要寫 ──
+    if (n_files == 0 && !peek_ok) {
+        free(fbuf);
+        ESP_LOGW(TAG, "NCSTATE：cfg 未 boot（0 個檔）而且冇快取 → 跳過 state sync");
         if (out != NULL) {
             *out = s_result;
         }
         return ESP_ERR_INVALID_STATE;
     }
+
     nc_state_rec_t *const recs = recs_buf();
     if (recs == NULL) {
+        free(fbuf);
         if (out != NULL) {
             *out = s_result;
         }
         return ESP_ERR_NO_MEM;      // 明示失敗；state 係快取，cfg／JSON 仍然權威
-    }
-    // S4：邊啲 unit 啟動（開機由 cfg 決定；未啟動 = 唔造 record、set 回 not_active）
-    {
-        uint16_t mask = (uint16_t)((1u << NC_UNIT_SYS) | (1u << NC_UNIT_NET));
-        const nc_hardware_cfg_t *hw0 = nc_cfg_hardware();
-        if (hw0 != NULL) {
-            if (hw0->n_i80 > 0 && hw0->i80[0].enable) mask |= (uint16_t)(1u << NC_UNIT_I80);
-            if (hw0->n_spi > 0 && hw0->spi[0].enable) mask |= (uint16_t)(1u << NC_UNIT_SPI);
-        }
-        const nc_devices_cfg_t *dv0 = nc_cfg_devices();
-        if (dv0 != NULL && dv0->present && dv0->led_decl && dv0->led.enable) {
-            mask |= (uint16_t)(1u << NC_UNIT_LED);
-        }
-        nc_state_active_units_set(mask);
-        s_result.n_inactive = 0;
-        for (uint32_t i = 0; i < nc_state_key_count(); i++) {
-            const nc_state_keydef_t *d = nc_state_key_at(i);
-            if (d != NULL && d->cls == NC_STATE_CLS_VALUE && !nc_state_unit_active(d->unit)) {
-                s_result.n_inactive++;
-            }
-        }
     }
     s_result.n_records = (uint32_t)build_records(recs);
 
@@ -251,6 +348,7 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
     // 真係改咗值 → hash 變 → 重建（呢個正是 cache 失效的條件）。
     const uint32_t src_hash = nc_state_blob_rec_crc(recs, s_result.n_records);
     if (src_hash == 0) {
+        free(fbuf);
         ESP_LOGW(TAG, "NCSTATE：由 cfg 造出的 record 值唔合法 → 跳過 state sync");
         if (out != NULL) {
             *out = s_result;
@@ -259,6 +357,8 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
     }
     s_result.src_hash = src_hash;
     s_src_hash = src_hash;
+    s_file_fp = file_fp;
+    s_n_files = n_files;
 
     // schema 係唯一名單：由 cfg 造出的 record 一定要同 schema 對得上（型別／範圍）。
     // 對唔上唔會靜靜收貨：計數＋逐筆 log（最常見 = 加咗 key 但 schema 未加）。
@@ -273,18 +373,17 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
 
     const nc_state_meta_t meta = {
         .ver = NC_STATE_BLOB_VER,
-        .flags = 0,
+        .flags = n_files,
         .src_hash = src_hash,
+        .file_fp = file_fp,
     };
 
-    nc_state_info_t info;
-    const esp_err_t pe = nc_state_file_peek(NC_STATE_PATH, &info);
-    const bool hash_match = (pe == ESP_OK && info.src_hash == src_hash);
+    const bool hash_match = (peek_ok && info.src_hash == src_hash);
 
     // 2026-11-28：掃描筆數（cfg records／舊 blob）→ 精確配置 store（唔再固定 96 格 standby）。
     {
         uint32_t need = s_result.n_records;
-        if (pe == ESP_OK && info.n_records > need) {
+        if (peek_ok && info.n_records > need) {
             need = info.n_records;       // 舊 blob 可能有更多筆（未啟動 unit 的孤兒）
         }
         need += NC_STATE_DYN_RESERVE;
@@ -293,6 +392,7 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
                      (unsigned)need, (unsigned)NC_STATE_STORE_MAX);
         }
         if (!store_ensure((uint16_t)need)) {
+            free(fbuf);
             if (out != NULL) {
                 *out = s_result;
             }
@@ -307,17 +407,18 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
     bool cache_ok = false;
     uint32_t diff = 0xFFFFFFFFu;
     uint32_t first = 0;
-    if (pe == ESP_OK) {
+    if (peek_ok) {
         nc_state_info_t li;
         nc_state_store_clear(&s_store);
-        const esp_err_t le = nc_state_file_load(NC_STATE_PATH, nc_state_store_cb,
-                                                &s_store, &li);
+        const esp_err_t le = nc_state_blob_decode(fbuf, flen, nc_state_store_cb,
+                                                 &s_store, &li);
         if (le == ESP_OK) {
             cache_ok = true;
             diff = nc_state_store_cmp(&s_store, recs, s_result.n_records, &first);
             s_result.n_skipped = li.n_skipped;
         }
     }
+    free(fbuf);
 
     // 定案（S3，2026-11-27）：
     //   hash 對得上 ＝ 「config 冇改過」→ **state（override）贏**：保留 blob 裡的值，
@@ -344,7 +445,7 @@ esp_err_t nc_state_boot_sync(nc_state_boot_result_t *out)
     } else {
         s_result.n_mismatch = diff;
         s_result.first_diff = first;
-        s_result.why = (pe != ESP_OK) ? miss_reason(pe)
+        s_result.why = (!peek_ok) ? miss_reason(re)
                        : "config 改過（src_hash 唔同）";
         if (save_records(&meta, recs, s_result.n_records)) {
             s_result.rebuilt = true;
@@ -370,6 +471,16 @@ const nc_state_boot_result_t *nc_state_boot_last(void)
 uint32_t nc_state_boot_src_hash(void)
 {
     return s_src_hash;
+}
+
+uint32_t nc_state_boot_file_fp(void)
+{
+    return s_file_fp;
+}
+
+uint16_t nc_state_boot_n_files(void)
+{
+    return s_n_files;
 }
 
 // ── S2：store → cfg（B02 之後、B05 之前）──────────────────────────

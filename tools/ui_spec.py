@@ -97,7 +97,19 @@ def parse_radius(theme: dict, v) -> int | None:
 
 
 def sha256(path: Path) -> str:
+    """檔案內容的 sha256（text 一律當 LF 計）。
+
+    Windows 的 git 通常 core.autocrlf=true：checkout 出來的 JSON 係 CRLF，而
+    baseline.json 係 mac／Linux 用 LF 算出來的。如果照 raw bytes 計 hash，同一份
+    內容在 Windows 會「18 個檔案全部漂移」，令 check-baseline 永遠紅
+    （2026-12-07 Windows 實測）。所以要 hash 的係內容，唔係換行方式：
+    text 模式讀入（universal newlines）再編碼，CRLF 同 LF 得出同一個 hash。
+    binfont（.bin）係二進位，照 raw bytes 計。
+    """
     h = hashlib.sha256()
+    if path.suffix == ".json":
+        h.update(path.read_text(encoding="utf-8").encode("utf-8"))
+        return h.hexdigest()
     with path.open("rb") as f:
         for chunk in iter(lambda: f.read(1 << 16), b""):
             h.update(chunk)
@@ -558,7 +570,10 @@ class UiDesign:
     def baseline(self) -> dict:
         files = ["project.json", "theme.json", "icons.json", "actions.json", "bindings.json", "osd.json"]
         files += [f for f in ("theme_dark.json",) if (self.ui_dir / f).exists()]
-        files += [str(p.relative_to(self.ui_dir)) for p in sorted((self.ui_dir / "pages").glob("*.json"))]
+        # 用 posix 分隔符：baseline.json 係跨機共用的，Windows 的 "pages\\x.json" 同
+        # mac／Linux 的 "pages/x.json" 會被當成兩個唔同 key → 每頁都「漂移」（2026-12-07 實測）。
+        files += [p.relative_to(self.ui_dir).as_posix()
+                  for p in sorted((self.ui_dir / "pages").glob("*.json"))]
         return {
             "version": 1,
             "theme": {"id": self.theme.get("id"), "version": self.theme.get("version")},

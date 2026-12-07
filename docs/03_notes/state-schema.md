@@ -47,14 +47,17 @@ bit  7..0   field     (每 unit 最多 256 個欄位)
 ```text
 統一格式：NCSTATE（state manager 唯一格式，內部自描述）——詳見 state-storage-format.md
 
-header 26 B: "NCSTATE\0" | ver u16 | flags u16 | count u16 |
-             src_hash u32 | payload_len u32 | blob_crc u32
+header 30 B: "NCSTATE\0" | ver u16(=2) | flags u16 | count u16 |
+             file_fp u32 | src_hash u32 | payload_len u32 | payload_crc u32
 record:      type u8 | key varint | len varint | value
              （type 1=uint 2=sint 3=bytes 4=bool；len 令 reader 可以跳過唔識嘅）
 
-src_hash = **值集**（將寫入的 records）嘅 CRC32；開機：
-  file 存在 && ver 夾 && src_hash == 現時 JSON hash && blob_crc 過 → 直接載入
-  否則 → parse JSON → 重新生成（atomic 替換）→ log miss（old→new）
+file_fp  = JSON **檔案 bytes** 的 CRC32（＋schema 版本）→ 快路徑守門
+src_hash = **值集**（將寫入的 records）嘅 CRC32 → 判斷「值有冇變」
+開機（一次開檔）：
+  ① file_fp 同 && 檔案數同 → 【fast】直接載入，唔 build_records／唔對拍／唔寫
+  ② 檔案數變少（JSON 唔見咗）→ 【keep】保留快取
+  ③ 否則由 cfg 造 records：src_hash 同 → 【hit】cache 贏；唔同／壞檔 → 重建（atomic）
 ```
 
 - **唔存 key 字串、唔存型別、唔存 default**：型別喺 schema 表；default 喺 L0 出廠。

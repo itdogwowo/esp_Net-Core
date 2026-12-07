@@ -38,6 +38,7 @@ EXPECTED = [
     "79-lvgl.js",
     "80-ide.js",
     "85-container.js",
+    "86-ncbin.js",
     "90-env.js",
     "95-wave.js",
     "96-mode.js",

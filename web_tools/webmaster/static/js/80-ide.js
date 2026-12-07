@@ -89,9 +89,10 @@ function ideSyncBar() {
   $("#btnIdeValidate").disabled = !tab || binary;
   if (!tab) $("#ideLint").classList.add("hidden");
   if (binary) {
-    $("#ideMode").textContent = "NCM 容器";
+    $("#ideMode").textContent = tab.ncbin ? "NC 機器檔" : "NCM 容器";
     $("#ideCursor").textContent = "—";
-    $("#ideSize").textContent = fmtBytes(tab.container?.file?.size || 0);
+    $("#ideSize").textContent =
+      fmtBytes(tab.ncbin?.file?.size || tab.container?.file?.size || 0);
   } else {
     $("#ideMode").textContent = tab ? (tab.mode || "text/plain") : "—";
     if (cm && tab) {
@@ -145,10 +146,13 @@ function ideActivate(path) {
   const tab = state.ideTabs.find((t) => t.path === path);
   if (!tab) return;
   state.ideActive = path;
-  const isC = !!tab.container;
+  const isC = !!tab.container || !!tab.ncbin;
   $("#ideContainer").classList.toggle("hidden", !isC);
   $("#ideEditorWrap").classList.toggle("view-container", isC);
-  if (isC) {
+  if (tab.ncbin) {
+    ideRenderNcbin(tab.ncbin);
+    $("#ideEmpty").classList.add("hidden");
+  } else if (isC) {
     ideRenderContainer(tab.container);
     $("#ideEmpty").classList.add("hidden");
   } else {
@@ -176,6 +180,14 @@ async function ideOpen(path) {
       const data = await fetchContainer(path);
       state.ideTabs.push({ path, text: "", dirty: false, mode: "text/plain",
                            binary: true, container: data });
+      ideActivate(path);
+      return;
+    }
+    // .ncst／.ncc：機器檔（信封＋記錄），直接睇而唔係下載
+    if (isNcBinPath(path)) {
+      const data = await fetchNcbin(path);
+      state.ideTabs.push({ path, text: "", dirty: false, mode: "text/plain",
+                           binary: true, ncbin: data });
       ideActivate(path);
       return;
     }
@@ -412,6 +424,14 @@ async function ideSave() {
 async function ideRefreshPath(path) {
   const tab = state.ideTabs.find((t) => t.path === path);
   if (!tab || tab.dirty) return;
+  if (tab.ncbin) {
+    try {
+      tab.ncbin = await fetchNcbin(path);
+      if (path === state.ideActive) { ideRenderNcbin(tab.ncbin); ideSyncBar(); }
+      ideRenderTabs();
+    } catch (_) { /* 下次再算 */ }
+    return;
+  }
   try {
     const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
     if (!r.ok) return;
@@ -431,6 +451,17 @@ async function ideRefreshPath(path) {
 async function ideReload() {
   const tab = ideActiveTab();
   if (!tab) return;
+  if (tab.ncbin) {
+    try {
+      tab.ncbin = await fetchNcbin(tab.path);
+      ideRenderNcbin(tab.ncbin);
+      ideSyncBar();
+      toast("已重新載入", "ok");
+    } catch (e) {
+      toast(`重新載入失敗：${e.message}`, "err", 6000);
+    }
+    return;
+  }
   try {
     const r = await fetch(`/api/file?path=${encodeURIComponent(tab.path)}`);
     if (!r.ok) throw new Error(`${r.status}`);

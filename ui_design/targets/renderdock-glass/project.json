@@ -4,6 +4,12 @@
   "name": "RenderDock 玻璃膠囊",
   "home": "home",
   "updated_at": 1796550459,
+  "fw": {
+    "start": "control_panel",
+    "bind": {
+      "control": "control_panel"
+    }
+  },
   "pages": [
     {
       "id": "home",

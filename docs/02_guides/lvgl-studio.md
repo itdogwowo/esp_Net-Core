@@ -1,10 +1,14 @@
-# LVGL Studio（左：設計模擬器；右：HTML 設計目標）
+# LVGL Studio（左：項目自己的 LVGL 復現；右：HTML 設計）
 
-> **一句話**：左邊＝**設計模擬器**（跑你嘅 HTML 設計稿，focus 環＋四個操作）；
-> 右邊＝**HTML 設計目標**（320×240 預覽／編輯；一個風格＝一個項目）。
-> 兩邊顯示**同一個項目／分頁**：左邊用嚟行／試操作，右邊用嚟睇稿同改稿。
-> 先用 HTML 改風格，之後 agent 逐頁翻譯去 `ui_design/pages/*.json` → build／上板。
+> **一句話**：一個**設計項目**＝**一套 HTML 設計**（右邊，人睇／人改）＋**一套 LVGL
+> 模擬器真實復現**（左邊，真 LVGL 畫的 widget 樹，`fw/<分頁>.json`）。
+> 兩邊跟住**同一個項目／同一頁**：切項目＝左右一齊切；切分頁＝左邊換去該頁復現。
+> 左邊有兩種 renderer：**真 LVGL（WebAssembly）** ⇄ **JS canvas**（按「真 LVGL」切換）。
 > 底下「模擬 UI」同「真機硬件」兩組操作完全分開（真機經 `0x1401 HW_CTL`）。
+
+> **2026-12-07 重整**：舊版只有**一套**復現（全 studio 共用 `ui_design/pages/*.json`），
+> 所以任何項目㨂邊個都係見到同一個模擬畫面。現在復現係**每個項目自己一套**
+> （`targets/<項目>/fw/`），冇 `fw/` 就明示「未復現」，唔會再偷畫其他項目。
 
 ## 1. 開啟
 
@@ -16,22 +20,43 @@
 - WebMaster 左邊 rail 按「LVGL」，或者直接開 `http://127.0.0.1:8010/#lvgl`。
 - 舊網址 `/lvgl` 仍然可用：server 會 **307 轉去 `/#lvgl`**（唔會再有第二份 HTML）。
 
+### 網址就係「我們現在做邊個項目」
+
+`#lvgl?t=<項目>&p=<分頁>` —— 換項目／分頁會即時寫返上網址（`replaceState`，唔會整多條歷史），
+**貼條 link 去地址欄就會轉過去**（`hashchange`，唔需要 reload）：
+
+| 寫法 | 意思 |
+|---|---|
+| `#lvgl?t=ashare-amoled` | 用 **slug（id）** |
+| `#lvgl?t=A股 AMOLED 看板` | 用 **項目名**（中文名都可以，會自動 URL-encode） |
+| `#lvgl?t=renderdock` | 用**部分名**（唯一命中就揀它） |
+| `#lvgl?t=renderdock-glass&p=control` | `p`＝**HTML 分頁 id**（唔同名綁定的復現頁會自動跟） |
+| `#lvgl?t=nonsense` | 認唔到 → 留在目前項目，網址寫返正確值（唔會亂跳） |
+
+- 寫返上網址的一律是 **slug**（穩定、改中文名都唔會斷 link）。
+- 上次開過的項目會記在 `localStorage["espwm_lvgl_target"]`：冇 `?t=` 時用它，
+  再冇才落預設（`renderdock-glass`）。所以 reload 之後仍然係你上次那個項目。
+- 換頁時如果**呢一頁未有復現**，左邊唔會偷偷畫第喲頁：會出
+  「「某某」呢一頁未有 LVGL 復現」＋ 下拉顯示「（此頁未復現）」。
+
 ![LVGL Studio 已併入 WebMaster view](../assets/lvgl-studio-integrated-2026-12-06.png)
 
 ## 2. 介面（左右都顯示設計）
 
 | 區 | 做什麼 |
 |---|---|
-| 頂：設計項目 | **下拉選單**：每個風格／完整設計一個項目（例：`RenderDock 玻璃膠囊（9 頁）`）；揀一個＝**左右兩邊同時切**去該項目的主控畫面；右邊 `＋ 項目` 新增 |
-| 左：設計模擬器 | 跑你嘅 **HTML 設計稿**（320×240）：focus 環、`data-page`／`data-action` 導覽、清單自動捲；header 有分頁 select；footer 顯示頁名／焦點／主控或分頁 |
-| 右：HTML 設計目標 | **預覽固定在這個位置**（唔浮動）；header 有分頁下拉；`編輯` 切去寫 HTML、`JSON` 睇 ui_design 的 JSON／元件樹／設計版本；footer `★ 設為主控` |
-| 下左：模擬 UI 操作 | 旋鈕 ◀／旋鈕 ▶／確認／返回 → **只影響左邊設計模擬器**；鍵盤 ← →／Enter／Esc 一樣；**四個操作，畫面唔接受滑鼠點擊**（同舊項目 encoder 理念） |
+| 頂：設計項目 | **下拉選單**：每個風格／完整設計一個項目；揀一個＝**左右兩邊同時切**。右邊有 `復現 n 頁 · 覆蓋 x/y` chip、`＋ 復現`、`匯入`、`刪復現` |
+| 左：LVGL 模擬器 | **該項目自己的復現**（`fw/<頁>.json`）：`真 LVGL`＝WebAssembly 版真 LVGL（`sim_load_page`），關掉＝JS canvas。header 有復現頁 select（只列本項目的頁，`◦`＝未掛 HTML 分頁）；footer 顯示頁名／焦點／history |
+| 右：HTML 設計 | HTML 設計稿：**預覽固定在這個位置**（唔浮動）；header 有項目／分頁下拉；`編輯` 切去寫 HTML、`JSON` 睇／改**該項目的復現 JSON**／元件樹／設計版本；footer `★ 設為主控` |
+| 下左：模擬 UI 操作 | 旋鈕 ◀／旋鈕 ▶／確認／返回 → **只影響左邊模擬器**；鍵盤 ← →／Enter／Esc 一樣；**四個操作，畫面唔接受滑鼠點擊**（同舊項目 encoder 理念） |
 | 下右：真機硬件操作 | 同一組操作，但會送 `0x1401 HW_CTL` 去已連接實板；**唔會**影響左邊模擬 |
 | 外殼（共用） | rail／頂部連線 strip／底部終端＋活動／status bar 都係 WebMaster 本身；真機送出會入終端同「活動」 |
 
 - 版面：頂部項目下拉 ＋ 左右**各半**（1fr／1fr，右邊最少 340px）；兩邊**畫面一樣大、上下對齊**。
-- **同一個設計、兩個視圖**：左邊可操作模擬（focus／旋鈕／確認／返回），右邊係設計目標
-  （預覽固定；`編輯` 改 HTML）。切項目／分頁兩邊同步，唔會各自顯示唔同版本。
+- **同一個設計、兩份嘢**：右邊係設計稿（HTML），左邊係它嘅 LVGL 復現（JSON）；切項目／
+  分頁兩邊一齊同步。
+- **未復現唔會造假**：項目冇 `fw/` 就出「呢個設計項目未有 LVGL 復現」＋三個動作
+  （`＋ 開一頁復現`／`由韌體內建匯入`／`去 JSON 睇`），唔會借用韌體內建或者上一個項目嘅頁。
 - **HTML 先行**：改風格／排版／文案用右邊 HTML（快、彈性大）；改好之後才由 agent 逐步
   翻譯去 `ui_design/pages/*.json`，再 build／上板（LV 版本到時同呢份設計對齊）。
 - **主控頁＝滾動選單**：320×240 一屏大約 3–4 行，其他分頁向下捲；唔好逼一頁顯示晒所有嘢。
@@ -83,14 +108,17 @@
 
 ```text
 ui_design/targets/<項目>/
-  project.json      version=2／id／name／home／pages[{id,title,role,file}]／updated_at
+  project.json      version=2／id／name／home／pages[{id,title,role,file}]／fw{start,bind}／updated_at
   pages/<id>.html   每個分頁一份 HTML（320×240 設計稿）
+  fw/<id>.json      該分頁的 LVGL 復現（同 firmware ui_design/pages 同一種 spec）
 ```
 
 ```jsonc
 // project.json（v2）
 { "version": 2, "id": "renderdock-glass", "name": "RenderDock 玻璃膠囊",
   "home": "home",                       // 主控畫面（開機預設進入）
+  "fw": { "start": "control_panel",     // 模擬器先畫邊頁（預設＝第一個 fw 頁）
+          "bind": { "control": "control_panel" } },   // HTML 分頁 id → 復現頁 id（同名可省）
   "pages": [
     { "id": "home",   "title": "主頁",     "role": "home", "file": "pages/home.html" },
     { "id": "player", "title": "播放器",   "role": "page", "file": "pages/player.html" }
@@ -98,12 +126,31 @@ ui_design/targets/<項目>/
 ```
 
 - 舊格式（只有 `start`、冇 `role`）會自動 migrate：`start` 嗰頁當 `home`。
+- `fw` 區塊由復現 API 維護；`PUT /api/lvgl/targets/{slug}`（存 HTML）**唔會**清走它。
 
-- 呢啲係**設計目標**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
+- 呢啲係**設計目標＋模擬器復現**，**唔會**入 firmware build（`ui_page_pack.py` 只讀
   `ui_design/project.json` 列出的 `pages/*.json`；`ui_spec.py` 只掃 `pages/*.json`）。
 - 傾好之後，agent 照 HTML 稿翻譯去 `ui_design/pages/*.json`，再跑
   `python3 tools/ui_spec.py check`＋baseline，最後 build／上板。
 - 詳見 [`ui_design/targets/README.md`](../../ui_design/targets/README.md)。
+
+### 3.1 復現頁（`fw/`）—— 每個項目自己一套
+
+**點綁定**：預設**同名**（`pages/control.html` ⇄ `fw/control.json`）；唔同名就喺
+`project.json` 的 `fw.bind` 寫死（例 `control` → `control_panel`）。`fw.start`＝打開
+項目時模擬器先畫邊頁。
+
+**點入 wasm**：真 LVGL wasm 內建只有韌體那一套頁（build 時 `--preload-file`）。項目復現
+係喺**執行期**寫入 wasm 的 MEMFS：`FS_createDataFile('/data/pages', '<id>.json', …)` 全部
+本項目頁面 → `ccall('sim_load_page','<id>')` 重畫。所以**換項目／換頁／改 JSON 都唔需要
+重新編譯 wasm**。
+
+**點編輯**：左邊揀好頁 → 右邊 `JSON` → 改 → `套用到模擬`＝寫入 `fw/<id>.json` ＋ 真 LVGL
+即刻重畫（同一個動作，唔會改動韌體內建設計）。
+
+寫復現 JSON 的四個硬限制（顏色只認 `0xRRGGBB`／中文字型只有 `zh`(16) 同 `zh_s`(12，221 字)
+／真 LVGL 只建 `obj`/`label`/`slider`/`bar`／`sim_main.c` 係控制面板專用 harness）
+詳見 [`ui_design/targets/README.md`](../../ui_design/targets/README.md)。
 
 ### 3.1 設計稿約定（給模擬器；唔使寫 JS）
 
@@ -129,10 +176,14 @@ ui_design/targets/<項目>/
 - 滾動清單要有 `padding`＋`scroll-padding`（同 `scroll-margin`）：最頂／最底嗰項嘅
   淺色邊框同 focus 環都要完整顯示，唔好貼住 scrollport 邊。
 
-## 4. JSON 設計（原本的功能，冇拎走）
+## 4. JSON 設計（復現編輯器）
 
-右邊按 `JSON` 切去 ui_design 的頁面 JSON／元件樹／設計版本；呢個係 firmware 的資料源，
-同右邊 HTML 設計項目係兩套嘢（HTML 唔會自動改到 JSON）。
+右邊按 `JSON` 切去頁面 JSON／元件樹／設計版本。**現在改的是「目前項目的復現頁」**：
+`套用到模擬`＝寫入 `targets/<項目>/fw/<頁>.json` ＋真 LVGL 即時重畫。
+
+- 項目**未有**這頁的復現時，JSON 分頁仍然會顯示韌體內建設計（唯讀參考）；按
+  `＋ 復現` 開一頁之後再改。
+- 冇項目復現的情況（韌體內建設計）依然只改記憶體，要 `設計版本／匯出` 才會落地。
 
 ## 5. 操作
 
@@ -150,14 +201,19 @@ ui_design/targets/<項目>/
 
 | Endpoint | 用途 |
 |---|---|
-| `GET /api/lvgl/design` | 讀 `ui_design` 全部頁面 JSON（toolbar「⟳」重讀） |
+| `GET /api/lvgl/design` | 讀 `ui_design` 全部頁面 JSON（韌體內建設計；toolbar「⟳」一齊重讀） |
 | `GET /api/lvgl/font/{name}` | 真機 `.bin` 字型（zh_hant_16／icons_16…） |
 | `GET /api/lvgl/designs` | 已存的設計版本（`ui_design/variants/*.json`） |
-| `GET /api/lvgl/targets` | 列設計項目（HTML 設計稿；含 `home`＝主控畫面） |
+| `GET /api/lvgl/targets` | 列設計項目（HTML 設計稿；含 `home`＝主控畫面、`fw`＝復現摘要） |
 | `POST /api/lvgl/targets` | `{name}` → 建立項目＋預設分頁（starter HTML） |
-| `GET /api/lvgl/targets/{slug}` | 讀整個項目（meta＋`home`＋每個分頁 HTML＋`role`） |
-| `PUT /api/lvgl/targets/{slug}` | `{name?,home?,pages:[{id,title,role,html}]}` → 儲存（刪走嘅分頁檔一齊清；舊 `start` 仍接受＝設主控） |
+| `GET /api/lvgl/targets/{slug}` | 讀整個項目（meta＋`home`＋每個分頁 HTML＋`role`＋`fw` 摘要） |
+| `PUT /api/lvgl/targets/{slug}` | `{name?,home?,pages:[{id,title,role,html}]}` → 儲存（刪走嘅分頁檔一齊清；**`fw` 區塊會保留**） |
 | `DELETE /api/lvgl/targets/{slug}` | 刪除整個項目 |
+| `GET /api/lvgl/targets/{slug}/fw` | 讀該項目**全部復現頁全文**（`{start,bind,pages:[{id,meta,doc}],summary}`） |
+| `PUT /api/lvgl/targets/{slug}/fw` | `{start?,bind?}` → 改起始頁／HTML↔復現綁定 |
+| `PUT /api/lvgl/targets/{slug}/fw/{page}` | `{doc}` → 寫一頁復現（`root.type` 必填；沒有 `start` 時自動設為起點） |
+| `DELETE /api/lvgl/targets/{slug}/fw/{page}` | 刪一頁復現（`start`／`bind` 自動修正） |
+| `POST /api/lvgl/targets/{slug}/fw/import` | `{from:"ui_design"｜"<slug>", ids?, force?}` → 匯入復現頁（已存在唔覆蓋） |
 | `POST /api/lvgl/hw` | `{type,id,label,value}` → 送 0x1401（單向，不等回覆） |
 | `GET /lvgl` | 相容轉向：307 → `/#lvgl` |
 
@@ -173,9 +229,14 @@ ui_design/targets/<項目>/
 
 ## 8. 限制
 
-- 設計模擬器係 HTML 稿的互動模擬，唔係 firmware 本身：LV 版本要 agent 翻譯 `ui_design/pages/*.json` 才落地。
-- 操作只有四個，focus 只走有標 `data-page`／`data-action`／`data-nav`（或 button/a）的元素。
-- HTML 稿係**設計目標**：唔會自動變 LVGL JSON／firmware；要 agent 翻譯＋跑 ui_spec 才落地。
-- 兩邊都用同源 iframe（`srcdoc`，模擬器唔加 sandbox 先可以注入 focus 環）；字型用系統字型，
-  同真機字型的 px 會有少少差。
+- **復現唔等於 firmware**：`fw/*.json` 係真 LVGL 畫的 widget 樹，但 `sim_main.c` 係
+  **控制面板專用 harness**（輪式模式／亮度 slider／焦點框）；其他頁面真 LVGL 只會靜態
+  畫到 `obj`／`label`／`slider`／`bar`，旋鈕／確認的互動語意只有控制面板頁有意義。
+- 復現頁要落地去韌體，仍然係 agent 翻譯去 `ui_design/pages/*.json`＋跑 `ui_spec`＋build。
+- 真 LVGL 唔 resolve theme token、中文字型只有 `zh`(16)／`zh_s`(12，221 字)、
+  冇 `list`／`chart`／`switch`（只有 JS canvas 有）——所以要「兩邊都畫得出」就要遷就。
+- JS canvas 同真 LVGL 用同一份 JSON、同一套 `.bin` 字型，所以兩者 layout 接近，
+  但 canvas 係重畫版，細節（gradient／shadow）會有少少差。
+- 操作只有四個，JS canvas 的 focus 只走有標 `data-page`／`data-action`／`data-nav`
+  （或 button/a）的元素；真 LVGL 的 group 要 wasm 內部支援。
 - 真機 HW_CTL 需要 firmware 已包含 `action/hw_action`（fw `0ed125c` 之後）。

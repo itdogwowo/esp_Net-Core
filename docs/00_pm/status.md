@@ -20924,3 +20924,41 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 1. flash 7.691，確認 ¼ 圓已消失、框貼邊。
 2. 測動畫有冇撕裂／線條粗細；如仍撕裂，檢討 bar 2px 與 outline 3px edit 差異。
 3. encoder 1kHz／按鈕 8/9／長按 back 700ms 實測。
+### 7.692 2026-12-07（NCSTATE ver 2：兩個 CRC、FILE_FP 快路徑、缺檔保留快取）
+
+**用家要求**：「一開始先掃描所有 .json 獲取佢哋一整個文件嘅 CRC，然後先對比，
+判斷之後才正式用真正嘅緩衝區建立並且儲存快取檔案」＋「只有緩存檔案都應該讀得到」。
+
+**格式（NCSTATE ver 2，header 26 B → 30 B）**
+- 加 `file_fp u32`（config **檔案 bytes** CRC ＋ `NC_STATE_KEYS_VERSION`）；
+  `flags` 低 8 bit = 造檔時讀到幾個 config 檔；`src_hash` 保持「值集 CRC」。
+- 兩個 CRC 分工：`file_fp` 決定「使唔使重建」（寧緊勿鬆）；`src_hash` 決定「值有冇
+  變、要唔要重寫」（改 `_comment` 唔會令回寫值失效）。舊 ver 1 cache 一律當唔夾，
+  由 L1 重生一次（派生資料，冇損失）。
+
+**開機（`nc_state_boot_sync`）改成三條路**
+1. `file_fp` 同＋檔案數同 → **fast**：直接 decode 入 RAM store，
+   唔 `build_records`、唔對拍、唔寫盤。
+2. 檔案數變少（JSON 唔見咗）→ **keep**：保留快取，唔用出廠預設蓋掉回寫值。
+3. 否則照舊：造 records → `src_hash` 同 → **hit**（cache 贏、只 prune）；唔同／壞檔 → 重建。
+
+**配套**
+- `nc_state_file_peek()` 只讀 30 B header（唔讀 payload、唔計 CRC）；
+  開機其實**一次開檔**讀完成個檔，header 同 payload 共用同一 buffer（FAT 開檔 ~3 ms／次）。
+- `nc_state_file_save()` 加 `fsync`（rename 之前落盤，避免斷電變「新檔名＋舊內容」）。
+- `status cfg.state` 新增 `fast`／`fp`／`nfiles`。
+
+**真機實測（CP-F，fw 5dd97fa0）**
+- OTA 後第一次：舊 ver 1 cache 被拒 → 重建 93 B（`rebuilt:1`）。
+- 連續開機：`state_us` **9.6 ms → 4.3 ms**（fast）；`file_fp` 唔中但值同 →
+  `hit:1 fast:0`，7.3 ms，**冇重寫**。
+- 刪 `tasks.json` 再開機：cache 保住（`hit:1 rebuilt:0`，值無變），之後已原檔還原。
+
+**網頁工具（WebMaster）**
+- 新增 `ncbin.py` ＋ `/api/ncbin`：`.ncst`／`.ncc` 由 magic 決定身份
+  （NCSTATE／NCSTORE／NCNAMES／NCLAYOUT），顯示信封＋逐筆 record（key→schema 名／unit／值）。
+- `40-files.js`：IDE 檔案樹點 `.ncst`／`.ncc` 由「下載」改成開 NC 檢視器；
+  `86-ncbin.js` 負責顯示。ver 1／ver 2 header 都讀。
+- 修好 `_records_crc`：原本 segment 式 `zlib.crc32` 語義錯，值集 CRC 永遠對唔上；
+  現在真機 89 B `state.ncst` 的 `src_hash` 對得上（0x2caa84b5）。
+- 測試：`tests/test_ncbin.py` 15 項（真機 hex golden ＋ ver1/ver2 ＋ NCNAMES／NCLAYOUT）。

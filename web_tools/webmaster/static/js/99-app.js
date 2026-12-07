@@ -23,7 +23,8 @@ async function init() {
     }
   } catch (_) { /* 設定讀唔到就照內建預設 */ }
 
-  const deep = location.hash.replace("#", "");
+  // deep link：`#view`，可以帶參數（例 `#lvgl?t=ashare-amoled&p=home`）→ 只取 `?` 之前那段
+  const deep = (location.hash.replace("#", "").split("?")[0] || "");
   const deepOk = ["device", "files", "drive", "flash", "monitor", "test", "ide", "env", "wave", "mode", "lvgl"].includes(deep);
   if (deepOk) {
     switchView(deep);

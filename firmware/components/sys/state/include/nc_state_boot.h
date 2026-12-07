@@ -27,7 +27,8 @@ typedef struct {
     uint32_t n_records;
     uint32_t n_skipped;
     size_t   bytes;      // 磁碟上檔案大小（hit 時）
-    bool     hit;        // 檔案存在且 src_hash／ver／CRC 全中
+    bool     hit;        // 檔案存在且 file_fp／src_hash／ver 全中
+    bool     fast_path;  // 走 FILE_FP 快路徑（config bytes 冇變 → 完全冇 build_records）
     bool     cmp_ok;     // hit 時同 cfg 對拍完全一致（=真 hit）
     bool     rebuilt;    // 今次有重新生成並寫檔
     uint32_t n_mismatch; // 對拍唔中筆數（hit 但 cache 舊）
@@ -58,6 +59,11 @@ bool nc_state_persist_pending(void);
 
 // boot 由 cfg 算出的值集 hash（commit 要沿用同一個，否則下次開機 hash 唔對就重建）。
 uint32_t nc_state_boot_src_hash(void);
+
+// boot 算出的檔案指紋（config bytes hash＋schema 版本）／檔案數；
+// commit（runtime persist）要沿用同一組，否則下次開機快路徑永遠唔中。
+uint32_t nc_state_boot_file_fp(void);
+uint16_t nc_state_boot_n_files(void);
 
 // 上一次 sync 的結果（未跑過回 NULL）；給 status 用。
 const nc_state_boot_result_t *nc_state_boot_last(void);

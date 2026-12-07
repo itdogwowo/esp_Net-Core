@@ -56,10 +56,13 @@ window.LvglStudio = (function () {
       const m = localStorage.getItem("espwm_lvgl_mode");
       return m === "json" ? "json" : m === "edit" ? "edit" : "preview";
     })(),
-    targets: [],             // 設計項目清單 [{slug,name,pages,start,updated_at}]
-    target: null,            // 目前項目 {slug,name,start,pages:[{id,title,html}]}
+    targets: [],             // 設計項目清單 [{slug,name,pages,start,updated_at,fw}]
+    target: null,            // 目前項目 {slug,name,start,pages:[{id,title,html}],fw}
     targetPageId: null,
     targetDirty: false,
+    // ── 項目自己的 LVGL 復現：一個項目＝一套 HTML 設計 ＋ 一套復現 ──
+    // pages: Map<頁面id, {id,title,meta,doc}>；bind: {HTML分頁id: 復現頁id}
+    fw: { start: null, bind: {}, pages: new Map(), summary: null },
     cmHtml: null,            // HTML CodeMirror
     autosaveTimer: null,
   };
@@ -108,8 +111,10 @@ window.LvglStudio = (function () {
     const n = typeof v === "string" ? parseInt(v, 0) : Number(v);
     return Number.isFinite(n) ? String.fromCodePoint(n) : "";
   }
-  function pageDoc() { return LV.pages.get(LV.pageId)?.doc; }
-  function pageMeta() { return LV.pages.get(LV.pageId)?.meta || {}; }
+  // 目前模擬頁：項目自帶嘅 LVGL 復現（fw/<id>.json）優先，冇先落返韌體內建設計
+  function fwPage() { return LV.fw.pages.get(LV.pageId) || null; }
+  function pageDoc() { return fwPage()?.doc || LV.pages.get(LV.pageId)?.doc; }
+  function pageMeta() { return fwPage()?.meta || LV.pages.get(LV.pageId)?.meta || {}; }
 
   // ── 模擬值（同 firmware runtime 對應的 binding key）─────────
   function heapBytes() {
@@ -672,16 +677,39 @@ window.LvglStudio = (function () {
   }
   function refreshPageSelect() {
     const sel = $("#lvglPageSel");
-    if (!sel || !LV.design) return;
-    const opts = LV.design.pages.map((p) => {
+    if (!sel) return;
+    const pages = [...LV.fw.pages.values()];
+    if (!pages.length) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "（未有復現）";
+      o.disabled = true;
+      sel.replaceChildren(o);
+      sel.value = "";
+      return;
+    }
+    const opts = pages.map((p) => {
       const o = document.createElement("option");
       o.value = p.id;
-      const order = p.meta?.order ?? "";
-      o.textContent = `${order} ${p.meta?.title || p.id}`.trim();
+      const html = htmlIdOf(p.id);
+      o.textContent = (html ? "" : "◦ ") + (p.title || p.id);
+      o.title = `fw/${p.id}.json` + (html ? ` ⇄ ${html}.html` : "（未掛任何 HTML 分頁）");
       return o;
     });
+    // 明確「呢一頁未復現」→ 唔好自己跳去其他頁（會同右邊顯示唔一致）
+    if (LV.simPageMissing) {
+      const o = document.createElement("option");
+      o.value = "";
+      o.textContent = "（此頁未復現）";
+      o.disabled = true;
+      o.title = "呢一頁未有 fw/<分頁id>.json；按「＋ 復現」開一頁，或者揀其他已復現的頁";
+      sel.replaceChildren(o, ...opts);
+      sel.value = "";
+      return;
+    }
     sel.replaceChildren(...opts);
-    sel.value = LV.pageId;
+    if (!LV.fw.pages.has(LV.pageId)) LV.pageId = LV.fw.start || pages[0].id;
+    sel.value = LV.pageId || "";
   }
 
   // ── CodeMirror（有就用；冇就 fallback <textarea>）───────────
@@ -1012,62 +1040,276 @@ window.LvglStudio = (function () {
     schedulePreview();
     updateDirty();
   }
-  const PROJ_PAGE = { "renderdock-glass": "control_panel" };
-  const FW_TO_PAGE = {
-    control_panel: "control",
-    pixel_controller: "pixel",
-    pixel_lab_rgb: "lab",
-    now_setting: "network",
-    remote: "remote",
-    system: "status",
-    settings: "settings",
-  };
+  // ── HTML 分頁 ⇄ 項目復現頁 的綁定 ──────────────────────────
+  // 一個項目＝一套 HTML 設計 ＋ 一套 LVGL 復現；兩邊預設用同一個頁面 id，
+  // 唔同名就喺 project.json 的 fw.bind 寫明（例：control → control_panel）。
+  function fwIdOf(htmlId) {
+    if (!htmlId) return null;
+    const v = (LV.fw.bind && LV.fw.bind[htmlId]) || htmlId;
+    return LV.fw.pages.has(v) ? v : null;
+  }
+  function htmlIdOf(fwId) {
+    if (!fwId) return null;
+    for (const p of LV.target?.pages || []) {
+      if (((LV.fw.bind && LV.fw.bind[p.id]) || p.id) === fwId) return p.id;
+    }
+    return null;
+  }
+  function fwChip() {
+    const c = $("#lvglFwChip");
+    if (!c) return;
+    const n = LV.fw.pages.size;
+    const s = LV.fw.summary;
+    if (!n) {
+      c.textContent = `復現 0/${(LV.target?.pages || []).length || 0}`;
+      c.className = "chip amber";
+      c.title = "呢個項目仲未有 LVGL 復現：按「＋ 復現」開一頁，或者由韌體內建匯入";
+      return;
+    }
+    c.textContent = `復現 ${n} 頁` + (s ? ` · 覆蓋 ${s.bound}/${s.html}` : "");
+    c.className = "chip led";
+    c.title = `復現頁：${[...LV.fw.pages.keys()].join("、")}`;
+  }
 
-  function syncLeftToRight(fwId) {
+  // 空白復現頁：先用 simulator 兩個 renderer 都畫得出的類型（obj／label）
+  // 字型用 zh（zh_hant_16，cmap 1213）；zh_s 只有 221 字，「復現／真／字／型」都冇。
+  function fwStarterDoc(id, title) {
+    return {
+      version: 1,
+      meta: { id, title: title || id, order: 0 },
+      nav: [],
+      root: {
+        type: "screen",
+        style: { bg: "0x07080C" },
+        children: [
+          {
+            // wasm harness 係控制面板專用：用 0×0＋畫面外的 mode_card 收走殘留焦點框
+            type: "obj", id: "mode_card", x: -60, y: -60, w: 0, h: 0,
+            style: { bg: "0x07080C", opa: 0, border: 0 },
+          },
+          {
+            type: "label", x: 14, y: 10, font: "zh", color: "0xE9EEF7",
+            text: title || id,
+          },
+          {
+            type: "label", x: 14, y: 34, font: "zh", color: "0x52607A",
+            text: "LVGL 復現 · 真機字型",
+          },
+        ],
+      },
+    };
+  }
+
+  // 開一頁空復現（跟目前 HTML 分頁同名）→ 之後喺「JSON」度畫
+  async function createFwPage() {
+    if (!LV.target) { toast("先揀一個設計項目", "warn"); return; }
+    const cur = (LV.target.pages || []).find((p) => p.id === LV.targetPageId);
+    const id = LV.targetPageId || "page-1";
+    if (LV.fw.pages.has(id)) {
+      toast(`復現頁 ${id} 已經存在`, "warn");
+      showSimPage(id);
+      return;
+    }
+    const doc = fwStarterDoc(id, cur?.title || id);
+    try {
+      await api(`/api/lvgl/targets/${encodeURIComponent(LV.target.slug)}`
+        + `/fw/${encodeURIComponent(id)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ doc }),
+      });
+      await loadFw(LV.target.slug);
+      refreshPageSelect();
+      fwChip();
+      showSimPage(id);
+      updateTargetHint(`已開復現頁 fw/${id}.json（切去「JSON」分頁就係畫它）`);
+      toast(`已開復現頁：${id}`, "ok");
+    } catch (e) { errToast("開復現頁失敗", e); }
+  }
+
+  // 由韌體內建（ui_design/pages）或者另一個項目匯入復現頁
+  async function importFw(from) {
     if (!LV.target) return;
-    const pageId = FW_TO_PAGE[fwId];
-    if (!pageId) return;
-    if (!(LV.target.pages || []).some((p) => p.id === pageId)) return;
-    if (LV.targetPageId !== pageId) selectTargetPage(pageId);
+    const src = from || "ui_design";
+    try {
+      const j = await api(`/api/lvgl/targets/${encodeURIComponent(LV.target.slug)}/fw/import`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from: src }),
+      });
+      await loadFw(LV.target.slug);
+      refreshPageSelect();
+      fwChip();
+      applyProjectPage();
+      const label = src === "ui_design" ? "韌體內建" : src;
+      updateTargetHint(`由${label}匯入 ${j.imported.length} 頁復現`
+        + (j.skipped.length ? `（${j.skipped.length} 頁已存在，冇覆蓋）` : ""));
+      toast(`已由${label}匯入 ${j.imported.length} 頁復現`, "ok", 6000);
+    } catch (e) { errToast("匯入復現失敗", e); }
   }
 
-  const PAGE_TO_FW = {
-    home: "control_panel",
-    control: "control_panel",
-    "control-list": "control_panel",
-    pixel: "pixel_controller",
-    lab: "pixel_lab_rgb",
-    network: "now_setting",
-    remote: "remote",
-    status: "system",
-    settings: "settings",
-  };
+  async function deleteFwPage() {
+    const id = LV.pageId;
+    if (!LV.target || !id || !LV.fw.pages.has(id)) { toast("目前冇復現頁", "warn"); return; }
+    if (!confirm(`刪除復現頁 fw/${id}.json？（HTML 分頁唔會受影響）`)) return;
+    try {
+      await api(`/api/lvgl/targets/${encodeURIComponent(LV.target.slug)}`
+        + `/fw/${encodeURIComponent(id)}`, { method: "DELETE" });
+      await loadFw(LV.target.slug);
+      refreshPageSelect();
+      fwChip();
+      applyProjectPage();
+      toast(`已刪除復現頁 ${id}`, "ok");
+    } catch (e) { errToast("刪除復現頁失敗", e); }
+  }
 
-  function applyPreviewPage(pageId) {
-    const fw = PAGE_TO_FW[pageId];
-    if (!fw) return;
-    const sel = $("#lvglPageSel");
-    if (sel) sel.value = fw;
-    LV.pageId = fw;
+  // 未復現空狀態的文案（項目完全冇 fw／只係呢一頁冇 fw 兩種講法）
+  function showNoFw(msg) {
+    const box = $("#lvglNoFw");
+    if (box) {
+      box.classList.remove("hidden");
+      const t = box.querySelector(".nofw-title");
+      const h = box.querySelector(".nofw-hint");
+      if (msg?.title && t) t.textContent = msg.title;
+      if (msg?.hint && h) h.textContent = msg.hint;
+      if (!msg) {                        // 還原文案（項目完全冇復現）
+        if (t) t.textContent = "呢個設計項目未有 LVGL 復現";
+        if (h) {
+          h.innerHTML = "設計原意：一個項目＝一套 HTML 設計 ＋ 一套對應的模擬器復現。<br>"
+            + "呢個項目仲未有 <code>fw/</code>；可以自己開一頁，或者由韌體內建匯入。";
+        }
+      }
+    }
+    if (ctx && canvas) {
+      ctx.fillStyle = "#0b0e13";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+  }
+
+  // 左邊模擬器換去某一頁復現（JS canvas 同真 LVGL wasm 跟同一份 JSON）
+  function showSimPage(fwId) {
+    const box = $("#lvglNoFw");
+    if (!fwId || !LV.fw.pages.has(fwId)) {
+      LV.pageId = null;
+      LV.simPageMissing = true;
+      const htmlId = LV.targetPageId;
+      const htmlTitle = (LV.target?.pages || []).find((p) => p.id === htmlId)?.title
+        || htmlId || "（未揀頁）";
+      if (LV.fw.pages.size) {
+        // 項目有復現，只是這一頁未有 → 唔可以偷偷畫第喲頁
+        showNoFw({
+          title: `「${htmlTitle}」呢一頁未有 LVGL 復現`,
+          hint: `呢個項目已經有 ${LV.fw.pages.size} 頁復現（${[...LV.fw.pages.keys()].join("、")}），`
+            + `但「${htmlId || "?"}」仲未有一份。按「＋ 復現」開一頁，`
+            + `或者喺左邊下拉揀其他已經復現的頁。`,
+        });
+      } else {
+        showNoFw(null);
+      }
+      setJsonText("");
+      refreshPageSelect();
+      const metaEl = $("#lvglPageMeta");
+      if (metaEl) metaEl.textContent = `未有復現 · ${W}×${H}`;
+      const focusEl = $("#lvglFocusInfo");
+      if (focusEl) focusEl.textContent = "焦點 —";
+      const histEl = $("#lvglHistoryInfo");
+      if (histEl) histEl.textContent = `history 0｜theme ${LV.themeMode}`;
+      const tree = $("#lvglTree");
+      if (tree) {
+        const p = document.createElement("p");
+        p.className = "hint";
+        p.style.padding = "8px";
+        p.textContent = LV.fw.pages.size
+          ? `「${htmlId || "?"}」未有復現頁（fw/${htmlId || "?"}.json）`
+          : "呢個項目未有復現頁（fw/<分頁id>.json）";
+        tree.replaceChildren(p);
+      }
+      fwChip();
+      return;
+    }
+    if (box) box.classList.add("hidden");
+    LV.simPageMissing = false;
+    LV.pageId = fwId;
     LV.history = [];
     LV.focus = 0;
     LV.edit = false;
+    refreshPageSelect();                  // 下拉永遠反映「呢個項目」的復現頁
+    const sel = $("#lvglPageSel");
+    if (sel) sel.value = fwId;
     try { syncEditor(); render(); } catch (e) { /* canvas 未 ready 時忽略 */ }
-    wasmLoadPage(fw);
+    fwLoadIntoSim(fwId);
+    fwChip();
   }
 
-  function applyProjectPage(slug) {
-    const id = PROJ_PAGE[slug];
-    if (!id) return;
-    const sel = $("#lvglPageSel");
-    if (sel) sel.value = id;
-    LV.pageId = id;
-    LV.history = [];
-    LV.focus = 0;
-    LV.edit = false;
-    try { syncEditor(); render(); } catch (e) { /* canvas 未 ready 時忽略 */ }
-    wasmLoadPage(id);
-    syncLeftToRight(id);
+  // 整個項目換過去：左邊跟目前 HTML 分頁綁定的復現頁
+  // （呢一頁未復現就老實講，唔會借第喲頁；純 fw 項目冇任何 HTML 綁定才用 start）
+  function projectHasAnyBind() {
+    return (LV.target?.pages || []).some((p) => fwIdOf(p.id));
+  }
+  function applyProjectPage() {
+    const direct = fwIdOf(LV.targetPageId);
+    if (direct) { showSimPage(direct); return; }
+    if (LV.fw.pages.size && !projectHasAnyBind()) {
+      showSimPage(LV.fw.start || [...LV.fw.pages.keys()][0]);
+      return;
+    }
+    showSimPage(null);
+  }
+
+  // ── 深層連結：`#lvgl?t=<項目>&p=<分頁>` ────────────────────
+  // t 收 **slug（id）** 或者 **項目名（中文名都可以）**；p 收 HTML 分頁 id
+  // （例 `#lvgl?t=renderdock-glass&p=control`、`#lvgl?t=A股 AMOLED 看板`）。
+  // 咁「我們現在做邊個項目／邊頁」就寫在網址上：你貼條 link 過來，
+  // 我 reload 之後開的一定係同一頁，唔需要靠估。
+  const LVGL_TARGET_KEY = "espwm_lvgl_target";
+
+  function lvglHash() {
+    const hash = location.hash || "";
+    if (!hash.startsWith("#lvgl")) return new URLSearchParams("");
+    const i = hash.indexOf("?");
+    return new URLSearchParams(i >= 0 ? hash.slice(i + 1) : "");
+  }
+
+  // 由 slug／名／部分名搵返 slug（大小寫不拘；唔中回 null）
+  function resolveSlug(v) {
+    const s = String(v == null ? "" : v).trim();
+    if (!s) return null;
+    const list = LV.targets || [];
+    const lc = s.toLowerCase();
+    const hit = list.find((t) => t.slug === s)
+      || list.find((t) => t.name === s)
+      || list.find((t) => String(t.slug).toLowerCase() === lc)
+      || list.find((t) => String(t.name).toLowerCase() === lc)
+      || list.find((t) => String(t.slug).toLowerCase().includes(lc)
+        || String(t.name).toLowerCase().includes(lc));
+    return hit ? hit.slug : null;
+  }
+
+  // 把目前項目／分頁寫返上網址（replaceState：唔會整多條歷史紀錄、
+  // 亦唔會觸發 hashchange 令自己再跑一次）
+  function setLvglHash() {
+    if (state.view !== "lvgl" || !LV.target) return;
+    const q = new URLSearchParams();
+    q.set("t", LV.target.slug);
+    if (LV.targetPageId) q.set("p", LV.targetPageId);
+    const want = `#lvgl?${q.toString()}`;
+    if (location.hash !== want) history.replaceState(null, "", want);
+  }
+
+  // 開 view／reload 之後：跟網址（唔得就上次個項目）揀返項目同分頁
+  async function applyDeepLink() {
+    const q = lvglHash();
+    const want = resolveSlug(q.get("t"))
+      || resolveSlug(localStorage.getItem(LVGL_TARGET_KEY));
+    if (want && (!LV.target || LV.target.slug !== want)) {
+      await selectTarget(want, { quiet: true });
+    }
+    const page = q.get("p");
+    if (page && LV.target && LV.targetPageId !== page
+        && (LV.target.pages || []).some((p) => p.id === page)) {
+      await selectTargetPage(page);
+    }
+    setLvglHash();
   }
 
   async function selectTarget(slug, { quiet = false } = {}) {
@@ -1079,10 +1321,13 @@ window.LvglStudio = (function () {
       // 開項目 → 入「主控畫面」；角色可以係項目入面任何一頁
       LV.targetPageId = j.target.home || (j.target.pages[0] || {}).id || null;
       LV.targetDirty = false;
+      await loadFw(slug);
       renderTargetSelect();
       loadTargetPage();
       updateTargetUI();
-      applyProjectPage(slug);
+      applyProjectPage();
+      try { localStorage.setItem(LVGL_TARGET_KEY, LV.target.slug); } catch (e) { /* 私隱模式 */ }
+      setLvglHash();
       if (!quiet) updateTargetHint(`已載入：${j.target.name}`);
     } catch (e) { errToast("設計項目載入失敗", e); }
   }
@@ -1091,7 +1336,8 @@ window.LvglStudio = (function () {
     await flushTarget();
     LV.targetPageId = id;          // 只切換睇邊頁；主控畫面唔變
     loadTargetPage();
-    applyPreviewPage(id);
+    applyProjectPage();            // 左邊模擬器跟住換去呢頁綁定的復現
+    setLvglHash();                 // 網址記住「邊頁」
   }
   async function ensureTargets() {
     try {
@@ -1107,8 +1353,14 @@ window.LvglStudio = (function () {
         await selectTarget(j.target.slug, { quiet: true });
         updateTargetHint("已建立預設設計項目；可以改 HTML 或者按「＋ 項目」開多個");
       } else if (!LV.target) {
-        const pref = LV.targets.find((t) => t.slug === "renderdock-glass") || LV.targets[0];
-        await selectTarget(pref.slug, { quiet: true });
+        // 先跟網址，再跟上次個項目，最後才落預設
+        const pref = resolveSlug(lvglHash().get("t"))
+          || resolveSlug(localStorage.getItem(LVGL_TARGET_KEY))
+          || "renderdock-glass";
+        const hit = LV.targets.find((t) => t.slug === pref)
+          || LV.targets.find((t) => t.slug === "renderdock-glass")
+          || LV.targets[0];
+        await selectTarget(hit.slug, { quiet: true });
       } else {
         updateTargetUI();
       }
@@ -1205,7 +1457,7 @@ window.LvglStudio = (function () {
         if (LV.targets.length) await selectTarget(LV.targets[0].slug, { quiet: true });
         else await ensureTargets();
       } else {
-        updateTargetUI();
+        await selectTarget(LV.target.slug, { quiet: true });   // 連復現一齊重讀
       }
       updateTargetHint("已重新讀取設計項目清單");
     } catch (e) { errToast("讀取設計項目失敗", e); }
@@ -1310,9 +1562,37 @@ window.LvglStudio = (function () {
   }
 
   // ── JSON 設計（舊工作副本）：套用到模擬 ─────────────────────
-  function applyJson() {
+  async function applyJson() {
+    let doc;
+    try { doc = JSON.parse(jsonText()); } catch (e) { errToast("JSON 錯", e); return; }
+    if (!doc || typeof doc !== "object" || !doc.root) {
+      toast("頁面 JSON 要有 root 物件（firmware ui_design/pages 同一種 spec）", "err", 6000);
+      return;
+    }
+    const fwp = LV.fw.pages.get(LV.pageId);
+    if (fwp && LV.target) {                 // 項目復現 → 寫 <項目>/fw/<頁>.json
+      fwp.doc = doc;
+      fwp.meta = doc.meta || {};
+      LV.dirty = false;
+      updateDirty();
+      render();
+      fwLoadIntoSim(LV.pageId);             // 真 LVGL 即刻用新 JSON 重畫
+      try {
+        await api(`/api/lvgl/targets/${encodeURIComponent(LV.target.slug)}`
+          + `/fw/${encodeURIComponent(LV.pageId)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ doc }),
+        });
+        await loadFw(LV.target.slug);
+        refreshPageSelect();
+        fwChip();
+        toast(`已寫入 fw/${LV.pageId}.json（真 LVGL 已重畫）`, "ok");
+      } catch (e) { errToast("寫入復現失敗", e); }
+      return;
+    }
+    // 未有項目復現 → 只改記憶體內的韌體內建設計（要用「設計版本／匯出」才落地）
     try {
-      const doc = JSON.parse(jsonText());
       const p = LV.design.pages.find((x) => x.id === LV.pageId);
       if (!p) throw new Error("目前頁面唔喺設計內");
       p.doc = doc;
@@ -1421,10 +1701,113 @@ window.LvglStudio = (function () {
     } catch (e) { return false; }
   }
 
-  function wasmLoadPage(id, tries) {
-    if (!id || !isWasm()) return;
-    if (wasmCall("sim_load_page", [id], ["string"])) return;
-    if ((tries || 0) < 20) setTimeout(() => wasmLoadPage(id, (tries || 0) + 1), 250);
+  // ── 項目復現 → wasm ────────────────────────────────────────
+  // 真 LVGL wasm 內建只係韌體那一套 ui_design/pages；項目自己的復現就喺執行期
+  // 寫入它的 MEMFS（/data/pages/<id>.json），再叫 sim_load_page 重畫 —— 唔需要
+  // 重新編譯 wasm，所以每個項目都可以有自己一套真實復現。
+  async function loadFw(slug) {
+    LV.fw = { start: null, bind: {}, pages: new Map(), summary: null };
+    if (!slug) return LV.fw;
+    try {
+      const j = await api(`/api/lvgl/targets/${encodeURIComponent(slug)}/fw`);
+      const fw = j.fw || {};
+      LV.fw = {
+        start: fw.start || null,
+        bind: fw.bind || {},
+        pages: new Map((fw.pages || []).map((p) => [p.id, p])),
+        summary: fw.summary || null,
+      };
+    } catch (e) {
+      errToast("讀取項目復現失敗", e);
+    }
+    return LV.fw;
+  }
+
+  // 把目前項目的復現頁全部寫入 wasm MEMFS。
+  // 回傳 Map<原頁面id, wasm 內實際頁面id>；wasm 未 ready 回傳 null（呼叫方自己重試）。
+  let fwInjectSig = "";              // 同一份內容唔重複寫（切頁／切項目都省）
+  let fwInjectMap = null;
+  const fwInjectWarned = new Set();  // 同一頁同一內容只警告一次（重試唔會洗版）
+
+  function hash36(str) {
+    let h = 2166136261;
+    for (let i = 0; i < str.length; i++) {
+      h ^= str.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return (h >>> 0).toString(36);
+  }
+
+  // 寫一個檔入 MEMFS。注意：新版 emscripten 的 FS_unlink 收**完整路徑**，
+  // 只有舊版 legacy 簽名才收 (parent, name)。兩種都試，唔好靠死一種
+  // （用錯簽名會拋「Is a directory」→ 檔案刪唔走 → createDataFile 拋 File exists）。
+  function wasmFsWrite(M, dir, name, json) {
+    const bytes = new TextEncoder().encode(json);
+    try { M.FS_unlink(`${dir}/${name}`); }
+    catch (e) { try { M.FS_unlink(dir, name); } catch (e2) { /* 唔存在 */ } }
+    try {
+      M.FS_createDataFile(dir, name, bytes, true, true);
+      return { ok: true, id: name.replace(/\.json$/, "") };
+    } catch (e) {
+      // 真係刪唔走（例如 preloaded 檔）→ 用內容 hash 做另一個名，保證唔會撞
+      const alt = `${name.replace(/\.json$/, "")}__${hash36(json)}`;
+      try { M.FS_unlink(`${dir}/${alt}.json`); }
+      catch (e2) { try { M.FS_unlink(dir, `${alt}.json`); } catch (e3) { /* 唔存在 */ } }
+      try {
+        M.FS_createDataFile(dir, `${alt}.json`, bytes, true, true);
+        return { ok: true, id: alt, fallback: true };
+      } catch (e4) {
+        return { ok: false, err: e4 };
+      }
+    }
+  }
+
+  function wasmInject() {
+    const f = $("#lvglWasmFrame");
+    const w = f && f.contentWindow;
+    if (!w || w.__lvready !== true || !w.Module ||
+        typeof w.Module.FS_createDataFile !== "function") {
+      fwInjectSig = "";             // wasm 重載過（MEMFS 清空）→ 下次一定要重寫
+      fwInjectMap = null;
+      return null;
+    }
+    const M = w.Module;
+    const dir = "/data/pages";
+    try { M.FS_createPath("/", "data/pages", true, true); } catch (e) { /* 已存在 */ }
+    const entries = [...LV.fw.pages].map(([id, p]) => [id, JSON.stringify(p.doc)]);
+    const sig = `${LV.target?.slug || ""}|`
+      + hash36(entries.map(([id, j]) => `${id}:${hash36(j)}`).join(","));
+    if (sig === fwInjectSig && fwInjectMap) return fwInjectMap;
+    const map = new Map();
+    for (const [id, json] of entries) {
+      const r = wasmFsWrite(M, dir, `${id}.json`, json);
+      if (!r.ok) {
+        const key = `${LV.target?.slug || ""}/${id}/${hash36(json)}`;
+        if (!fwInjectWarned.has(key)) {
+          fwInjectWarned.add(key);
+          errToast(`復現頁 ${id} 寫入 wasm 失敗`, r.err);
+        }
+        continue;
+      }
+      if (r.fallback) logLine(`LVGL：${id} 用後備檔名 ${r.id} 入 wasm（preloaded 檔刪唔走）`, "warn");
+      map.set(id, r.id);
+    }
+    fwInjectSig = sig;
+    fwInjectMap = map;
+    return map;
+  }
+
+  function fwLoadIntoSim(fwId, tries) {
+    if (!fwId || !isWasm() || !LV.fw.pages.size) return;
+    const map = wasmInject();
+    if (map === null) {                    // wasm 未 ready → 靜靜等，唔好洗版
+      if ((tries || 0) < 24) setTimeout(() => fwLoadIntoSim(fwId, (tries || 0) + 1), 250);
+      return;
+    }
+    const realId = map.get(fwId);
+    if (!realId) return;                   // 該頁寫唔入（已警告過一次）
+    if (wasmCall("sim_load_page", [realId], ["string"])) return;
+    if ((tries || 0) < 24) setTimeout(() => fwLoadIntoSim(fwId, (tries || 0) + 1), 250);
   }
 
   function setWasm(on) {
@@ -1435,7 +1818,7 @@ window.LvglStudio = (function () {
     if (on && !f.getAttribute("src")) {
       f.src = "/static/wasm/lvgl/index_20261207e.html?w=320&h=240";
     }
-    if (on) wasmLoadPage(LV.pageId);
+    if (on) fwLoadIntoSim(LV.pageId);
   }
 
   function bindUI() {
@@ -1470,20 +1853,18 @@ window.LvglStudio = (function () {
     if (wasmBtn) wasmBtn.addEventListener("click", () =>
       setWasm(!$("#lvglStage").classList.contains("wasm")));
     $("#lvglPageSel").addEventListener("change", (e) => {
-      wasmLoadPage(e.target.value);
-      syncLeftToRight(e.target.value);
-      LV.pageId = e.target.value;
-      LV.history = [];
-      LV.focus = 0;
-      LV.edit = false;
-      syncEditor();
-      render();
+      const fwId = e.target.value;
+      if (!fwId) return;
+      showSimPage(fwId);
+      // 左邊換頁 → 右邊跟去對應的 HTML 分頁（有綁定才換）
+      const html = htmlIdOf(fwId);
+      if (html && html !== LV.targetPageId) selectTargetPage(html);
     });
     $("#lvglThemeSel").addEventListener("change", (e) => {
       LV.themeMode = e.target.value;
       render();
     });
-    $("#lvglReload").addEventListener("click", () => reloadDesign());
+    $("#lvglReload").addEventListener("click", () => reloadAll());
 
     // JSON 設計 tab（只掃 JSON 模式入面；HTML 項目的分頁 tab 係另一組）
     $$("#lvglJsonMode .lvgl-tabs .tab[data-lvtab]").forEach((t) =>
@@ -1519,6 +1900,21 @@ window.LvglStudio = (function () {
     if (projSel) projSel.addEventListener("change", (e) => selectTarget(e.target.value));
     const projAdd = $("#lvglProjAdd");
     if (projAdd) projAdd.addEventListener("click", () => createTarget());
+    // ── 項目復現（一個項目一套 LVGL 復現）──
+    const fwAdd = $("#lvglFwAdd");
+    if (fwAdd) fwAdd.addEventListener("click", createFwPage);
+    const fwImp = $("#lvglFwImport");
+    if (fwImp) fwImp.addEventListener("click", () => importFw("ui_design"));
+    const fwDel = $("#lvglFwDelete");
+    if (fwDel) fwDel.addEventListener("click", deleteFwPage);
+    // 未復現空狀態裡面同一組動作
+    const nfAdd = $("#lvglNoFwAdd");
+    if (nfAdd) nfAdd.addEventListener("click", createFwPage);
+    const nfImp = $("#lvglNoFwImport");
+    if (nfImp) nfImp.addEventListener("click", () => importFw("ui_design"));
+    const nfJson = $("#lvglNoFwJson");
+    if (nfJson) nfJson.addEventListener("click", () =>
+      setRightMode("json", { quiet: false }));
     $("#lvglPreviewPageSel").addEventListener("change", (e) => selectTargetPage(e.target.value));
     $("#lvglPreviewNewProject").addEventListener("click", createTarget);
     $("#lvglPreviewSetHome").addEventListener("click", setHomePage);
@@ -1560,6 +1956,11 @@ window.LvglStudio = (function () {
 
     // 操作只有四個（旋鈕 ◀／▶、確認、返回）：canvas 唔接受滑鼠點擊，
     // 同舊項目 encoder 操作一致；鍵盤 ←→／Enter／Esc 係同一組操作。
+    // 網址本身就可以換項目／分頁（貼條 link 去地址欄即刻轉，唔需要 reload）
+    window.addEventListener("hashchange", () => {
+      if (state.view !== "lvgl") return;
+      applyDeepLink();
+    });
     window.addEventListener("resize", () => {
       if (state.view !== "lvgl") return;
       fitCanvas();
@@ -1590,7 +1991,7 @@ window.LvglStudio = (function () {
     if (!j.ok) throw new Error("design API 失敗");
     LV.design = j;
     LV.pages = new Map(j.pages.map((p) => [p.id, p]));
-    LV.pageId = j.start || j.pages[0]?.id;
+    if (!LV.fw.pages.has(LV.pageId)) LV.pageId = j.start || j.pages[0]?.id;
     LV.themeMode = "light";
     LV.history = [];
     LV.focus = 0;
@@ -1608,6 +2009,19 @@ window.LvglStudio = (function () {
       toast(`已重新載入 ${j.pages.length} 頁（${j.ui_dir || "ui_design"}）`, "ok", 5000);
       logLine(`LVGL Studio：重新載入設計（${j.pages.length} 頁）`, "info");
     }
+  }
+
+  // 頂部 ⟳：韌體內建設計 + 目前項目的復現一齊重讀
+  async function reloadAll() {
+    try {
+      await reloadDesign({ quiet: true });
+      await reloadTargets();
+      if (LV.target) {
+        updateTargetHint(`已重新載入：${LV.target.name}`
+          + `（復現 ${LV.fw.pages.size} 頁）`);
+      }
+      toast("已重新載入設計／復現", "ok", 4000);
+    } catch (e) { errToast("重新載入失敗", e); }
   }
 
   // ── 生命週期 ───────────────────────────────────────────────
@@ -1653,7 +2067,8 @@ window.LvglStudio = (function () {
     if (LV.mode === "json") {
       if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
     } else {
-      ensureTargets();
+      await ensureTargets();
+      await applyDeepLink();          // 網址寫住邊個項目／邊頁就跟它
       if (LV.mode === "edit" && LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
       if (LV.mode === "preview") { renderPreview(); requestAnimationFrame(fitPreview); }
     }

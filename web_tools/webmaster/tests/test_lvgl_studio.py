@@ -198,3 +198,57 @@ def test_lvgl_targets_validation(targets_client):
     dup = {"pages": [{"id": "a", "html": ""}, {"id": "a", "html": ""}]}
     assert c.put(f"/api/lvgl/targets/{slug}", json=dup).status_code == 400
     assert c.get("/api/lvgl/targets/does-not-exist").status_code == 404
+
+
+def test_lvgl_targets_fw_pages(targets_client):
+    """每個設計項目自己一套 LVGL 復現（fw/*.json）：寫／讀／綁定／匯入／HTML 存檔唔清走。"""
+    c = targets_client
+    slug = c.post("/api/lvgl/targets", json={"name": "fw"}).json()["target"]["slug"]
+
+    # 一開始：冇復現（唔可以借其他項目或者韌體內建）
+    fw = c.get(f"/api/lvgl/targets/{slug}/fw").json()["fw"]
+    assert fw["pages"] == []
+    assert fw["start"] is None
+    assert fw["summary"]["bound"] == 0
+
+    doc = {"root": {"type": "screen",
+                    "children": [{"type": "label", "text": "x"}]}}
+    r = c.put(f"/api/lvgl/targets/{slug}/fw/page-1", json={"doc": doc})
+    assert r.status_code == 200, r.text
+    assert r.json()["fw"]["pages"] == ["page-1"]
+    assert r.json()["fw"]["start"] == "page-1"          # 第一頁自動做起點
+    got = c.get(f"/api/lvgl/targets/{slug}/fw").json()["fw"]
+    assert [p["id"] for p in got["pages"]] == ["page-1"]
+    assert got["pages"][0]["doc"]["root"]["type"] == "screen"
+
+    # 驗證：冇 root／root 冇 type／頁面 id 唔合法 → 400
+    assert c.put(f"/api/lvgl/targets/{slug}/fw/x1", json={"doc": {"a": 1}}).status_code == 400
+    assert c.put(f"/api/lvgl/targets/{slug}/fw/x2",
+                 json={"doc": {"root": {"w": 1}}}).status_code == 400
+    assert c.put(f"/api/lvgl/targets/{slug}/fw/bad.id", json={"doc": doc}).status_code == 400
+
+    # 綁定（HTML 分頁 id → 復現頁 id）＋ 覆蓋率
+    r = c.put(f"/api/lvgl/targets/{slug}/fw", json={"bind": {"page-1": "page-1"}})
+    assert r.json()["fw"]["bind"] == {"page-1": "page-1"}
+    assert r.json()["fw"]["bound"] == 1 and r.json()["fw"]["covered"] == ["page-1"]
+
+    # 存 HTML（PUT 項目）唔可以清走 fw 區塊／復現頁
+    put = c.put(f"/api/lvgl/targets/{slug}", json={"pages": [
+        {"id": "page-1", "title": "A", "html": ""},
+        {"id": "page-2", "title": "B", "html": ""}]}).json()["target"]
+    assert put["fw"]["pages"] == ["page-1"]
+    assert put["fw"]["bind"] == {"page-1": "page-1"}
+
+    # 由韌體內建匯入：第一次全部入；第二次全部都係「已存在」
+    imp = c.post(f"/api/lvgl/targets/{slug}/fw/import", json={"from": "ui_design"}).json()
+    assert len(imp["imported"]) >= 9
+    assert len(imp["fw"]["pages"]) == 1 + len(imp["imported"])
+    again = c.post(f"/api/lvgl/targets/{slug}/fw/import", json={"from": "ui_design"}).json()
+    assert again["imported"] == []
+    assert sorted(again["skipped"]) == sorted(imp["imported"])
+
+    # 刪一頁 → start／bind 自動修正
+    r = c.delete(f"/api/lvgl/targets/{slug}/fw/page-1").json()["fw"]
+    assert "page-1" not in r["pages"]
+    assert r["start"] != "page-1"
+    assert "page-1" not in r["bind"].values()
