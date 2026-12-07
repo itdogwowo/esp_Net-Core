@@ -210,7 +210,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x2008` | FILE_CONFIRM（刪 `.bak`，清 pending） | file.json | ✅ |
 | `0x2009` | FILE_DELETE（刪檔＋`.bak`＋`.part`） | file.json | ✅ |
 | `0x200A` | FILE_UNDO（刪新檔，`.bak` 改回原名） | file.json | ✅ |
-| `0x200B` | FILE_SCAN（target u8；0=local／1=SD；walk 後寫 `/manifest.json`，冇回覆） | file.json | ✅ |
+| `0x200B` | FILE_SCAN（target u8；0=local／1=SD；walk 後寫 **`/cache/manifest.ncst`（NCMANIF）**，冇回覆；正常情況**唔需要**叫，上傳／刪除會自動記錄） | file.json | ✅ |
 | `0x2010` | FILE_ERROR_RSP（7 個 bool；`err_busy=1` = FAT 在 host 手上） | file.json | ✅ |
 | `0x1103` | STATUS_SET（`System.file_mode`：0=交還 host、1=裝置接管；`System.fs_format`：1=下次開機抹 data 分區重建 FAT；`wifi.cred`：多組 WiFi 憑證，存 NCSTORE） | status.json | ✅ 子集 |
 | `0x1104` | STATUS_ACK（`ok` + `message`） | status.json | ✅ |
@@ -512,8 +512,14 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 | 效能量測 | `0x1811`–`0x1814`（產品域）＋ `0xF001`（開發用） |
 
 > **冇 directory listing 指令**：跟 mp 一樣，`0x200B FILE_SCAN` 會 walk `/data`
-> 並寫出 `/manifest.json`（`{path:{"s","h","p"}}`）；UI 用 `0x2007 FILE_READ`
-> 讀一次 manifest 就砌到樹。`0x2005` 只答單一 path。
+> 並寫出 **`/cache/manifest.ncst`（`NCMANIF`）**；主機用 `0x2007 FILE_READ`
+> 讀一次就砌到樹。`0x2005` 只答單一 path。
+>
+> **2026-12-07 起索引會自動更新**：`0x2003 FILE_END`／`0x2009 FILE_DELETE`／
+> `0x2008 FILE_CONFIRM` 只排隊，decode tick 套用一筆（實測 0.5 s 內）；所以
+> 工具／指令上傳**唔需要**再叫 `FILE_SCAN`。只有「開機第一次見到冇索引檔」
+> 同「`0x200A FILE_UNDO`」會全量重建。格式見
+> [state-storage-format.md §14](../03_notes/state-storage-format.md)。
 > 詳細語義見 [../03_notes/file-transfer.md](../03_notes/file-transfer.md)。
 
 ### 檔案寫入的 .bak / pending 語義

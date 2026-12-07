@@ -71,6 +71,7 @@ _KINDS: dict[bytes, tuple[str, str, str, bool]] = {
     b"NCSTORE\x00": ("ncstore", "NCSTORE", "權威資料 DB", False),
     b"NCNAMES\x00": ("ncnames", "NCNAMES", "名稱字典快取", True),
     b"NCLAYOUT": ("nclayout", "NCLAYOUT", "pixel layout 快取", True),
+    b"NCMANIF\x00": ("ncmanifest", "NCMANIF", "檔案索引（manifest）", True),
 }
 
 
@@ -487,6 +488,45 @@ def _parse_nclayout(data: bytes) -> dict[str, Any]:
 
 
 # ── 對外入口 ──────────────────────────────────────────────────
+def _parse_ncmanifest(data: bytes) -> dict[str, Any]:
+    """NCMANIF：file 索引。逐筆顯示 SET／DEL／FLAG（同 nc_manifest.c 一對一）。"""
+    import ncmanif                      # 同一個 parser，唔好寫兩份
+
+    out: dict[str, Any] = {
+        "kind": "ncmanifest",
+        "identity": "檔案索引（manifest）",
+        "valid": True,
+        "rebuildable": True,
+        "errors": [],
+        "warnings": [],
+        "header": {"ver": int.from_bytes(data[8:10], "little") if len(data) >= 10 else 0},
+        "records": [],
+    }
+    try:
+        recs = list(ncmanif.records(data))
+    except ncmanif.ManifestError as e:
+        out["valid"] = False
+        out["errors"].append(str(e))
+        return out
+    type_name = {ncmanif.REC_SET: "set", ncmanif.REC_DEL: "del", ncmanif.REC_FLAG: "flag"}
+    for i, r in enumerate(recs, 1):
+        row: dict[str, Any] = {
+            "n": i,
+            "type_name": type_name.get(r["type"], "?"),
+            "key": r["path"],
+            "name": r["path"],
+            "offset": r["offset"],
+            "bytes": r["bytes"],
+        }
+        if r["type"] == ncmanif.REC_SET:
+            row["value_text"] = f"{r['size']} B, sha={r['sha'][:12]}…"
+            row["size"] = r["size"]
+            row["sha"] = r["sha"]
+        row["pending"] = 1 if (r.get("flags", 0) & ncmanif.FLAG_PENDING) else 0
+        out["records"].append(row)
+    return out
+
+
 def parse(data: bytes, path: str = "") -> dict[str, Any]:
     """解析一個 `.ncst`／`.ncc` 檔；唔認得 magic 就回 `kind="unknown"`。"""
     out: dict[str, Any] = {
@@ -512,6 +552,8 @@ def parse(data: bytes, path: str = "") -> dict[str, Any]:
     k, ident, idname, rebuild = kind
     if k in ("ncstate", "ncstore"):
         body = _parse_envelope(data, k, idname, rebuild)
+    elif k == "ncmanifest":
+        body = _parse_ncmanifest(data)
     elif k == "ncnames":
         body = _parse_ncnames(data)
     else:

@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>             // fsync／fileno（manifest append 落盤）
 
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -23,6 +24,7 @@
 #include "nc_state_boot.h"
 #include "nc_state_schema.h"
 #include "nc_cred.h"            // {"wifi":{"cred":…}}：多組 SSID（NCSTORE）
+#include "nc_manifest.h"       // NCMANIF：檔案索引（binary、逐筆 CRC、可 append）
 
 static const char *TAG = "nc_file_action";
 
@@ -362,21 +364,12 @@ static void sess_abort(void)
 // 為什麼要有：schema 冇 directory listing；mp 版靠 /manifest.json 一次過交清單。
 // C 版照抄呢個模型：scan 一次寫 /data/manifest.json，UI 讀一次就砌到樹。
 
-static void sha_hex(const uint8_t sha[32], char out[65])
-{
-    static const char *hex = "0123456789abcdef";
-    for (int i = 0; i < 32; i++) {
-        out[i * 2] = hex[sha[i] >> 4];
-        out[i * 2 + 1] = hex[sha[i] & 0x0F];
-    }
-    out[64] = '\0';
-}
-
 // manifest 路徑放 static：decode 任務棧只有 4 KB，nested 208+224 B 會爆。
 // 所有 file handler 都由同一把 s_lock 序列化，所以 static 安全。
 static char s_m_path[FILE_FULL_MAX];
 static char s_m_tmp[FILE_AUX_MAX + 8];
 static char s_end_bak[FILE_AUX_MAX];   // END 用；同一把 s_lock 保護
+static uint8_t s_manrec[NC_MANIF_PATH_MAX + 80];   // 一個 NCMANIF record（s_lock 保護）
 
 static bool manifest_paths(void)
 {
@@ -384,12 +377,127 @@ static bool manifest_paths(void)
     if (base == NULL) {
         return false;
     }
-    const int n = snprintf(s_m_path, sizeof s_m_path, "%s/manifest.json", base);
+    // 機器累積一律放 cache：/data/cache/manifest.ncst（唔再放 FS 根）。
+    const int n = snprintf(s_m_path, sizeof s_m_path, "%s/cache/manifest.ncst", base);
     if (n <= 0 || (size_t)n >= sizeof s_m_path) {
         return false;
     }
     const int t = snprintf(s_m_tmp, sizeof s_m_tmp, "%s.tmp", s_m_path);
     return t > 0 && (size_t)t < sizeof s_m_tmp;
+}
+
+// ───────── manifest 自動記錄（2026-12-07）─────────
+// FILE_END／DELETE／CONFIRM 只**排隊**（decode 4 KB 棧唔可以做 FAT／cJSON），
+// 由 decode loop tick 每輪套用一筆。所以「工具／指令上傳」都會自動入索引，
+// 唔需要主機再叫一次 FILE_SCAN。
+#define MANQ_MAX 8
+typedef struct {
+    uint8_t  op;                         // NC_MANIF_REC_SET／DEL／FLAG
+    uint8_t  flags;
+    uint32_t size;
+    uint8_t  sha[32];
+    char     path[PATH_MAX_LOCAL];       // 邏輯路徑（同 manifest key 一致，帶開頭 /）
+} manq_t;
+
+static manq_t s_manq[MANQ_MAX];
+static uint8_t s_manq_head, s_manq_tail;
+static SemaphoreHandle_t s_manq_mtx;
+static bool s_manif_boot_done;       // 開機檢查過索引檔未
+
+static void manq_push(uint8_t op, const char *path, uint32_t size,
+                      const uint8_t sha[32], uint8_t flags)
+{
+    if (path == NULL || path[0] != '/') {
+        return;
+    }
+    if (s_manq_mtx != NULL && xSemaphoreTake(s_manq_mtx, 0) != pdTRUE) {
+        return;                          // 罕有：滿／爭用 → 留給下次 FILE_SCAN 補
+    }
+    const uint8_t next = (uint8_t)((s_manq_head + 1) % MANQ_MAX);
+    if (next == s_manq_tail) {           // 滿：丟（下次 scan 補返；唔阻塞 handler）
+        if (s_manq_mtx != NULL) xSemaphoreGive(s_manq_mtx);
+        return;
+    }
+    manq_t *e = &s_manq[s_manq_head];
+    memset(e, 0, sizeof(*e));
+    e->op = op;
+    e->size = size;
+    e->flags = flags;
+    if (sha != NULL) {
+        memcpy(e->sha, sha, 32);
+    }
+    snprintf(e->path, sizeof(e->path), "%s", path);
+    s_manq_head = next;
+    if (s_manq_mtx != NULL) xSemaphoreGive(s_manq_mtx);
+}
+
+// 套用一筆（在 tick 內、已經攞到 s_lock）。append-only：只寫檔尾，唔重算全檔 CRC。
+static void manq_apply_one(void)
+{
+    manq_t e;
+    bool have = false;
+    if (s_manq_mtx != NULL && xSemaphoreTake(s_manq_mtx, 0) == pdTRUE) {
+        if (s_manq_tail != s_manq_head) {
+            e = s_manq[s_manq_tail];
+            s_manq_tail = (uint8_t)((s_manq_tail + 1) % MANQ_MAX);
+            have = true;
+        }
+        (void)xSemaphoreGive(s_manq_mtx);
+    }
+    if (!have) {
+        return;
+    }
+    size_t n = 0;
+    switch (e.op) {
+    case NC_MANIF_REC_SET:
+        n = nc_manif_rec_set(s_manrec, sizeof s_manrec, e.path, e.size, e.sha, e.flags);
+        break;
+    case NC_MANIF_REC_DEL:
+        n = nc_manif_rec_del(s_manrec, sizeof s_manrec, e.path);
+        break;
+    case NC_MANIF_REC_FLAG:
+        n = nc_manif_rec_flag(s_manrec, sizeof s_manrec, e.path, e.flags);
+        break;
+    default:
+        return;
+    }
+    if (n == 0 || !manifest_paths()) {
+        return;
+    }
+    const char *base = nc_store_fs_base();
+    char dir[FILE_FULL_MAX];
+    if (base != NULL) {
+        snprintf(dir, sizeof dir, "%s/cache", base);
+        (void)mkdir(dir, 0777);
+    }
+    struct stat st;
+    const bool exists = (stat(s_m_path, &st) == 0) && st.st_size >= NC_MANIF_HDR;
+    FILE *f = fopen(s_m_path, exists ? "ab" : "wb");
+    if (f == NULL) {
+        ESP_LOGW(TAG, "manifest：開唔到 %s（entry 留給下次 scan）", s_m_path);
+        return;
+    }
+    bool ok = true;
+    if (!exists) {
+        uint8_t hdr[NC_MANIF_HDR];
+        const size_t hn = nc_manif_hdr(hdr, sizeof hdr);
+        ok = (hn > 0) && (fwrite(hdr, 1, hn, f) == hn);
+    }
+    if (ok && fwrite(s_manrec, 1, n, f) != n) {
+        ok = false;
+    }
+    if (ok && fflush(f) != 0) {
+        ok = false;
+    }
+    if (ok && fsync(fileno(f)) != 0) {
+        ok = false;
+    }
+    if (fclose(f) != 0) {
+        ok = false;
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "manifest：append 失敗（%s）→ 下次 FILE_SCAN 會補齊", s_m_path);
+    }
 }
 
 // ═══════════════ 0x200B FILE_SCAN：增量掃描（decode loop 每輪一個檔）═══════════
@@ -424,7 +532,8 @@ static SemaphoreHandle_t s_scan_mtx;  // 兩個 decode 都可能 tick
 static bool scan_skip_name(const char *name)
 {
     if (strcmp(name, ".") == 0 || strcmp(name, "..") == 0 ||
-        strcmp(name, "manifest.json") == 0) {
+        strcmp(name, "manifest.json") == 0 ||
+        strcmp(name, "manifest.ncst") == 0) {
         return true;
     }
     const size_t ln = strlen(name);
@@ -434,22 +543,6 @@ static bool scan_skip_name(const char *name)
            (ln >= 7 && strcmp(name + ln - 7, ".esptmp") == 0);
 }
 
-static void scan_json_str(FILE *f, const char *s)
-{
-    fputc('"', f);
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-        if (*p == '"' || *p == '\\') {
-            fputc('\\', f);
-            fputc(*p, f);
-        } else if (*p < 0x20) {
-            fprintf(f, "\\u%04x", *p);
-        } else {
-            fputc(*p, f);
-        }
-    }
-    fputc('"', f);
-}
-
 static void scan_finish(bool ok)
 {
     file_scan_t *s = s_scan;
@@ -457,8 +550,10 @@ static void scan_finish(bool ok)
         return;
     }
     if (s->out != NULL) {
-        fputc('}', s->out);
         if (fflush(s->out) != 0) {
+            ok = false;
+        }
+        if (ok && fsync(fileno(s->out)) != 0) {
             ok = false;
         }
         if (fclose(s->out) != 0) {
@@ -475,6 +570,17 @@ static void scan_finish(bool ok)
     if (ok) {
         remove(s_m_path);                 // FATFS rename 唔會覆蓋
         ok = (rename(s_m_tmp, s_m_path) == 0);
+    }
+    if (ok) {
+        // 舊版 manifest 放 FS 根（JSON）；已經有 NCMANIF 就唔再需要佢。
+        const char *base = nc_store_fs_base();
+        if (base != NULL) {
+            char legacy[FILE_FULL_MAX];
+            const int ln = snprintf(legacy, sizeof legacy, "%s/manifest.json", base);
+            if (ln > 0 && (size_t)ln < sizeof(legacy)) {
+                (void)remove(legacy);
+            }
+        }
     }
     if (!ok) {
         remove(s_m_tmp);                  // 失敗：舊 manifest 保留
@@ -510,13 +616,29 @@ static void scan_begin(void)
         ESP_LOGW(TAG, "FILE_SCAN：狀態配置失敗");
         return;
     }
-    s->out = fopen(s_m_tmp, "wb");
+    {
+        char cache_dir[FILE_FULL_MAX];
+        snprintf(cache_dir, sizeof cache_dir, "%s/cache", base);
+        (void)mkdir(cache_dir, 0777);     // 空目錄唔會入 FAT 映像
+    }
+    s->out = fopen(s_m_tmp, "w+b");       // w+b：寫完 header 仍可 append records
     if (s->out == NULL) {
         ESP_LOGW(TAG, "FILE_SCAN：開唔到 %s", s_m_tmp);
         heap_caps_free(s);
         return;
     }
-    fputc('{', s->out);
+    {
+        uint8_t hdr[NC_MANIF_HDR];
+        const size_t hn = nc_manif_hdr(hdr, sizeof hdr);
+        if (hn == 0 || fwrite(hdr, 1, hn, s->out) != hn) {
+            ESP_LOGW(TAG, "FILE_SCAN：寫 header 失敗");
+            fclose(s->out);
+            s->out = NULL;
+            remove(s_m_tmp);
+            heap_caps_free(s);
+            return;
+        }
+    }
     DIR *d = opendir(base);
     if (d == NULL) {
         ESP_LOGW(TAG, "FILE_SCAN：opendir(%s) 失敗", base);
@@ -539,6 +661,24 @@ static void scan_begin(void)
 void nc_file_scan_tick(void)
 {
     if (s_scan == NULL) {
+        // 開機第一次：索引檔唔存在（舊版 JSON、或者從未 scan）→ 自動全量建一次。
+        // 建完之後所有上傳／刪除都只 append，唔會再全樹掃。
+        if (!s_manif_boot_done && manifest_paths()) {
+            struct stat st;
+            if (stat(s_m_path, &st) == 0 && st.st_size >= NC_MANIF_HDR) {
+                s_manif_boot_done = true;
+            } else if (nc_store_app_ready()) {
+                s_manif_boot_done = true;      // 只試一次；失敗就靠主機 FILE_SCAN
+                scan_begin();
+            }
+            return;
+        }
+        // manifest 自動記錄：冇 scan 進行時，每輪套用一筆（有 s_lock 保護）。
+        // 有 scan 就等它寫完再套用，避免 append 被 rename 蓋走。
+        if (s_manq_tail != s_manq_head && lock_try()) {
+            manq_apply_one();
+            lock_release();
+        }
         return;
     }
     if (s_scan_mtx != NULL && xSemaphoreTake(s_scan_mtx, 0) != pdTRUE) {
@@ -595,8 +735,6 @@ void nc_file_scan_tick(void)
             if (!ok) {
                 continue;
             }
-            char hx[65];
-            sha_hex(sha, hx);
             char bak[FILE_AUX_MAX];
             bool pending = false;
             const int bn = snprintf(bak, sizeof(bak), "%s.bak", s->ch_full);
@@ -604,13 +742,12 @@ void nc_file_scan_tick(void)
             if (bn > 0 && (size_t)bn < sizeof(bak) && stat(bak, &bst) == 0) {
                 pending = true;
             }
-            if (s->count > 0) {
-                fputc(',', s->out);
-            }
-            if (s->out != NULL) {
-                scan_json_str(s->out, s->ch_rel);
-                fprintf(s->out, ":{\"s\":%lu,\"h\":\"%s\",\"p\":%d}",
-                        (unsigned long)st.st_size, hx, pending ? 1 : 0);
+            const size_t rn2 = nc_manif_rec_set(s_manrec, sizeof s_manrec, s->ch_rel,
+                                                (uint32_t)st.st_size, sha,
+                                                pending ? NC_MANIF_FLAG_PENDING : 0);
+            if (rn2 == 0 || s->out == NULL || fwrite(s_manrec, 1, rn2, s->out) != rn2) {
+                s->write_err = true;
+                continue;
             }
             s->count++;
             wrote = true;
@@ -939,7 +1076,14 @@ static void on_file_end(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
 
     ESP_LOGI(TAG, "FILE_END %s ok（%u B）", req, (unsigned)s_sess.total);
-    // manifest 只由 0x200B FILE_SCAN 寫；handler 唔做 cJSON/FAT（decode 4KB 棧會爆）。
+    // 自動記錄（2026-12-07）：handler 只排隊，tick 才寫 NCMANIF；
+    // 上傳完唔使再叫 FILE_SCAN，索引即時反映（.bak 仍在 → pending=1）。
+    {
+        struct stat bst;
+        const bool pending = (stat(s_end_bak, &bst) == 0);
+        manq_push(NC_MANIF_REC_SET, req, (uint32_t)s_sess.total, digest,
+                  pending ? NC_MANIF_FLAG_PENDING : 0);
+    }
     send_query(ctx, req, digest);
     memset(&s_sess, 0, sizeof s_sess);   // send_query 之後才清，req 指向 s_sess.path
 
@@ -1085,6 +1229,7 @@ static void on_file_delete(nc4_ctx_t *ctx, const nc4_frame_t *f)
     remove(aux);
     snprintf(aux, sizeof aux, "%s.part", full);
     remove(aux);
+    manq_push(NC_MANIF_REC_DEL, req, 0, NULL, 0);   // 自動記錄：刪除
     send_query(ctx, req, NULL);
 
 out:
@@ -1117,6 +1262,7 @@ static void on_file_confirm(nc4_ctx_t *ctx, const nc4_frame_t *f)
         send_error_kind(ctx, "err_write_fail", req, 0, 0);
         goto out;
     }
+    manq_push(NC_MANIF_REC_FLAG, req, 0, NULL, 0);  // 自動記錄：確認（pending=0）
     send_query(ctx, req, NULL);
 
 out:
@@ -1145,14 +1291,21 @@ static void on_file_undo(nc4_ctx_t *ctx, const nc4_frame_t *f)
         goto out;
     }
     snprintf(bak, sizeof bak, "%s.bak", full);
+    bool rescan = false;
     if (stat(bak, &st) == 0) {
         remove(full);
         if (rename(bak, full) != 0) {
             send_error_kind(ctx, "err_write_fail", req, 0, 0);
             goto out;
         }
+        rescan = true;                 // 內容變返舊版：sha 唔知 → 全量重建索引
     }
     send_query(ctx, req, NULL);
+    lock_release();
+    if (rescan) {
+        scan_begin();
+    }
+    return;
 
 out:
     lock_release();
@@ -1419,6 +1572,9 @@ void nc_file_action_init(void)
     (void)psa_crypto_init();
     if (s_scan_mtx == NULL) {
         s_scan_mtx = xSemaphoreCreateMutex();
+    }
+    if (s_manq_mtx == NULL) {
+        s_manq_mtx = xSemaphoreCreateMutex();
     }
     nc4_bus_set_tick_hook(nc_file_scan_tick);   // decode loop 每輪推進一步
 }

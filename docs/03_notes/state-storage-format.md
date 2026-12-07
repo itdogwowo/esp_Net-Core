@@ -178,6 +178,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | `"NCSTATE"` | 狀態／設定值（派生快取，可重建） | ✅ 已上板（ver 2，30 B header） |
 | `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/cache/store.ncst`） |
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
+| `"NCMANIF"` | 檔案索引（manifest，取代舊 `manifest.json`） | ✅ 已上板（`/data/cache/manifest.ncst`） |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
 **命名規矩**：
@@ -333,3 +334,47 @@ DB 唔會長佔 RAM：每次 `nc_cred_*` 由檔案／RAM 表掃 ≤10 組（成�
 - `status cfg.t.store_us` = `nc_cred_boot()` 用幾多 µs。
 - WebMaster：IDE 檔案樹點 `store.ncst` 會開 NC 檢視器（`ncbin.py`，magic 決定身份），
   睇得到信封＋逐筆 record；**只讀**。
+
+---
+
+## 14. `NCMANIF`：檔案索引（manifest，2026-12-07）
+
+### 為什麼唔再用 `manifest.json`
+
+舊做法：`0x200B FILE_SCAN` 全樹 walk → 寫 `/data/manifest.json`（`{path:{s,h,p}}`）。
+三個問題：
+
+1. **唔自動**：上傳／刪除完唔會更新，要主機再叫一次全樹掃描（27 檔 2.1 s）。
+2. **唔合目錄規則**：機器寫入的累積物擺在 FS 根，唔喺 `/data/cache`。
+3. **唔合格式家族**：JSON 冇 CRC、sha 用 64 個 hex（每筆 ~110 B）。
+
+### 佈局（全 LE）
+
+```text
+Header 16 B： "NCMANIF\0" | ver u16 | reserved u16 | reserved u32
+Record     ： type u8 | path_len u16 | path[path_len] | payload | crc32 u32
+              type 1 SET ：size u32 | sha256[32] | flags u8
+              type 2 DEL ：（冇 payload）
+              type 3 FLAG：flags u8        ← confirm／undo 只改狀態
+```
+
+- **逐筆 CRC**（覆蓋 `type..payload`）→ append 只需寫檔尾，唔使重算全檔 CRC；
+  斷電寫壞一筆，reader 停在那裡，之前所有 entry 仍然有效。
+- reader 由頭讀到尾套用：`SET` 覆蓋、`DEL` 刪除、`FLAG` 改 flags。
+- `flags` bit0 = `pending`（有 `.bak` 等確認），同舊 JSON 的 `p` 一樣。
+
+### 自動記錄（唔使再叫 FILE_SCAN）
+
+- `FILE_END`／`FILE_DELETE`／`FILE_CONFIRM` 只**排隊**（decode 4 KB 棧唔可以做 FAT），
+  decode loop 每輪 tick 套用一筆 → 工具／指令上傳都自動入索引（實測 0.5 s 內）。
+- `FILE_UNDO` 內容變返舊版（sha 要重算）→ 觸發一次全量重建。
+- 開機見索引檔唔存在（舊版／未 scan 過）→ 自動全量建一次。
+- 檔案變大（append-only）時，`FILE_SCAN` 會重寫成 compact 版（唯一需要全樹掃的情況）。
+
+### 上板實測（CP-F，2026-12-07）
+
+- 開機自動建 `/cache/manifest.ncst`（776 B、12 筆），舊 `/manifest.json` 自動刪走。
+- raw `FILE_*` 上傳 → **0.5 s 內** manifest 多一筆（唔使 scan）。
+- 覆寫同一檔 → `p=1`（有 `.bak`）；`FILE_CONFIRM` → `p=0`；`FILE_DELETE` → 條目消失。
+- 重開機：照讀 NCMANIF（12 筆），唔會重新掃描。
+- 檢視器：`/api/ncbin?path=/cache/manifest.ncst` → kind `ncmanifest`。

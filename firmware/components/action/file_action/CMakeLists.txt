@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "nc_file_action.c"
+    SRCS "nc_file_action.c" "nc_manifest.c"
     INCLUDE_DIRS "include"
     REQUIRES nc4 store state nclog mbedtls fatfs espressif__cjson
     # 指令表由 NC_ACTION_TABLE_DEF 的 constructor 自己登記；呢個 component

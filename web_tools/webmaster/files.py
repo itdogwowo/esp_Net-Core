@@ -18,6 +18,7 @@ import struct
 from typing import Callable
 
 import nc4
+import ncmanif
 from link import LinkError
 
 CMD_FILE_BEGIN = 0x2001
@@ -105,15 +106,29 @@ def scan(link, target: int = 0) -> None:
 
 
 def fetch_manifest(link, timeout: float = 10.0) -> dict:
-    """下載 /manifest.json 並 parse；格式跟 mp：{path: {"s","h","p"}}。"""
-    data = download(link, "/manifest.json", timeout=timeout)
+    """讀檔案索引；回傳格式同舊 JSON 一樣：{path: {"s","h","p"}}。
+
+    2026-12-07 起 firmware 寫 **NCMANIF**（`/cache/manifest.ncst`，binary＋逐筆 CRC）。
+    舊 firmware 仍然係 FS 根的 `/manifest.json` → 兩個都試，對外 API 形狀不變。
+    """
     try:
-        obj = json.loads(data.decode("utf-8"))
-    except (json.JSONDecodeError, UnicodeDecodeError) as e:
-        raise FileError("bad_reply", f"manifest 唔係合法 JSON：{e}") from e
-    if not isinstance(obj, dict):
-        raise FileError("bad_reply", "manifest 頂層唔係 object")
-    return obj
+        blob = download(link, "/cache/manifest.ncst", timeout=timeout)
+    except FileError as e_new:
+        try:
+            older = download(link, "/manifest.json", timeout=timeout)
+        except FileError:
+            raise e_new
+        try:
+            obj = json.loads(older.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError) as e:
+            raise FileError("bad_reply", f"舊 manifest 唔係合法 JSON：{e}") from e
+        if not isinstance(obj, dict):
+            raise FileError("bad_reply", "舊 manifest 頂層唔係 object")
+        return obj
+    try:
+        return ncmanif.parse(blob)
+    except ncmanif.ManifestError as e:
+        raise FileError("bad_reply", f"manifest.ncst 解唔到：{e}") from e
 
 
 def upload(link, path: str, data: bytes, chunk_size: int = 4096,

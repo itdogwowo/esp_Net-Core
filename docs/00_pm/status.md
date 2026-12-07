@@ -21103,3 +21103,43 @@ build `0x16d020`＝1,495,072 B、OTA 成功（sha256 `5c107701…`）。
 - 舊路徑 `/data/config/store.ncst` 遷移後唔會留副本；之後只寫 cache。
 
 **驗證**：host 38/38（`ncStore_test` 用 temp path，唔受遷移影響）。
+
+### 7.696 2026-12-07（manifest → `NCMANIF`；上傳／刪除自動入索引）
+
+**用家問**：「文件系統也適合做進 `.ncst`」＋「確認上傳係咪自動記錄」。
+**先答後半**：舊版**唔會** —— manifest 只由 `0x200B FILE_SCAN` 寫；raw `FILE_*`
+上傳之後清單唔變，刪檔之後仍然留住（UI 看起來自動，係因為 UI 每次操作後自己
+叫一次 rescan＝全樹重掃 2.1 s／27 檔）。
+
+**新格式 `NCMANIF`**（NCSTATE 家族、`/data/cache/manifest.ncst`）
+- header 16 B：`"NCMANIF\0" | ver u16 | reserved`；
+  record：`type u8 | path_len u16 | path | payload | crc32 u32`；
+  `SET`＝size＋sha256[32]＋flags、`DEL`、`FLAG`（confirm 只改 flags）。
+- **逐筆 CRC**＋append-only：上傳只寫檔尾一筆，唔使重算全檔；斷電寫壞一筆，
+  reader 停在那裡，之前 entry 全部仍然有效。
+- 每筆 ~60 B（舊 JSON ~110 B：sha 由 64 hex 變 32 B binary）。
+
+**自動記錄（decode tick 套用，handler 唔做 FAT）**
+- `FILE_END` → SET（`.bak` 在 → `p=1`）；`FILE_DELETE` → DEL；
+  `FILE_CONFIRM` → FLAG(`p=0`)。
+- `FILE_UNDO`（內容變返舊版、sha 要重算）／開機見到冇索引檔 → 全量重建。
+- `FILE_SCAN` 保留做 compaction；舊 `/manifest.json` 建成後自動刪。
+
+**上板實測（CP-F，OTA 1,495,696→1,497,440 B）**
+- 開機自動建 `/cache/manifest.ncst`（776 B、12 筆），舊 `manifest.json` 404。
+- raw `FILE_*` 上傳 → **0.5 s 內**多一筆（`s`／`h` 正確、`p=0`），冇叫 scan。
+- 覆寫同一檔 → `p=1`；`FILE_CONFIRM` → `p=0`；`FILE_DELETE` → 條目 0.5 s 內消失。
+- 重開機 → 照讀 NCMANIF（12 筆），唔會重新掃描。
+- 檢視器：`/api/ncbin?path=/cache/manifest.ncst` → kind `ncmanifest`、18 條 record
+  （12 SET＋測試留下的 DEL／FLAG，append-only 正常）。
+
+**測試**
+- host **39/39**：新增 `ncManif_test`（header／SET／DEL／FLAG **golden bytes**＋CRC／
+  截斷／未知 type／超長 path）。
+- WebMaster **333 passed / 1 skipped**：新增 `test_ncmanif.py` 6 項，
+  其中 C 與 Python 用**同一組 golden bytes** 互相釘死，格式唔會兩邊漂移。
+
+**未做／注意**
+- 索引 append-only，長期大量改檔會長大；`FILE_SCAN` 會 compact（正常 200 檔 ~12 KB）。
+- SD（`target=1`）仍然未支援。
+- `pending` 的來源仍然係「`.bak` 存在」（同舊 JSON 一樣）。
