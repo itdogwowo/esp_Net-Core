@@ -21,6 +21,11 @@ uint16_t nc_px_paint_current_mode(void);
 // 等同 0x3106：下一個幀邊界轉黑。
 esp_err_t nc_px_paint_stop(void);
 
+// 排隊中的 mode（0xFFFF = 冇）同剩餘毫秒（<0 = 冇）——UI 顯示倒數用。
+// 0x3105（指令）同 UI confirm 都經同一條隊，所以兩邊都問得到。
+uint16_t nc_px_paint_pending_mode(void);
+int32_t  nc_px_paint_pending_ms(void);
+
 #ifdef __cplusplus
 }
 #endif

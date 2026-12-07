@@ -22,10 +22,23 @@
 // 卡片就只顯示；有 pixel（Show／測試映像）就真係「選了就播」。
 __attribute__((weak)) esp_err_t nc_px_paint_request_mode(uint16_t id, uint16_t delay_ms);
 __attribute__((weak)) uint16_t  nc_px_paint_current_mode(void);
+__attribute__((weak)) uint16_t  nc_px_paint_pending_mode(void);
+__attribute__((weak)) int32_t   nc_px_paint_pending_ms(void);
 
 // NCSTORE 的 key：上次選的模式（(type<<8)|id；0 = 未選）。
 #define NC_DB_KEY_LAST_MODE 0x4D4F4445u   // 'MODE'
 static void cp_draw_wheel(void);
+static const char *cp_mode_name_by_id(uint16_t id)
+{
+    for (uint32_t i = 0; i < nc_mode_catalog_count(); i++) {
+        const nc_mode_ent_t *e = nc_mode_catalog_at(i);
+        if (e != NULL && e->id == id) {
+            return e->name;
+        }
+    }
+    return NULL;
+}
+
 static int cp_mode_count(void);
 static const char *cp_mode_name(int idx);
 
@@ -2118,14 +2131,26 @@ void nc_ui_tick(uint32_t now_ms)
         static uint32_t s_cp_seen_ms;
         static int      s_cp_seen_n = -1;
         static uint16_t s_cp_seen_cur = 0xFFFF;
-        if ((uint32_t)(now_ms - s_cp_seen_ms) >= 1000u) {
+        static int32_t s_cp_seen_secs = -1;
+        const uint16_t pend = (nc_px_paint_pending_mode != NULL)
+                                  ? nc_px_paint_pending_mode() : 0xFFFF;
+        const int32_t left = (nc_px_paint_pending_ms != NULL)
+                                 ? nc_px_paint_pending_ms() : -1;
+        const uint32_t period = (pend != 0xFFFF && left > 0) ? 250u : 1000u;
+        if ((uint32_t)(now_ms - s_cp_seen_ms) >= period) {
             s_cp_seen_ms = now_ms;
             const int n = cp_mode_count();
             const uint16_t cur = (nc_px_paint_current_mode != NULL)
                                      ? nc_px_paint_current_mode() : 0;
-            if (n != s_cp_seen_n || cur != s_cp_seen_cur) {
+            const int32_t secs = (left > 0) ? (left + 999) / 1000 : -1;
+            if (n != s_cp_seen_n || cur != s_cp_seen_cur || secs != s_cp_seen_secs) {
                 s_cp_seen_n = n;
                 s_cp_seen_cur = cur;
+                s_cp_seen_secs = secs;
+                if (pend != 0xFFFF && left > 0) {
+                    ESP_LOGI(TAG, "UI 倒數 %d s（mode %u）", (int)secs,
+                             (unsigned)pend);
+                }
                 cp_draw_wheel();
             }
         }
@@ -2532,6 +2557,25 @@ static void cp_draw_wheel(void)
     if (s_cp_dot[0]) lv_obj_set_style_bg_color(s_cp_dot[0], lv_color_hex(prev == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_dot[1]) lv_obj_set_style_bg_color(s_cp_dot[1], lv_color_hex(s_cp_cursor == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_dot[2]) lv_obj_set_style_bg_color(s_cp_dot[2], lv_color_hex(next == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
+    // 有待播放的 mode（UI confirm 或 0x3105 指令都經同一條隊）→ 顯示倒數。
+    const uint16_t pend = (nc_px_paint_pending_mode != NULL)
+                              ? nc_px_paint_pending_mode() : 0xFFFF;
+    const int32_t left = (nc_px_paint_pending_ms != NULL)
+                             ? nc_px_paint_pending_ms() : -1;
+    if (pend != 0xFFFF && left > 0) {
+        const int secs = (int)((left + 999) / 1000);
+        const char *nm = cp_mode_name_by_id(pend);
+        if (s_cp_count) {
+            // LVGL 自己格式化（唔經 snprintf，避免 -Wformat-truncation 對 name 長度報錯）。
+            lv_label_set_text_fmt(s_cp_count, "%.*s %d s", 20,
+                                  (nm != NULL) ? nm : "mode", secs);
+        }
+        // 中間 label 顯示「即將播放」的模式（用戶一眼知等緊邊個）。
+        if (s_cp_label[1] && nm != NULL) {
+            lv_label_set_text(s_cp_label[1], nm);
+        }
+        return;
+    }
     if (s_cp_count) {
         char buf[24];
         snprintf(buf, sizeof buf, "%d / %d", s_cp_cursor + 1, n);

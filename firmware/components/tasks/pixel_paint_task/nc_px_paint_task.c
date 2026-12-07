@@ -189,6 +189,20 @@ esp_err_t nc_px_paint_stop(void)
     return ESP_OK;
 }
 
+uint16_t nc_px_paint_pending_mode(void)
+{
+    return s_pending_mode;
+}
+
+int32_t nc_px_paint_pending_ms(void)
+{
+    if (s_pending_mode == 0xFFFF) {
+        return -1;
+    }
+    const int32_t now = (int32_t)(esp_timer_get_time() / 1000);
+    return (int32_t)s_pending_start_ms - now;
+}
+
 static void mode_request(uint16_t id, uint32_t delay_ms)
 {
     const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);

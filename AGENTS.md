@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.701）
+> **最後更新**：2026-12-07（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.702）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -1383,3 +1383,4 @@ commit message 說明。
 | 2026-12-07 | **模式測試 harness**：`tools/mode_test.py`（clean／json／set／buffer／fetch）；CP-F 乾淨底實測（0x3101=0、clean PASS）。建 `...-ModeTest` project（pixel+mock）跑流程，但開 pixel 即 heap panic（FAT 讀取時 heap walk），已刷返 display 映像並清理。status §7.699 | lead（AI） |
 | 2026-12-07 | **CP-F 模式管線跑通＋UI 讀目錄**：panic 真因＝paint on_start 在 main task 爆棧（測試 project 補 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288`）；`mode_test.py all` 全 PASS（JSON→倒數→緩衝→取回）；UI 模式卡／items 改讀 NCMODES（空目錄顯示「未有任何模式」）。status §7.700 | lead（AI） |
 | 2026-12-08 | **UI＋模式融合**：paint 對外 `nc_px_paint_request_mode/current_mode`（weak，產品冇 pixel 只顯示）；UI confirm 套用＋3s 倒數＋NCSTORE last_mode_id；id 命名空間修正。display loop 建立失敗真因＝內部 RAM 用盡 → pipeline slots=2/lines=16。板上驗證 `UI 請求 mode=260 → 3s 後 demo_buf 開播`。OTA `esp_ota_end` 驗證失敗待查（今次 USB 直刷）。status §7.701 | lead（AI） |
+| 2026-12-08 | **UI 倒數＋指令模式反映**：paint 暴露 pending mode/ms；UI 250ms 更新倒數（demo_buf 3 s）；0x3105 與 UI confirm 同一條隊。**內部 RAM 見底**（sdmmc allocate_dma_buf 0x101、manifest 變 16 B）→ SPIRAM_MALLOC_ALWAYSINTERNAL=512＋RESERVE_INTERNAL=32768，h_int 3 KB→45 KB，索引重建 22 檔。板上 A/B 兩路倒數驗證通過。status §7.702 | lead（AI） |

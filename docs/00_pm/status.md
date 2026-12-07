@@ -21312,3 +21312,34 @@ ui_spec: CP 套用 mode 260（3s 倒數，ESP_OK）
 
 **待查**：這個映像經 OTA 會 `esp_ota_end` 驗證失敗（written=size 但 hash 不合），
 今次改用 USB `esptool write_flash`（hash verified）繞過；OTA 路徑要另開 bug。
+
+### 7.702 2026-12-08（UI 倒數計時＋指令模式反映；內部 RAM 見底燒到 SD／manifest）
+
+**用家回報（板子 log）**
+- `sdmmc_cmd: allocate_dma_buf: not enough mem (0x101)` → SD 讀取失敗
+- `FILE_SCAN 完成：0 個檔`、`manifest.ncst` 變 16 B、`sha256 失敗`
+- 即係 combined 映像把**內部 RAM** 用盡，連 SD DMA buffer 都分不到，索引被寫成空。
+
+**修法（記憶體）**
+- `CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512`（LVGL 物件／細 alloc 落 PSRAM）
+- `CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768`（保證 SD／TFT DMA 有內部 RAM）
+- 結果：`h_int` 3,027 B → **45,007 B**；SD 0x101 消失；`FILE_SCAN` 重建 **22 個檔**。
+
+**UI：倒數計時＋指令設定的模式**
+- paint API 新增 `nc_px_paint_pending_mode()`、`nc_px_paint_pending_ms()`
+  （0x3105 同 UI confirm 走同一條隊）。
+- UI 每 250 ms 更新倒數；`mode_count` 顯示「demo_buf 3 s」，中間 label 顯示
+  即將播放的模式；倒數中每秒 log 一次（驗證用）。
+- 指令設定（0x3105）都會即時反映：UI 顯示同一個倒數、綠點跟播放中的 mode。
+
+**板上實測**
+```
+A（UI confirm）：
+  px_paint: UI 請求 mode=260（raw 4）delay=3000 ms
+  ui_spec: UI 倒數 3 s（mode 4）→ 2 s → 1 s
+B（指令 0x3105 id=3 delay=4000）：
+  ui_spec: UI 倒數 4 s（mode 3）→ 3 → 2 → 1
+  px_paint: 選中 mode：demo（id=3）
+```
+
+**未解**：OTA `esp_ota_end` 驗證失敗（今次用 USB esptool 直刷）。
