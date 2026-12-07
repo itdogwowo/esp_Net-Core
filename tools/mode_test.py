@@ -112,10 +112,11 @@ def mode_detail(api: Api, mid: int) -> str | None:
     mtype = (mid >> 8) & 0xFF or MODE_TYPE_LED
     cmd, rsp = api.cmd(CMD_MODE_DETAIL, bytes([mtype, mid & 0xFF]),
                        [RSP_MODE_DETAIL])
-    if cmd != RSP_MODE_DETAIL or len(rsp) < 10:
+    if cmd != RSP_MODE_DETAIL or len(rsp) < 8:
         return None
-    n = rsp[8] | (rsp[9] << 8)
-    return rsp[10:10 + n].decode("utf-8", "replace")
+    # payload: type u8 | id u8 | total_ms u32 | name str_u16len
+    n = rsp[6] | (rsp[7] << 8)
+    return rsp[8:8 + n].decode("utf-8", "replace")
 
 
 def mode_get(api: Api) -> tuple[int, int, int] | None:
@@ -209,8 +210,9 @@ def step_set(api: Api, mid: int, delay_ms: int, brightness: int = 200) -> bool:
 
     payload = bytes([MODE_TYPE_LED, mid & 0xFF,
                      delay_ms & 0xFF, (delay_ms >> 8) & 0xFF, brightness])
-    cmd, _ = api.cmd(CMD_MODE_SET, payload, [], timeout=3.0)
-    # MODE_SET 冇 ACK（mp 語義）—— timeout 係正常；用 0x3103 驗結果。
+    # MODE_SET 冇 ACK（mp 語義）：用 0.3 s timeout 即刻返，唔好等 3 s
+    # —— 等太久會令「倒數期間」的觀察全部變成「已經開始」。
+    cmd, _ = api.cmd(CMD_MODE_SET, payload, [], timeout=0.3)
     show("0x3105 MODE_SET", "INFO", f"type=1 id={mid} delay={delay_ms}ms bright={brightness}")
 
     got = mode_get(api)
@@ -218,10 +220,14 @@ def step_set(api: Api, mid: int, delay_ms: int, brightness: int = 200) -> bool:
         show("倒數期間 0x3103", "SKIP", "MODE_GET 冇回覆")
         return False
     show("倒數期間 0x3103", "INFO", f"id={got[0]} elapsed={got[1]} run={got[2]}")
-    if got[0] == mid & 0xFF and got[2] == 0:
-        show("倒數未到（run=0）", "PASS", f"delay={delay_ms}ms")
+    # 倒數期間應該仍然係「上一個 mode」（或者 0）——唔應該已經係新 id。
+    # 注意：如果新 id 同舊 id 一樣，0x3103 分唔出倒數，所以本步要換一個 id。
+    if got[0] != (mid & 0xFF):
+        show("倒數未到（仍然播舊 mode）", "PASS",
+             f"id={got[0]}（等緊 {mid}，delay={delay_ms}ms）")
     else:
-        show("倒數未到（run=0）", "WARN", f"id={got[0]} run={got[2]}（可能 delay 太短）")
+        show("倒數未到（仍然播舊 mode）", "WARN",
+             f"新舊 id 一樣（{mid}）→ 分唔出倒數；請用另一個 id")
 
     time.sleep(delay_ms / 1000.0 + 0.3)
     after = mode_get(api)
@@ -271,10 +277,40 @@ def step_fetch(api: Api) -> bool:
     return ok
 
 
+def step_reset(api: Api) -> bool:
+    """回到乾淨底：刪走 /pixel/modes/*.json，reload，確認 0 筆。"""
+    try:
+        mf = json.loads(api._get("/api/manifest"))
+    except Exception as e:
+        show("reset", "FAIL", f"讀 manifest 失敗：{e}")
+        return False
+    paths = [p for p in (mf.get("data") or {})
+             if p.startswith("/pixel/modes/") and p.endswith(".json")]
+    for p in paths:
+        body = json.dumps({"path": p}).encode()
+        req = urllib.request.Request(api.base + "/api/file/delete", data=body,
+                                     headers={"Content-Type": "application/json"},
+                                     method="POST")
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except Exception:
+            pass
+    show("清空模式檔", "PASS" if paths else "INFO",
+         f"{len(paths)} 個檔 {paths}" if paths else "本來就冇")
+    if not reload(api):
+        show("reload", "SKIP", "目標板冇 pixel")
+        return False
+    time.sleep(1.0)
+    ids = mode_list(api) or []
+    ok = len(ids) == 0
+    show("乾淨底", "PASS" if ok else "FAIL", f"清單 {[hex(i) for i in ids]}")
+    return ok
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default="http://127.0.0.1:8011")
-    ap.add_argument("stage", choices=["status", "clean", "json", "set",
+    ap.add_argument("stage", choices=["status", "clean", "reset", "json", "set",
                                       "buffer", "fetch", "all"])
     ap.add_argument("--id", type=int, default=3)
     ap.add_argument("--name", default="demo")
@@ -286,12 +322,14 @@ def main() -> int:
         return 0 if step_status(api) else 1
     if args.stage == "clean":
         return 0 if step_clean(api) else 1
+    if args.stage == "reset":
+        return 0 if step_reset(api) else 1
     if args.stage == "json":
         return 0 if step_json(api, args.id, args.name) else 1
     if args.stage == "set":
         return 0 if step_set(api, args.id, args.delay_ms) else 1
     if args.stage == "buffer":
-        return 0 if step_buffer(api, args.id + 1, args.name + "2") else 1
+        return 0 if step_buffer(api, args.id + 1, args.name + "_buf") else 1
     if args.stage == "fetch":
         return 0 if step_fetch(api) else 1
 
@@ -299,7 +337,7 @@ def main() -> int:
     ok = step_status(api) and step_clean(api)
     ok = step_json(api, args.id, args.name) and ok
     ok = step_set(api, args.id, args.delay_ms) and ok
-    ok = step_buffer(api, args.id + 1, args.name + "2") and ok
+    ok = step_buffer(api, args.id + 1, args.name + "_buf") and ok
     ok = step_fetch(api) and ok
     return 0 if ok else 1
 

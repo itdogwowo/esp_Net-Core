@@ -21246,3 +21246,35 @@ CP-F 冇 pixel → `0x3101` 連 handler 都冇（timeout），UI 只可以顯示
 **下一步（等拍板）**
 - 用有 pixel 的板（Matrix／Show）跑 `mode_test.py all`；或者
 - 另開一條 bug 查「paint＋mock 環」的 IWDT／heap 損壞（呢個係獨立嘅 pixel bug）。
+
+### 7.700 2026-12-07（CP-F 上跑通模式管線＋UI 模式卡改讀目錄）
+
+**panic 真因（不是 pixel bug、也不是 catalog）**
+- paint 的 `on_start`（`content_start_pipeline`）是在 **main task** 上下文跑的
+  （`start_slot → on_start`），會 `opendir`／讀 JSON。
+- 測試 project 冇繼承 CP-F 正式 project 的 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`
+  → **main task 爆棧**，表現成 FAT 讀取時的 heap 損壞（LoadProhibited）／IWDT。
+- 修法：ModeTest project 加 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=12288`（留餘裕）。
+
+**修好之後：CP-F 上全套流程 PASS**（`tools/mode_test.py`）
+- `reset`：清走模式檔 → `modes {src:1,n:0}`、`0x3101` 0 筆。
+- ① JSON：上傳 `/pixel/modes/demo.json` → `0xF06F` reload → 清單 `0x103`、
+  `0x3107` 名 `demo`。
+- ② 倒數：`0x3105 type=1 id=3 delay=4000ms` → 倒數期間 `0x3103` 仍然 id=0／run=0，
+  4 s 後 id=3、elapsed≈628ms、run=1。
+- ③ 緩衝：FILE 三連上傳 `demo_buf.json` → 清單 `[0x103,0x104]`。
+- ④ 指令取回：`0x3101` 2 筆；逐筆 `0x3107` → `demo`／`demo_buf`。
+- （測試工具修正：MODE_SET 冇 ACK → 用 0.3 s timeout，否則等 3 s 會令倒數觀察失效；
+  `0x3108` 的 name 長度在 offset 6，不是 8。）
+
+**UI 模式卡改讀目錄（同一個真相）**
+- `nc_ui_spec.c`：刪 `CP_MODES[4]`（Aurora／Sweet Rain／Ember／Tide 寫死），
+  改 `cp_mode_count()/cp_mode_name()` 讀 `nc_mode_catalog_*`；目錄空顯示
+  「（未有任何模式）」；計數 `x / n`；旋鈕邊界按目錄長度。
+- `nc_ui_data.c`：`pixel.modes` items 改由目錄出（id/name），不再寫死 5 個。
+- display_task `REQUIRES ... mode`。
+- 板上實測（combined 映像 display+pixel+content）：`page control_panel`、
+  42 widgets、errors 0；`modes {src:1,n:2}`；UI 模式卡顯示 `demo`／`demo_buf`。
+
+**目前板子狀態**：跑 `ESP32-S3-Control-Panel-F-ModeTest`（display＋pixel mock＋
+content），`act=sdio,spi,led,tft,usb`、`0x3101` 2 筆、目錄 `source=1`。

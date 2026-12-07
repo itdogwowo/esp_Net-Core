@@ -7,6 +7,7 @@
 //     `wifi.toggle` 只係示範 action（本 project 冇編 Wi-Fi）：改 runtime override，
 //     status／UI 睇得到，log 講清楚。
 #include "nc_ui_data.h"
+#include "nc_mode_catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -232,8 +233,8 @@ static void page_order_build(void)
     s_page_order_n = cnt;
 }
 
-static const char *const k_pixel_modes[] = { "solid", "breath", "wave", "rainbow", "zone" };
-static const char *const k_pixel_mode_titles[] = { "Solid", "Breath", "Wave", "Rainbow", "Zone" };
+// pixel.modes 由模式目錄（NCMODES）讀：local 掃描／remote 查詢都寫同一本。
+// 舊版係寫死 solid/breath/wave/rainbow/zone，同板上的 /pixel/modes 無關。
 
 static bool items_known(const char *key)
 {
@@ -265,7 +266,7 @@ int nc_ui_items_count(const char *key)
         const nc_system_cfg_t *sys = nc_cfg_system();
         return sys ? (int)sys->n_routes : 0;
     }
-    return (int)(sizeof(k_pixel_modes) / sizeof(k_pixel_modes[0]));
+    return (int)nc_mode_catalog_count();
 }
 
 bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
@@ -325,11 +326,13 @@ bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
         return true;
     }
     if (strcmp(key, "pixel.modes") == 0) {
-        if (idx >= (int)(sizeof(k_pixel_modes) / sizeof(k_pixel_modes[0]))) {
+        const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)idx);
+        if (e == NULL) {
             return false;
         }
-        snprintf(out->id, sizeof(out->id), "%s", k_pixel_modes[idx]);
-        snprintf(out->title, sizeof(out->title), "%s", k_pixel_mode_titles[idx]);
+        snprintf(out->id, sizeof(out->id), "%04X", (unsigned)e->id);
+        snprintf(out->title, sizeof(out->title), "%.*s",
+                 (int)(sizeof(out->title) - 1), e->name);
         snprintf(out->icon, sizeof(out->icon), "lightbulb");
         return true;
     }

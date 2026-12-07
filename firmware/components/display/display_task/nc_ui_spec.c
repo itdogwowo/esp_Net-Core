@@ -15,6 +15,7 @@
 //   nav[]：只做焦點外框（輸入 M3 才接）；update.every：每 N tick 套 bindings。
 // 未知 type／token／key／action／缺字一律大聲報錯，唔會靜默畫錯。
 #include "nc_ui_spec.h"
+#include "nc_mode_catalog.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -2287,7 +2288,20 @@ static lv_obj_t *s_cp_mode_card, *s_cp_bright_card;
 static lv_obj_t *s_cp_label[3], *s_cp_dot[3];
 static lv_obj_t *s_cp_count, *s_cp_bval, *s_cp_slider;
 static lv_obj_t *s_cp_segs[31];
-static const char *const CP_MODES[4] = { "Aurora", "Sweet Rain", "Ember", "Tide" };
+// 模式卡由「全板唯一一本模式目錄」讀（NCMODES）。以前係 CP_MODES[] 寫死四個名，
+// 同板上真正嘅 /pixel/modes 完全無關（用家 2026-12-07 指出）。目錄可以由
+// 本地 pixel 掃描（source=local）或遠端 0x3101／0x3107 查詢（source=remote）填。
+static int cp_mode_count(void)
+{
+    const uint32_t n = nc_mode_catalog_count();
+    return (n > 0x7FFF) ? 0x7FFF : (int)n;
+}
+
+static const char *cp_mode_name(int idx)
+{
+    const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)idx);
+    return (e != NULL) ? e->name : "";
+}
 static lv_obj_t *s_cp_frame;
 static lv_obj_t *s_cp_bars[4];
 static bool s_cp_anim_running;
@@ -2434,19 +2448,40 @@ static void cp_setup_cells(void)
 
 static void cp_draw_wheel(void)
 {
-    const int n = 4;
+    const int n = cp_mode_count();
+    // 目錄空（例如控制面板未連節點）→ 顯示「未有模式」，游標歸零。
+    if (n <= 0) {
+        s_cp_cursor = 0;
+        s_cp_active_idx = 0;
+        if (s_cp_label[0]) lv_label_set_text(s_cp_label[0], "");
+        if (s_cp_label[1]) {
+            lv_label_set_text(s_cp_label[1], "（未有任何模式）");
+            lv_obj_align(s_cp_label[1], LV_ALIGN_CENTER, 0, 6);
+        }
+        if (s_cp_label[2]) lv_label_set_text(s_cp_label[2], "");
+        if (s_cp_dot[0]) lv_obj_add_flag(s_cp_dot[0], LV_OBJ_FLAG_HIDDEN);
+        if (s_cp_dot[1]) lv_obj_add_flag(s_cp_dot[1], LV_OBJ_FLAG_HIDDEN);
+        if (s_cp_dot[2]) lv_obj_add_flag(s_cp_dot[2], LV_OBJ_FLAG_HIDDEN);
+        if (s_cp_count) lv_label_set_text(s_cp_count, "0");
+        return;
+    }
+    if (s_cp_cursor >= n) s_cp_cursor = n - 1;
+    if (s_cp_active_idx >= n) s_cp_active_idx = n - 1;
+    if (s_cp_dot[0]) lv_obj_clear_flag(s_cp_dot[0], LV_OBJ_FLAG_HIDDEN);
+    if (s_cp_dot[1]) lv_obj_clear_flag(s_cp_dot[1], LV_OBJ_FLAG_HIDDEN);
+    if (s_cp_dot[2]) lv_obj_clear_flag(s_cp_dot[2], LV_OBJ_FLAG_HIDDEN);
     const int prev = (s_cp_cursor + n - 1) % n;
     const int next = (s_cp_cursor + 1) % n;
     if (s_cp_label[0]) {
-        lv_label_set_text(s_cp_label[0], CP_MODES[prev]);
+        lv_label_set_text(s_cp_label[0], cp_mode_name(prev));
         lv_obj_align(s_cp_label[0], LV_ALIGN_CENTER, 0, -28);
     }
     if (s_cp_label[1]) {
-        lv_label_set_text(s_cp_label[1], CP_MODES[s_cp_cursor]);
+        lv_label_set_text(s_cp_label[1], cp_mode_name(s_cp_cursor));
         lv_obj_align(s_cp_label[1], LV_ALIGN_CENTER, 0, 6);
     }
     if (s_cp_label[2]) {
-        lv_label_set_text(s_cp_label[2], CP_MODES[next]);
+        lv_label_set_text(s_cp_label[2], cp_mode_name(next));
         lv_obj_align(s_cp_label[2], LV_ALIGN_CENTER, 0, 36);
     }
     if (s_cp_dot[0] && s_cp_label[0]) lv_obj_align_to(s_cp_dot[0], s_cp_label[0], LV_ALIGN_OUT_LEFT_MID, -8, 0);
@@ -2456,8 +2491,8 @@ static void cp_draw_wheel(void)
     if (s_cp_dot[1]) lv_obj_set_style_bg_color(s_cp_dot[1], lv_color_hex(s_cp_cursor == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_dot[2]) lv_obj_set_style_bg_color(s_cp_dot[2], lv_color_hex(next == s_cp_active_idx ? 0x3DDC97 : 0x3A4450), 0);
     if (s_cp_count) {
-        char buf[16];
-        snprintf(buf, sizeof buf, "%d / 4", s_cp_cursor + 1);
+        char buf[24];
+        snprintf(buf, sizeof buf, "%d / %d", s_cp_cursor + 1, n);
         lv_label_set_text(s_cp_count, buf);
     }
 }
@@ -2599,7 +2634,10 @@ static void cp_rotary(int delta)
         return;
     }
     if (s_cp_section == 0) {
-        s_cp_cursor = (s_cp_cursor + (delta > 0 ? 1 : -1) + 4) % 4;
+        const int n = cp_mode_count();
+        if (n > 0) {
+            s_cp_cursor = (s_cp_cursor + (delta > 0 ? 1 : -1) + n) % n;
+        }
         cp_draw_wheel();
         cp_roll(delta);
     } else {

@@ -5,6 +5,15 @@
   ],
   "tasks": [
     {
+      "name": "display",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5
+    },
+    {
       "name": "render",
       "level": 4,
       "affinity": [
