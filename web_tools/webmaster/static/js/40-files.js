@@ -54,6 +54,21 @@ async function loadManifest({ quiet = false } = {}) {
   }
 }
 
+// 只重讀索引：GET /api/manifest（NCMANIF 由 firmware 自動記錄）。
+// 同「重建索引」（FILE_SCAN 全樹掃描）係兩件事，唔好再綁埋一齊。
+async function refreshIndex() {
+  if (!state.connected) { toast("未連線", "warn"); return; }
+  const ok = await loadManifest({ quiet: true });
+  if (ok) {
+    const n = Object.keys(state.manifest || {}).length;
+    toast(`索引已更新（${n} 個檔）`, "ok", 2500);
+    logLine(`重讀索引：${n} 個檔`, "info");
+  } else {
+    toast("未建立索引：按『重建索引』", "warn", 5000);
+  }
+  return ok;
+}
+
 async function rescan() {
   if (!state.connected) { toast("未連線", "warn"); return; }
   try {
@@ -231,7 +246,7 @@ async function saveFile() {
     state.dirty = false;
     toast(`已儲存 ${state.file}`, "ok");
     logLine(`已儲存 ${state.file}（${fmtBytes(data.length)}）`, "ok");
-    await rescan();
+    await loadManifest({ quiet: true });
     await refreshStatus();
   } catch (e) {
     toast(`儲存失敗：${e.message}`, "err", 6000);
@@ -263,7 +278,11 @@ async function fileOp(op, path) {
     toast(`${label}完成：${path}`, "ok");
     logLine(`${label} ${path}`, "ok");
     if (state.file === path) closeEditor();
-    await rescan();
+    if (op === "undo") {
+      // undo 會令 firmware 全量重建索引（sha 要重算）→ 等一拍再讀
+      await new Promise((r) => setTimeout(r, 1200));
+    }
+    await loadManifest({ quiet: true });
     await refreshStatus();
   } catch (e) {
     toast(`${label}失敗：${e.message}`, "err", 6000);
@@ -310,7 +329,7 @@ async function uploadFiles(files) {
   }
   $("#filePicker").value = "";
   $("#fileProgressWrap").classList.add("hidden");
-  await rescan();
+  await loadManifest({ quiet: true });
   await refreshStatus();
 }
 

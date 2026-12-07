@@ -21143,3 +21143,25 @@ build `0x16d020`＝1,495,072 B、OTA 成功（sha256 `5c107701…`）。
 - 索引 append-only，長期大量改檔會長大；`FILE_SCAN` 會 compact（正常 200 檔 ~12 KB）。
 - SD（`target=1`）仍然未支援。
 - `pending` 的來源仍然係「`.bak` 存在」（同舊 JSON 一樣）。
+
+### 7.697 2026-12-07（WebMaster：**刷新**同**重建**分開兩粒掣）
+
+**用家問題**：有時只想「重新獲取索引」，但 UI 個掣係「重建」（全量 FILE_SCAN）。
+**實情**：檔案頁本來有「重建索引」＋一粒無字 `⟳`（只 loadManifest），但 **IDE 樹個
+`⟳` 係重建** —— 同一個 icon 兩種行為，難怪撞板。
+
+**改動**
+- 檔案頁：**`⟳ 刷新`**（tooltip：只 GET `/api/manifest`，唔會掃描）＋ **`重建索引`**
+  （ghost 樣，tooltip：FILE_SCAN，重算所有 sha）。
+- IDE 樹：**`⟳`** = 刷新（`btnIdeRefresh`）、**`⟲`** = 重建（`btnIdeScan`）。
+- 新 `refreshIndex()`：重讀索引＋toast「索引已更新（N 個檔）」；未建立索引就提示按重建。
+- 存檔／上傳／刪除之後由 `rescan()` 改為只 `loadManifest()`（§7.696 已自動記錄）；
+  `undo` 例外：等 1.2 s 讓 firmware 全量重建完再讀。
+- 前端 JS 版本 `?v=` n2 → n3（cache-busting，唔會食舊 cache）。
+
+**實測（真瀏覽器＋真板）**
+- 頁面見「⟳ 刷新」「重建索引」；IDE 兩個 icon tooltip 正確。
+- 按刷新 → toast「索引已更新（12 個檔）」、冇 FILE_SCAN。
+- 按重建 → manifest 由 **1044 B／18 條**（append 痕跡）compact 成 **776 B／12 條全 SET**。
+
+**文件**：`esp-webmaster-test.md` §2.1 改寫（兩粒掣、`/cache/manifest.ncst`、唔需要手動重建）。

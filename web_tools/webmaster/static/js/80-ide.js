@@ -490,6 +490,9 @@ async function ideFileOp(op) {
     });
     toast(`${label}完成：${tab.path}`, "ok");
     logLine(`IDE ${label} ${tab.path}`, "ok");
+    if (op === "undo") {
+      await new Promise((r) => setTimeout(r, 1200));   // firmware 會全量重建索引
+    }
     await ideReload();
     await loadManifest({ quiet: true });
   } catch (e) {

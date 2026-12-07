@@ -96,7 +96,7 @@ function bindUI() {
               state.logDebug ? "正常 log" : "除錯 log");
   $("#btnRefreshStatus").onclick = refreshStatus;
 
-  $("#btnRefreshFiles").onclick = () => loadManifest();
+  $("#btnRefreshFiles").onclick = () => refreshIndex();
   $("#btnScan").onclick = rescan;
   $("#btnFilesClaim").onclick = () =>
     statusSet({ System: { file_mode: 1 } }, "接管 FAT")
@@ -127,6 +127,7 @@ function bindUI() {
   $("#btnIdeFormat").onclick = ideFormat;
   $("#btnIdeValidate").onclick = () => ideLintStatus(true);
   $("#ideTheme").onchange = (e) => ideApplyTheme(e.target.value);
+  $("#btnIdeRefresh").onclick = () => refreshIndex().then(() => ideTreeRender());
   $("#btnIdeScan").onclick = () => rescan().then(() => ideTreeRender());
   $("#btnIdeNew").onclick = ideNew;
   $("#btnIdeUpload").onclick = () => $("#ideFilePicker").click();

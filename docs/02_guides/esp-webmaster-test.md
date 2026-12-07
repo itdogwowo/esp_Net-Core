@@ -63,13 +63,15 @@ COM13）；JTAG 孔（COM21）只係 console。
 
 ## 2. 檔案（CDC FAT）
 
-### 2.1 建立索引 / 檔案樹
-- 檔案頁 → 按 **重建索引**（`0x200B FILE_SCAN`）
-- 預期：之後讀 `/manifest.json`，列表出現 `/config`、`/pixel`、`README.txt`
-- 點入 `/config` → `system.json` / `network.json` / `hardware.json`
-- 預期終端：`FILE_SCAN` log；之後 `«frame 0x2006 …»`（manifest 下載）
-- 之後每次上傳／儲存／刪除／confirm／undo，UI 會自動再送 `FILE_SCAN`；
-  872 KB FAT、11 個檔實測約 0.8 s。
+### 2.1 索引 / 檔案樹（**刷新** 與 **重建** 是兩件事）
+- 檔案頁標題列有兩粒：
+  - **⟳ 刷新**：只 `GET /api/manifest` 重讀索引（**唔會掃描**，即時）。
+  - **重建索引**：`0x200B FILE_SCAN` 全量重掃（重算所有 sha，幾百 KB FAT 約 1–2 s）。
+- 索引檔係 **`/cache/manifest.ncst`（NCMANIF）**，唔再係 `/manifest.json`。
+- **正常情況唔需要按重建**：上傳／儲存／刪除／confirm 之後 firmware 會自動 append
+  一筆（實測 0.5 s 內），UI 亦只會「刷新」；`undo` 才會由 firmware 全量重建。
+- 開機如果見到冇索引檔，firmware 會自動建一次（背景 tick，唔 block 指令）。
+- 預期終端：`FILE_SCAN` log（按重建時）；之後 `«frame 0x2006 …»`（索引下載）。
 - pending 由 manifest 的 `p` 顯示；confirm 後再 scan，`p` 應變 0。
 
 ### 2.2 上傳（新檔）
@@ -126,7 +128,7 @@ COM13）；JTAG 孔（COM21）只係 console。
 | `err_busy` | `storage.mode=usb` → 先接管 FAT；或上一個 session 未清（等 30 秒） |
 | `err_no_space` | `storage.free` 太細；先刪舊 effects |
 | `err_sha_mismatch` | 傳輸掉包／CRC；重試由頭再上（v1 冇續傳） |
-| 檔案頁空白／冇索引 | 按「重建索引」；確認 firmware 有 `0x200B`，且 `storage.mode=app` |
+| 檔案頁空白／冇索引 | 先按「⟳ 刷新」；仍然空才按「重建索引」；確認 `storage.mode=app` |
 | 寫入後 reboot 消失 | 未 END 完成／未確認 `.bak`；睇 `0x2006` 的 pending |
 | P4 冇反應 | 插錯孔（JTAG vs OTG） |
 
