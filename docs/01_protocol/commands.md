@@ -212,7 +212,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x200A` | FILE_UNDO（刪新檔，`.bak` 改回原名） | file.json | ✅ |
 | `0x200B` | FILE_SCAN（target u8；0=local／1=SD；walk 後寫 `/manifest.json`，冇回覆） | file.json | ✅ |
 | `0x2010` | FILE_ERROR_RSP（7 個 bool；`err_busy=1` = FAT 在 host 手上） | file.json | ✅ |
-| `0x1103` | STATUS_SET（`System.file_mode`：0=交還 host、1=裝置接管；`System.fs_format`：1=下次開機抹 data 分區重建 FAT） | status.json | ✅ 子集 |
+| `0x1103` | STATUS_SET（`System.file_mode`：0=交還 host、1=裝置接管；`System.fs_format`：1=下次開機抹 data 分區重建 FAT；`wifi.cred`：多組 WiFi 憑證，存 NCSTORE） | status.json | ✅ 子集 |
 | `0x1104` | STATUS_ACK（`ok` + `message`） | status.json | ✅ |
 | `0x1105` | ROUTE_GET（空 payload → 回開機時定下的路由表） | status.json | ✅ |
 | `0x1106` | ROUTE_RSP（`routes_json`） | status.json | ✅ |
@@ -264,6 +264,36 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 - `first` 仍是「第一次初始化」旗標；`fs_format` 是**明確請求**，不受 `first` 限制。
 - 風險：會清掉使用者所有檔案；只用在 factory reset 或 FAT 確定壞掉。
 - 正常換韌體**不會**走這條：換版只刪 `config/*.json`，再 seed。
+
+### `0x1103 STATUS_SET`：`wifi.cred` = 多組 WiFi 憑證（NCSTORE）
+
+憑證唔用 NVS、唔用 NCSTATE：它是**用家資料**（cache 可以刪、憑證唔可以），
+住 `/data/config/store.ncst`（magic `NCSTORE`，見
+[state-storage-format.md §13](../03_notes/state-storage-format.md)）。
+一個檔案裝 10 組 SSID，**次序 = 嘗試次序**（最近連上的排最後）。
+
+```json
+0x1103 STATUS_SET  {"wifi":{"cred":{"add":{"ssid":"home","pw":"secret"}}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"del":{"ssid":"home"}}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"good":{"ssid":"home"}}}}   // 連線成功：排最後
+0x1103 STATUS_SET  {"wifi":{"cred":{"clear":1}}}              // 連 .bak 一齊刪
+0x1103 STATUS_SET  {"wifi":{"cred":{"list":1}}}               // 只讀
+```
+
+回 `0x1104 STATUS_ACK`，`message` 例如：
+
+```text
+cred add -> ok；n=2 last="home" ssids=["office","home"]
+```
+
+- **永遠唔會回密碼**（只回 ssid／count／last），log 亦一樣。
+- `add` 同一個 ssid = 更新密碼並移去最後；滿 10 組丟最舊（同舊專案一致）。
+- `pw` 可以省略（開網絡／開放式 AP）；`ssid` 上限 32 B、`pw` 64 B，超長明示失敗。
+- 唔經 schema（key 空間 `0x0E……`），所以**冇編 WiFi 都寫得入、讀得到**；
+  換 firmware 之後即刻用得着。
+- 寫入係 atomic（`.tmp` → fsync → `.bak` → rename）；主檔壞會由 `.bak` 復原。
+- `network.json` 的 `wifi.credentials[]` 只在 DB **完全空白**時做一次 seed，
+  之後以 DB 為準（否則用家新加嘅 SSID 會被舊 JSON 蓋走）。
 
 ### `0x1101 STATUS_GET`：KEY 只是「揀邊幾份報告」，不是「查一個值」
 

@@ -1,9 +1,0 @@
-{
-  "wifi": {
-    "ssid": "sim-ap",
-    "mode": "sta"
-  },
-  "net": {
-    "master_port": 8000
-  }
-}

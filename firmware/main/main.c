@@ -149,6 +149,7 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_api.h"
 #include "nc_state_boot.h"
 #include "nc_cred.h"        // 權威 DB：WiFi 憑證（多組 SSID），開機一定讀
+#include "nc_state_db.h"    // NCSTORE：權威 DB 的記錄數／generation（status cfg.db）
 #include "nc_state_file.h"
 #include "nc_state_schema.h"
 #include "nc4_diag.h"
@@ -1700,6 +1701,14 @@ static size_t status_put_cfg(char *buf, size_t cap)
                 (unsigned)s_state_apply_n,
                 (unsigned)((st != NULL) ? st->n_inactive : 0u));
     }
+    // 權威 DB（NCSTORE）：n／gen／dirty。
+    //   gen 每次成功 flush +1；同值寫入唔算 dirty，所以「重開機 gen 不變」
+    //   就證明冇白白重寫 FAT（憑證 mark_good 那條路）。
+    jappend(buf, cap, &off,
+            ",\"db\":{\"n\":%u,\"gen\":%u,\"dirty\":%u}",
+            (unsigned)(nc_db_ready() ? nc_db_count() : 0u),
+            (unsigned)(nc_db_ready() ? nc_db_generation() : 0u),
+            nc_db_dirty() ? 1u : 0u);
     // schema registry：一份宣告（schema/state-keys.json）→ 生成的表。
     //   ver／crc 同 build 對數；bad = 由 cfg 造的 record 同 schema 唔一致（要修）；
     //   dirty = 今次開機經 nc_state_set_* 改過幾個 key（只改 RAM，reboot 會重算）。

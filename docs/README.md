@@ -118,7 +118,9 @@
 | [psram-surface.md](03_notes/psram-surface.md) | **PSRAM surface／pass 管理器（設計）**：什麼叫「用對 PSRAM」（數 pass、internal tile、分塊 bound latency，不是切細就快）、`nc_surface` 的 buffer／tile／sink／stats API、direct vs staging、38.4 KB frame 的預算、決策矩陣與落地順序 |
 | [comm-buffers.md](03_notes/comm-buffers.md) | **（設計已併入 [buffers.md](03_notes/buffers.md)）** 通訊緩衝定案（2026-11-09）：RX 留 internal、轉發走 PSRAM 的 `nc_hub`（per 目的 link × 來源核、strict FIFO、writer mutex）、`nc_pool.forward` 取消、S3 138 KB／P4 132 KB PSRAM、失敗政策與 P0–P4 遷移 |
 | [wifi-espnow-led-tests.md](03_notes/wifi-espnow-led-tests.md) | **Wi-Fi／ESP-NOW／I80 測試紀錄（2026-11-09）**：ESP-NOW P2P＋router 閉環、AP 模式、STA DHCP 未取 IP、本地 AP reset、GRBW/NeoPixelBus vs I80 16-lane 的判斷、16×600 50 FPS 預算與量測結構、PSRAM 競爭數據 |
-| [wifi-credentials.md](03_notes/wifi-credentials.md) | **Wi-Fi 憑證管理（SSID／Password）**：舊專案行為、NVS 最多 10 組、move-to-end、config `credentials[]` 兼容、掃描 RSSI 配對／hidden 盲連、`0xF038` 指令；A 板自動連線已驗 |
+| [wifi-credentials.md](03_notes/wifi-credentials.md) | **Wi-Fi 憑證管理（SSID／Password，10 組）**：儲存已由 NVS 移到 **NCSTORE**（`/data/config/store.ncst`）；move-to-end、`credentials[]` 只 seed 一次、掃描 RSSI 配對／hidden 盲連、失敗只試一輪；寫入走 `0x1103 STATUS_SET {"wifi":{"cred":…}}`（lab 的 `0xF038` 仍可用，兩者同一個 DB） |
+| [state-storage-format.md](03_notes/state-storage-format.md) | **儲存格式總表**：一個信封、三個 magic（`NCSTATE` 派生快取／`NCSTORE` 權威 DB／`NCLAYOUT` pixel 快取）、30 B header＋TLV record、`file_fp` vs `src_hash` 兩個 CRC、開機 fast／keep／hit／miss 四條路、`.bak` 復原規則與保護層 |
+| [state-schema.md](03_notes/state-schema.md) | **狀態 schema**：路徑字典 → `(u32 id, 值)`、domain／unit／index／field 佈局、value vs struct class、schema 版本與 enum 字典；**新 key 先查這份** |
 | [memory-budget.md](03_notes/memory-budget.md) | **記憶體預算（S3 實測 map）**：內部 SRAM 126 KB 靜態 + 40 KB 執行期、開機剩 ~168 KB、與 MicroPython 對比、**開 WiFi 的 90–120 KB 成本**（Espressif 官方表）、怎麼自己量 |
 | [memory-vs-micropython.md](03_notes/memory-vs-micropython.md) | **記憶體實測對照**：本專案 vs MicroPython（mp_Net-Core）的靜態／執行期用量 |
 | [buffer-tightening.md](03_notes/buffer-tightening.md) | **緩衝區貼身化（2026-11-08 實測）**：每條 link／任務的緩衝逐一量測再收斂（UART 4×256、RX/TX 1 KB、棧 1.5 KB；decode/main 3 KB）；抓到 UART「等收滿才返回」、測試回覆幀 2.6 KB 上棧兩個真問題；雙核隔離與前後吞吐對照 |

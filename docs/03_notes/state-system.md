@@ -48,9 +48,14 @@ driver（例：render_task LED）── nc_state_read_*() ──→ 值
 
 | 情況 | 邊個贏 | 行為 |
 |---|---|---|
-| blob `src_hash` ＝ cfg 值集 hash（config 冇改） | **state（override）** | 保留 blob 值；只 prune 停用 unit 的舊記錄 |
+| `file_fp` 同＋檔案數同（config **bytes** 冇改） | **state（cache 就係真相）** | **fast**：直接解入 store，唔 build_records／唔對拍／唔寫 |
+| config 檔數變少（有 JSON 唔見） | **state** | **keep**：保留快取，唔用出廠預設蓋掉回寫值 |
+| blob `src_hash` ＝ cfg 值集 hash（值冇改） | **state（override）** | **hit**：保留 blob 值；只 prune 停用 unit 的舊記錄；唔重寫 |
 | `src_hash` 唔同（config 改過值） | **JSON** | 由 cfg 重建（舊檔 → `.bak`），回寫值清掉 |
 | 冇檔／壞檔 | JSON | 重建 |
+
+- 兩個 CRC 分工：`file_fp` 決定「使唔使重建」（寧緊勿鬆），`src_hash` 決定「值有冇變、
+  要唔要重寫」。詳見 [state-storage-format.md](state-storage-format.md) §2／§4。
 
 - 為什麼唔可以用「值同 cfg 唔同」做重建條件：回寫值本身就係「同 cfg 唔同」，
   咁樣一 reboot 就會被清走（2026-11-27 實測 frame_ms 25 → 20，就係呢個 bug）。
@@ -62,14 +67,15 @@ driver（例：render_task LED）── nc_state_read_*() ──→ 值
 ## 3. 檔案格式（NCSTATE）
 
 ```text
-Header 26 B:
+Header 30 B（ver 2）:
   0   magic[8]      = "NCSTATE\0"（ASCII；唔加版本數字）
-  8   ver u16       = 1（版本喺 header，唔喺名）
-  10  flags u16
+  8   ver u16       = 2（版本喺 header，唔喺名）
+  10  flags u16     低 8 bit = 造檔時讀到幾個 config 檔
   12  count u16     record 數
-  14  src_hash u32  來源 JSON 的 CRC32（版本核對）
-  18  payload_len u32
-  22  blob_crc u32  payload CRC32
+  14  file_fp u32   config 檔案 bytes 的 CRC32＋schema 版本（快路徑守門）
+  18  src_hash u32  值集的 CRC32（「值有冇變」）
+  22  payload_len u32
+  26  payload_crc u32  payload CRC32
 
 Record（自描述，逐筆）：
   type u8      1=uint 2=sint 3=bytes/str 4=bool
@@ -100,7 +106,8 @@ Record（自描述，逐筆）：
 | **cfg hash** | `sys/config/nc_cfg.c/h` | boot 讀 JSON 時順便累計原始 hash（表驅動 CRC）；state／FAT 比對共用 |
 | **driver 讀 state** | `tasks/render_task/nc_render_task.c` | LED 10 個 key 由 state store 覆寫（冇就用 cfg，安全 fallback） |
 | **activation** | `tools/ncportgen.py` → `nc_port.c/h` | 生成期表 `s_act[]`（unit／level／enabled）＋src_hash＋config hash |
-| **status** | `main.c` `status_put_cfg` | `"t"`（cfg_us／state_us）、`"state"`（hit／cmp／mism／n／bytes／store）、`"act"`（src／n／en／units／fat／match）、`"schema"`（ver／crc／keys／units／bad／dirty） |
+| **權威 DB** | `sys/state/nc_state_db.c/h`＋`nc_cred.c/h` | **NCSTORE**（`/data/config/store.ncst`）：任意 key／bytes、atomic 覆寫、`.bak` 復原、同值唔寫；WiFi 憑證住這裡（見 [wifi-credentials.md](wifi-credentials.md)） |
+| **status** | `main.c` `status_put_cfg` | `"t"`（cfg_us／state_us／store_us）、`"state"`（hit／cmp／mism／**fast**／**fp**／**nfiles**／n／bytes／store）、`"db"`（**n／gen／dirty**）、`"act"`（src／n／en／units／fat／match）、`"schema"`（ver／crc／keys／units／bad／dirty） |
 
 ### 現時 key（18 筆＝Matrix 實際有值）
 

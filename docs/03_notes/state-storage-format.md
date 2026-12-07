@@ -9,17 +9,24 @@
 
 ---
 
-## 1. 定案（兩個格式，冇第三個）
+## 1. 定案（**一個信封、三個 magic**；冇第四個格式）
 
 | 用途 | 檔案 | magic（8 byte ASCII） | 內容 |
 |---|---|---|---|
-| **狀態／設定值**（state manager 唯一） | `/data/cache/state.ncst` | `"NCSTATE"`＋`\0` | 所有 unit／裝置嘅值（sparse、self-describing） |
+| **狀態／設定值**（派生） | `/data/cache/state.ncst` | `"NCSTATE"`＋`\0` | 所有 unit／裝置嘅值（sparse、self-describing） |
+| **權威用家 DB**（2026-12-07） | `/data/config/store.ncst` | `"NCSTORE"`＋`\0` | WiFi 憑證等**唔可以重建**嘅資料（key 空間 `0x0E……`） |
 | **pixel layout 快取**（例外） | `/pixel/cache/<key>.layout` | `"NCLAYOUT"` | 編譯後嘅大 binary 表（aprog／job／runs） |
 
-- **冇第三個格式**。之前提過嘅 `NCB2`／`NCC2`／`PXA2`／`NCS1`／`NCLT` **全部作廢**，
+- **格式仍然只有一個（NCSTATE 信封＋TLV record）**；`NCSTORE` 只係換了 magic，
+  header／record／varint／CRC 全部一樣，所以**同一個 codec**（`nc_state_blob_*_as`）讀寫。
+  身份由檔頭 magic 決定 —— reader 唔會靠檔名或目錄猜，亦唔會靜靜讀錯格式。
+- **為什麼要多一個 magic 而唔係直接寫入 NCSTATE**：`NCSTATE` 住 `/data/cache`，
+  設計上**可以全刪、可以重生**；但 WiFi 密碼刪了就冇，唔可以同 cache 同歸於盡。
+  分開 magic ＋ 分開目錄（`/data/config` 唔可以清）＝ 清理策略靠目錄，唔靠猜內容。
+- 之前提過嘅 `NCB2`／`NCC2`／`PXA2`／`NCS1`／`NCLT` **全部作廢**，
   只喺文件保留一行「作廢」防撞名。
-- **為什麼 magic 唔加 `1`**：版本係 header 嘅 `ver u16`（=1）負責；名字要保持穩定，
-  咁 hexdump 見到 `"NCSTATE"` 就知係咩，唔會隨版本改名。
+- **為什麼 magic 唔加 `1`**：版本係 header 嘅 `ver u16`（NCSTATE 現時 =2；NCSTORE 亦寫 2）負責；
+  名字要保持穩定，咁 hexdump 見到 `"NCSTATE"`／`"NCSTORE"` 就知係咩，唔會隨版本改名。
 
 ---
 
@@ -38,10 +45,11 @@
 | 人改 pixel 內容 | `effects／map／modes／registry.json` | 四層 pixel JSON（program／group+sel／mode／list） | `nc_px_*` 掃描／編譯；**唔入 config schema** | pixel 自己的 `NCLAYOUT` 快取 |
 | **狀態值（machine）** | `/data/cache/state.ncst` | **NCSTATE**：header＋TLV record（varint） | `nc_state_*` | 派生快取；可由 JSON 重建 |
 | **layout 快取（machine）** | `/pixel/cache/<key>.layout` | **NCLAYOUT**：aprog／job／runs | `nc_px_layout_*` | 純快取；刪咗自動重建 |
+| **權威用家資料（machine）** | `/data/config/store.ncst` | **NCSTORE**：同 NCSTATE 信封、key 空間 `0x0E` | `nc_db_*`／`nc_cred_*` | **權威；唔可以重建**（只可以由 API 改） |
 | 模組容器 | `.nct`／`.nce` | manifest v1＋binary | `nc_mod`／`ncm` 工具 | 外掛任務／效果 |
 | 固件／分區 | `.bin`／`partitions.csv`／NVS | OTA image／build-time 分區／舊 NVS 世代 | `ota.py`／`make.py`／`nc_state.c`（v1） | 燒錄／build |
 
-> 一句：**machine 狀態只有 2 個格式（NCSTATE＋NCLAYOUT）**；6 款 JSON 係人寫輸入，
+> 一句：**machine 檔只有一個信封、三個 magic（NCSTATE／NCSTORE／NCLAYOUT）**；6 款 JSON 係人寫輸入，
 > 靠 schema registry（4 款）＋逐個 parser（tasks／resources／network）理解。
 > 各 JSON 的結構／欄位語義見 [`config-layers.md`](config-layers.md)、
 > [`driver-config.md`](../02_guides/driver-config.md)；值會佔幾多見
@@ -167,7 +175,8 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 
 | magic | 用途 | 狀態 |
 |---|---|---|
-| `"NCSTATE"` | 狀態／設定值（state manager 唯一格式） | ✅ 實作中（P1） |
+| `"NCSTATE"` | 狀態／設定值（派生快取，可重建） | ✅ 已上板（ver 2，30 B header） |
+| `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/config/store.ncst`） |
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
@@ -203,6 +212,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | **L1 FAT JSON** | `/data/config/*.json`（完整、非 sparse、人手改） | 壞／失 → 回 L0（同以前一樣） |
 | **L2 state.ncst** | FAT（派生快取、CRC＋src_hash） | 壞／版本唔夾 → 由 L1 重生 |
 | **L2b state.ncst.bak** | FAT（每次寫新檔前保留上一份） | last-known-good，可手動還原 |
+| **L3 store.ncst（NCSTORE）** | `/data/config/`（權威、唔可重建） | 主檔壞／唔見 → **自動讀 `.bak` 復原**；`.bak` 都壞 → 明示失敗，唔覆寫 |
 | **預設值唔變** | schema default 喺 flash；bitmap 未 set = 用 default | 讀到的永遠係有效值，唔會「零」 |
 
 上板實測（fw `b455bd1-dirty`、app `2bc43408`、idf=v6.1.1 WSL）：
@@ -236,3 +246,70 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 > `status cfg.state.fast` = 有冇走快路徑。真機（CP-F，fw `5dd97fa0`）連續三次開機：
 > 4.295 / 4.276 ms（fast）、7.274 ms（`file_fp` 唔中，靠 `src_hash` 命中）。
 > 剩下的 4.3 ms 幾乎全部係 FAT 開檔＋讀 93 B（~3 ms／次），已無 CPU 可省。
+
+---
+
+## 13. `NCSTORE`：權威用家 DB（2026-12-07）
+
+### 為什麼要它
+
+`NCSTATE` 係**派生**：刪了可以由 L1 JSON 重生（最多 miss 一次）。但 WiFi 密碼
+這類**用家資料**刪了就冇，而用家又明確要「一個位置一次過存多個 SSID、而且要睇得到」。
+NVS 已經退役（舊專案的 `secrets.db` 係 btree 迷你 DB，唔想再引入第二套）。
+所以：**同一個信封、另一個 magic、另一個目錄**。
+
+| | NCSTATE | NCSTORE |
+|---|---|---|
+| 檔案 | `/data/cache/state.ncst` | `/data/config/store.ncst` |
+| 身份 | 派生快取，刪了自動重生 | **權威，永不自動重建** |
+| 誰寫 | 開機 `nc_state_boot_sync()` | 只可以由 API（`nc_db_put*`／`nc_cred_*`） |
+| 內容 | 只准數值（要長駐 RAM） | 任意 bytes／字串（**唔長駐**，用到才讀） |
+| 清理 | `/data/cache` 可以全刪 | `/data/config` 唔可以清 |
+
+### 佈局
+
+Header／record 同 §2 **完全一樣**（30 B header、`ver=2`、TLV＋varint、payload CRC）。
+差別只有兩個：
+
+- `magic = "NCSTORE\0"`；
+- `flags` 存的是 **generation**（每次成功 flush +1，16 bit 會 wrap），
+  `file_fp`／`src_hash` 寫 0（DB 唔靠 CRC 決定重建）。
+
+### Key 空間
+
+| key | 用途 |
+|---|---|
+| `0x0E........` | 用家 DB domain（同 schema 生成的 key 永遠唔會撞：那些 domain=0） |
+| `0x0E <slot> 01` | 憑證：ssid（BYTES ≤32） |
+| `0x0E <slot> 02` | 憑證：pw（BYTES ≤64；空 = 冇密碼，唔寫 record） |
+| `0x0E0000FF` | last_good slot（u32；`0xFFFFFFFF` = 冇） |
+
+- `slot` 0–9，**次序 = 嘗試次序**；連線成功會移去最後（最近用）。
+- 上限：32 筆記錄、單值 96 B、整檔 4 KB。
+- 內容明文（FAT 本地）；**API／log 永遠唔會回密碼**。
+
+### 寫入：atomic＋fsync＋備份
+
+```text
+寫 .tmp → fwrite → fflush → fsync
+       → （舊主檔 → .bak）
+       → rename(.tmp → 主檔)
+```
+
+- **同值寫入唔算 dirty** → 唔會寫盤（否則每次開機 `mark_good` 都重寫一次 FAT）。
+- **讀入順序**：主檔 → 壞／唔見就試 `.bak`（last-known-good）→ 兩者都唔得就
+  明示錯誤、當空 DB，而且**唔會覆寫原檔**（用家資料優先）。
+- 由 `.bak` 救返之後，下一次寫入只會丟掉壞主檔，**唔會拿壞檔去覆蓋好備份**。
+- `nc_cred_clear()` 會連 `.bak` 一齊刪（唔可以「clear 完仲可以由備份救返舊密碼」）。
+
+### 讀取：唔長駐
+
+DB 唔會長佔 RAM：每次 `nc_cred_*` 由檔案／RAM 表掃 ≤10 組（成本可忽略），
+`nc_cred` 只用一塊 PSRAM 暫存（10 × 97 B ≈ 970 B，第一次用到才配）。
+
+### 診斷
+
+- 開機 log：`NCSTORE：… 讀到 N 筆、gen=G`；由備份救返會 `W` log 明示。
+- `status cfg.t.store_us` = `nc_cred_boot()` 用幾多 µs。
+- WebMaster：IDE 檔案樹點 `store.ncst` 會開 NC 檢視器（`ncbin.py`，magic 決定身份），
+  睇得到信封＋逐筆 record；**只讀**。

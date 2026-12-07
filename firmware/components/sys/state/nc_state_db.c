@@ -31,6 +31,7 @@ static bool     s_loaded;
 static bool     s_dirty;
 static uint32_t s_gen;
 static char     s_path[64] = NC_DB_PATH;
+static bool     s_from_bak;      // 今次 load 係由 .bak 救返嚟（flush 要保護好備份）
 
 static void free_all(void)
 {
@@ -95,21 +96,14 @@ static esp_err_t on_rec(void *ud, const nc_state_rec_t *r)
     return ESP_OK;
 }
 
-esp_err_t nc_db_load(const char *path)
+// 讀一個檔入 RAM 表：ESP_OK＝成功；ESP_ERR_NOT_FOUND＝冇檔；其他＝壞／讀唔到。
+// 唔會改 s_path（s_path 永遠係主檔）。
+static esp_err_t load_file(const char *path)
 {
-    if (path == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
     free_all();
-    s_dirty = false;
-    s_gen = 0;
-    (void)snprintf(s_path, sizeof(s_path), "%s", path);
-    s_loaded = true;
-
     FILE *f = fopen(path, "rb");
     if (f == NULL) {
-        ESP_LOGI(TAG, "NCSTORE：未有 %s → 空 DB（第一次寫入時建立）", path);
-        return ESP_OK;
+        return ESP_ERR_NOT_FOUND;
     }
     if (fseek(f, 0, SEEK_END) != 0) {
         (void)fclose(f);
@@ -118,7 +112,7 @@ esp_err_t nc_db_load(const char *path)
     const long sz = ftell(f);
     if (sz <= 0 || (unsigned long)sz > NC_DB_FILE_MAX) {
         (void)fclose(f);
-        ESP_LOGW(TAG, "NCSTORE：%s 大小 %ld 唔合理 → 當空 DB（原檔唔會刪）", path, sz);
+        ESP_LOGW(TAG, "NCSTORE：%s 大小 %ld 唔合理 → 當唔可用", path, sz);
         return ESP_ERR_INVALID_SIZE;
     }
     rewind(f);
@@ -140,14 +134,52 @@ esp_err_t nc_db_load(const char *path)
     heap_caps_free(buf);
     if (e != ESP_OK) {
         free_all();
-        ESP_LOGW(TAG, "NCSTORE：%s 解唔到（%s）→ 當空 DB；**唔會覆寫原檔**，"
-                 "直到有 API 真正改資料", path, esp_err_to_name(e));
         return e;
     }
     s_gen = info.flags;      // flags 存 generation（見 flush）
-    ESP_LOGI(TAG, "NCSTORE：%s 讀到 %u 筆、gen=%u", path, (unsigned)s_n,
-             (unsigned)s_gen);
     return ESP_OK;
+}
+
+// 讀入 DB（缺檔 → 空 DB，仍然 ESP_OK）。
+// 主檔壞／唔見 → 試 `.bak`（last-known-good）；救得返就記住 s_from_bak，
+// 下次 flush 唔可以再用壞主檔去蓋走好備份。
+esp_err_t nc_db_load(const char *path)
+{
+    if (path == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    free_all();
+    s_dirty = false;
+    s_gen = 0;
+    s_from_bak = false;
+    (void)snprintf(s_path, sizeof(s_path), "%s", path);
+    s_loaded = true;
+
+    const esp_err_t e = load_file(path);
+    if (e == ESP_OK) {
+        ESP_LOGI(TAG, "NCSTORE：%s 讀到 %u 筆、gen=%u", path, (unsigned)s_n,
+                 (unsigned)s_gen);
+        return ESP_OK;
+    }
+
+    // 主檔唔可用：再試 .bak。唔會寫任何東西（覆寫要等真係有 API 改資料）。
+    char bak[96];
+    (void)snprintf(bak, sizeof(bak), "%s.bak", path);
+    const esp_err_t be = load_file(bak);
+    if (be == ESP_OK) {
+        s_from_bak = true;
+        ESP_LOGW(TAG, "NCSTORE：主檔 %s 唔可用（%s）→ 由 %s 復原 %u 筆、gen=%u",
+                 path, esp_err_to_name(e), bak, (unsigned)s_n, (unsigned)s_gen);
+        return ESP_OK;
+    }
+    if (e == ESP_ERR_NOT_FOUND && be == ESP_ERR_NOT_FOUND) {
+        ESP_LOGI(TAG, "NCSTORE：未有 %s → 空 DB（第一次寫入時建立）", path);
+        return ESP_OK;
+    }
+    free_all();
+    ESP_LOGW(TAG, "NCSTORE：%s 解唔到（%s；.bak 亦唔得）→ 當空 DB；"
+             "**唔會覆寫原檔**，直到有 API 真正改資料", path, esp_err_to_name(e));
+    return (e != ESP_ERR_NOT_FOUND) ? e : be;
 }
 
 const char *nc_db_path(void)
@@ -226,6 +258,19 @@ static esp_err_t set_rec(uint32_t key, uint8_t type, const void *data, uint16_t 
     }
     if (len > NC_DB_VAL_MAX) {
         return ESP_ERR_INVALID_SIZE;
+    }
+    // 同值唔算改動：唔 mark dirty（否則每次開機 mark_good 都會重寫 FAT）。
+    if (e != NULL && e->type == type && e->len == len) {
+        bool same;
+        if (type == NC_STATE_T_BYTES) {
+            same = (len == 0) ||
+                   (e->val != NULL && data != NULL && memcmp(e->val, data, len) == 0);
+        } else {
+            same = (e->u == u);
+        }
+        if (same) {
+            return ESP_OK;
+        }
     }
     void *copy = NULL;
     if (len > 0) {
@@ -361,8 +406,14 @@ esp_err_t nc_db_flush(void)
         (void)remove(tmp);
         return ESP_FAIL;
     }
-    (void)remove(bak);
-    (void)rename(path, bak);
+    if (s_from_bak) {
+        // 今次讀入係靠 .bak：主檔本身就壞／唔見，唔可以再 rename 它去覆蓋好備份。
+        // 直接丟掉壞主檔，保留 .bak（上一個 last-known-good）直到下次乾淨寫入。
+        (void)remove(path);
+    } else {
+        (void)remove(bak);
+        (void)rename(path, bak);
+    }
     if (rename(tmp, path) != 0) {
         (void)remove(tmp);
         ESP_LOGW(TAG, "NCSTORE rename 失敗：%s", path);
@@ -370,6 +421,7 @@ esp_err_t nc_db_flush(void)
     }
     s_gen = gen_next;
     s_dirty = false;
+    s_from_bak = false;      // 主檔已寫返好
     ESP_LOGI(TAG, "NCSTORE：寫入 %u 筆、%u B、gen=%u", (unsigned)s_n, (unsigned)n,
              (unsigned)s_gen);
     return rc;
@@ -381,4 +433,5 @@ void nc_db_reset(void)
     s_dirty = false;
     s_loaded = false;
     s_gen = 0;
+    s_from_bak = false;
 }

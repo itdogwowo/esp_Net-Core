@@ -20962,3 +20962,53 @@ Log：`ENC raw A=1 B=1` → `A=0 B=0` → `A=1 B=1`（雙 bit 同時跳，唔係
 - 修好 `_records_crc`：原本 segment 式 `zlib.crc32` 語義錯，值集 CRC 永遠對唔上；
   現在真機 89 B `state.ncst` 的 `src_hash` 對得上（0x2caa84b5）。
 - 測試：`tests/test_ncbin.py` 15 項（真機 hex golden ＋ ver1/ver2 ＋ NCNAMES／NCLAYOUT）。
+
+### 7.693 2026-12-07（NCSTORE 收尾：`.bak` 復原、同值唔寫、clear 刪備份；文件補齊）
+
+**背景**：§7.692 的 NCSTORE／`nc_cred` 已經上板用，但 review 發現三個「寫了但冇人用」
+的缺口，而且幾份權威文件仍然講 NVS。
+
+**修 1：`.bak` 只寫不讀**
+- `flush` 一直保留 last-known-good，但 `load` 從來唔讀 → 主檔一壞，**權威憑證直接當空 DB**
+  （`nc_cred_count()==0`，之後一 `add` 就覆寫，舊資料真正消失）。
+- 現在 `nc_db_load()`：主檔唔得 → 讀 `<path>.bak`；成功就記住 `s_from_bak` 並 `W` log 明示。
+- 由 `.bak` 救返之後第一次 `flush`：只刪壞主檔，**唔會** rename 它去蓋好 `.bak`
+  （照舊流程做＝用壞檔覆蓋唯一好備份）。
+- 主檔同 `.bak` 都唔得 → 明示錯誤、空 DB、**唔覆寫原檔**（同以前一樣）。
+
+**修 2：同值寫入誤報 dirty（每次開機重寫 FAT）**
+- `set_rec()` 以前無條件 `s_dirty = true`；`save_all()` 又全刪全寫 →
+  每次開機 WiFi 連上都會 `nc_cred_mark_good()` → 整份 `store.ncst` 重寫一次。
+- 現在：`set_rec()` 比對 type／len／bytes／u，同值回 `ESP_OK` 唔改 dirty；
+  `save_all()` 先 `db_matches()`，清單一樣就完全唔寫（連 delete 都唔做）。
+- `status cfg` 加 `db:{n,gen,dirty}`：**連續開機 `gen` 不變＝真係冇寫盤**。
+
+**修 3：`clear` 之後 `.bak` 仍然有舊密碼**
+- `nc_cred_clear()` 現在 flush 完會刪 `<path>.bak`。
+- 否則「clear 完仲可以由備份救返舊 SSID＋密碼」，清機賣機都唔安全。
+
+**文件（原本完全冇 NCSTORE）**
+- `state-storage-format.md`：§1 改「一個信封、三個 magic」（NCSTATE／NCSTORE／NCLAYOUT）、
+  §1.5 同 §6 magic 表加入 NCSTORE、新增 §13（key 空間／寫入規則／讀入次序／診斷）、
+  §11 保護層加 L3。
+- `commands.md`：`0x1103 STATUS_SET` 加 `wifi.cred`（add／del／good／clear／list），
+  明講**永遠唔回密碼**，並記低 `network.json credentials[]` 只 seed 一次。
+- `wifi-credentials.md`：整篇重寫（NVS `nccred`／`0xF038`／30 秒重試全部過期）。
+- `docs/README.md`：補 `state-storage-format`／`state-schema` 索引（一直冇入），
+  更新 `wifi-credentials` 描述。
+
+**Repo 清潔**
+- `a103ba5` 誤 commit `.devtmp/` 35 個檔（含 `.devtmp/pytest/*` 暫存與手動 dump）：
+  已 `git rm --cached`（本機檔案保留）＋`.gitignore` 加 `.devtmp/`。
+- 補回兩個手寫 stub（`pxLayer_test`／`pxProgram_test` 的 `sdkconfig.h`）：
+  `.gitignore` 的 `!tools/hosttest/*/include/sdkconfig.h` 已放行，但一直冇 `git add`。
+
+**驗證**
+- host：**38/38 全綠**。`ncStore_test` 由 8 節加到 10 節：`.bak` 復原、冇 `.bak` 時報錯、
+  復原後寫入保護備份、同值 `put`／`mark_good` 唔加 generation、`clear` 刪 `.bak`。
+- build：`ESP32-S3-Control-Panel-F` OK，`0x16cfc0`（1,494,976 B），
+  **+784 B** vs §7.692 合併後那顆。
+- WebMaster：pytest **327 passed, 1 skipped**。
+- **未上板**：`/dev/cu.usbmodem1401` 開唔到（`Operation not permitted`）。
+  下次上板先做：① 連續開機兩次睇 `status cfg.db.gen` 不變；② 手動寫壞
+  `store.ncst` 再開機，確認 log 有「由 .bak 復原」而且憑證仍連得上。

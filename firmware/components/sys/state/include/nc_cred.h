@@ -51,6 +51,7 @@ esp_err_t nc_cred_get(int i, char *ssid, size_t scap, char *pw, size_t pcap);
 // 滿 10 組 → 丟最舊那一組（同舊專案一致）。
 esp_err_t nc_cred_add(const char *ssid, const char *pw);
 esp_err_t nc_cred_remove(const char *ssid);
+// 清空：連 `.bak` 一齊刪（唔可以「clear 完仲可以由備份救返舊密碼」）。
 esp_err_t nc_cred_clear(void);
 
 // 連線成功：記 last_good 並移去最後。

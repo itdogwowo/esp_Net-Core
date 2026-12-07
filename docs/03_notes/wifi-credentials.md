@@ -1,86 +1,130 @@
 # Wi-Fi 憑證管理（SSID／Password，最多 10 組）
 
-> 2026-11-10。參考舊專案 `slave/lib/sys/network_manager.py` 的行為移植到 C。
-> 目的：唔需要每次重燒／改 config 才可以換 Wi-Fi；掃描到已知 SSID 就自動連。
+> 2026-11-10 參考舊專案 `slave/lib/sys/network_manager.py` 移植到 C。
+> **2026-12-07 儲存改到 NCSTORE**（`/data/config/store.ncst`）：
+> 唔再用 NVS `nccred`，因為憑證係**權威用家資料**，要一個位置存多組、
+> 要睇得到（WebMaster）、而且**冇編 WiFi 都要寫得入／讀得到**。
+> 格式與寫入規則見 [state-storage-format.md §13](state-storage-format.md)。
 
 ---
 
-## 1. 舊專案行為（要保留的）
+## 1. 從舊專案保留的行為
 
-| 行為 | 舊專案 |
+| 行為 | 舊專案 | 現在 |
+|---|---|---|
+| 數量 | `CRED_MAX = 10` | ✅ 一樣（`NC_CRED_MAX`） |
+| 儲存 | btree／NVS `wifi_credentials` | **NCSTORE**（同一個 TLV 信封） |
+| 更新 | 已存在 → 更新密碼、移到最尾（最近使用） | ✅ 一樣 |
+| 新增 | 未滿 → 加尾；滿 → 丟最舊（slot 0） | ✅ 一樣 |
+| config 相容 | `wifi.ssid`＋`ssid_pw` 作預設／hidden | ✅ 一樣，另加 `credentials[]` 一次性 seed |
+| 掃描 | 掃一次、按 RSSI 排序 | ✅ 一樣（32 筆上限） |
+| 連線順序 | ① 掃描到的已存 SSID → ② hidden／其餘盲連 | ✅ 一樣 |
+| 成功 | 記住「最近用」並排最後 | ✅ `nc_cred_mark_good()` |
+| 失敗 | STA 保留、週期重試 | **已改**：只試一輪就停手（見 §4） |
+
+---
+
+## 2. 儲存（NCSTORE）
+
+| 項 | 值 |
 |---|---|
-| 數量 | `CRED_MAX = 10` |
-| 儲存 | btree／NVS `wifi_credentials`（**唔放 config**） |
-| 更新 | 已存在 → 更新密碼、移到最尾（最近使用） |
-| 新增 | 未滿 → 加尾；滿 → 丟最舊（index 0） |
-| config 相容 | `Network.wifi.ssid`＋`ssid_pw` 仍可作預設／hidden |
-| 掃描 | 掃 3 次、按 RSSI 排序 |
-| 連線順序 | ① 掃描到的已存 SSID → ② 預設 SSID（hidden 都試）→ ③ 盲連其餘已存 SSID |
-| 成功 | `save_wifi_credential()`；舊專案會移到最尾 |
-| 失敗 | 保留 STA 並持續重試；舊專案另外起 AP fallback |
+| 檔案 | `/data/config/store.ncst`（權威，**唔可以刪**；`.bak` 為 last-known-good） |
+| magic | `"NCSTORE\0"`（8 B，同 NCSTATE 同信封、同 record 格式） |
+| key | `0x0E <slot> 01` = ssid（BYTES ≤32）、`0x0E <slot> 02` = pw（BYTES ≤64） |
+| last_good | `0x0E0000FF`（u32；`0xFFFFFFFF` = 冇） |
+| 次序 | **slot 0..9 = 嘗試次序**；最近成功的排最後 |
+| 明文 | 是（FAT 本地）；API／log **永遠唔回密碼** |
+
+**寫入規則**（全部在 `nc_state_db.c`）：
+
+- atomic：`.tmp` → `fflush` → `fsync` → 舊主檔 → `.bak` → `rename`。
+- **同值寫入唔算 dirty**：每次開機 `mark_good` 唔會白白重寫 FAT。
+- 主檔壞／唔見 → 自動由 `.bak` 復原；復原後第一次寫入**唔會**拿壞檔蓋好備份。
+- `nc_cred_clear()` 連 `.bak` 一齊刪（唔可以 clear 完仲救得返舊密碼）。
 
 ---
 
-## 2. 現在的 C 實作
+## 3. API
 
-檔案：`firmware/main/nc_wifi.c`、`firmware/main/nc_wifi.h`
-
-### NVS
-
-- namespace：`nccred`（刻意不用 `wifi`，避免撞到 IDF 的 Wi-Fi NVS）
-- key：`creds`
-- blob：magic／version／count＋10 組 `{ssid[33], pw[65]}`
-- 只存 SSID＋密碼；**不對外輸出密碼**。
-
-### API
+權威實作在 `firmware/components/sys/state/nc_cred.c`（**不受 `CONFIG_NETCORE_WIFI` 影響**）：
 
 ```c
-int       nc_wifi_cred_count(void);
-int       nc_wifi_cred_ssids(char out[][33], int max);
-esp_err_t nc_wifi_cred_add(const char *ssid, const char *pw);
-esp_err_t nc_wifi_cred_remove(const char *ssid);
-esp_err_t nc_wifi_cred_clear(void);
-size_t    nc_wifi_cred_json(char *buf, size_t cap);   // count + ssids
+esp_err_t nc_cred_boot(void);                  // 開機讀 DB（可重複、已讀就 no-op）
+int       nc_cred_count(void);
+esp_err_t nc_cred_get(int i, char *ssid, size_t scap, char *pw, size_t pcap);
+esp_err_t nc_cred_add(const char *ssid, const char *pw);
+esp_err_t nc_cred_remove(const char *ssid);
+esp_err_t nc_cred_clear(void);
+esp_err_t nc_cred_mark_good(const char *ssid); // 連線成功：last_good + 排最後
+const char *nc_cred_last_good(void);           // "" = 冇
+size_t    nc_cred_json(char *buf, size_t cap); // count／last／ssids（冇密碼）
 ```
 
-### 啟動流程
+`firmware/main/nc_wifi.h` 保留舊名的 **wrapper**（實作全部轉去 `nc_cred_*`）：
+`nc_wifi_cred_count/ssids/add/remove/clear/json`。
+不變的原因：這些是「憑證」而不是「Wi-Fi 通道」，搬出 `#if CONFIG_NETCORE_WIFI`
+之後，冇編 WiFi 的板仍然可以預先寫入（換 firmware 之後即刻用）。
+
+---
+
+## 4. 開機與連線流程
 
 ```text
+nc_cred_boot()（B02 之後）
+  → 冇 load 過就 nc_db_load(/data/config/store.ncst)
+  → 主檔壞／唔見 → 試 .bak（log 明示）
 nc_wifi_boot()
   → 讀 network.json（wifi.enable / mode / ssid / ssid_pw / credentials[]）
-  → cred_load_nvs()
-  → config 的 ssid／credentials 加入記憶體（未即時寫 NVS）
-  → 冇任何 SSID → off_no_cred（0 heap）
-  → 有 → esp_wifi_init / start
-  → 建立 wifi_mgr task（core1, prio 3, stack 6144）
+  → DB 完全空白時，用 credentials[] seed 一次（之後以 DB 為準）
+  → 冇任何憑證 → off_no_cred（0 heap）
+  → 有 → esp_wifi_init / start → wifi_mgr task（1 輪）
 ```
 
-`wifi_mgr`：
+`wifi_mgr` 每一輪：
 
 1. 掃描（`esp_wifi_scan_start(..., true)`），RSSI 由強到弱。
-2. 掃描到的 AP 逐個對已存憑證；配對到就 `try_connect()`。
-3. 掃描不到的（hidden）／其餘憑證 → 盲連。
-4. 成功：`cred_add_mem(..., persist=true)`（移到最尾、寫 NVS）。
-5. 失敗：每 30 秒重試；`0xF038` 新增憑證會叫醒它。
+2. 掃描到的 AP 逐個對已存憑證；配對到就 `try_connect()`（timeout 15 s）。
+3. 掃描不到的（hidden）／其餘憑證 → 盲連一次。
+4. 成功：`nc_cred_mark_good(ssid)`（排最後＋寫 `last_good`）。
+5. **失敗：只試一輪就停手**，唔會每 30 秒再掃一次（會週期性鎖 channel，
+   把已連上的 AP 拖慢；實測 36 秒一次）。重連由 `0xF02C WIFI_STA` 喚醒。
 
-`try_connect()`：`esp_wifi_set_config` → `esp_wifi_connect` → 等 `GOT_IP`／`DISCONNECTED`，timeout 15 秒。
+> 舊版文件寫「每 30 秒重試」——已撤回；現在係「連不上就停，等外部事件」。
 
-### 狀態
+---
 
-`STATUS keys=wifi` 新增：
+## 5. 狀態與指令
+
+`STATUS keys=wifi`（不含密碼）：
 
 ```json
 {"compiled":1,"state":"on","enabled":1,"ssid":"...","ip":1,
- "rssi":-45,"cred":2,"scanning":0,"connected":1}
+ "rssi":-45,"cred":2,"scanning":0,"connected":1,
+ "creds":{"count":2,"last":"home","ssids":["office","home"]}}
 ```
 
-不含密碼；`cred` 是已存組數。
+- `cred` = 已存組數；`creds` = 完整清單（只露 ssid）。
+- 未編 WiFi 時仍然有 `cred`／`creds`（憑證住 NCSTORE，同編譯開關無關）。
+
+寫入：正式通道係 `0x1103 STATUS_SET`（lab 建置仍然保留 `0xF038 WIFI_CRED`，
+兩者都經 `nc_cred_*` 寫同一個 NCSTORE）：
+
+```json
+0x1103 STATUS_SET  {"wifi":{"cred":{"add":{"ssid":"home","pw":"secret"}}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"del":{"ssid":"home"}}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"good":{"ssid":"home"}}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"clear":1}}}
+0x1103 STATUS_SET  {"wifi":{"cred":{"list":1}}}
+```
+
+回 `0x1104 STATUS_ACK`，`message` 例：`cred add -> ok；n=2 last="home" ssids=["office","home"]`。
+協議細節見 [commands.md](../01_protocol/commands.md)。
 
 ---
 
-## 3. Config 風格（兼容舊專案）
+## 6. Config 風格（兼容舊專案）
 
-`network.json` 的 `wifi` 段支援：
+`network.json` 的 `wifi` 段：
 
 ```json
 "wifi": {
@@ -95,51 +139,25 @@ nc_wifi_boot()
 ```
 
 - `ssid_pw` 為主；兼容 `password_pw`／`password`。
-- `credentials[]` 是初始清單（舊專案 `_load_credentials` 的 fallback）；
-  成功連線後寫入 NVS，之後以 NVS 為準。
-- **編譯進去的 wiring／driver 是預設**，不是鎖死：
-  用戶的 `data/config/hardware.json`（以及之後的 `driver.json`）可以覆蓋；
-  目前 runtime 只接了 hardware 的 ETH／SDIO typed 段，driver 覆蓋仍是下一刀。
+- `credentials[]` **只喺 DB 完全空白時 seed 一次**；之後以 DB 為準
+  （否則用家新加嘅 SSID 會被舊 JSON 蓋走）。
+- `wifi.enable=0` → 唔初始化（0 heap）；`mode` 仍然只支援 `sta`。
 
 ---
 
-## 4. 測試指令
-
-`0xF038 WIFI_CRED`：
-
-| payload | 動作 |
-|---|---|
-| `[0]` | list → `{"count":N,"ssids":[...]}` |
-| `[1][ssid_len][ssid][pw_len][pw]` | add／update（最多 10） |
-| `[2][ssid_len][ssid]` | remove |
-| `[3]` | clear |
-
-只回 SSID，不回密碼。
-
----
-
-## 5. 上板結果（S3）
-
-- **B 板**：add／list／remove／clear、重開機後仍在（NVS persistence）✅。
-- **A 板**：`wifi.enable=1`、NVS 只有一組憑證；開機後 manager 掃描→配對→連上：
-  `{"state":"on","enabled":1,"ssid":"TestAP","ip":1,"rssi":-65,"cred":1,"scanning":0,"connected":1}`
-- 這證明 **掃描配對＋自動連線** 路徑已通。
-- 過程修了兩個 reset：
-  1. NVS namespace `wifi` → `nccred`（避免撞 IDF）。
-  2. `wifi_ap_record_t aps[32]` 由 `wifi_mgr` task stack 移到 BSS（約 3 KB），stack 4096→6144。
-
----
-
-## 6. 未完成／要注意
+## 7. 未完成／要注意
 
 | 項目 | 狀態 |
 |---|---|
-| 自動掃描配對、連線 | ✅ 上板已通（A 板，TestAP） |
+| 自動掃描配對、連線 | ✅ 上板已通（NVS 時代：A 板 TestAP） |
+| 憑證改存 NCSTORE | ✅ 2026-12-07 落地；host test 覆蓋 add／remove／clear／上限／`.bak` 復原 |
 | AP fallback（STA 失敗起 AP） | ⏸ 未移植 |
 | `wifi.mode = ap / apsta` | ⏸ 仍只支援 sta |
 | 多組憑證的 priority／RSSI 加權 | 目前按掃描 RSSI，不是每組憑證自己的偏好 |
-| NVS 憑證加密 | ❌ 目前明文 blob；舊專案 btree 也是明文，之後可考慮 NVS encryption |
+| 憑證加密 | ❌ 明文（舊專案 btree 亦明文）；之後可考慮 FAT 加密或 NVS encryption |
 | driver.json runtime 覆蓋 | ⏸ 未接 |
 
-**板子狀態**：A 已正常連上；B 測試後仍未重新列舉（需要 reset／replug）。
-B 的 NVS 只留測試憑證，冇真憑證。
+**舊紀錄（NVS 時代，2026-11）**：B 板 add／list／remove／clear＋重開機後仍在；
+A 板 `wifi.enable=1` 掃描→配對→連上 TestAP。過程修了兩個 reset：
+NVS namespace `wifi` → `nccred`；`wifi_ap_record_t aps[32]` 由 task stack 移去 BSS。
+（NVS 儲存已於 2026-12-07 被 NCSTORE 取代，以上只作歷史。）

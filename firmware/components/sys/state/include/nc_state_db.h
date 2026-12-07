@@ -12,7 +12,10 @@
 // 內容：任意 (key u32, value) 記錄；字串／bytes 直接入 DB（NCSTATE 的 store
 // 只准數字，因為它要長駐 RAM；DB 例外：唔長駐、用到才讀）。
 //
-// 寫入：整份檔案 atomic 覆寫（.tmp → fsync → .bak → rename），而且有 dirty 才寫。
+// 寫入：整份檔案 atomic 覆寫（.tmp → fsync → .bak → rename），而且有 dirty 才寫
+//       （同值寫入唔算 dirty：每次開機 mark_good 唔會白白重寫 FAT）。
+// 讀入：主檔壞／唔見會試 `.bak`（last-known-good）；由 .bak 救返之後，
+//       下次寫入只會丟掉壞主檔，唔會拿它去覆蓋好備份。
 #pragma once
 
 #include <stdbool.h>

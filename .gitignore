@@ -32,6 +32,10 @@ artifacts/
 # 換電腦／clone 完跑 `python3 tools/tenv.py init` 重建；唔好 commit。
 .testenv/
 
+# ── 本機除錯 scratch（devtmp：手寫腳本、pytest 暫存、手動 dump）──
+# 2026-12-07 曾誤 commit 35 個檔（含 .devtmp/pytest/* 暫存），一律唔入 git。
+.devtmp/
+
 # ── 用戶管理的檔案系統鏡像 ──
 # 只忽略根目錄的 data/；ports/<chip>/<board>/data/ 是「出廠預置」，要進 git
 # （原因見 docs/03_notes/component-layout.md §8）

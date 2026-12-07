@@ -39,7 +39,9 @@ bool nc_wifi_used(void);
 // STATUS_GET 的 "wifi" 區塊；不含密碼。
 size_t nc_wifi_json(char *buf, size_t cap);
 
-// ── Wi-Fi 憑證（最多 10 組；NVS 持久化；最近成功連線排最後）──
+// ── Wi-Fi 憑證（最多 10 組；NCSTORE 持久化；最近成功連線排最後）──
+// 實作在 nc_cred（components/sys/state）：同 WiFi 編譯開關無關，
+// 冇編 WiFi 都寫得入／讀得到（換 firmware 之後即刻用）。
 // 對外只露 SSID，不露密碼。
 #define NC_WIFI_CRED_MAX 10
 int       nc_wifi_cred_count(void);

@@ -65,9 +65,54 @@ static int load_all(cred_t *out)
     return n;
 }
 
+// DB 現況同 list 一樣？一樣就唔寫（避免每次開機 mark_good 都重寫 FAT）。
+static bool db_matches(const cred_t *list, int n)
+{
+    char b[NC_CRED_PW_MAX + 1];
+    uint16_t len = 0;
+    for (int slot = 0; slot < NC_CRED_MAX; slot++) {
+        const bool have = nc_db_get(NC_CRED_KEY(slot, NC_CRED_FIELD_SSID), b,
+                                    NC_CRED_SSID_MAX, &len);
+        if (slot >= n) {
+            if (have) {
+                return false;          // 多咗個舊槽
+            }
+            continue;
+        }
+        if (!have) {
+            return false;
+        }
+        b[(len <= NC_CRED_SSID_MAX) ? len : NC_CRED_SSID_MAX] = '\0';
+        if (strcmp(b, list[slot].ssid) != 0) {
+            return false;
+        }
+        const bool havep = nc_db_get(NC_CRED_KEY(slot, NC_CRED_FIELD_PW), b,
+                                     NC_CRED_PW_MAX, &len);
+        if (list[slot].pw[0] == '\0') {
+            if (havep) {
+                return false;
+            }
+            continue;
+        }
+        if (!havep) {
+            return false;
+        }
+        b[(len <= NC_CRED_PW_MAX) ? len : NC_CRED_PW_MAX] = '\0';
+        if (strcmp(b, list[slot].pw) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // 把 out[0..n) 寫回 DB：先刪走所有舊槽，再逐個寫（slot 由 0 開始連續）。
 static esp_err_t save_all(cred_t *list, int n)
 {
+    // 冇變就唔改 DB（唔寫盤）；但下面一樣要 flush —— retarget_last() 可能已經
+    // 改過 LAST（dirty 但清單一樣），唔 flush 會留在 RAM 等下一個操作。
+    if (db_matches(list, n)) {
+        return nc_db_flush();          // 冇 dirty = no-op
+    }
     for (int slot = 0; slot < NC_CRED_MAX; slot++) {
         (void)nc_db_del(NC_CRED_KEY(slot, NC_CRED_FIELD_SSID));
         (void)nc_db_del(NC_CRED_KEY(slot, NC_CRED_FIELD_PW));
@@ -243,6 +288,15 @@ esp_err_t nc_cred_remove(const char *ssid)
     return save_all(t, n - 1);
 }
 
+// 清空之後 .bak 仍然是「清空前」那份（含舊密碼）→ 一併刪走，
+// 免得「clear 完仲可以由 .bak 救返舊憑證」。
+static void drop_bak(void)
+{
+    char bak[96];
+    (void)snprintf(bak, sizeof(bak), "%s.bak", nc_db_path());
+    (void)remove(bak);
+}
+
 esp_err_t nc_cred_clear(void)
 {
     (void)nc_cred_boot();
@@ -251,7 +305,11 @@ esp_err_t nc_cred_clear(void)
     if (t == NULL) {
         return ESP_ERR_NO_MEM;
     }
-    return save_all(t, 0);
+    const esp_err_t e = save_all(t, 0);
+    if (e == ESP_OK) {
+        drop_bak();
+    }
+    return e;
 }
 
 esp_err_t nc_cred_mark_good(const char *ssid)
