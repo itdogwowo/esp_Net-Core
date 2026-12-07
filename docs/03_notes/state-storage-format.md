@@ -179,6 +179,7 @@ layout 係「編譯後大表」（aprog／job／runs，幾百 B 到 32 KB），�
 | `"NCSTORE"` | 權威用家 DB（憑證等，唔可重建） | ✅ 已上板（`/data/cache/store.ncst`） |
 | `"NCLAYOUT"` | pixel layout 快取 | ✅ 已上板（`.layout`） |
 | `"NCMANIF"` | 檔案索引（manifest，取代舊 `manifest.json`） | ✅ 已上板（`/data/cache/manifest.ncst`） |
+| `"NCMODES"` | 模式目錄（local 掃描＋remote 查詢共用一本） | ⏳ 實作中（`/data/cache/modes.ncst`，見 [mode-catalog.md](mode-catalog.md)） |
 | `"NCS1"`／`"NCLT"`／`"NCB2"`／`"NCC2"`／`"PXA2"`／`"PXLT"` | 舊代號 | ❌ 作廢，唔再用 |
 
 **命名規矩**：

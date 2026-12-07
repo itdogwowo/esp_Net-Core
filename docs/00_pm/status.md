@@ -21170,3 +21170,37 @@ build `0x16d020`＝1,495,072 B、OTA 成功（sha256 `5c107701…`）。
 - 按「重建」→ manifest 由 **1044 B／18 條**（append 痕跡）compact 成 **776 B／12 條全 SET**。
 
 **文件**：`esp-webmaster-test.md` §2.1 改寫（兩粒掣、`/cache/manifest.ncst`、唔需要手動重建）。
+
+### 7.698 2026-12-07（模式目錄抽出來：`NCMODES`＋`0x3101/0x3107` 由它答）
+
+**背景**：板上有三套互不相通的「模式」——`CP_MODES[4]`（UI 卡，寫死）、
+`k_pixel_modes[5]`（UI items，寫死）、`/data/pixel/modes/*.json`（pixel 引擎）。
+CP-F 冇 pixel → `0x3101` 連 handler 都冇（timeout），UI 只可以顯示假資料。
+
+**定案（用家）**
+1. **單一目錄**：控制多個節點用「廣播同一個 mode id」，唔會每個節點一份。
+2. **最後寫入者勝**：local 掃描／remote 查詢都整份覆蓋；pixel 冇回寫機制，安全。
+3. **先取 id 佔位、再取詳情**：同 mp 的 `set_remote_list()` → `set_remote_detail()`。
+
+**做咗**
+- 新 component `components/sys/mode`：`NCMODES`（`/data/cache/modes.ncst`）——
+  header 20 B＋record（id u16、name），整份原子覆寫，`.bak` 復原，2 s 節流。
+  API：`set_local()`／`set_remote_ids()`／`set_remote_name()`／`find()`。
+- `0x3101/0x3102`、`0x3107/0x3108` **由 catalog 答**（唔再依賴 pixel 任務）；
+  pixel 任務內重複的 `0x3101` handler 已刪。
+- pixel：`nc_px_layer_load_all()` 成功 → `nc_mode_catalog_set_local()`（source=local）。
+- B02 開機 `nc_mode_catalog_boot()`（缺檔＝空目錄；有 `.bak` 就復原）。
+- `status cfg.modes = {src, n}`：source（0 無／1 local／2 remote）＋筆數。
+- 文件：[mode-catalog.md](../03_notes/mode-catalog.md)；magic 表加 `NCMODES`。
+
+**上板（CP-F，OTA 1,500,544 B）**
+- `0x3101` 之前 timeout → 現在回 `0x3102`（`00 00`＝type 0、count 0）；
+  `0x3101 type=1` → `01 00`；`0x3107 (1,2)` → `0x3108`（total_ms 0、空名）。
+- 目錄檔未建立（CP-F 冇 local／remote 來源）→ 開機 log「未有目錄 → 空」；
+  `status cfg.modes = {src:0, n:0}`。
+- Matrix LED 板 build OK（pixel feed 編得過，未上板）。
+
+**未做（下一步）**
+- 面板 remote fetch client：`0x3101→0x3102`、逐筆 `0x3107→0x3108` 寫入目錄。
+- UI 模式卡改讀目錄（`CP_MODES` 仍然寫死）。
+- 選擇持久化（`last_mode_id` 入 NCSTORE）＋UI confirm 時送 `0x3105`。

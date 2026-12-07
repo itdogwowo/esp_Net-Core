@@ -1,0 +1,80 @@
+// 模式目錄（mode catalog）—— 全板**唯一一本**模式清單。
+//
+// 為什麼要抽出來（2026-12-07 用家定案，對齊 mp_Net-Core 的 ConfigManager）：
+//   · 以前 0x3101 由 pixel 任務答（讀本地掃描表）；冇 pixel 的板（例如控制面板）
+//     連 handler 都冇 → timeout，UI 又自己硬編碼一份，變成三個真相。
+//   · 控制面板要面對**兩種來源**：本地掃描（/pixel/modes/*.json）同遠端查詢
+//     （0x3101 清單 → 0x3107 逐一細節）。所以要有一本目錄，兩邊都寫得入，
+//     其他所有人（UI／NC4）只讀這一本。
+//
+// 定案語義：
+//   1. **單一目錄**：控制多個節點是用「廣播同一個 mode id」，唔會每個節點一份。
+//   2. **最後寫入者勝**：local 掃描同 remote 查詢都會整份覆蓋；因為 pixel
+//      冇回寫機制（改模式只會改 JSON 檔），last-writer-wins 係安全嘅。
+//   3. **先取 id 佔位，再取詳情**：remote 先 0x3101 拿 id 清單（名留空），
+//      再 0x3107 逐一補名（節流落盤）——同舊專案一樣。
+//
+// 儲存：`/data/cache/modes.ncst`（NCMODES）。為什麼放 cache：
+//   目錄係「可重建（本地掃描）或可再取（遠端查詢）」的累積物；
+//   真正嘅 user data（最後選咗邊個 mode）另存 `/data/cache/store.ncst`。
+//
+// 檔案佈局（全 LE）：
+//   header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
+//                 count u32 | records_crc u32
+//   record     ： id u16 | name_len u8 | name[name_len]
+//   —— 整份原子覆寫（.tmp → fsync → rename）；清單細（≤64 筆），唔需要 append。
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NC_MODE_CAT_MAX    64
+#define NC_MODE_NAME_MAX   32
+
+// 目錄來源：誰最後寫入
+typedef enum {
+    NC_MODE_SRC_NONE   = 0,   // 未有來源（開機後、雙方都未動作）
+    NC_MODE_SRC_LOCAL  = 1,   // 本機 pixel 掃 /pixel/modes/*.json 覆蓋
+    NC_MODE_SRC_REMOTE = 2,   // 0x3101／0x3107 查返嚟
+} nc_mode_src_t;
+
+typedef struct {
+    uint16_t id;                      // (mode_type << 8) | mode_id
+    char     name[NC_MODE_NAME_MAX + 1];
+} nc_mode_ent_t;
+
+// 開機：讀 /data/cache/modes.ncst（缺檔／壞檔 = 空目錄，唔會死）。
+esp_err_t nc_mode_catalog_boot(void);
+
+uint8_t  nc_mode_catalog_source(void);          // nc_mode_src_t
+uint32_t nc_mode_catalog_count(void);
+const nc_mode_ent_t *nc_mode_catalog_at(uint32_t i);
+const nc_mode_ent_t *nc_mode_catalog_find(uint16_t id);
+
+// 寫入來源①：本機 pixel 掃完之後，整份覆蓋（source=local，立即落盤）。
+esp_err_t nc_mode_catalog_set_local(const nc_mode_ent_t *list, uint32_t n);
+
+// 寫入來源②：remote 清單（整份替換、名先留空、立即落盤）。
+esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n);
+// 寫入來源②：remote 逐一細節（只改 RAM；tick 節流落盤）。
+esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name);
+
+// 清空（連 source 一齊清）。
+esp_err_t nc_mode_catalog_clear(void);
+
+// 落盤（force=TRUE 繞過節流）。有 dirty 才寫。
+esp_err_t nc_mode_catalog_flush(bool force);
+
+// decode loop tick：把 dirty 的目錄節流落盤（最多每 2 s 一次）。
+void nc_mode_catalog_tick(void);
+
+#ifdef __cplusplus
+}
+#endif

@@ -10,7 +10,7 @@
 # paint publish aprog、effect snapshot；effect copy frame、paint ack。
 idf_component_register(
     SRCS "nc_px_paint_task.c"
-    REQUIRES nc4 pixel task store pixel_effect_task render_task
+    REQUIRES nc4 pixel task store pixel_effect_task render_task mode
     PRIV_REQUIRES freertos esp_timer heap log fatfs drv_i80
     WHOLE_ARCHIVE
 )

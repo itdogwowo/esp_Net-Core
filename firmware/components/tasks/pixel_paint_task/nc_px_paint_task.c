@@ -65,6 +65,7 @@
 #include "nc_px_effect_hook.h"   // mode params → 效果（2026-12-03）
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
+#include "nc_mode_catalog.h"   // 模式目錄：local 掃描嘅結果餵返唯一一本
 #include "nc_px_layout.h"
 #include "nc_px_show.h"
 #include "nc_render.h"
@@ -726,6 +727,25 @@ static bool content_frame_once(void)
     s_content.commits++;
     snapshot_publish(NULL, s_content.px, s_content.commits);   // 快照 = 黑
     return true;
+}
+
+// 掃描完 → 餵入全板唯一嘅模式目錄（source=local，整份覆蓋）。
+// 舊專案 ConfigManager.set_local_modes() 同一個語義；UI／0x3101 都讀同一本。
+static void modecat_feed_local(void)
+{
+    static nc_mode_ent_t list[NC_MODE_CAT_MAX];
+    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+    uint32_t n = 0;
+    if (tbl != NULL) {
+        for (uint32_t i = 0; i < tbl->n && n < NC_MODE_CAT_MAX; i++) {
+            list[n].id = (uint16_t)(0x0100u | (tbl->item[i].id & 0xFFu));
+            snprintf(list[n].name, sizeof(list[n].name), "%s",
+                     tbl->item[i].name ? tbl->item[i].name : "");
+            n++;
+        }
+    }
+    (void)nc_mode_catalog_set_local(list, n);
+    ESP_LOGI(TAG, "模式目錄 ← local：%u 筆", (unsigned)n);
 }
 
 static esp_err_t content_apply_mode(const nc_px_mode_t *mode);static esp_err_t content_apply_mode(const nc_px_mode_t *mode);
@@ -1402,6 +1422,7 @@ static esp_err_t content_reload(void)
         xSemaphoreGive(s_plan_mtx);
         return le;
     }
+    modecat_feed_local();
     const nc_px_show_t *reg = nc_px_show();
     s_content.auto_play = (reg != NULL) ? reg->auto_play : false;
 
@@ -1544,6 +1565,7 @@ static void content_start_pipeline(void)
         content_set_fallback("四層載入失敗（/data/pixel 缺失或 effects 全壞）");
         return;
     }
+    modecat_feed_local();
 
     // ③ mode：registry 的 list[0]；冇 registry／搵唔到 → mode 表第一個。
     const nc_px_mode_tbl_t *modes = nc_px_mode_table();
@@ -1947,30 +1969,6 @@ static void reply_bin(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
 #define NC4_CMD_MODE_GET_RSP   0x3104
 #define NC4_CMD_MODE_SET       0x3105
 #define NC4_CMD_MODE_STOP      0x3106
-
-static void on_mode_list(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    const uint8_t type = (f != NULL && f->len >= 1) ? f->data[0] : 0;
-    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
-    // 靜態：decode stack 得 3 KB，500 B 陣列唔可以放棧。
-    static uint8_t p[2 + 2 * 250];
-    uint32_t n = 0;
-    if (tbl != NULL && (type == 0 || type == 1)) {
-        for (uint32_t i = 0; i < tbl->n && n < 250; i++) {
-            const uint16_t id = (uint16_t)(0x0100u | (tbl->item[i].id & 0xFFu));
-            p[2 + n * 2] = (uint8_t)id;
-            p[2 + n * 2 + 1] = (uint8_t)(id >> 8);
-            n++;
-        }
-    }
-    if (tbl != NULL && tbl->n > n) {
-        ESP_LOGW(TAG, "MODE_LIST：mode 太多（%u）→ 只回 %u 個", (unsigned)tbl->n,
-                 (unsigned)n);
-    }
-    p[0] = type;
-    p[1] = (uint8_t)n;
-    reply_bin(ctx, NC4_CMD_MODE_LIST_RSP, p, 2 + n * 2);
-}
 
 static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
@@ -2535,7 +2533,6 @@ static const nc_action_t s_actions[] = {
     { NC4_CMD_SHOWFRAME, on_showframe, "pair" },
     { NC4_CMD_RELOAD, on_reload, "pair" },
     { NC4_CMD_SHOWMODE, on_showmode, "pair" },
-    { NC4_CMD_MODE_LIST, on_mode_list, "pair" },
     { NC4_CMD_MODE_GET, on_mode_get, "pair" },
     { NC4_CMD_MODE_SET, on_mode_set, "pair" },
     { NC4_CMD_MODE_STOP, on_mode_stop, "pair" },

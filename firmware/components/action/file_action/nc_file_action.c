@@ -25,6 +25,7 @@
 #include "nc_state_schema.h"
 #include "nc_cred.h"            // {"wifi":{"cred":…}}：多組 SSID（NCSTORE）
 #include "nc_manifest.h"       // NCMANIF：檔案索引（binary、逐筆 CRC、可 append）
+#include "nc_mode_catalog.h"   // 模式目錄：節流落盤（tick）
 
 static const char *TAG = "nc_file_action";
 
@@ -660,6 +661,7 @@ static void scan_begin(void)
 // decode loop 每輪叫一次：最多處理一個檔（或幾個目錄項）；唔會長時間 block。
 void nc_file_scan_tick(void)
 {
+    nc_mode_catalog_tick();               // 模式目錄：dirty 就最多每 2 s 落盤一次
     if (s_scan == NULL) {
         // 開機第一次：索引檔唔存在（舊版 JSON、或者從未 scan）→ 自動全量建一次。
         // 建完之後所有上傳／刪除都只 append，唔會再全樹掃。

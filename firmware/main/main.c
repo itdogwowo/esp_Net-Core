@@ -150,6 +150,7 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_boot.h"
 #include "nc_cred.h"        // 權威 DB：WiFi 憑證（多組 SSID），開機一定讀
 #include "nc_state_db.h"    // NCSTORE：權威 DB 的記錄數／generation（status cfg.db）
+#include "nc_mode_catalog.h" // 模式目錄（NCMODES）：全板唯一一本模式清單
 #include "nc_state_file.h"
 #include "nc_state_schema.h"
 #include "nc4_diag.h"
@@ -1728,6 +1729,10 @@ static size_t status_put_cfg(char *buf, size_t cap)
             (unsigned)(nc_db_ready() ? nc_db_count() : 0u),
             (unsigned)(nc_db_ready() ? nc_db_generation() : 0u),
             nc_db_dirty() ? 1u : 0u);
+    // 模式目錄（NCMODES）：source（0 無／1 local／2 remote）＋筆數。
+    jappend(buf, cap, &off, ",\"modes\":{\"src\":%u,\"n\":%u}",
+            (unsigned)nc_mode_catalog_source(),
+            (unsigned)nc_mode_catalog_count());
     // schema registry：一份宣告（schema/state-keys.json）→ 生成的表。
     //   ver／crc 同 build 對數；bad = 由 cfg 造的 record 同 schema 唔一致（要修）；
     //   dirty = 今次開機經 nc_state_set_* 改過幾個 key（只改 RAM，reboot 會重算）。
@@ -4012,6 +4017,16 @@ static esp_err_t ph_storage(void)
                  nc_cred_count(), nc_cred_last_good(),
                  (derr == ESP_OK) ? "" : "［壞檔：唔會覆寫，等改動時才重生］",
                  (unsigned)s_cred_boot_us);
+    }
+    {
+        // 模式目錄（/data/cache/modes.ncst）：local 掃描同 remote 查詢都寫入這本，
+        // UI／0x3101 只讀它。開機只讀檔（缺檔＝空目錄），pixel 稍後掃描會覆蓋。
+        const int64_t t0 = esp_timer_get_time();
+        (void)nc_mode_catalog_boot();
+        ESP_LOGI(TAG, "模式目錄：source=%u、%u 筆（%u us）",
+                 (unsigned)nc_mode_catalog_source(),
+                 (unsigned)nc_mode_catalog_count(),
+                 (unsigned)(esp_timer_get_time() - t0));
     }
     // S2：把 state override 蓋回 cfg —— **一定要喺 B05（hardware）之前**，
     // 因為 driver 裝機時讀的是 cfg；太遲套 = pin／freq 類 override 靜默失效。
