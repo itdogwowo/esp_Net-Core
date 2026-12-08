@@ -38,6 +38,11 @@ extern "C" {
 #define NC_MODE_CAT_MAX    64
 #define NC_MODE_NAME_MAX   32
 
+// NCSTORE（/data/cache/store.ncst）的 key：用者最後選中的 mode id（目錄命名空間
+// `(type<<8)|mode_id`）。同 `modes.ncst` 目錄分開：目錄係可重建清單，這是 user data。
+// UI（cp_confirm）寫，paint 開機讀——**兩個 component 用同一條 key**，唔好各自寫死。
+#define NC_MODE_DB_KEY_LAST 0x4D4F4445u   // 'MODE'
+
 // 目錄來源：誰最後寫入
 typedef enum {
     NC_MODE_SRC_NONE   = 0,   // 未有來源（開機後、雙方都未動作）

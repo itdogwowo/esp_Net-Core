@@ -72,11 +72,36 @@ Record     ： id u16 | name_len u8 | name[name_len]
 ④ 遠端查詢：整份替換（source=remote）→ 逐一補名
 ```
 
-## 7. 現況（2026-12-07）
+## 7. 現況（2026-12-08 上板更新）
 
 - ✅ catalog 服務（`components/sys/mode`）：NCMODES 讀寫、`.bak` 復原、2 s 節流。
 - ✅ `0x3101/0x3102`、`0x3107/0x3108` 由 catalog 答；pixel 任務的重複 handler 已刪。
-- ✅ pixel 掃描 → `set_local()`（Matrix LED 板 build OK；未上板跑）。
-- ⬜ 面板 remote fetch（0x3101→0x3102、0x3107→0x3108）client 未接。
-- ⬜ UI 模式卡改讀目錄（`CP_MODES` 仍是寫死）。
-- ⬜ 選擇持久化（`last_mode_id` 入 NCSTORE）＋UI confirm 時 `0x3105`。
+- ✅ pixel 掃描 → `set_local()`（source=local，立即落盤）。**注意**：只有
+  `nc_px_layer_load_all()` 成功（`/pixel/effects` 至少一個 effect）才餵目錄；
+  淨上傳 mode JSON、冇 effect → reload 會 fallback，目錄保持舊值（見 §8）。
+- ✅ 面板 remote fetch：`0xF085 MODE_FETCH_SELF`（同一個 dispatch 表自己發
+  `0x3101`／逐筆 `0x3107`，**先收齊細節、最後才整份換**）＋`0xF086 MODE_CAT_RELOAD`
+  （注入 `modes.ncst` 後 reload）。目錄有 `gen`，變更後 UI 1 秒內重畫。
+- ✅ UI：模式卡／items 改讀目錄（`cp_mode_count()`／`cp_mode_name()`、
+  `pixel.modes` provider）；`CP_MODES[]` 寫死版已刪。
+- ✅ 選擇持久化（2026-12-08 補完）：UI confirm → NCSTORE key `'MODE'`
+  （`NC_MODE_DB_KEY_LAST` 0x4D4F4445）寫 last_mode，**寫完即 `nc_db_flush()`**
+  （之前漏 flush → `/cache/store.ncst` 根本冇檔，重開機就丟）；paint 開機用**同一條
+  key** 恢復上次選擇，搵唔到才用 registry `list[0]`／mode 表第一個。
+- ✅ 檢測（2026-12-08 補完）：`0x3103 MODE_GET`／UI「播放中」綠點用的 current mode，
+  在**所有真正套用成功**的路徑都更新——開機（上次選擇／registry）、`0xF06F` reload、
+  registry auto_play 換場、pending 切換；fallback 一律回 0。
+  之前只有 pending 路徑會寫 → 板在播但 `0x3103` 回 0（上板實測 reload 後中招）。
+
+## 8. 陷阱（2026-12-08 上板實際撞到）
+
+- **`/pixel/effects` 唔存在 → 目錄唔會更新**：`nc_px_layer_load_all()` 回
+  `ESP_ERR_NOT_FOUND`，`content_reload()` 提早 return，**未行 `modecat_feed_local()`**。
+  淨上傳 `/pixel/modes/*.json`＋`0xF06F` 的結果是：paint 掃到 mode（log 有
+  「mode 3（demo）：1 項」），但 `0x3101` 仍然 0 筆、`modes.ncst` 唔會出現。
+  要上齊四層（effects／map／modes／registry）先會餵目錄。
+- **`FILE_BEGIN` 唔會建父目錄**：`/pixel/effects`、`/pixel/map`、`/ui` 要先用
+  `0x200C FILE_MKDIR` 建（paint `on_start` 只會自己建 `map/`、`modes/`）。
+- **兩份 cache 分工**：目錄 = `/data/cache/modes.ncst`（可重建）；
+  上次選擇 = `/data/cache/store.ncst`（user data，唔可以刪）。寫 store 之後一定要
+  `nc_db_flush()`，否則只係 RAM 有。

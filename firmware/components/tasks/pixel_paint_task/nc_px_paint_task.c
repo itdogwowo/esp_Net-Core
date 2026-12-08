@@ -71,6 +71,7 @@
 #include "nc_px_show.h"
 #include "nc_render.h"
 #include "nc_pipeline.h"
+#include "nc_state_db.h"       // 開機恢復：NCSTORE 的上次選擇（last_mode）
 #include "nc_store.h"
 #include "nc_task.h"
 
@@ -208,6 +209,38 @@ static void mode_request(uint16_t id, uint32_t delay_ms)
     const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
     s_pending_start_ms = now_ms + delay_ms;
     s_pending_mode = id;
+}
+
+// 記錄「而家真正播緊邊個 mode」——0x3103 MODE_GET 同 UI 的「播放中」綠點都靠它。
+// 以前只有 0x3105／0xF06D 的 pending 路徑會寫；開機（registry／NCSTORE 上次選擇）、
+// 0xF06F reload、registry auto_play 換場全部漏寫 → 板在播但主機／UI 回報 id=0
+// （2026-12-08 上板實測：reload 後 0x3103 仍然 0）。所有「套用成功」的地方必須叫它。
+static void content_note_mode(const nc_px_mode_t *mode)
+{
+    if (mode == NULL) {
+        s_cur_mode_id = 0;
+        s_cur_mode_start_ms = 0;
+        return;
+    }
+    if (s_cur_mode_id != mode->id) {
+        s_cur_mode_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    }
+    s_cur_mode_id = mode->id;
+}
+
+// 按「數字 mode id」搵 mode：目錄／NCSTORE 存的是 raw id，唔係 name_id。
+static const nc_px_mode_t *mode_find_by_id(uint16_t id)
+{
+    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
+    if (tbl == NULL) {
+        return NULL;
+    }
+    for (uint32_t i = 0; i < tbl->n; i++) {
+        if (tbl->item[i].id == id) {
+            return &tbl->item[i];
+        }
+    }
+    return NULL;
 }
 
 // pair 擁有的 layout；effect 只經 nc_pipe_aprog_publish()／snapshot 拿 aprog 副本。
@@ -847,10 +880,8 @@ static void content_loop(void *arg)
                 if (next != NULL) {
                     if (content_apply_mode(next) != ESP_OK) {
                         content_set_fallback("切換 mode 失敗");
-                        s_cur_mode_id = 0;
                     } else {
-                        s_cur_mode_id = next->id;
-                        s_cur_mode_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
+                        content_note_mode(next);   // 0x3103／UI 綠點即時反映
                     }
                 }
             }
@@ -880,6 +911,8 @@ static void content_set_fallback(const char *why)
 {
     s_content.ready = false;
     s_content.fallback = true;
+    s_cur_mode_id = 0;             // 冇 mode 真播 → 0x3103／UI 都要老實回 0
+    s_cur_mode_start_ms = 0;
     snprintf(s_content.fallback_why, sizeof(s_content.fallback_why), "%s",
              (why != NULL) ? why : "?");
     ESP_LOGW(TAG, "%s → fallback：每幀填黑（render 會顯示黑；開機照常）", why);
@@ -920,6 +953,8 @@ static void content_state_reset(void)
     s_content.last_px = 0;
     s_content.last_seq = 0;
     s_content.fallback_why[0] = '\0';
+    s_cur_mode_id = 0;
+    s_cur_mode_start_ms = 0;
 }
 
 // mode 的 mapping 欄 → map；空／搵唔到 → 用第一條 entry 的 group 前綴；
@@ -1501,6 +1536,7 @@ static esp_err_t content_reload(void)
         content_set_fallback("reload：plan 失敗");
         return ae;
     }
+    content_note_mode(mode);         // reload 後仍／變成播這一個（0x3103 要老實）
     ESP_LOGI(TAG, "reload 完成：mode=%s auto_play=%d",
              nc_px_name_dict_global_str(mode->name_id),
              s_content.auto_play ? 1 : 0);
@@ -1539,6 +1575,7 @@ static void content_auto_advance(void)
             char old[NC_PX_LAYER_NAME_MAX];
             snprintf(old, sizeof(old), "%s", s_content.mode_name);
             if (content_apply_mode(mode) == ESP_OK) {
+                content_note_mode(mode);   // auto_play 換場：0x3103／UI 綠點跟住變
                 ESP_LOGI(TAG, "auto_play：%s → %s（每 %u 幀）", old,
                          nc_px_name_dict_global_str(mode->name_id),
                          (unsigned)s_content.mode_limit);
@@ -1618,17 +1655,33 @@ static void content_start_pipeline(void)
     }
     modecat_feed_local();
 
-    // ③ mode：registry 的 list[0]；冇 registry／搵唔到 → mode 表第一個。
+    // ③ 起播 mode：先 (a) NCSTORE 上次選擇（跨重開機；UI confirm 寫）→
+    //    (b) registry list[0] → (c) mode 表第一個。
+    //    目錄（modes.ncst）係可重建清單；「上次選擇」係 user data（store.ncst）——
+    //    兩份 cache 分工，開機兩邊都要用返（2026-12-08 用家：模式傳遞／檢測同緩存強相關）。
     const nc_px_mode_tbl_t *modes = nc_px_mode_table();
     if (modes == NULL || modes->n == 0) {
         content_set_fallback("冇任何 mode（/data/pixel/modes）");
         return;
     }
     const nc_px_mode_t *mode = NULL;
+    const char *why = "mode 表第一個";
+    const uint32_t last = nc_db_get_u32(NC_MODE_DB_KEY_LAST, NULL);
+    if (last != 0) {
+        mode = mode_find_by_id((uint16_t)(last & 0xFFu));
+        if (mode != NULL) {
+            why = "NCSTORE 上次選擇";
+        } else {
+            ESP_LOGW(TAG, "NCSTORE 上次選擇 mode=0x%04x 唔在表入面 → 用 registry／預設",
+                     (unsigned)last);
+        }
+    }
     const nc_px_show_t *show = nc_px_show();
-    if (show != NULL && show->nlist > 0) {
+    if (mode == NULL && show != NULL && show->nlist > 0) {
         mode = nc_px_mode_find_id(show->list_ids[0]);
-        if (mode == NULL) {
+        if (mode != NULL) {
+            why = "registry list[0]";
+        } else {
             ESP_LOGW(TAG, "registry list[0]=%u 搵唔到 → 用 mode 表第一個",
                      (unsigned)show->list_ids[0]);
         }
@@ -1642,6 +1695,9 @@ static void content_start_pipeline(void)
         content_set_fallback("plan 冇有效 job（effect／group 名對唔上？）");
         return;
     }
+    content_note_mode(mode);        // 開機在播邊個：0x3103／UI 綠點即刻正確
+    ESP_LOGI(TAG, "開機起播：%s（%s）",
+             nc_px_name_dict_global_str(mode->name_id), why);
     ESP_LOGI(TAG, "pair 就緒：%u px、prd 環 %s", (unsigned)s_content.px,
              nc_px_ring_name(s_content.q));
 #if CONFIG_NETCORE_PIXEL_APPLY_PIPE

@@ -21436,3 +21436,73 @@ webmaster **326 passed, 2 skipped**；firmware 建置 +3280 B。
 **未做**：把 WiFi 編入 CP-F（內部 RAM 唔夠：Wi-Fi 成本 ~147 KB，見
 `s3-wifi-budget-2026-12-05.md`）、AP fallback、憑證加密。
 
+### 7.706 2026-12-08（新一塊 CP-F 上板：更新到 HEAD＋模式傳遞／檢測＋兩份 cache 修復）
+
+**新板**：用家換了**第二塊 Control-Panel-F**（冇旋鈕按鈕、有 SD）。實讀：
+ESP32-S3 rev v0.2、16 MB flash、8 MB octal PSRAM、USJ、**MAC `58:e6:c5:6a:ea:b4`
+（cid `0xEAB4`）**——同舊記錄 CP-F `68:EE:8F:41:98:30` 係兩塊唔同的板。
+
+**環境（本機 Windows）**
+- host 工具用 `C:\Python314\python.exe`（pyserial 3.5）；PATH 上的 `python3` 只剩
+  Microsoft Store 捷徑（冇裝）→ 全部命令用 `python`。
+- 建置照舊在 WSL（**IDF v6.1.1**、`/home/user/esp/esp-idf`）；WebMaster 8011
+  （`web.ps1 -Serial COM11 -Port 8011 -NoOpen`）。
+- **doctor 閘門修好**：`SPIRAM_MALLOC_ALWAYSINTERNAL`／`RESERVE_INTERNAL` 由
+  project 層搬去 `ports/hardware/S3/ESP32-S3-Control-Panel-F/sdkconfig.defaults`
+  （硬體事實；project 層只准外接裝置）→ `board.py check` 0 error。
+- ModeTest 專案 `--fresh` 建置：image **1,601,024 B（0x186e00）**、0 warning。
+
+**更新 firmware**
+- 板上原本 `94dc3a26-dirty`（12-07 16:22）→ USB（USJ）直刷：
+  `esptool --before usb-reset --after watchdog-reset write-flash 0x20000 …`，
+  hash verified；`fw=effeb097-dirty`、`app=561f9849`。
+- `fs_format` 重 seed（ModeTest 內建預置）後：四條 pixel 任務
+  `level=4／started=1／loops=1`、display `panel=ST7789 320×240 rot=90 fail=0`。
+- **NC4 OTA 經 WebMaster API 成功**（用家要求的路徑）：
+  `POST /api/firmware?apply=1&expect_chip=esp32s3`、1,601,024 B、
+  **30.6 s ≈ 52 KB/s（USJ）**、`OTA_END 驗證通過（目標 ota_1）` → `OTA_APPLY` →
+  重開機正常（`rst=3`、`app=561f9849` 不變）。
+
+**模式傳遞／檢測＋緩存（今次重點）**
+1. **先重現乾淨板問題**：淨上傳 `/pixel/modes/demo.json` ＋ `0xF06F` →
+   paint 掃到 `mode 3（demo）：1 項`，但 `0x3101` 仍 0 筆、`src=0`、`modes.ncst` 唔出現。
+   真因：`nc_px_layer_load_all()` 要 `/pixel/effects` 至少一個 effect 才回 OK →
+   `content_reload()` 提早 return，**未行 `modecat_feed_local()`**（note §8）。
+   補齊四層（`/pixel/effects` 先用 `0x200C FILE_MKDIR`；上傳 effects／map／modes／registry）
+   之後即正常：`0x3101` 3 筆 `0x0101/0x0102/0x0103`、`0x3107` 名
+   `breathe／color／demo`、`cfg.modes={src:1,n:3}`、`/cache/modes.ncst` **45 B**（magic NCMODES）。
+2. **傳遞**：`0x3105 type=1 id=2 delay=4000` → `UI 倒數 4→3→2 s（mode 2）` →
+   `0x3103 id=2 run=1`；UI 經 `0x1401 HW_CTL` 虛擬輸入（enc_delta／VBTN1）操作：
+   `CP confirm` → 2×`enc_delta +1` → `CP 套用 mode 259` → 3 s 後 `選中 mode：demo（id=3）`。
+3. **修 bug ①（UI 選擇冇落盤）**：`nc_ui_spec.c` 寫 NCSTORE `last_mode` 之後
+   **冇 `nc_db_flush()`** → `/cache/store.ncst` 根本唔存在（API 404），重開機即丟。
+   補 flush（寫入／落盤失敗都大聲 log）。實測：`NCSTORE：寫入 1 筆、39 B、gen=1`、
+   `/cache/store.ncst` 39 B、`cfg.db={n:1,gen:1,dirty:0}`。
+4. **修 bug ②（播放中 mode 報 0）**：開機（registry／上次選擇）、`0xF06F` reload、
+   registry auto_play 換場全部**冇寫 `s_cur_mode_id`** → 板在播但 `0x3103`／UI 綠點回 0
+   （`plan-next-2026-12-03.md` §7.4 早已知）。
+   新增 `content_note_mode()`：所有「套用成功」路徑都記錄；fallback 一律回 0。
+   同時開機起播次序改為 **NCSTORE 上次選擇 → registry `list[0]` → mode 表第一個**；
+   key `NC_MODE_DB_KEY_LAST`（`'MODE'`）搬入 `nc_mode_catalog.h` 兩邊共用。
+5. **跨重開機＋跨 OTA 驗證**：
+   - UI 套用 demo → reboot → `0x3103 id=3 run=1`（elapsed 5.0 s，證明是用 NCSTORE 上次選擇：
+     registry `list[0]` 係 `breathe` id=1）；`cfg.modes n=3`、`cfg.db n=1`。
+   - 之後經 **NC4 OTA 換 slot（ota_1）重開** → 仍然 `id=3 run=1`、`cfg.modes n=3`、
+     `cfg.db n=1`：**目錄 cache＋上次選擇都跨 OTA／重開機保留**。
+6. **WebMaster `flash.py`**：esptool `--after` 由寫死 `hard_reset` 改為
+   `usb_reset`→`watchdog_reset`（USJ 硬 reset 會留 download mode，之前燒完 server 連唔返；
+   erase-flash 維持 hard reset）。pytest 新增 4 條，全套 **339 passed, 2 skipped**。
+
+**測試**：host `run_all.sh` 全綠（39 支）；firmware build 0 warning（+816 B）；
+WebMaster pytest 339 passed／2 skipped。
+
+**現時板上狀態（方便下次接手）**
+- 跑 `ESP32-S3-Control-Panel-F-ModeTest`（display＋pixel mock＋content），
+  `/pixel` 有測試四層（Matrix-Show 樣本＋`demo`），目錄 3 筆、上次選擇 demo（id 3）。
+- `/data/ui/start` 寫住 `control_panel`（dev 檔案，開機直接入模式頁；刪掉就返 launcher）。
+- 新板冇實體旋鈕：UI 操作靠 `0x1401 HW_CTL`（WebMaster 或 API 虛擬輸入）。
+
+**未做／提醒**
+- mode 檔存在但 effects 缺 → 目錄刻意唔更新（避免列出播唔到的 mode）；要試 UI 模式卡就上齊四層。
+- 這塊板用 USJ，**唔好**用 `--after hard_reset` 燒（會停 ROM）；server 的路徑已修。
+

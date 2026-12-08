@@ -19,13 +19,27 @@ class FlashError(RuntimeError):
     pass
 
 
+def _after_for(before: str, *, erase: bool = False) -> str:
+    """揀 `--after`：USB-Serial-JTAG 一定要 watchdog reset。
+
+    esptool 預設 hard reset 對 USJ 只係脈衝 RTS：核心 reset 但**唔會重新取 boot 腳位**，
+    晶片會留喺 download mode → 燒完 app 唔起、server 亦連唔返（`build_and_flash.md`
+    §5.4 記錄過的坑）。watchdog reset 會真正重新開機，board 返 app。
+    UART（default-reset）板照用 hard reset。erase-flash 例外：抹完冇 app，
+    留喺 ROM 等下一次燒錄更合理。
+    """
+    if erase:
+        return "hard_reset"
+    return "watchdog_reset" if before.replace("-", "_") == "usb_reset" else "hard_reset"
+
+
 def build_cmd(port: str, image_path: str | None, *, offset: int = 0,
               baud: int = 460800, chip: str = "", before: str = "usb_reset",
               erase: bool = False) -> list[str]:
     cmd = [sys.executable, "-m", "esptool", "--port", port, "--baud", str(baud)]
     if chip:
         cmd += ["--chip", chip]
-    cmd += ["--before", before, "--after", "hard_reset", "--no-stub"]
+    cmd += ["--before", before, "--after", _after_for(before, erase=erase), "--no-stub"]
     if erase:
         cmd.append("erase_flash")
     elif image_path:
@@ -39,7 +53,7 @@ def build_info_cmd(port: str, *, chip: str = "", before: str = "usb_reset") -> l
     cmd = [sys.executable, "-m", "esptool", "--port", port]
     if chip:
         cmd += ["--chip", chip]
-    cmd += ["--before", before, "--after", "hard_reset", "--no-stub", "flash_id"]
+    cmd += ["--before", before, "--after", _after_for(before), "--no-stub", "flash_id"]
     return cmd
 
 

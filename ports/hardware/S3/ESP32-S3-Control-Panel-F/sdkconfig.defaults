@@ -29,3 +29,11 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # 診斷：status rt 顯示每個 task 嘅 core affinity（跨核心檢查用）。
 CONFIG_FREERTOS_USE_STATS_FORMATTING_FUNCTIONS=y
 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y
+
+# ── 記憶體政策（SPIRAM 係這塊板的硬體事實：8 MB octal；屬 hardware 層）──
+# combined 映像（display＋pixel＋LVGL＋SD）內部 RAM 吃緊：2026-12-08 實測開機
+# 只剩 3 KB，sdmmc allocate_dma_buf 回 0x101、manifest 被寫成 16 B。定案：
+#  - ALWAYSINTERNAL 512：LVGL 物件／細 alloc 落 PSRAM，internal 留給 DMA／task stack。
+#  - RESERVE_INTERNAL 32 KB：保證 SD／TFT DMA 有得用（h_int 3,027 B → 45,007 B）。
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=512
+CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=32768

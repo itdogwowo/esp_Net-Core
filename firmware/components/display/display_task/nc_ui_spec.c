@@ -26,7 +26,7 @@ __attribute__((weak)) uint16_t  nc_px_paint_pending_mode(void);
 __attribute__((weak)) int32_t   nc_px_paint_pending_ms(void);
 
 // NCSTORE 的 key：上次選的模式（(type<<8)|id；0 = 未選）。
-#define NC_DB_KEY_LAST_MODE 0x4D4F4445u   // 'MODE'
+// key 定義搬去 nc_mode_catalog.h（paint 開機要用同一條；唔好兩邊各自寫死）。
 static void cp_draw_wheel(void);
 static const char *cp_mode_name_by_id(uint16_t id)
 {
@@ -2711,7 +2711,7 @@ static void nc_cp_on_page_loaded(const char *id)
     // 還原上次選擇（NCSTORE last_mode_id）——跨開機／斷電都記得。
     s_cp_cursor = 0;
     s_cp_active_idx = 0;
-    const uint32_t last = nc_db_get_u32(NC_DB_KEY_LAST_MODE, NULL);
+    const uint32_t last = nc_db_get_u32(NC_MODE_DB_KEY_LAST, NULL);
     if (last != 0) {
         for (uint32_t i = 0; i < nc_mode_catalog_count(); i++) {
             const nc_mode_ent_t *e = nc_mode_catalog_at(i);
@@ -2768,7 +2768,15 @@ static void cp_confirm(void)
         s_cp_active_idx = s_cp_cursor;
         const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)s_cp_active_idx);
         if (e != NULL) {
-            (void)nc_db_put_u32(NC_DB_KEY_LAST_MODE, e->id);   // 記住選擇
+            const esp_err_t se = nc_db_put_u32(NC_MODE_DB_KEY_LAST, e->id);
+            if (se != ESP_OK) {
+                ESP_LOGW(TAG, "記住 mode %u：NCSTORE 寫入失敗（%s）",
+                         (unsigned)e->id, esp_err_to_name(se));
+            } else if (nc_db_flush() != ESP_OK) {
+                // **一定要 flush**：NCSTORE 改 RAM 唔會自動落盤 —— 重開機就冇咗，
+                // 開機亦唔可能恢復上次選擇（之前就係漏了這步）。
+                ESP_LOGW(TAG, "記住 mode %u：NCSTORE 落盤失敗", (unsigned)e->id);
+            }
             if (nc_px_paint_request_mode != NULL) {
                 const esp_err_t re = nc_px_paint_request_mode(e->id, 3000);
                 ESP_LOGI(TAG, "CP 套用 mode %u（3s 倒數，%s）",
