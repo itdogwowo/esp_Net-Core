@@ -663,7 +663,7 @@ window.LvglStudio = (function () {
   function syncEditor() {
     const doc = pageDoc();
     if (!doc) return;
-    setJsonText(JSON.stringify(doc, null, 2));
+    setJsonText(fmtJson(doc));
     LV.dirty = false;
     updateDirty();
   }
@@ -1873,7 +1873,7 @@ window.LvglStudio = (function () {
     // JSON 工作副本
     $("#lvglApply").addEventListener("click", applyJson);
     $("#lvglFormat").addEventListener("click", () => {
-      try { setJsonText(JSON.stringify(JSON.parse(jsonText()), null, 2)); }
+      try { setJsonText(fmtJson(JSON.parse(jsonText()))); }
       catch (e) { errToast("JSON 錯", e); }
     });
     $("#lvglRevert").addEventListener("click", syncEditor);

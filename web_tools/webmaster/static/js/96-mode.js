@@ -359,7 +359,7 @@ const ModeSim = (function () {
       const regPre = $("#modeRegistry");
       if (regPre) {
         regPre.textContent = S.registry
-          ? JSON.stringify(S.registry, null, 2)
+          ? fmtJson(S.registry)
           : "（冇 registry.json）";
       }
       const sel = $("#modeSelect");

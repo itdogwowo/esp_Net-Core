@@ -57,7 +57,7 @@ async function refreshStatus() {
     $("#stLogProd").textContent = flat(lg.produced) ?? "—";
     $("#stLogSent").textContent = flat(lg.sent) ?? "—";
     $("#stLogDrop").textContent = flat(lg.dropped) ?? "—";
-    $("#statusRaw").textContent = JSON.stringify(d, null, 2);
+    $("#statusRaw").textContent = fmtJson(d);
 
     const dm = $("#driveMode");
     if (dm) {

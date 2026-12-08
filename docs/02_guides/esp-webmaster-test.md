@@ -203,6 +203,11 @@ curl -s -X POST http://127.0.0.1:8010/api/format -H 'Content-Type: application/j
   -d '{"path":"/config/x.json","text":"{\"a\":1}"}'
 # → {"ok":true,"data":{"text":"{\n  \"a\": 1\n}\n", ...}}
 
+# 最內層一行過（多個 scalar 成員會擠同一行、scalar array 冇空格）
+curl -s -X POST http://127.0.0.1:8010/api/format -H 'Content-Type: application/json' \
+  -d '{"path":"/config/tasks.json","text":"{\"tasks\":[{\"name\":\"display\",\"level\":4,\"affinity\":[0,1],\"prio\":5}]}"}'
+# → ... "{\n  \"tasks\": [\n    {\n      \"name\": \"display\",\"level\": 4,\"affinity\": [0,1],\"prio\": 5\n    }\n  ]\n}\n"
+
 curl -s -X POST http://127.0.0.1:8010/api/format -H 'Content-Type: application/json' \
   -d '{"path":"/config/x.json","text":"{\"a\":}"}'
 # → {"ok":false,"detail":{"msg":"Expecting value","line":1,"col":6}}（唔會有 text）

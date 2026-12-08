@@ -72,7 +72,7 @@ async function startOta() {
     $("#led").dataset.state = state.connected ? "idle" : "error";
     if (xhr.status >= 200 && xhr.status < 300) {
       const d = xhr.response?.data || {};
-      $("#otaResult").textContent = JSON.stringify(d, null, 2);
+      $("#otaResult").textContent = fmtJson(d);
       toast("OTA 完成", "ok", 5000);
       logLine(`OTA 完成：${d.size} B，${d.seconds}s`, "ok");
       if (apply) {

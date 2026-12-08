@@ -11,6 +11,13 @@
 
 支援：`.json`（嚴格 JSON）同 `.jsonc`／`.ndjson` 之類暫不支援；其他副檔名一律
 `unsupported`，由 UI 提示（唔會靜靜改壞）。
+
+排版風格（用家 2026-12-08 定案）「最內層一行過」：
+- 最內層（成員全部係 scalar／scalar array／空容器）的 object → `{`／`}` 各自一行，
+  **所有成員擠在同一行**：`"name": "display","level": 4,"affinity": [0,1],"prio": 5`
+- scalar array → 一行 `[0,1]`（逗號後唔加空格；key 同值之間仍然 `: `）
+- 有巢狀 object／array-of-object 就照多行，再一路遞歸落去
+- 一行超過 `INLINE_MAX` 欄就唔壓（寧願多行，唔好出超長行）
 """
 from __future__ import annotations
 
@@ -33,6 +40,65 @@ def supports(path: str) -> bool:
     return str(path).lower().endswith(SUPPORTED_EXTS)
 
 
+# 最內層「一行過」的行寬上限（字元）。超過就照多行——唔好出 200 欄的長龍。
+INLINE_MAX = 240
+
+
+def _scalar(v) -> str:
+    """一個 scalar 的 JSON 文字（字串唔 escape 中文，同 json.dumps 預設一致）。"""
+    return json.dumps(v, ensure_ascii=False)
+
+
+def _flat(v) -> bool:
+    """呢個 value 可唔可以同其他成員擠喺同一行（＝「最內層」）。"""
+    if isinstance(v, dict):
+        return not v                      # 空 object 算 flat；有內容要遞歸
+    if isinstance(v, list):
+        return all(not isinstance(x, (dict, list)) for x in v)   # scalar array（空都算）
+    return True
+
+
+def _flat_text(v) -> str:
+    """flat value 的一行文字：scalar 直出、scalar array `[0,1]`、空容器 `{}`／`[]`。"""
+    if isinstance(v, list):
+        return "[" + ",".join(_scalar(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{}"
+    return _scalar(v)
+
+
+def _dump(v, indent: int, unit: str, sort_keys: bool = False) -> str:
+    """自己排版（唔用 json.dumps(indent=…)）：唯一分別係最內層壓成一行。"""
+    pad = unit * indent
+    if isinstance(v, dict):
+        if not v:
+            return "{}"
+        items = sorted(v.items(), key=lambda kv: kv[0]) if sort_keys else list(v.items())
+        if all(_flat(x) for _, x in items):
+            body = ",".join(f"{_scalar(k)}: {_flat_text(x)}" for k, x in items)
+            if len(unit * (indent + 1) + body) <= INLINE_MAX:
+                return "{\n" + unit * (indent + 1) + body + "\n" + pad + "}"
+        parts = [unit * (indent + 1) + f"{_scalar(k)}: {_dump(x, indent + 1, unit, sort_keys)}"
+                 for k, x in items]
+        return "{\n" + ",\n".join(parts) + "\n" + pad + "}"
+    if isinstance(v, list):
+        if not v:
+            return "[]"
+        if all(not isinstance(x, (dict, list)) for x in v):
+            one = "[" + ",".join(_scalar(x) for x in v) + "]"
+            if len(pad) + len(one) <= INLINE_MAX:
+                return one
+        parts = [unit * (indent + 1) + _dump(x, indent + 1, unit, sort_keys) for x in v]
+        return "[\n" + ",\n".join(parts) + "\n" + pad + "]"
+    return _scalar(v)
+
+
+def dump_json(value, indent: int = 2, sort_keys: bool = False) -> str:
+    """value → 排版好的多行 JSON（最內層一行過），末尾唔加換行。"""
+    unit = " " * max(1, int(indent))
+    return _dump(value, 0, unit, sort_keys)
+
+
 def format_text(path: str, text: str, indent: int = 2, sort_keys: bool = False) -> dict:
     """格式化 JSON 文字。回 `{changed, text, bytes_in, bytes_out}`。
 
@@ -46,7 +112,7 @@ def format_text(path: str, text: str, indent: int = 2, sort_keys: bool = False) 
         value = json.loads(text)
     except json.JSONDecodeError as e:
         raise FormatError(e.msg, line=e.lineno, col=e.colno) from None
-    out = json.dumps(value, indent=indent, ensure_ascii=False, sort_keys=sort_keys) + "\n"
+    out = dump_json(value, indent=indent, sort_keys=sort_keys) + "\n"
     return {
         "changed": out != text,
         "text": out,

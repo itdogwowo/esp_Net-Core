@@ -14,6 +14,69 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
+/* ── JSON 排版（「最內層一行過」；用家 2026-12-08 定案）────────────────────────
+ * 風格同 server 側 web_tools/webmaster/formatting.py **一模一樣**（IDE 的「格式化」
+ * 走 /api/format，仍然以 server 為唯一真相；呢個只係前端顯示用）：
+ *   · 成員全部係 scalar／scalar array／空容器的 object → `{`／`}` 各自一行，
+ *     所有成員擠喺同一行：`"name": "display","level": 4,"affinity": [0,1],"prio": 5`
+ *   · scalar array → 一行 `[0,1]`（逗號後冇空格；key 同值之間仍然 `: `）
+ *   · 有巢狀 object／array-of-object → 照多行，再一路遞歸落去
+ *   · 一行超過 JSON_INLINE_MAX 欄就唔壓（寧願多行，唔好出超長行）
+ */
+const JSON_INLINE_MAX = 240;
+
+function jsonScalarText(v) {
+  return v === undefined ? "null" : JSON.stringify(v);
+}
+
+function jsonIsFlat(v) {
+  if (Array.isArray(v)) return v.every((x) => x === null || typeof x !== "object");
+  if (v !== null && typeof v === "object") return Object.keys(v).length === 0;
+  return true;
+}
+
+function jsonFlatText(v) {
+  if (Array.isArray(v)) return "[" + v.map(jsonScalarText).join(",") + "]";
+  if (v !== null && typeof v === "object") return "{}";
+  return jsonScalarText(v);
+}
+
+function jsonDump(v, indent, unit, sortKeys) {
+  const pad = unit.repeat(indent);
+  if (Array.isArray(v)) {
+    if (v.length === 0) return "[]";
+    if (v.every((x) => x === null || typeof x !== "object")) {
+      const one = "[" + v.map(jsonScalarText).join(",") + "]";
+      if (pad.length + one.length <= JSON_INLINE_MAX) return one;
+    }
+    const parts = v.map((x) => unit.repeat(indent + 1) + jsonDump(x, indent + 1, unit, sortKeys));
+    return "[\n" + parts.join(",\n") + "\n" + pad + "]";
+  }
+  if (v !== null && typeof v === "object") {
+    let items = Object.entries(v);
+    if (items.length === 0) return "{}";
+    if (sortKeys) items = items.slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+    if (items.every(([, x]) => jsonIsFlat(x))) {
+      const body = items.map(([k, x]) => jsonScalarText(k) + ": " + jsonFlatText(x)).join(",");
+      if ((unit.repeat(indent + 1) + body).length <= JSON_INLINE_MAX) {
+        return "{\n" + unit.repeat(indent + 1) + body + "\n" + pad + "}";
+      }
+    }
+    const parts = items.map(
+      ([k, x]) => unit.repeat(indent + 1) + jsonScalarText(k) + ": " + jsonDump(x, indent + 1, unit, sortKeys),
+    );
+    return "{\n" + parts.join(",\n") + "\n" + pad + "}";
+  }
+  return jsonScalarText(v);
+}
+
+/* 顯示用：value → 多行 JSON 文字（最內層一行過）。 */
+function fmtJson(v, opts) {
+  const o = opts || {};
+  const unit = " ".repeat(Math.max(1, Number(o.indent) || 2));
+  return jsonDump(v, 0, unit, !!o.sortKeys);
+}
+
 const state = {
   connected: false,
   port: null,

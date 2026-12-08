@@ -21995,3 +21995,33 @@ image 1,607,488 B／sha256 `fba64205…`；NC4 OTA 24.7 s ＝ **63.6 KB/s**、EN
   host test 有守門（`fill_known：真正未知（0）保持 0`）。
 - 計時卡 log 在 USJ 有機會同其他 log 爭 TX（見到斷行屬正常），數字本身由 `status`
   同 `remaining_ms` 對得返。
+
+### 7.724 2026-12-08（WebMaster：JSON 格式化改「最內層一行過」）
+
+**用家**：「網頁工具的 JSON 格式化工具通常最裏面的一層我喜歡。一行過」＋例子
+（`"name": "display","level": 4,"affinity": [0,1],"prio": 5` 全部擠一行）。
+
+- **server（唯一真相）**：`webmaster/formatting.py` 唔再用 `json.dumps(indent=…)`，
+  自己 `dump_json()`：
+  - 最內層 object（成員全部係 scalar／scalar array／空容器）→ `{`／`}` 各自一行、
+    **成員擠同一行**；scalar array → 一行 `[0,1]`（逗號後冇空格、key 值之間 `: `）
+  - 有巢狀 object／array-of-object → 多行再遞歸（只有最內層壓）
+  - 一行超過 `INLINE_MAX = 240` 欄唔壓（唔好出超長行）；STATUS 的 `sys`
+    13 個欄位約 **194 欄 → 一行過**（實測見下），超長（例如 8 條長註解的
+    `_comment` array 約 450 欄）仍然多行
+  - `sort_keys` 照支援（之前 `dump_json` 未傳入，測試即場捉到）
+- **前端一致**：`00-core.js` 加 `fmtJson()`（同一套規則，兩邊輸出逐字元相同），
+  7 處顯示位改用它：原始 STATUS、指令結果（console×2）、OTA 結果、LVGL JSON
+  （載入＋格式化掣）、registry、測試結果；`index.html` 全部 `?v=` bump。
+- 測試：`tests/test_format.py` 14 条（新增用家例子、巢狀遞歸、長行唔壓、sort_keys）。
+
+**驗證**
+- `pytest`：**346 passed, 1 skipped**（`test_format.py` 13 passed）。
+- `POST /api/format`（板上 `/config/tasks.json` 同一份內容）→ 4 個 task 每個一行：
+  `"name": "display","level": 4,"affinity": [0,1],"prio": 5` …
+- **IDE 實測**（WebMaster `http://127.0.0.1:8011`、開 `/config/tasks.json` 按「格式化」）：
+  toast「已格式化 JSON（401 B → 482 B）」，編輯器逐個 task 一行；截圖
+  `.devtmp/webmaster-jsonfmt-2026-12-08.png`（**冇儲存**，只改編輯器 buffer）。
+- **原始 STATUS／指令 console**：`0x1101` 回 `sys` → 13 個欄位壓成一行（194 字）、
+  外層 `{`／`"sys": {`／`}` 仍各自一行；截圖 `.devtmp/webmaster-statusfmt-2026-12-08.png`。
+- 兩邊（Python `dump_json` / JS `fmtJson`）同一份 13 欄案例輸出逐字元相同。

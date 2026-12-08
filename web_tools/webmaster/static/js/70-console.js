@@ -50,7 +50,7 @@ async function onSendCmd() {
   $("#cmdResult").textContent = "等待回覆…";
   try {
     const j = await sendCmd(cmd, hex, expect, $("#cmdTimeout").value);
-    const jsonText = j.json ? JSON.stringify(j.json, null, 2) : "（唔係 JSON）";
+    const jsonText = j.json ? fmtJson(j.json) : "（唔係 JSON）";
     $("#cmdResult").textContent = `cmd ${j.cmd}  len ${j.len}\n${jsonText}\n\nhex:\n${j.hex}`;
     logLine(`cmd ${cmd} → ${j.cmd}（${j.len} B）`, "ok");
   } catch (e) {
@@ -75,7 +75,7 @@ async function onQuickSend() {
   try {
     const j = await sendCmd(cmd, payload, null, 6);
     logLine(`>>> ${cmd} ${payload}`.trim(), "dim");
-    if (j.json) logLine(JSON.stringify(j.json, null, 2), "ok");
+    if (j.json) logLine(fmtJson(j.json), "ok");
     else logLine(`${j.cmd}  ${j.len} B  ${j.hex}`, "ok");
     $("#quickCmd").value = "";
   } catch (e) {

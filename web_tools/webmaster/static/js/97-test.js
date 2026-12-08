@@ -225,7 +225,7 @@ const TestLab = (() => {
         }),
       });
       const ms = Math.round(performance.now() - t0);
-      const txt = j.json ? JSON.stringify(j.json, null, 2) : (j.hex || "（空）");
+      const txt = j.json ? fmtJson(j.json) : (j.hex || "（空）");
       const cur = st(id);
       cur.sentAt = nowLocal();
       cur.replyCmd = j.cmd;
