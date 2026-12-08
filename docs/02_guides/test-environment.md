@@ -162,6 +162,9 @@ tenv 仍然答得出它支援甚麼。
    整數不是 dict）。pixel lane 靠這一步才看得到。
 4. `status cmds` 同樣可能 block_too_big；現時 `tests`／`effect-perf` 能力仍然只能靠
    板上指令表（未做窄查詢 fallback），所以顯示 unknown 是預期。
+5. **WebMaster server 佔住序列埠時 probe 一定失敗**（single-owner）：error 會明確講
+   「先停 server 或 `POST /api/port/release`」。要 probe 就先停 server（或用 API），
+   probe 完再起返——唔好兩個工具搶同一條 COM。
 
 ---
 

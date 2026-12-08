@@ -21514,4 +21514,20 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 **未做／提醒**
 - mode 檔存在但 effects 缺 → 目錄刻意唔更新（避免列出播唔到的 mode）；要試 UI 模式卡就上齊四層。
 - 這塊板用 USJ，**唔好**用 `--after hard_reset` 燒（會停 ROM）；server 的路徑已修。
+- WebMaster server 同 `tenv probe`／`esptool` 都係 single-owner：輪到工具用之前先停 server
+  （或 `POST /api/port/release`）；probe 的錯誤訊息已加提示。
+
+**上板最終狀態（11:36，git `6c39840` clean）**
+- 由 clean tree 重建 → **fw `6c398403`、app `b356eaf5`**；image 1,601,024 B、
+  sha256 `8e158c6d768c7ab5820f913b4e8f100a6c8c52013ed00fd2f1a20b98f97be495`。
+- full flash（0x0 bootloader／0x8000 分割表／0xf000 `ota_data_initial`／0x20000 app，
+  `--after watchdog-reset`）→ otadata 回到 **ota_0**（之前 OTA 測試係 ota_1）。
+- `/data` 冇清：`0x3103` 仍 `id=3 run=1`（NCSTORE 上次選擇）、`cfg.modes n=3`、
+  `/cache/store.ncst` 39 B；UI `page=control_panel`、`draws=30 fail=0 flush_fail=0`、
+  `fps=15`、`pipe.drops=0`。
+- `tenv stamp`：`env=Windows_.idf idf=v6.1.1 dev_idf=v6.1.1 board=ESP32-S3-Control-Panel-F
+  cid=EAB4 fw=6c398403 app=b356eaf5 img=unknown git=6c39840`。
+- WebMaster 已 restart 喺 `http://127.0.0.1:8011`（`web.ps1 -Serial COM11 -Port 8011`）。
+- 板上 `6c398403` 係由 `6c39840` 建的；之後的 commit（`7c7df3b` 等）只改 `tools/`／docs，
+  firmware 內容一樣 → `tenv brief` 若提「fw ≠ 工作區 rev」係預期，唔需要重建。
 

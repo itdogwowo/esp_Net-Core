@@ -315,7 +315,13 @@ def _probe_one_port(port: str, baud: int, timeout: float) -> dict:
         # （每開一次 port 板子就重啟，量到嘅資料全部假；AGENTS §7.486）。
         s = open_serial(port, baud, timeout=0.2)
     except Exception as e:
-        out["error"] = f"打唔開：{e}"
+        msg = f"打唔開：{e}"
+        text = str(e)
+        if ("PermissionError" in text or "Access is denied" in text
+                or "拒絕存取" in text or "報拒絕" in text):
+            msg += ("（序列埠被其他程式佔住；WebMaster server 係 single-owner → "
+                    "先停 server 或 POST /api/port/release）")
+        out["error"] = msg
         return out
 
     try:
