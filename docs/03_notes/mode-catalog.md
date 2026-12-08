@@ -160,7 +160,7 @@ mode JSON（除咗 `maxF`）仲有三個「循環／次」參數，全部由 pai
 |---|---|
 | `loop`（預設） | 無限循環同一隻（mp `_apply_target` 語義） |
 | `next` | 按 registry `list` 次序跳去佢之後嗰隻，繼續 auto-play |
-| `stop` | 停（熄燈；`s_cur_mode_id=0`、計時卡「待機」，等新指令） |
+| `stop` | **停（凍結最後一格、唔熄燈）**：mode／步數保留、計時卡 chip 顯示「停止」、`0x3103 running=0`；再 set mode 就恢復。要真熄燈用 `0x3106 action=1`。 |
 
 - 設定方法：① WebMaster 模式頁「倒數完：循環／下一個／停止」下拉（送 `0xF087`）；
   ② 指令 `0xF087` payload `[0|1|2]`（空＝查詢）→ `0xF088` JSON；

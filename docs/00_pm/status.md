@@ -21828,3 +21828,33 @@ cache 住就完全見唔到（用戶之前開過嘅 tab 唔 refresh 就冇新 co
   用 UI 揀「跳下一個 mode」→ `display.mode.on_end=1`；API 查 `0xF087` 回
   `{"ok":1,"on_end":"next","v":1}`；再 restore `{"on_end":"loop","v":0}`。
 - 位置提示圖：`.devtmp/onend-location.png`（模式頁第二行）。
+
+### 7.717 2026-12-08（「停」＝真停、保持最後一格；pause／off 語義；播放狀態 report）
+
+**用家**：「停只是真的停不用熄燈。還有這件事在顯示器的理解方式和實際燈效的放法是不一樣的。
+然後就是設置——這個模式的指令應該是設置狀態要處理得到。」
+
+**做咗**
+- `on_end=stop` 唔再 fallback 熄燈：改為 **凍結最後一格**（`PLAY_STOPPED`）——保留
+  `mode_id`／步數，每 20 ms 重交最後一格 canvas（`content_frame_freeze()`），燈保持靜止。
+- `0x3106 MODE_STOP` 照 mp action：
+  - **action 0＝暫停**（`PLAY_PAUSED`）：保持畫面、保留 mode 狀態；之後 `0x3105`／`0xF06D`／
+    UI set mode 就恢復播放（由頭起）。
+  - **action 1＝全關**：fallback 黑、`mode_id=0`、steps/total 清 0（canvas 同時清 0，凍結亦係黑）。
+- 新狀態 API `nc_px_paint_play_state()`（0=PLAYING、1=PAUSED、2=STOPPED）＋
+  `status display.mode.state`；`0x3103` 語義：pause／stop 之後 **mode_id、elapsed、total
+  照報**（frozen 值），`running=0`；主機用 running 分「播緊／停咗」，再 set mode 恢復。
+- UI 計時卡：chip 顯示「停止」／「暫停」（凍結圈尾剩 0，唔會又顯示滿圈）；模式卡照顯示該 mode
+  （燈仍然係嗰個畫面，只係唔再動）。
+
+**上板實測**（CP-F、fw `48ea8c39-dirty`、app `fd4aa224`）
+- `on_end=stop`＋mode 2：播完 5.12 s 後 `0x3103` **id=2、el=5120、total=5120、running=0**；
+  `display.mode.state=2`；`0xF06B` frame **非零 byte=192/256**（燈保持最後一格，唔係黑）。
+- `0x3106 action=0`（pause）：`id=2、running=0、el=2020`；frame 非零 192/256（保持）；
+  再 `0xF06D` set color → `id=2、running=1、el=1520`（恢復）。
+- `0x3106 action=1`（off）：`0x3103 id=0、running=0、total=0`；frame **非零 byte=0**（黑）；
+  `display.mode={steps:0,total:0,state:2}`。
+- 再 set mode 恢復 → `id=2、running=1`。
+
+**顯示器理解 vs 實際燈效**：TFT／status 係「狀態」（playing／paused／stopped、剩幾秒）；
+LED 係「最後一格畫面」——pause／stop 之後狀態變 stopped 但燈仍顯示該格，兩層分開處理。

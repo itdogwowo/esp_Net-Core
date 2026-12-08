@@ -148,7 +148,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 | `0x3103` | ✅ | ⚠️ mp code 冇 handler（文件話有） | ✅（我們補） | **時間由步數推**（效果以步／視覺幀定義）：`elapsed_ms = steps_played × frame_interval_ms`、`total_ms = steps_total × frame_interval_ms`（0＝未知／不限）；2026-12-08 起，唔再用 wall clock、亦唔再固定 0。DEV（type 0）未實作（一律回 type 1）。 |
 | `0x3104` | ✅ | ⚠️ 同上 | ✅ | `mode_id` 由所有「真正套用成功」路徑更新（開機／`0xF06F` reload／auto_play 換場／`0x3105`，2026-12-08 修好之前只有 `0x3105` 會更新）；`running` 要 `ready` 且非 fallback。`elapsed_ms` 是步數時間，不是板間時鐘錨點（舊講法已作廢）。 |
 | `0x3105` | ✅ | ✅ `on_mode_set` | ✅ | **brightness 未支援**（mp：0–254、255=不改；我們只出 W）；type=0 我們接受（mp 講 Master 不可用 type 0）。MODE_SET 不回 ACK（同 mp）。**模式長度唔由指令設定**：長度由 mode 內容定義（`maxF`／效果 `end_Time`，單位＝步）；`start_delay_ms` 只係起播對齊時間（2026-12-08 用家定義）。 |
-| `0x3106` | ✅ | ✅ `on_mode_stop` | ✅ | mp 文件：action 0=暫停（保留模式狀態）、1=全關閉；**單播回 `0x3104` 作 ACK、廣播不回**。我們忽略 action、冇 ACK、用 error fallback。mp code 亦冇送 ACK（文件／實作不一致）。 |
+| `0x3106` | ✅ | ✅ `on_mode_stop` | ✅ | mp 文件：action 0=暫停（保留模式狀態）、1=全關閉；**單播回 `0x3104` 作 ACK、廣播不回**。我們照 action 做：**0＝暫停／凍結最後一格（保持畫面、唔熄燈、mode_id 保留）**、**1＝熄燈（fallback 黑、mode_id=0、steps 清 0）**；冇 ACK（mp code 亦冇送；文件／實作不一致）。 |
 | `0x3107` | ✅ | ✅ `on_mode_detail_query` | ✅ | 由 `components/sys/mode` 目錄答；`0x3108` payload：`type,id,total_ms u32,name(str_u16len)`。**`total_ms = 目錄 steps × frame_interval_ms`**（2026-12-08；目錄由 local 掃描記低每 mode 一輪幾多步；remote 冇步數→0）。名上限 `NC_MODE_NAME_MAX`=32 B。 |
 | `0x3108` | ✅ | ✅ | ✅ | 同上。 |
 

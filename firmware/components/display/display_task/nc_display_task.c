@@ -50,6 +50,7 @@ __attribute__((weak)) uint32_t nc_px_paint_steps_played(void);
 __attribute__((weak)) uint32_t nc_px_paint_steps_total(void);
 __attribute__((weak)) uint16_t nc_px_paint_interval_ms(void);
 __attribute__((weak)) uint8_t  nc_px_paint_on_end(void);
+__attribute__((weak)) uint8_t  nc_px_paint_play_state(void);
 
 static const char *TAG = "display";
 
@@ -1231,6 +1232,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
     uint32_t m_steps = 0, m_total = 0, m_ms = 0;
     uint32_t m_elapsed_ms = 0, m_total_ms = 0;
     uint32_t m_on_end = 0;
+    uint32_t m_state = 0;
     if (nc_px_paint_steps_played != NULL) {
         m_steps = nc_px_paint_steps_played();
         m_total = (nc_px_paint_steps_total != NULL) ? nc_px_paint_steps_total() : 0;
@@ -1238,6 +1240,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         m_elapsed_ms = m_steps * m_ms;
         m_total_ms = m_total * m_ms;
         m_on_end = (nc_px_paint_on_end != NULL) ? nc_px_paint_on_end() : 0u;
+        m_state = (nc_px_paint_play_state != NULL) ? nc_px_paint_play_state() : 0u;
     }
     const int n = snprintf(
         buf, cap,
@@ -1247,7 +1250,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"osd_soak\":%u,\"osd_soak_left\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
-        "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"on_end\":%u},"
+        "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"on_end\":%u,\"state\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
@@ -1276,7 +1279,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_enc_drv_longs(), (unsigned)nc_enc_drv_virtual(),
         nc_enc_drv_raw(), (int)nc_enc_drv_steps(),
         (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
-        (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_on_end,
+        (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_on_end, (unsigned)m_state,
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,

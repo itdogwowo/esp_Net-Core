@@ -39,6 +39,10 @@ uint16_t nc_px_paint_interval_ms(void);    // frame_interval_ms（預設 20）
 // runtime 用 0xF087 PLAY_END_SET 設；registry.json 加 on_end（next／stop）可持久。
 uint8_t nc_px_paint_on_end(void);
 
+// 播放狀態（2026-12-08 用家：「停」＝真停、保持最後一格、唔熄燈）：
+// 0=PLAYING、1=PAUSED（0x3106 action=0）、2=STOPPED（on_end=stop／熄燈）。
+uint8_t nc_px_paint_play_state(void);
+
 #ifdef __cplusplus
 }
 #endif

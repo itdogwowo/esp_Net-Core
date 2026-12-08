@@ -28,6 +28,8 @@ __attribute__((weak)) int32_t   nc_px_paint_pending_ms(void);
 __attribute__((weak)) uint32_t  nc_px_paint_steps_played(void);
 __attribute__((weak)) uint32_t  nc_px_paint_steps_total(void);
 __attribute__((weak)) uint16_t  nc_px_paint_interval_ms(void);
+// 播放狀態：0=PLAYING、1=PAUSED、2=STOPPED（停＝保持最後一格，唔熄燈）。
+__attribute__((weak)) uint8_t   nc_px_paint_play_state(void);
 
 // NCSTORE 的 key：上次選的模式（(type<<8)|id；0 = 未選）。
 // key 定義搬去 nc_mode_catalog.h（paint 開機要用同一條；唔好兩邊各自寫死）。
@@ -108,6 +110,7 @@ static void cp_update_timer(void);
 static lv_obj_t *s_cp_timer_val, *s_cp_timer_chip, *s_cp_timer_bar;
 static uint32_t s_cp_timer_seen = 0xFFFFFFFFu;
 static int32_t  s_cp_timer_state = -1;
+static int32_t  s_cp_timer_ps = -1;
 static uint32_t s_cp_timer_last_ms;
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
@@ -2148,6 +2151,8 @@ static void cp_update_timer(void)
                              ? nc_px_paint_interval_ms() : 20u;
     const uint16_t cur = (nc_px_paint_current_mode != NULL)
                              ? nc_px_paint_current_mode() : 0u;
+    const uint8_t ps = (nc_px_paint_play_state != NULL)
+                           ? nc_px_paint_play_state() : 0u;
     int32_t state;          // 0 = 待機、1 = 倒數中、2 = 計時中（未知長度／無限）
     uint32_t secs;
     uint32_t pos;
@@ -2158,17 +2163,22 @@ static void cp_update_timer(void)
     } else if (total > 0) {
         state = 1;
         pos = played % total;                       // 每圈重來
+        // 凍結（pause／stop）喺圈尾：played==total 唔好又顯示滿圈倒數，顯示剩 0。
+        if (ps != 0 && played > 0 && pos == 0) {
+            pos = total;
+        }
         secs = (uint32_t)(((uint64_t)(total - pos) * fms + 999u) / 1000u);
     } else {
         state = 2;
         pos = 0;
         secs = (uint32_t)(((uint64_t)played * fms) / 1000u);
     }
-    if (secs == s_cp_timer_seen && state == s_cp_timer_state) {
+    if (secs == s_cp_timer_seen && state == s_cp_timer_state && ps == s_cp_timer_ps) {
         return;
     }
     s_cp_timer_seen = secs;
     s_cp_timer_state = state;
+    s_cp_timer_ps = ps;
     char buf[12];
     snprintf(buf, sizeof buf, "%02u:%02u",
              (unsigned)(secs / 60u), (unsigned)(secs % 60u));
@@ -2180,9 +2190,13 @@ static void cp_update_timer(void)
     const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
     const char *chip = (state == 0)
                            ? "待機"
-                           : ((me != NULL && me->name[0] != '\0')
-                                  ? me->name
-                                  : ((state == 2) ? "計時中" : "倒數中"));
+                           : (ps == 2)
+                                 ? "停止"
+                                 : (ps == 1)
+                                       ? "暫停"
+                                       : ((me != NULL && me->name[0] != '\0')
+                                              ? me->name
+                                              : ((state == 2) ? "計時中" : "倒數中"));
     if (s_cp_timer_chip != NULL) {
         lv_label_set_text(s_cp_timer_chip, chip);
     }
@@ -2199,10 +2213,10 @@ static void cp_update_timer(void)
     }
     if (secs != s_cp_timer_log_s) {
         s_cp_timer_log_s = secs;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s）",
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip);
+                 (unsigned)cur, chip, (unsigned)ps);
     }
 }
 
