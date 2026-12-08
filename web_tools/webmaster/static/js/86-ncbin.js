@@ -138,9 +138,11 @@ function ideRenderNcbin(c) {
   if (recs.length) {
     const wrap = _el("div", "ncm-tablewrap");
     const t = _el("table", "ncm-kv ncm-records");
-    // NCMODES ver 2 的 record 有 `steps`（模式報數：一輪幾多步）→ 多一欄。
+    // NCMODES ver 3 的 record 有 `maxF`（每次播放上限）＋ver 2 的 `steps`（一輪幾多步）。
+    const hasMaxF = recs.some((r) => r.maxF !== undefined);
     const hasSteps = recs.some((r) => r.steps !== undefined);
     const cols = ["#", "type", "key", "名"];
+    if (hasMaxF) cols.push("maxF");
     if (hasSteps) cols.push("步數");
     cols.push("unit", "值", "len");
     const thead = _el("tr");
@@ -154,6 +156,7 @@ function ideRenderNcbin(c) {
       tr.appendChild(_el("td", "", r.type_name));
       tr.appendChild(_el("td", "mono", r.key));
       tr.appendChild(_el("td", "mono", r.name || r.id_dec || "—"));
+      if (hasMaxF) tr.appendChild(_el("td", "mono", r.maxF ?? "—"));
       if (hasSteps) tr.appendChild(_el("td", "mono", r.steps ?? "—"));
       tr.appendChild(_el("td", "", r.unit || "—"));
       const vtd = _el("td", "mono", r.value_text);

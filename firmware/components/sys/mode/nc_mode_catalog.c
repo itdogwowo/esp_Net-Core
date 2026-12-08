@@ -17,8 +17,9 @@ static const char *TAG = "modecat";
 #define NC_MODE_TMP       NC_MODE_PATH ".tmp"
 #define NC_MODE_BAK       NC_MODE_PATH ".bak"
 #define NC_MODE_HDR       20
-#define NC_MODE_VER       2        // ver 2：record 多 steps（模式報數：一輪幾步）
-#define NC_MODE_VER_OLD   1        // ver 1 舊檔仍然讀，steps 當 0（開機掃描會補返）
+#define NC_MODE_VER       3        // ver 3：record 多 maxF（模式配置）；ver 2 有 steps；ver 1 得 id+名
+#define NC_MODE_VER_V2    2
+#define NC_MODE_VER_V1    1
 
 static const uint8_t k_magic[8] = {'N', 'C', 'M', 'O', 'D', 'E', 'S', 0};
 
@@ -85,7 +86,7 @@ static size_t rec_bytes(void)
     size_t n = 0;
     for (uint32_t i = 0; i < s_n; i++) {
         const size_t l = strlen(s_ent[i].name);
-        n += 2 + 4 + 1 + (l > NC_MODE_NAME_MAX ? NC_MODE_NAME_MAX : l);
+        n += 2 + 2 + 4 + 1 + (l > NC_MODE_NAME_MAX ? NC_MODE_NAME_MAX : l);
     }
     return n;
 }
@@ -114,10 +115,11 @@ static esp_err_t save_now(void)
             l = NC_MODE_NAME_MAX;
         }
         wr_u16(buf + off, s_ent[i].id);
-        wr_u32(buf + off + 2, s_ent[i].steps);
-        buf[off + 6] = (uint8_t)l;
-        memcpy(buf + off + 7, s_ent[i].name, l);
-        off += 7 + l;
+        wr_u16(buf + off + 2, s_ent[i].maxF);
+        wr_u32(buf + off + 4, s_ent[i].steps);
+        buf[off + 8] = (uint8_t)l;
+        memcpy(buf + off + 9, s_ent[i].name, l);
+        off += 9 + l;
     }
     wr_u32(buf + 16, crc32_of(buf + NC_MODE_HDR, rn));
 
@@ -214,7 +216,7 @@ static esp_err_t load_file(const char *path)
     (void)fclose(f);
     const uint16_t ver = rd_u16(buf + 8);
     if (got != (size_t)sz || memcmp(buf, k_magic, sizeof k_magic) != 0 ||
-        (ver != NC_MODE_VER && ver != NC_MODE_VER_OLD)) {
+        (ver < NC_MODE_VER_V1 || ver > NC_MODE_VER)) {
         free(buf);
         return ESP_ERR_INVALID_STATE;
     }
@@ -233,9 +235,19 @@ static esp_err_t load_file(const char *path)
         }
         const uint16_t id = rd_u16(buf + off);
         uint32_t steps = 0;
+        uint16_t maxf = 0;
         size_t name_off;
         size_t l;
         if (ver >= NC_MODE_VER) {
+            if (off + 9 > (size_t)sz) {
+                free(buf);
+                return ESP_ERR_INVALID_SIZE;
+            }
+            maxf = rd_u16(buf + off + 2);
+            steps = rd_u32(buf + off + 4);
+            l = buf[off + 8];
+            name_off = off + 9;
+        } else if (ver == NC_MODE_VER_V2) {
             if (off + 7 > (size_t)sz) {
                 free(buf);
                 return ESP_ERR_INVALID_SIZE;
@@ -253,6 +265,7 @@ static esp_err_t load_file(const char *path)
         }
         s_ent[i].id = id;
         s_ent[i].steps = steps;
+        s_ent[i].maxF = maxf;
         memcpy(s_ent[i].name, buf + name_off, l);
         s_ent[i].name[l] = '\0';
         off = name_off + l;
@@ -260,8 +273,8 @@ static esp_err_t load_file(const char *path)
     }
     s_n = i;
     s_src = buf[10];
-    if (ver == NC_MODE_VER_OLD) {
-        s_dirty = true;                // 下次 tick 用 ver 2 重寫（steps 由掃描補）
+    if (ver < NC_MODE_VER) {
+        s_dirty = true;                // 下次 tick 用 ver 3 重寫（舊檔缺 maxF）
     }
     free(buf);
     return ESP_OK;
@@ -373,6 +386,7 @@ esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n)
         }
         s_ent[j].id = v;
         s_ent[j].steps = 0;                // remote 清單冇步數（等 0x3108 total_ms 補）
+        s_ent[j].maxF = 0;                 // remote 協議冇 maxF（如實 0）
         s_ent[j].name[0] = '\0';
         k++;
     }
@@ -435,6 +449,7 @@ esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name, uint32_
         e = &s_ent[j];
         e->id = id;
         e->steps = 0;
+        e->maxF = 0;
         s_n++;
     }
     if (steps > 0) {

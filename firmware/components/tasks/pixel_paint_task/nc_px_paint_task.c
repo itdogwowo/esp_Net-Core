@@ -1052,6 +1052,7 @@ static void modecat_feed_local(void)
     if (tbl != NULL) {
         for (uint32_t i = 0; i < tbl->n && n < NC_MODE_CAT_MAX; i++) {
             list[n].id = (uint16_t)(0x0100u | (tbl->item[i].id & 0xFFu));
+            list[n].maxF = tbl->item[i].maxF;                  // 模式配置：每次播放上限
             list[n].steps = nc_px_mode_steps(&tbl->item[i]);   // 模式報數：一輪幾多步
             snprintf(list[n].name, sizeof(list[n].name), "%s",
                      tbl->item[i].name ? tbl->item[i].name : "");

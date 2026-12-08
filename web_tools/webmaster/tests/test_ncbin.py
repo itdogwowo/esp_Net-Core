@@ -313,10 +313,15 @@ def test_ncmodes_injected_remote():
 
 
 def _modes_blob(ver, items, src=1):
-    """items = [(id, name_bytes, steps)]；按 ver 1／2 砌 record。"""
+    """items = [(id, name_bytes, steps[, maxF])]；按 ver 1／2／3 砌 record。"""
     recs = b""
-    for mid, name, steps in items:
-        if ver >= 2:
+    for it in items:
+        mid, name, steps = it[0], it[1], it[2]
+        maxf = it[3] if len(it) > 3 else 0
+        if ver >= 3:
+            recs += (mid.to_bytes(2, "little") + maxf.to_bytes(2, "little") +
+                     steps.to_bytes(4, "little") + bytes([len(name)]) + name)
+        elif ver == 2:
             recs += (mid.to_bytes(2, "little") + steps.to_bytes(4, "little") +
                      bytes([len(name)]) + name)
         else:
@@ -324,6 +329,21 @@ def _modes_blob(ver, items, src=1):
     return (b"NCMODES\x00" + ver.to_bytes(2, "little") + bytes([src, 0]) +
             len(items).to_bytes(4, "little") +
             zlib.crc32(recs).to_bytes(4, "little") + recs)
+
+
+def test_ncmodes_v3_maxf():
+    """ver 3：record 多 maxF（每次播放上限）＋steps 仍在；v2 讀得、maxF 當 0。"""
+    blob = _modes_blob(3, [(0x0101, b"breathe", 256, 0),
+                           (0x0102, b"color", 100, 100)])
+    d = ncbin.parse(blob, "/cache/modes.ncst")
+    assert d["valid"] is True
+    assert d["header"]["ver"] == 3
+    assert [(r["name"], r["steps"], r["maxF"]) for r in d["records"]] == [
+        ("breathe", 256, 0), ("color", 100, 100)]
+    assert d["records"][0]["bytes"] == 9 + len(b"breathe")
+    # v2 舊檔仍然讀（maxF=0）
+    d2 = ncbin.parse(_modes_blob(2, [(0x0103, b"demo", 256)]), "/x")
+    assert d2["valid"] is True and d2["records"][0]["maxF"] == 0
 
 
 def test_ncmodes_v2_steps():

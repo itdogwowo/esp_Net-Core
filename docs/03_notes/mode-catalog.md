@@ -38,14 +38,18 @@
 ```text
 Header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
               count u32 | records_crc u32
-Record     ： id u16 | steps u32 | name_len u8 | name[name_len]     (ver 2)
-              id u16 | name_len u8 | name[name_len]                 (ver 1)
+Record     ： id u16 | maxF u16 | steps u32 | name_len u8 | name[name_len]  (ver 3)
+              id u16 | steps u32 | name_len u8 | name[name_len]               (ver 2)
+              id u16 | name_len u8 | name[name_len]                           (ver 1)
 ```
 
+- **ver 3（2026-12-08）**：record 多 `maxF`＝mode 每次播放上限（幀，0=跟效果自然長度）
+  —— 之前只記 `steps`（已封頂之後的結果），配置本身冇入目錄；現在 maxF 同 steps 都記。
 - **ver 2（2026-12-08）**：record 多 `steps`＝該 mode **一輪幾多步**（視覺幀）。
   效果一直用步定義，實際時間 = `steps × frame_interval_ms`；`0x3107` 的 `total_ms`
   就係由呢個數換算（見 §9）。
-- **ver 1 舊檔仍然讀得**（`steps=0`）；開機後 local 掃描會補返並用 ver 2 重寫。
+- **ver 1／2 舊檔仍然讀得**（缺嘅欄位當 0）；開機後 local 掃描會補返並用 ver 3 重寫。
+  remote 來源（`0x3101`／`0x3107`）協議冇 maxF → 記 0（如實）。
 - **整份原子覆寫**（`.tmp` → `fsync` → `.bak` → `rename`）；清單細（≤64 筆），
   唔需要 append-only。
 - 主檔壞／唔見 → 開機試 `.bak`，救返就標 dirty（下次 tick 寫返主檔）。

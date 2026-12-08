@@ -236,6 +236,7 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
     for (uint32_t i = 0; i < n; i++) {
         ents[i].id = ids[i];
         ents[i].steps = steps[i];
+        ents[i].maxF = 0;                     // 0x3108 協議冇 maxF（如實 0）
         // 明確限長（names[i] 本身已 ≤ NC_MODE_NAME_MAX；寫 %.*s 免得 -Wformat-truncation）
         (void)snprintf(ents[i].name, sizeof ents[i].name, "%.*s",
                        (int)NC_MODE_NAME_MAX, names[i]);

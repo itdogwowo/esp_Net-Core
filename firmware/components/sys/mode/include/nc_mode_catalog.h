@@ -21,11 +21,14 @@
 // 檔案佈局（全 LE）：
 //   header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
 //                 count u32 | records_crc u32
-//   record     ： id u16 | steps u32 | name_len u8 | name[name_len]
-//   —— **ver 2（2026-12-08）**：record 多咗 `steps`（一個 mode 一輪幾多步；效果以
-//      步定義，時間 = steps × frame_interval_ms）；ver 1 舊檔仍然讀得（steps=0，
-//      開機後由 local 掃描補返）。整份原子覆寫（.tmp → fsync → rename）；清單細
+//   record     ： id u16 | maxF u16 | steps u32 | name_len u8 | name[name_len]
+//   —— **ver 3（2026-12-08）**：record 多咗 `maxF`（模式每次播放上限；0=跟效果
+//      自然長度）＋`steps`（一輪幾多步；時間 = steps × frame_interval_ms）。
+//      ver 2 讀得（有 steps、冇 maxF）、ver 1 都讀得（只有 id＋名）；舊檔開機後由
+//      local 掃描補返並重寫 ver 3。整份原子覆寫（.tmp → fsync → rename）；清單細
 //      （≤64 筆），唔需要 append。
+//   —— remote 來源（0x3101／0x3107）協議冇 maxF → 記 0（如實）；steps 由 0x3108
+//      的 total_ms ÷ frame_interval_ms 還原。
 #pragma once
 
 #include <stdbool.h>
@@ -55,7 +58,8 @@ typedef enum {
 
 typedef struct {
     uint16_t id;                      // (mode_type << 8) | mode_id
-    uint32_t steps;                   // 一輪幾多步（視覺幀）；0 = 未知（remote／.nce）
+    uint16_t maxF;                    // 每次播放上限（幀）；0=唔限；remote 冇 → 0
+    uint32_t steps;                   // 一輪幾多步（視覺帧）；0 = 未知（remote／.nce）
     char     name[NC_MODE_NAME_MAX + 1];
 } nc_mode_ent_t;
 

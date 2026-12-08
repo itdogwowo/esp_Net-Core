@@ -21784,3 +21784,29 @@ full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉�
 - UI：控制面板模式卡跟隨、計時卡照常；`errors=0`。
 
 **注意**：`0xF087` 係 runtime（RAM）設定；要跨重開機就寫入 `registry.json` 嘅 `on_end`。
+
+### 7.715 2026-12-08（NCMODES ver 3：模式目錄記錄 maxF）
+
+**用家**：「現在記錄當中是不是沒有記錄 maxF？」
+
+**答**：係。ver 2 record 只有 `id/steps/name`——`steps` 係**已封頂之後**的結果，
+`maxF` 本身只在 mode JSON 同 boot／apply 的 log（`mode 步數：total=…（maxF=…）`）出現；
+目錄 viewer／`0x3107`／status 都冇 → 睇目錄分唔到「steps＝效果自然長度」定「被 maxF 封頂」。
+
+**改動**
+- NCMODES **ver 3**：record＝`id u16 | maxF u16 | steps u32 | name_len u8 | name`；
+  paint `modecat_feed_local()` 由 `nc_px_mode_t` 填 `maxF`（`steps` 維持 `nc_px_mode_steps()`）。
+- ver 1／2 舊檔仍然讀得（缺欄位當 0），開機掃描補返並重寫 ver 3；
+  remote／self-fetch（`0x3101/0x3107`）協議冇 maxF → 記 0（如實）。
+- WebMaster `ncbin.py`＋檢視器：支援 ver 1／2／3，records 多 `maxF`、表多「maxF」欄。
+- 文件：mode-catalog §4 格式更新。
+
+**上板實測**（CP-F、fw `58ef4fdf-dirty`、app `0502315a`）
+- 開機（舊 ver 2 檔自動重寫）：`modes.ncst` **ver=3**、src=local、steps_sum=768；
+  breathe／color／demo 都係 `maxF=0 steps=256`。
+- `demo.json` 設 `maxF:100` ＋reload → 目錄 record：`0103 demo maxF=100 steps=100`；
+  `0x3107 0x0103` → `total_ms=2000`（`d0 07 00 00`，=100×20 ms）＋name demo；
+  `0x3105 demo` → `0x3103 total_ms=2000、running=1`。
+- 還原 `maxF:0` ＋reload → record 回 `maxF=0 steps=256`（目錄跟 JSON 走）。
+- ncbin 檢視器：ver 3 的「maxF」欄同「步數」欄同時顯示；remote／self-fetch 來源 maxF=0
+  （協議冇呢個欄位，如實）。

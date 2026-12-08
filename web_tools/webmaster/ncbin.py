@@ -533,10 +533,12 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
 
     header 20 B：magic[8] | ver u16 | source u8 | reserved u8 |
                   count u32 | records_crc u32
+    record ver 3： id u16 | maxF u16 | steps u32 | name_len u8 | name
     record ver 2： id u16 | steps u32 | name_len u8 | name
-    record ver 1： id u16 | name_len u8 | name        （舊檔，steps 當 0）
+    record ver 1： id u16 | name_len u8 | name        （舊檔，steps／maxF 當 0）
 
     `steps` ＝ 模式一輪幾多步（視覺幀）；時間 = steps × frame_interval_ms（system.json）。
+    `maxF` ＝ 模式每次播放上限（幀，0=唔限；remote 協議冇 → 0）。
     """
     out: dict[str, Any] = {
         "kind": "nccatalog",
@@ -561,8 +563,8 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
     src_name = {0: "none", 1: "local", 2: "remote"}.get(src, f"?{src}")
     out["header"] = {"ver": ver, "source": src, "source_name": src_name,
                      "count": count, "records_crc": f"{crc:08x}"}
-    if ver not in (1, 2):
-        out["warnings"].append(f"ver={ver}（預期 1／2）")
+    if ver not in (1, 2, 3):
+        out["warnings"].append(f"ver={ver}（預期 1／2／3）")
     calc = zlib.crc32(recs) & 0xFFFFFFFF
     if calc != crc:
         out["valid"] = False
@@ -575,16 +577,28 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
             out["errors"].append(f"第 {i + 1} 筆被截斷（off={off}）")
             break
         mid = int.from_bytes(recs[off:off + 2], "little")
-        if ver >= 2:
+        if ver >= 3:
+            if off + 9 > len(recs):
+                out["valid"] = False
+                out["errors"].append(f"第 {i + 1} 筆被截斷（maxF／steps）")
+                break
+            maxf = int.from_bytes(recs[off + 2:off + 4], "little")
+            steps = int.from_bytes(recs[off + 4:off + 8], "little")
+            nlen = recs[off + 8]
+            name_off = off + 9
+            rec_len = 9 + nlen
+        elif ver == 2:
             if off + 7 > len(recs):
                 out["valid"] = False
                 out["errors"].append(f"第 {i + 1} 筆被截斷（steps）")
                 break
+            maxf = 0
             steps = int.from_bytes(recs[off + 2:off + 6], "little")
             nlen = recs[off + 6]
             name_off = off + 7
             rec_len = 7 + nlen
         else:
+            maxf = 0
             steps = 0
             nlen = recs[off + 2]
             name_off = off + 3
@@ -604,6 +618,7 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
             "id": mid,
             "mode_type": (mid >> 8) & 0xFF or 1,
             "mode_id": mid & 0xFF,
+            "maxF": maxf,
             "steps": steps,
             "bytes": rec_len,
         })
