@@ -845,6 +845,7 @@ esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out)
         return ESP_ERR_INVALID_ARG;
     }
     memset(out, 0, sizeof(*out));
+    out->on_end = -1;                      // 未設 → paint 當 LOOP
     const char *const end = json + len;
     const char *const body = skip_bom(json, end);
     nc_px_js_t j;
@@ -860,6 +861,21 @@ esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out)
             }
             if (strcmp(key, "auto_play") == 0) {
                 if (!nc_px_js_bool(&j, &out->auto_play) && !nc_px_js_skip(&j)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+            } else if (strcmp(key, "on_end") == 0) {
+                // 手動選 mode 播完之後：loop（預設）／next（按 list 次序下一個）／stop。
+                char *v = nc_px_js_str_dup(&j);
+                if (v != NULL) {
+                    if (strcmp(v, "next") == 0) {
+                        out->on_end = NC_PX_ON_END_NEXT;
+                    } else if (strcmp(v, "stop") == 0) {
+                        out->on_end = NC_PX_ON_END_STOP;
+                    } else {
+                        out->on_end = NC_PX_ON_END_LOOP;
+                    }
+                    free(v);
+                } else if (!nc_px_js_skip(&j)) {
                     return ESP_ERR_INVALID_ARG;
                 }
             } else if (strcmp(key, "list") == 0) {

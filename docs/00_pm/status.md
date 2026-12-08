@@ -21756,3 +21756,31 @@ full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉�
   之前模式卡可遲最多 1,000 ms。
 - `status display.pipe.fill=0/2`、`errors=0`、`display.mode={steps:62,total:256,elapsed_ms:1240}`。
 - 提醒：倒數每到 5,120 ms 會重數（單一 mode 循環），量度長度時要加回圈數。
+
+### 7.714 2026-12-08（手動選 mode 播完之後：循環／下一個／停止 可選）
+
+**用家**：「倒數完後不斷循環……我需要選擇讓他跳去下一個模式或者直接停下來。」
+
+**新增 `on_end` 政策**（2026-12-08）
+- `loop`（預設，mp `_apply_target` 語義）＝無限循環同一隻。
+- `next`＝按 registry `list` 次序跳去佢之後嗰隻，繼續 auto-play。
+- `stop`＝停（熄燈；`s_cur_mode_id=0`、steps/total 清 0、計時卡「待機」，等新指令）。
+- 邊度設：
+  1. WebMaster 模式頁下拉「倒數完：循環／下一個／停止」→ 送 `0xF087`；
+  2. 指令 `0xF087` payload `[on_end:u8]`（0/1/2；空＝查詢）→ **`0xF088`**
+     `{"ok":1,"on_end":"loop|next|stop","v":N}`（paint 指令表，測試域）；
+  3. 持久：`registry.json` 加 `"on_end":"next"`／`"stop"`（`nc_px_show_parse()` 解析，
+     absent＝loop），`0xF06F` reload 後生效。
+- `status display.mode` 多咗 `"on_end":0|1|2`。
+
+**上板實測**（CP-F、fw `dc07daa6-dirty`、app `00e6d069`；registry `["breathe","color","demo"]`）
+- 查詢：`{"ok":1,"on_end":"loop","v":0}`。
+- `on_end=next` → `0xF06D` color（id=2）：5.5 s 後 `0x3103` **id=3 demo**；log
+  `on_end=next：由 color 之後接返 registry 次序（slot 1、pass 1）`。
+- `on_end=stop` → `0xF06D` breathe（id=1）：6 s 後 `0x3103` **id=0、running=0**；
+  log `播放結束（on_end=stop）→ 停`；`display.mode.on_end=2`（steps/total 清 0）。
+- `on_end=loop` → `0xF06D` color：6.5 s 後仍然 **id=2**；log
+  `重播 mode：color（第 1 次、pass 2）`。
+- UI：控制面板模式卡跟隨、計時卡照常；`errors=0`。
+
+**注意**：`0xF087` 係 runtime（RAM）設定；要跨重開機就寫入 `registry.json` 嘅 `on_end`。

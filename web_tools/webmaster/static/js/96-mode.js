@@ -446,6 +446,39 @@ const ModeSim = (function () {
              applyUs: (typeof applyUs === "number" ? applyUs : null) };
   }
 
+  // ── 倒數完之後行為（0xF087 PLAY_END_SET）─────────────────────
+  // 0=循環同一隻（mp 預設）、1=跳下一個（registry 次序）、2=停止（熄燈）。
+  async function setPlayEnd(v) {
+    try {
+      const reply = await api("/api/cmd", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cmd: "0xF087",
+          payload_hex: Number(v).toString(16).padStart(2, "0"),
+          expect: ["0xF088"], timeout: 5,
+        }),
+      });
+      const j = reply && reply.json;
+      const label = (j && j.on_end === "next") ? "下一個"
+        : (j && j.on_end === "stop") ? "停止" : "循環";
+      toast("倒數完之後：" + label, "ok", 3000);
+      return reply;
+    } catch (e) {
+      toast("設定倒數完行為失敗：" + e.message + "（firmware 要支援 0xF087）", "err", 9000);
+      return null;
+    }
+  }
+
+  async function syncPlayEnd() {
+    try {
+      const r = await api("/api/status?keys=display");
+      const m = r && r.data && r.data.display && r.data.display.mode;
+      const sel = $("#modeOnEnd");
+      if (sel && m && m.on_end !== undefined) { sel.value = String(m.on_end); }
+    } catch (e) { /* 未連線：保留預設顯示 */ }
+  }
+
   // 把目前選中的 mode 套用到裝置（0xF06D → 0xF06E）；下一幀邊界 rebuild plan。
   async function applyModeToDevice() {
     if (!S.cur || S.cur.id === undefined) {
@@ -740,6 +773,11 @@ const ModeSim = (function () {
     }
     const applyBtn = $("#btnModeApply");
     if (applyBtn) { applyBtn.onclick = () => { applyModeToDevice(); }; }
+    const onEndSel = $("#modeOnEnd");
+    if (onEndSel) {
+      onEndSel.onchange = () => { setPlayEnd(onEndSel.value); };
+      setTimeout(syncPlayEnd, 600);      // 開頁讀返裝置現況
+    }
     const reloadBtn = $("#btnModeReload");
     if (reloadBtn) { reloadBtn.onclick = () => { reloadDeviceContent(); }; }
     const statsBtn = $("#btnPipeStats");

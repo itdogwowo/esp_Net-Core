@@ -147,3 +147,20 @@ mode JSON（除咗 `maxF`）仲有三個「循環／次」參數，全部由 pai
 - 開機 `auto_play=true` 由 list 次序起播（上次選擇如果喺 list 就由嗰個 slot 開始）。
 - 上板實測：id 1→2→3→1 每 5.12 s；`play_count=2` 會見 `重播 mode：color（第 2 次）`；
   `play_loop=1` 嘅 mode 只第一圈出現。
+
+### 9c. 手動選 mode 播完之後（on_end，2026-12-08）
+
+手動選 mode（UI／`0x3105`／`0xF06D`）會變成單一 mode 佇列；播完一圈（`steps_total` 步）之後：
+
+| `on_end` | 行為 |
+|---|---|
+| `loop`（預設） | 無限循環同一隻（mp `_apply_target` 語義） |
+| `next` | 按 registry `list` 次序跳去佢之後嗰隻，繼續 auto-play |
+| `stop` | 停（熄燈；`s_cur_mode_id=0`、計時卡「待機」，等新指令） |
+
+- 設定方法：① WebMaster 模式頁「倒數完：循環／下一個／停止」下拉（送 `0xF087`）；
+  ② 指令 `0xF087` payload `[0|1|2]`（空＝查詢）→ `0xF088` JSON；
+  ③ 持久：`registry.json` 加 `{"on_end":"next"}` 或 `"stop"`，`0xF06F` reload 後生效
+  （`nc_px_show_parse()` 解析，預設 absent＝loop）。
+- 現況：`status display.mode.on_end` 可以睇到（0/1/2）。
+- 上板實測見 status §7.714。

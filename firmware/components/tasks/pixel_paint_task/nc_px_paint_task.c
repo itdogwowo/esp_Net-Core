@@ -123,6 +123,7 @@ typedef struct {
     char              map_name[NC_PX_LAYER_NAME_MAX];
     char              pixel_dir[64];      // /data/pixel（reload 用）
     bool              auto_play;          // registry.json 的 auto_play
+    uint8_t           on_end;             // 手動選 mode 播完之後：LOOP／NEXT／STOP
     uint32_t          mode_frames;        // 這個 mode 已播幾幀（診斷）
 
     // ── 播放佇列（mp 語義 2026-12-08）────────────────────────────
@@ -235,6 +236,11 @@ uint32_t nc_px_paint_steps_total(void)
 uint16_t nc_px_paint_interval_ms(void)
 {
     return (s_content.frame_ms != 0) ? s_content.frame_ms : 20u;
+}
+
+uint8_t nc_px_paint_on_end(void)
+{
+    return s_content.on_end;
 }
 
 static void mode_request(uint16_t id, uint32_t delay_ms)
@@ -1758,6 +1764,8 @@ static esp_err_t content_reload(void)
     modecat_feed_local();
     const nc_px_show_t *reg = nc_px_show();
     s_content.auto_play = (reg != NULL) ? reg->auto_play : false;
+    s_content.on_end = (reg != NULL && reg->on_end >= 0)
+                          ? (uint8_t)reg->on_end : (uint8_t)NC_PX_ON_END_LOOP;
 
     const nc_px_mode_t *mode = NULL;
     if (s_content.mode_name_id != NC_PX_NAME_DICT_BAD_ID) {
@@ -1796,11 +1804,62 @@ static esp_err_t content_reload(void)
     return ESP_OK;
 }
 
+// ═══════════════════════ 播放結束行為（2026-12-08 用家可選）═══════════════════════
+// 手動選 mode 之後播完一圈：
+//   LOOP（預設）＝無限循環同一隻（mp `_apply_target` 語義）
+//   NEXT＝跳去 registry list 入面佢之後嗰隻（按次序繼續）
+//   STOP＝停（熄燈、等新指令）
+static void content_stop_playback(const char *why)
+{
+    s_content.q_registry = false;
+    s_content.q_single_id = 0;
+    s_content.q_repeat = 1;
+    s_content.steps_played = 0;           // status／計時卡顯示 0（唔好停喺 256/5120）
+    s_content.steps_total = 0;
+    s_content.mode_frames = 0;
+    content_set_fallback(why);            // ready=false／fallback → 之後每幀黑；s_cur_mode_id=0
+    ESP_LOGI(TAG, "播放結束（%s）→ 停", why);
+}
+
+// NEXT：由「單一 mode 佇列」轉返 registry 次序，由目前 mode 之後開始。
+static void content_play_promote_after(const nc_px_mode_t *cur)
+{
+    const nc_px_show_t *reg = nc_px_show();
+    if (reg == NULL || reg->nlist == 0) {
+        return;
+    }
+    uint32_t slot = 0;
+    bool found = false;
+    for (uint32_t i = 0; i < reg->nlist; i++) {
+        if (cur != NULL && reg->list_ids[i] == cur->name_id) {
+            slot = i;
+            found = true;
+            break;
+        }
+    }
+    s_content.q_registry = true;
+    s_content.q_single_id = 0;
+    s_content.q_pass = 1;
+    s_content.q_nappear = 0;
+    s_content.q_cur_slot = slot;
+    s_content.q_idx = found ? (slot + 1u) : 0u;
+    if (s_content.q_idx >= reg->nlist) {
+        s_content.q_idx = 0;
+        s_content.q_pass++;
+    }
+    if (cur != NULL) {
+        q_appear_bump(cur->id);
+    }
+    ESP_LOGI(TAG, "on_end=next：由 %s 之後接返 registry 次序（slot %u、pass %u）",
+             (cur != NULL) ? nc_px_name_dict_global_str(cur->name_id) : "?",
+             (unsigned)s_content.q_cur_slot, (unsigned)s_content.q_pass);
+}
+
 // 播放結束判斷（每 commit 一幀叫一次）：mp 語義——
 //   本次播放長度 = steps_total（效果波長／maxF 封頂）；到咗：
 //   ① play_count 未用完（或 -1 無限）→ 原地重播（效果相位一齊歸零）；
-//   ② 否則由佇列搵下一個要播的 mode（play_loop/play_interval 過濾）；
-// autoplay 佇列＝registry list 次序；手動選 mode＝單一 mode 佇列，一樣會循環。
+//   ② 否則按 on_end 政策：LOOP 循環／NEXT 按 list 次序下一個／STOP 停；
+// autoplay 佇列＝registry list 次序；手動選 mode＝單一 mode 佇列。
 static void content_auto_advance(void)
 {
     if (!s_content.ready || s_content.fallback) {
@@ -1820,9 +1879,21 @@ static void content_auto_advance(void)
         content_play_restart_current(cur);
         return;
     }
+    // on_end 政策（手動單一佇列播完之後點做）
+    if (!s_content.q_registry && s_content.on_end == NC_PX_ON_END_STOP) {
+        content_stop_playback("on_end=stop");
+        return;
+    }
+    if (!s_content.q_registry && s_content.on_end == NC_PX_ON_END_NEXT) {
+        content_play_promote_after(cur);
+    }
     const nc_px_mode_t *next = q_scan(true, NULL);
     if (next == NULL) {
-        // 今個循環冇 mode 啱播（例如全部 play_loop 用完）→ 原地重播（mp 會空白輪；
+        if (s_content.on_end == NC_PX_ON_END_STOP) {
+            content_stop_playback("on_end=stop（冇下一個）");
+            return;
+        }
+        // LOOP／冇嘢啱播（例如全部 play_loop 用完）→ 原地重播（mp 會空白輪；
         // 我哋寧願保持畫面，log 講清楚）
         ESP_LOGD(TAG, "auto_play：今個循環冇 mode 啱播 → 原地重播");
         if (cur != NULL) {
@@ -1834,7 +1905,7 @@ static void content_auto_advance(void)
     char old[NC_PX_LAYER_NAME_MAX];
     snprintf(old, sizeof(old), "%s", s_content.mode_name);
     if (next->name_id == s_content.mode_name_id) {
-        // 下一個就係同一隻 mode（單一佇列／list 連續重複）→ 只歸零重播，
+        // 下一個就係同一隻 mode（LOOP 單一佇列／list 連續重複）→ 只歸零重播，
         // 唔重建 plan（重建 5–40 ms 會令換圈嗰下有機會掉幀）。
         s_content.q_repeat = 1;
         content_play_restart_current(next);
@@ -1956,6 +2027,8 @@ static void content_start_pipeline(void)
     }
     const nc_px_show_t *reg = nc_px_show();
     s_content.auto_play = (reg != NULL) ? reg->auto_play : false;
+    s_content.on_end = (reg != NULL && reg->on_end >= 0)
+                          ? (uint8_t)reg->on_end : (uint8_t)NC_PX_ON_END_LOOP;
     // auto_play：由 registry list 次序開始；上次選擇如果喺 list 入面就由嗰個 slot
     // 開始（保留「記得上次」），否則由 list[0] 開始（mp 行為）。
     if (s_content.auto_play && reg != NULL && reg->nlist > 0) {
@@ -2484,6 +2557,30 @@ static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
     reply_json(ctx, NC4_CMD_SHOWMODE_RSP, j);
 }
 
+// 0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——0=LOOP、1=NEXT、2=STOP。
+// payload 空＝查詢；1 byte＝設定。reply 0xF088 JSON（同 0xF06E 一樣係 str_u16）。
+#define NC4_CMD_PLAYEND     0xF087
+#define NC4_CMD_PLAYEND_RSP 0xF088
+
+static void on_playend(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    static const char *const names[3] = { "loop", "next", "stop" };
+    if (f->len >= 1) {
+        const uint8_t v = f->data[0];
+        if (v > 2) {
+            reply_json(ctx, NC4_CMD_PLAYEND_RSP, "{\"err\":\"on_end\"}");
+            return;
+        }
+        s_content.on_end = v;
+        ESP_LOGI(TAG, "on_end 設為 %s（%u）：手動選 mode 播完一圈之後",
+                 names[v], (unsigned)v);
+    }
+    char j[72];
+    (void)snprintf(j, sizeof(j), "{\"ok\":1,\"on_end\":\"%s\",\"v\":%u}",
+                   names[s_content.on_end % 3u], (unsigned)s_content.on_end);
+    reply_json(ctx, NC4_CMD_PLAYEND_RSP, j);
+}
+
 #define NC4_CMD_RELOAD     0xF06F
 #define NC4_CMD_RELOAD_RSP 0xF070
 
@@ -2944,6 +3041,7 @@ static const nc_action_t s_actions[] = {
     { NC4_CMD_SHOWFRAME, on_showframe, "pair" },
     { NC4_CMD_RELOAD, on_reload, "pair" },
     { NC4_CMD_SHOWMODE, on_showmode, "pair" },
+    { NC4_CMD_PLAYEND,  on_playend,  "pair" },
     { NC4_CMD_MODE_GET, on_mode_get, "pair" },
     { NC4_CMD_MODE_SET, on_mode_set, "pair" },
     { NC4_CMD_MODE_STOP, on_mode_stop, "pair" },

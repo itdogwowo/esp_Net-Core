@@ -34,6 +34,11 @@ uint32_t nc_px_paint_steps_played(void);   // 目前 mode 已播幾步（視覺�
 uint32_t nc_px_paint_steps_total(void);    // 一個完整循環幾步；0 = 未知／不限
 uint16_t nc_px_paint_interval_ms(void);    // frame_interval_ms（預設 20）
 
+// 手動選 mode 播完一圈之後行為（2026-12-08 用家可選）：
+// 0=LOOP 無限循環（預設，mp 語義）、1=NEXT 按 registry 次序下一個、2=STOP 停。
+// runtime 用 0xF087 PLAY_END_SET 設；registry.json 加 on_end（next／stop）可持久。
+uint8_t nc_px_paint_on_end(void);
+
 #ifdef __cplusplus
 }
 #endif

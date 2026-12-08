@@ -135,8 +135,19 @@ typedef struct {
 } nc_px_mode_t;
 
 // ── show（播放清單）──
+// 播放結束後行為（2026-12-08 用家可選）：手動選 mode 播完一圈之後——
+//   LOOP＝無限循環同一隻（預設，同 mp `_apply_target` 語義）
+//   NEXT＝跳去 registry list 入面佢之後嗰隻（按次序繼續 auto-play）
+//   STOP＝停（熄燈，等新指令）
+typedef enum {
+    NC_PX_ON_END_LOOP = 0,
+    NC_PX_ON_END_NEXT = 1,
+    NC_PX_ON_END_STOP = 2,
+} nc_px_on_end_t;
+
 typedef struct {
     bool        auto_play;
+    int8_t      on_end;                        // registry.json 的 on_end（-1＝未設→LOOP）
     uint32_t    nlist;
     uint32_t    cap;
     const char **list;                         // 顯示字串（舊測試／log）
