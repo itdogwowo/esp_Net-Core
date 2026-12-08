@@ -21810,3 +21810,21 @@ full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉�
 - 還原 `maxF:0` ＋reload → record 回 `maxF=0 steps=256`（目錄跟 JSON 走）。
 - ncbin 檢視器：ver 3 的「maxF」欄同「步數」欄同時顯示；remote／self-fetch 來源 maxF=0
   （協議冇呢個欄位，如實）。
+
+### 7.716 2026-12-08（WebMaster「倒數完」下拉搵唔到 → 獨立一行＋index no-store）
+
+**用家**：「『倒數完：循環／下一個／停止』沒有找到」。
+
+**查**：控制項其實喺「模式」頁（`#modeOnEnd`）——但佢塞喺「模式選擇／播放／step 0／套用到裝置／
+重新載入」同一行嘅最右，只有 tooltip 講明係咩；而且 `/` 之前冇 `Cache-Control`，舊頁面
+cache 住就完全見唔到（用戶之前開過嘅 tab 唔 refresh 就冇新 control）。
+
+**改**
+- index.html：把下拉搬去**第二行**，前面加可見 label「**套用 mode 倒數完之後**」，
+  選項文字改「循環同一隻（預設）／跳下一個 mode／停止（熄燈）」，右邊加 hint
+  （0xF087；跨重開機寫 registry.json `on_end`）。
+- server.py：`GET /` 回 `Cache-Control: no-store`，refresh 一定拿新 index.html。
+- 實測（瀏覽器）：label 喺 x=391/y=186、select 喺 x=517/y=176（1264×805 viewport）；
+  用 UI 揀「跳下一個 mode」→ `display.mode.on_end=1`；API 查 `0xF087` 回
+  `{"ok":1,"on_end":"next","v":1}`；再 restore `{"on_end":"loop","v":0}`。
+- 位置提示圖：`.devtmp/onend-location.png`（模式頁第二行）。

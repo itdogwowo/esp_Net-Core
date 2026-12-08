@@ -1190,13 +1190,17 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <button id="btnModePlay" class="btn">▶ 播放</button>
                   <button id="btnModeZero" class="btn ghost">step 0</button>
                   <button id="btnModeApply" class="btn sm" title="POST /api/cmd 0xF06D，把目前選中的 mode 套用到裝置；下一幀邊界 rebuild plan">套用到裝置</button>
-                  <select id="modeOnEnd" class="sel" style="max-width:150px" title="0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——循環同一隻／跳下一個（registry 次序）／停止">
-                    <option value="0">倒數完：循環</option>
-                    <option value="1">倒數完：下一個</option>
-                    <option value="2">倒數完：停止</option>
-                  </select>
                   <button id="btnModeReload" class="btn sm ghost" title="POST /api/cmd 0xF06F，重新掃 /pixel 四層；下一幀邊界 reload">重新載入 /pixel</button>
                   <label class="muted">燈鏈長度 <input id="modeLeds" type="number" value="64" style="width:70px" class="input"></label>
+                </div>
+                <div class="btn-row" style="margin-top:8px">
+                  <span class="label">套用 mode 倒數完之後</span>
+                  <select id="modeOnEnd" class="sel" style="max-width:170px" title="0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——循環同一隻／跳下一個（registry 次序）／停止">
+                    <option value="0">循環同一隻（預設）</option>
+                    <option value="1">跳下一個 mode</option>
+                    <option value="2">停止（熄燈）</option>
+                  </select>
+                  <span class="muted">（0xF087；要跨重開機就寫 registry.json 的 on_end）</span>
                 </div>
               </div>
             </div>

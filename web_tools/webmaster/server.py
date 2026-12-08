@@ -2608,7 +2608,9 @@ def create_app(sim_root: str | Path | None = None,
     def index():
         f = STATIC_DIR / "index.html"
         if f.is_file():
-            return FileResponse(f)
+            # no-store：UI 改版之後，用戶 refresh 一定拿到新檔（唔會卡舊 cache
+            # 而搵唔到新控制項；2026-12-08 用家回報「倒數完」下拉搵唔到）。
+            return FileResponse(f, headers={"Cache-Control": "no-store"})
         return JSONResponse({"ok": False, "err": "static/index.html 缺失"}, status_code=500)
 
     if autoconnect:
