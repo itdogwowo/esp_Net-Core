@@ -80,8 +80,14 @@ esp_err_t nc_mode_catalog_set_local(const nc_mode_ent_t *list, uint32_t n);
 
 // 寫入來源②：remote 清單（整份替換、名先留空、立即落盤）。
 esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n);
+// 整份覆寫之前，用目錄「已經知道」的 steps／maxF／名 補返清單裡的 0／空字串。
+// 為什麼需要（2026-12-08）：remote 協議冇 maxF、steps 要對方報 0x3108 才有；
+// 如果一次 self-fetch 有查詢失敗／對方唔知長度，整份覆寫就會把本機已知的步數
+// 清成 0，之後 0x3107 只答 total_ms=0。0 一律當「未知」，唔好當「知 0」。
+void nc_mode_catalog_fill_known(nc_mode_ent_t *list, uint32_t n);
 // 寫入來源②：整份已帶名／步數的 remote 目錄（self-fetch 一次過換：唔會中途清空
 // 目錄／步數，亦只落盤一次）。entries 會按 id 升序排。
+// 注意：這是**整份覆寫**（last-writer-wins）；要保住已知值先叫 nc_mode_catalog_fill_known()。
 esp_err_t nc_mode_catalog_set_remote(const nc_mode_ent_t *list, uint32_t n);
 // 寫入來源②：remote 逐一細節（只改 RAM；tick 節流落盤）。
 // `steps` = 0 表示「對方冇報長度」；>0 才覆蓋（0x3108 的 total_ms / interval 換算）。

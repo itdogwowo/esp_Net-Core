@@ -13,7 +13,11 @@
 
 static const char *TAG = "modecat";
 
+// 目錄檔位置。host test 用 -DNC_MODE_PATH="…" 覆寫（測試唔可以寫真 /data）；
+// firmware 唔會定義，照用下面預設。
+#ifndef NC_MODE_PATH
 #define NC_MODE_PATH      "/data/cache/modes.ncst"
+#endif
 #define NC_MODE_TMP       NC_MODE_PATH ".tmp"
 #define NC_MODE_BAK       NC_MODE_PATH ".bak"
 #define NC_MODE_HDR       20
@@ -395,6 +399,32 @@ esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n)
     s_dirty = true;
     s_gen++;
     return save_now();
+}
+
+void nc_mode_catalog_fill_known(nc_mode_ent_t *list, uint32_t n)
+{
+    if (list == NULL) {
+        return;
+    }
+    // 「0 = 未知」：remote 協議（0x3101／0x3107）本身冇 maxF，steps 要對方
+    // 報咗 0x3108 才有。整份覆寫之前先用目錄已經知道的欄位補返，
+    // 唔好因為一次查詢失敗（或者對方唔知行幾步）就把本機掃描的結果清成 0
+    // ——0x3107 之後答 total_ms 就會變 0（用家 2026-12-08 指出）。
+    for (uint32_t i = 0; i < n; i++) {
+        const nc_mode_ent_t *o = nc_mode_catalog_find(list[i].id);
+        if (o == NULL) {
+            continue;
+        }
+        if (list[i].steps == 0) {
+            list[i].steps = o->steps;
+        }
+        if (list[i].maxF == 0) {
+            list[i].maxF = o->maxF;
+        }
+        if (list[i].name[0] == '\0') {
+            snprintf(list[i].name, sizeof list[i].name, "%s", o->name);
+        }
+    }
 }
 
 esp_err_t nc_mode_catalog_set_remote(const nc_mode_ent_t *list, uint32_t n)

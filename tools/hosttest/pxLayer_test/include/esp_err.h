@@ -11,6 +11,7 @@ typedef enum {
     ESP_ERR_INVALID_SIZE = 0x104,
     ESP_ERR_NO_MEM = 0x101,
     ESP_ERR_NOT_FOUND = 0x105,
+    ESP_ERR_INVALID_CRC = 0x109,
 } esp_err_t;
 
 static inline const char *esp_err_to_name(esp_err_t e)
@@ -23,6 +24,7 @@ static inline const char *esp_err_to_name(esp_err_t e)
     case ESP_ERR_INVALID_STATE: return "ESP_ERR_INVALID_STATE";
     case ESP_ERR_INVALID_SIZE: return "ESP_ERR_INVALID_SIZE";
     case ESP_ERR_NOT_FOUND: return "ESP_ERR_NOT_FOUND";
+    case ESP_ERR_INVALID_CRC: return "ESP_ERR_INVALID_CRC";
     default: return "ESP_ERR_?";
     }
 }

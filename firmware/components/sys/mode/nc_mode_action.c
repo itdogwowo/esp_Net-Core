@@ -48,6 +48,35 @@ static void reply(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
     free(frame);
 }
 
+// JSON 回覆：一定要 `str_u16` 長度前綴（同 0xF088／0xF06E 一樣）。主機
+// （WebMaster `/api/cmd`）用 `decode_str_u16()` 解 json 欄——raw JSON 會解析
+// 唔到、只剩 hex（用家 2026-12-08 回報 0xF085 回覆開唔到 json）。
+static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *js)
+{
+    if (ctx == NULL || ctx->send == NULL || js == NULL) {
+        return;
+    }
+    size_t n = strlen(js);
+    if (n > NC4_REPLY_JSON_MAX) {
+        js = "{\"err\":\"reply_too_big\"}";
+        n = strlen(js);
+    }
+    const size_t cap = (size_t)NC4_HDR_LEN + 2 + n + NC4_CRC_LEN;
+    uint8_t *frame = malloc(cap);
+    if (frame == NULL) {
+        return;
+    }
+    uint8_t *data = frame + NC4_HDR_LEN;
+    data[0] = (uint8_t)n;
+    data[1] = (uint8_t)(n >> 8);
+    memcpy(data + 2, js, n);
+    const int len = nc4_pack_into(frame, cap, cmd, nc4_reply_addr(ctx), data, 2 + n);
+    if (len > 0) {
+        ctx->send(ctx->send_arg, frame, (size_t)len);
+    }
+    free(frame);
+}
+
 static uint8_t id_type(uint16_t id)
 {
     const uint8_t t = (uint8_t)(id >> 8);
@@ -165,7 +194,7 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
     static cap_t cap;                 // 唔放棧（512 B）
     static char js[640];
     if (ctx->decoder == NULL) {
-        reply(ctx, CMD_MODE_SELF_FETCH, (const uint8_t *)"{\"ok\":0}", 10);
+        reply_json(ctx, CMD_MODE_SELF_FETCH, "{\"ok\":0}");
         return;
     }
     nc4_handler_t h_list = find_handler(ctx->decoder, CMD_MODE_LIST);
@@ -241,11 +270,14 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
         (void)snprintf(ents[i].name, sizeof ents[i].name, "%.*s",
                        (int)NC_MODE_NAME_MAX, names[i]);
     }
+    // 整份覆寫之前先補回目錄已知的 steps／maxF／名：remote 協議冇 maxF，
+    // steps 要對方報 0x3108 才有；一次查詢失敗唔應該把已知步數清做 0。
+    nc_mode_catalog_fill_known(ents, n);
     (void)nc_mode_catalog_set_remote(ents, n);
     snprintf(js, sizeof js, "{\"ok\":1,\"n\":%u,\"named\":%u,\"src\":%u}",
              (unsigned)n, (unsigned)named, (unsigned)nc_mode_catalog_source());
 out:
-    reply(ctx, CMD_MODE_SELF_FETCH, (const uint8_t *)js, strlen(js));
+    reply_json(ctx, CMD_MODE_SELF_FETCH, js);
 }
 
 static void on_mode_cat_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
@@ -256,7 +288,7 @@ static void on_mode_cat_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
     snprintf(js, sizeof js, "{\"ok\":%d,\"n\":%u,\"src\":%u}",
              (e == ESP_OK) ? 1 : 0, (unsigned)nc_mode_catalog_count(),
              (unsigned)nc_mode_catalog_source());
-    reply(ctx, CMD_MODE_CAT_RELOAD, (const uint8_t *)js, strlen(js));
+    reply_json(ctx, CMD_MODE_CAT_RELOAD, js);
 }
 
 static const nc_action_t s_actions[] = {

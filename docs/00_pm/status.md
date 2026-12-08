@@ -21945,3 +21945,53 @@ LED 係「最後一格畫面」——pause／stop 之後狀態變 stopped 但燈
 - loop 圈尾：`bar 39 → 12 → 0/276`（`00:00`，log `播放完一圈：保持 00:00／bar 0 600 ms`）
   → 600 ms 後新圈 `bar 266`（由滿開始）。
 - `on_end=stop`：圈尾 0 之後停，`bar 0/276` 一直保持（唔會跳 100%）。
+
+### 7.723 2026-12-08（UI 計時卡收尾：滿寬由設計稿讀；協議／目錄收尾：JSON 格式、0 = 未知）
+
+**用家**：「看一看今天的更新，我們繼續處理餘下的東西應該就差不多了。」→ 揀咗
+① UI 計時卡／進度條最後細節 ② 協議／目錄未做（§7.709 兩項）。
+
+**① 進度條滿寬／左邊界由設計稿決定（唔再寫死 276／10）**
+- `ui_design/pages/control_panel.json`：進度條軌道加 `id:"timer_track"`；`timer_bar`
+  設計寬 165→276（預覽同真機「滿圈」一致）。
+- `nc_ui_spec.c`：滿寬＝track 的 `w`、左邊界＝track 的 `x`；舊版面冇 `timer_track`
+  就 fallback 276／10。一次性 log 講明來源：
+  `計時卡：進度條滿寬 276 @x=10（由設計稿 timer_track）`
+  → 之後改版面／打錯 id，log 一眼睇得出用咗預設值（唔會靜靜爆界）。
+- **log 收斂**：之前每個 250 ms tick 都 log（bar 一直變，4 條/s）；改成
+  **每秒一條 ＋「圈尾 bar 0」「新圈 bar 滿」兩次邊界一定記**——驗證一樣睇得到縮到 0。
+
+**② 協議／目錄（§7.709 未做兩項）**
+- `0xF085`／`0xF086` 回覆由 **raw JSON** 改做 **`str_u16` JSON**（同 `0xF088`／
+  `0xF06E` 一致）：之前 WebMaster `/api/cmd` 的 `json` 欄解析唔到、只剩 hex。
+- 新增 `nc_mode_catalog_fill_known()`：**0 一律當「未知」，唔好覆蓋已知值**。
+  `0xF085` 整份換目錄之前，先用同一個 id 已知的 `steps`／`maxF`／名補返新清單的
+  0／空字串（remote 協議冇 maxF、steps 要對方肯報 `0x3108`）。之前一次查詢失敗
+  （timeout／對方唔知長度）就會把本機掃描的步數清成 0 → `0x3107` 之後只答
+  `total_ms=0`，計時卡變「未知長度」。有報新值的欄位（例如新名）照用新值。
+- 文件：commands.md `0xF085`／`0xF086`、[mode-catalog.md §9d](../03_notes/mode-catalog.md)。
+
+**測試**
+- 新 host `modecat_test`（26 項）：ver 3 落盤佈局＋CRC、round-trip、
+  `set_remote` 整份覆寫（0 就係 0）、**`fill_known` 保留已知值**、`set_remote_ids`
+  升序留空、ver 1／2 舊檔讀得並重寫 ver 3、壞 CRC（有／冇 `.bak`）、`clear`。
+- `run_all.sh` **40→41 支**；`tools/testenv/policy.json` 的 `expected` 25→41（舊值
+  一直令 tenv 響警告）；host shim 補 `ESP_ERR_INVALID_CRC`。
+
+**上板實測**（CP-F cid `0x9830`、fw `137872b-dirty`、app `b6a50eb8`、idf v6.1.1、
+image 1,607,488 B／sha256 `fba64205…`；NC4 OTA 24.7 s ＝ **63.6 KB/s**、END 驗證通過）
+- 開機：`計時卡：進度條滿寬 276 @x=10（由設計稿 timer_track）`；
+  `display.en=1`、`fail=0`、`flush_fail=0`、`ui.errors=0`、`pipe.drops=0`。
+- 一圈：`bar 258 → 202 → 147 → 52 → 0/276`（`00:00`）→
+  `播放完一圈：保持 00:00／bar 0 600 ms 先再處理` → 600 ms 後新圈 `bar 276/276`；
+  `display.mode.remaining_ms` 同步減（4160→…）。
+- `0xF085` → **`{"ok":1,"n":2,"named":2,"src":2}`**（`str_u16` 解得到，之前只剩 hex）；
+  之後 `0x3107` 仍然 `total_ms=5120`（demo／demo_buf＝256 步 × 20 ms），
+  `modecat: 目錄已存：source=2、2 筆、50 B`。
+- host `run_all.sh` 41/41、build 0 warning（+352 B）。
+
+**未做／提醒**
+- 對方都唔知步數（remote steps=0）→ `total_ms=0` **仍然如實**（唔亂猜時間）；
+  host test 有守門（`fill_known：真正未知（0）保持 0`）。
+- 計時卡 log 在 USJ 有機會同其他 log 爭 TX（見到斷行屬正常），數字本身由 `status`
+  同 `remaining_ms` 對得返。

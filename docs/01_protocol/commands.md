@@ -392,8 +392,8 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 | `0xF071` PIPESTATS | 無參數 → **`0xF072`** JSON：`eff{pair}` 分段（avg/max/last）、`apply`／`white`／`commit`／`lat`、`render`（frame/enc/tx/fps）、`full`。三任務計時。 |
 | `0xF073` PIPEBURN | `[seconds:u8]`（0=停）→ **`0xF074`** `{ok,burn_s}`；effect 暫時全速跑（pair/render 仍受環／50 fps 限制）。 |
 | `0xF075` PIPERESET | 無參數 → **`0xF076`** `{ok,reset}`；清零分段統計。 |
-| `0xF085` MODE_FETCH_SELF | 無參數 → 同 cmd JSON `{ok,n,named,src}`。**自我取得模式**：板子用同一個 dispatch 表自己發 `0x3101`／逐筆 `0x3107`，收 `0x3102`／`0x3108`，整份寫入模式目錄（source=remote）。細節先收、最後才整份換（否則會把自己剛清空的目錄當答案）。 |
-| `0xF086` MODE_CAT_RELOAD | 無參數 → 同 cmd JSON `{ok,n,src}`。由 `/data/cache/modes.ncst` 重新載入模式目錄（直接注入檔案之後用）。 |
+| `0xF085` MODE_FETCH_SELF | 無參數 → 同 cmd JSON `{ok,n,named,src}`（**`str_u16` 前綴**，同 `0xF088`；`/api/cmd` 的 `json` 欄解得到）。**自我取得模式**：板子用同一個 dispatch 表自己發 `0x3101`／逐筆 `0x3107`，收 `0x3102`／`0x3108`，整份寫入模式目錄（source=remote）。細節先收、最後才整份換（否則會把自己剛清空的目錄當答案）；換之前用 `fill_known` 補回目錄已知的 steps／maxF／名（**0 = 未知，唔好覆蓋已知**，見 [mode-catalog.md §9d](../03_notes/mode-catalog.md)）。 |
+| `0xF086` MODE_CAT_RELOAD | 無參數 → 同 cmd JSON `{ok,n,src}`（**`str_u16` 前綴**）。由 `/data/cache/modes.ncst` 重新載入模式目錄（直接注入檔案之後用）。 |
 | `0xF087` PLAY_END_SET | `[on_end:u8]`（0=loop 1=next 2=stop；空＝查詢）→ **`0xF088`** `{ok,on_end:"loop"|"next"|"stop",v}`。**手動選 mode 播完一圈之後**：循環同一隻（預設，mp 語義）／按 registry list 次序跳下一個／**停（凍結最後一格、唔熄燈）**。runtime 設定（RAM）；要持久就在 `registry.json` 加 `"on_end":"next"`／`"stop"`（reload 生效）。 |
 | `0xF06F` RELOAD | 無參數 → **`0xF070`** `{"ok":1,"queued":"reload"}`；叫 content 任務下一幀邊界重新掃 `/pixel` 四層（改檔不重開）。見 [show-pipeline.md](../00_pm/show-pipeline.md) |
 | `0xF06D` SHOWMODE | `[mode_id:u8]` → **`0xF06E`** `{ok,queued,mode,white}`；排隊切換 mode，show loop 喺下一幀邊界 rebuild plan（唔會同 decode task 同時改 plan）。見 [show-pipeline.md](../00_pm/show-pipeline.md) |

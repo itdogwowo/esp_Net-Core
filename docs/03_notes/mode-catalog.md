@@ -168,3 +168,21 @@ mode JSON（除咗 `maxF`）仲有三個「循環／次」參數，全部由 pai
   （`nc_px_show_parse()` 解析，預設 absent＝loop）。
 - 現況：`status display.mode.on_end` 可以睇到（0/1/2）。
 - 上板實測見 status §7.714。
+
+### 9d. 「0 = 未知」：整份覆寫前先補已知值（2026-12-08）
+
+remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 `0x3108` 的
+`total_ms` 才有。所以 `set_remote()` 收到的新記錄，`steps=0`／`maxF=0`／空名
+可能只係「未知」，唔等於「真係 0」。
+
+- 規則：**0 一律當未知**，唔好用未知去覆蓋已知。
+- 實作：`nc_mode_catalog_fill_known(list, n)` 在整份覆寫**之前**，用目錄裡同一個
+  id 的 `steps`／`maxF`／名補返新清單的 0／空字串；`0xF085` 收完細節之後一定先叫它。
+  有報新值的欄位（例如新名）照用新值。
+- 為什麼：之前一次 self-fetch 若有查詢失敗（對方 timeout／唔知長度），整份覆寫
+  會把本機掃描已知的步數清成 0 → `0x3107` 之後只答 `total_ms=0`，計時卡變
+  「未知長度（bar 保持滿）」。用家 2026-12-08 指出。
+- 邊界：對方同本機都真係唔知長度（例如 `.nce` 效果）→ 仍然係 0，**如實**回報，
+  不會亂猜一個時間。
+- host 測試：`tools/hosttest/modecat_test/`（26 項：落盤佈局／round-trip／
+  `set_remote` 覆寫／`fill_known` 保留／ver 1·2 相容／壞檔與 `.bak` 復原／`clear`）。

@@ -108,12 +108,16 @@ static void cp_update_timer(void);
 
 // 計時卡（control_panel 底部）：步數 → 實際時間（步 × frame_interval_ms）。
 static lv_obj_t *s_cp_timer_val, *s_cp_timer_chip, *s_cp_timer_bar;
+// 進度條軌道：滿寬同左邊界**由設計稿決定**（track 的 w／x），C 側唔再寫死 276／10
+// —— 設計改版面（例如卡片收窄）唔會令條靜靜爆界或者對唔齊。
+static lv_obj_t *s_cp_timer_track;
 static uint32_t s_cp_timer_seen = 0xFFFFFFFFu;
 static int32_t  s_cp_timer_state = -1;
 static int32_t  s_cp_timer_ps = -1;
 static uint32_t s_cp_timer_last_ms;
-static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px，滿 = 276；倒數要減）
+static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px；滿 = track 寬，倒數要減）
 static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
+static bool     s_cp_timer_full_logged;   // 滿寬來源只 log 一次（版面／id 打錯要睇得出）
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
@@ -2174,16 +2178,36 @@ static void cp_update_timer(void)
         pos = 0;
         secs = (uint32_t)(((uint64_t)played * fms) / 1000u);
     }
-    // 進度條寬度：剩餘比例（276 → 0）。**要先計**，因為圈尾「00:00」時 secs 可能
+    // 進度條寬度：剩餘比例（滿 → 0）。**要先計**，因為圈尾「00:00」時 secs 可能
     // 同上一 tick 一樣（0），但 bar 仲要繼續縮到 0（用家：0 要隱形，唔好跳 100%）。
+    // 滿寬／左邊界由設計稿的 track 決定；冇 track（舊版面）就退回 276／10。
+    uint32_t full = 276u;
+    int32_t  bar_x = 10;
+    if (s_cp_timer_track != NULL) {
+        const int32_t tw = lv_obj_get_width(s_cp_timer_track);
+        if (tw > 0) {
+            full = (uint32_t)tw;
+        }
+        bar_x = lv_obj_get_x(s_cp_timer_track);
+    }
+    // 一次性記錄滿寬來源（設計稿改壞／id 打錯時，log 一眼睇得出用咗預設值）。
+    if (!s_cp_timer_full_logged) {
+        s_cp_timer_full_logged = true;
+        if (s_cp_timer_track != NULL && lv_obj_get_width(s_cp_timer_track) > 0) {
+            ESP_LOGI(TAG, "計時卡：進度條滿寬 %u @x=%d（由設計稿 timer_track）",
+                     (unsigned)full, (int)bar_x);
+        } else {
+            ESP_LOGW(TAG, "計時卡：timer_track 唔存在或者未 layout，進度條用預設 276 @x=10");
+        }
+    }
     uint32_t bar_w = 0;
     if (state == 1) {
         const uint32_t t = (total != 0) ? total : 1u;
         const uint32_t left = (pos < t) ? (t - pos) : 0u;
-        bar_w = (uint32_t)(((uint64_t)left * 276u) / t);
-        if (bar_w > 276u) bar_w = 276u;
+        bar_w = (uint32_t)(((uint64_t)left * full) / t);
+        if (bar_w > full) bar_w = full;
     } else if (state == 2) {
-        bar_w = 276u;                        // 未知長度：冇比例可減，保持滿
+        bar_w = full;                        // 未知長度：冇比例可減，保持滿
     }
     if (secs == s_cp_timer_seen && state == s_cp_timer_state && ps == s_cp_timer_ps &&
         bar_w == s_cp_timer_bar_w) {
@@ -2214,19 +2238,25 @@ static void cp_update_timer(void)
         lv_label_set_text(s_cp_timer_chip, chip);
     }
     if (s_cp_timer_bar != NULL) {
-        // 原來的「由右邊減到左邊」：只改寬度（LVGL 左對齊，左端固定 x=10），
+        // 原來的「由右邊減到左邊」：只改寬度（LVGL 左對齊，左端固定 bar_x），
         // 右邊縮入，到 0 就完全見唔到。
-        lv_obj_set_x(s_cp_timer_bar, 10);
+        lv_obj_set_x(s_cp_timer_bar, bar_x);
         lv_obj_set_width(s_cp_timer_bar, (int32_t)bar_w);
         s_cp_timer_bar_w = bar_w;
     }
-    if (secs != s_cp_timer_log_s || bar_w != s_cp_timer_log_bar) {
+    // 記錄：每秒（secs 變）一條；另外「圈尾 bar 0」「新圈 bar 滿」兩次邊界一定記。
+    // 之前每個 250 ms tick 都 log（bar 一直變），會淹沒其他 log；邊界條件保留，
+    // 所以仍然睇得到「縮到 0 → 由滿開始」。
+    const bool bar_zero_edge = (bar_w == 0) != (s_cp_timer_log_bar == 0);
+    const bool bar_full_edge = (bar_w == full) != (s_cp_timer_log_bar == full);
+    if (secs != s_cp_timer_log_s || bar_zero_edge || bar_full_edge) {
         s_cp_timer_log_s = secs;
         s_cp_timer_log_bar = bar_w;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276）",
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/%u）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w);
+                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
+                 (unsigned)full);
     }
 }
 
@@ -2809,9 +2839,12 @@ static void nc_cp_reset(void)
     memset(s_cp_segs, 0, sizeof s_cp_segs);
     s_cp_count = s_cp_bval = s_cp_slider = NULL;
     s_cp_timer_val = s_cp_timer_chip = s_cp_timer_bar = NULL;
+    s_cp_timer_track = NULL;
     s_cp_timer_seen = 0xFFFFFFFFu;
     s_cp_timer_state = -1;
     s_cp_timer_log_s = 0xFFFFFFFFu;
+    s_cp_timer_log_bar = 0xFFFFFFFFu;
+    s_cp_timer_full_logged = false;
 }
 
 static void nc_cp_on_page_loaded(const char *id)
@@ -2832,9 +2865,12 @@ static void nc_cp_on_page_loaded(const char *id)
     s_cp_timer_val = find_widget("timer_val");
     s_cp_timer_chip = find_widget("timer_chip");
     s_cp_timer_bar = find_widget("timer_bar");
+    s_cp_timer_track = find_widget("timer_track");
     s_cp_timer_seen = 0xFFFFFFFFu;
     s_cp_timer_state = -1;
     s_cp_timer_log_s = 0xFFFFFFFFu;
+    s_cp_timer_log_bar = 0xFFFFFFFFu;
+    s_cp_timer_full_logged = false;
     for (int i = 0; i < 31; i++) {
         char id2[12];
         snprintf(id2, sizeof id2, "seg_%d", i);
