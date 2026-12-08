@@ -1833,6 +1833,13 @@ static void content_auto_advance(void)
     }
     char old[NC_PX_LAYER_NAME_MAX];
     snprintf(old, sizeof(old), "%s", s_content.mode_name);
+    if (next->name_id == s_content.mode_name_id) {
+        // 下一個就係同一隻 mode（單一佇列／list 連續重複）→ 只歸零重播，
+        // 唔重建 plan（重建 5–40 ms 會令換圈嗰下有機會掉幀）。
+        s_content.q_repeat = 1;
+        content_play_restart_current(next);
+        return;
+    }
     if (content_apply_mode(next) == ESP_OK) {
         content_note_mode(next);       // auto_play 換場：0x3103／UI 綠點跟住變
         const int16_t npl = next->play_loop;

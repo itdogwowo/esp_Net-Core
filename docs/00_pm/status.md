@@ -21711,3 +21711,21 @@ UI 虛擬旋鈕（`0x1401`）；LVGL Studio 設計模擬器唔會控制真機。
 - 轉盤跟隨每次換場都有 `CP 轉盤跟隨播放中 mode：…`；host `run_all.sh` 全綠。
 - 測試後已還原 color／demo 參數（play_loop=-1、無 play_count），registry 保留三隻次序；
   板現時按 breathe→color→demo 自動循環。
+
+### 7.712 2026-12-08（實測：設置模式跳返之前隻 mode＋倒數；單一佇列重播優化）
+
+**用家**：「測試設置模式能不能幫我跳到過去嗰個模式，然後倒數時間」。
+
+**實測**（CP-F、當時 auto-play 播到 id=3 demo、elapsed 3540）
+- `0xF06D` payload `01`（mode 1 breathe，向後跳）→ 回 `{"ok":1,"queued":1,"mode":"breathe"}`；
+  即刻跳：`0x3103` id=3 → **id=1**、elapsed 3540 → **840**（重新計）、total 5120。
+- 倒數：`計時：00:06（步 3/256 × 20 ms = 總 5120 ms、mode 257 breathe）` → 00:04 → 00:03
+  → 00:02 → 00:01 →（5.12 s 一圈）00:05（步 11）再落；`status display.mode`
+  `{steps:235,total:256,ms:20,elapsed_ms:4700,total_ms:5120}`、`errors=0`。
+- 手動設定＝**單一 mode 佇列**（mp `_apply_target` 語義），會一直循環該 mode；
+  想返去 registry 次序自動播放：`0xF06F` reload／重開機。
+
+**順手修**：同一隻 mode 再播（單一佇列／list 連續重複）之前會行 `content_apply_mode()`
+full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉幀。現在 `q_scan()` 揀到
+同一個 mode 時只 `content_play_restart_current()`（bump plan gen 歸零效果相位），
+實測 8 秒內只有一次「選中 mode：breathe」，之後每圈照樣 00:05→00:01 倒數。
