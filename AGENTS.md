@@ -1406,3 +1406,4 @@ c_px_paint_play_state()＋status display.mode.state； x3103 pause/stop 後仍�
 | 2026-12-08 | **on_end=stop 文案對齊（真停、保持畫面、唔熄燈）**：行為 §7.717 已係凍結最後一格；今次改 WebMaster 選項「停止（熄燈）」→「停止（保持畫面）」＋hint 真熄燈用 0x3106 action=1；commands.md 0xF087、status §7.714/§7.716 舊句同步。status §7.719 | lead（AI） |
 | 2026-12-08 | **計時卡進度條改減**（用家：不是數字，是進度條越播越長）：	imer_bar 由已播比例 pos×276/total 改剩餘比例 (total−pos)×276/total（圈頭滿、圈尾 0；未知長度保持滿）；每秒 log 加 ar N/276。上板 breathe：bar 209→101→46（縮向 0），換 mode 新圈 214。status §7.720 | lead（AI） |
 | 2026-12-08 | **進度條右端固定（貼住 track 尾）**（用家：上一步令條唔會貼到最底）：LVGL 縮 width 係左對齊 → 右端離開 track 尾；改同時 lv_obj_set_x = 10 + (276−w)，右端固定 x=286，條由左縮入。log 加 x；上板 bar 265→211→103→49、x 21→75→183→237（x+W=286 恆定）。status §7.721 | lead（AI） |
+| 2026-12-08 | **進度條回歸「由右減到左」＋圈尾 600ms 保持 0**（用家：要原本方向、0 要隱形、而家直接跳 100%）：撤回右端固定（x=10、只改 width）；修 UI cache 只比 secs 令 bar 7→0 被吞（加 bar_w 比較，log 同步）；paint 加圈尾 hold 600ms（凍結最後一格、00:00／bar 0）先重播/換場/停。上板：bar 39→12→0（600ms）→新圈 266；stop 保持 0。status §7.722 | lead（AI） |

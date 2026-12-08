@@ -94,6 +94,8 @@ static const char *TAG = "px_paint";
 //   PAUSED ：0x3106 action=0——凍結最後一格，保留 mode／步數（可再 set mode 恢復）
 //   STOPPED：on_end=stop——播完一圈停；凍結最後一格，保留 mode／步數
 enum { PLAY_PLAYING = 0, PLAY_PAUSED = 1, PLAY_STOPPED = 2 };
+// 播完一圈先保持 0%（bar 見得到 0）再重播／換場，避免 0 一閃就跳 100%。
+#define PLAY_END_HOLD_MS 600u
 
 typedef struct {
     bool           ready;       // plan 建好、可以逐幀合成
@@ -131,6 +133,8 @@ typedef struct {
     bool              auto_play;          // registry.json 的 auto_play
     uint8_t           on_end;             // 手動選 mode 播完之後：LOOP／NEXT／STOP
     uint8_t           play_state;         // 0=PLAYING、1=PAUSED、2=STOPPED（凍結最後一格）
+    bool              end_holding;        // 播完：保持 0%（PLAY_END_HOLD_MS）先再重播／換場
+    uint32_t          end_hold_start_ms;
     uint32_t          mode_frames;        // 這個 mode 已播幾幀（診斷）
 
     // ── 播放佇列（mp 語義 2026-12-08）────────────────────────────
@@ -485,6 +489,7 @@ static void content_play_restart_current(const nc_px_mode_t *mode)
     s_content.mode_frames = 0;
     s_content.step = 0;
     s_content.play_state = PLAY_PLAYING;   // 重播／恢復：解除凍結
+    s_content.end_holding = false;
     s_last_eff_seq = 0;
     s_sf_seq = 0;
     s_sf_done = 0;
@@ -1183,11 +1188,10 @@ static void content_loop(void *arg)
                 }
             }
         }
-        const bool ok = (s_content.play_state == PLAY_PLAYING)
-                            ? content_frame_once()
-                            : content_frame_freeze();   // 暫停／stop：凍結最後一格，唔熄燈
-        if (ok && s_content.play_state == PLAY_PLAYING &&
-            s_content.ready && !s_content.fallback) {
+        const bool frozen = (s_content.play_state != PLAY_PLAYING) ||
+                            s_content.end_holding;
+        const bool ok = frozen ? content_frame_freeze() : content_frame_once();
+        if (ok && !frozen && s_content.ready && !s_content.fallback) {
             s_content.steps_played++;   // 實際送出一個視覺幀 = 效果行了一步
         }
         nc_task_beat();
@@ -1216,6 +1220,7 @@ static void content_set_fallback(const char *why)
     s_content.ready = false;
     s_content.fallback = true;
     s_content.play_state = PLAY_STOPPED;
+    s_content.end_holding = false;
     s_content.steps_played = 0;    // 熄燈（action=1）／錯誤：狀態如實清零
     s_content.steps_total = 0;
     if (s_content.canvas != NULL && s_content.px != 0) {
@@ -1605,6 +1610,7 @@ static void content_refresh_timing(const nc_px_mode_t *mode)
     s_content.q_repeat = 1;             // 新一次出現：play_count 由 1 數起
     s_content.mode_frames = 0;
     s_content.play_state = PLAY_PLAYING;   // 新 mode／恢復：一律開始播
+    s_content.end_holding = false;
     const nc_system_cfg_t *sys = nc_cfg_system();
     s_content.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
                              ? sys->frame_interval_ms : 20u;
@@ -1886,6 +1892,7 @@ static void content_stop_playback(const char *why)
     s_content.q_repeat = 1;
     s_content.mode_frames = 0;
     s_content.play_state = PLAY_STOPPED;
+    s_content.end_holding = false;
     ESP_LOGI(TAG, "播放結束（%s）→ 停（保持最後一格、mode %u 狀態保留）",
              why, (unsigned)s_cur_mode_id);
 }
@@ -1942,6 +1949,19 @@ static void content_auto_advance(void)
     if (s_content.steps_played < s_content.steps_total) {
         return;
     }
+    // 圈尾先保持 0%（計時卡 bar=0、00:00、最後一格畫面）PLAY_END_HOLD_MS，
+    // 令用家真係見到 0 先至上 100%（用家 2026-12-08：唔好 0 一閃就跳 100%）。
+    const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+    if (!s_content.end_holding) {
+        s_content.end_holding = true;
+        s_content.end_hold_start_ms = now_ms;
+        ESP_LOGI(TAG, "播放完一圈：保持 00:00／bar 0 %u ms 先再處理", PLAY_END_HOLD_MS);
+        return;
+    }
+    if ((uint32_t)(now_ms - s_content.end_hold_start_ms) < PLAY_END_HOLD_MS) {
+        return;
+    }
+    s_content.end_holding = false;
     const nc_px_mode_t *cur = mode_find_by_id((uint16_t)s_cur_mode_id);
     const int16_t pc = (cur != NULL) ? cur->play_count : 1;
     if (cur != NULL && (pc < 0 || s_content.q_repeat < (uint32_t)pc)) {

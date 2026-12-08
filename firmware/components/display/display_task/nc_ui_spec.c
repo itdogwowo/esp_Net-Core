@@ -113,6 +113,7 @@ static int32_t  s_cp_timer_state = -1;
 static int32_t  s_cp_timer_ps = -1;
 static uint32_t s_cp_timer_last_ms;
 static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px，滿 = 276；倒數要減）
+static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
@@ -2163,11 +2164,8 @@ static void cp_update_timer(void)
         pos = 0;
     } else if (total > 0) {
         state = 1;
-        pos = played % total;                       // 每圈重來
-        // 凍結（pause／stop）喺圈尾：played==total 唔好又顯示滿圈倒數，顯示剩 0。
-        if (ps != 0 && played > 0 && pos == 0) {
-            pos = total;
-        }
+        // 圈尾（played >= total）：pos 當 total → 剩 0、bar 0（唔好 wrap 返滿圈）。
+        pos = (played >= total) ? total : (played % total);
         // **倒數用 floor**（2026-12-08 用家：要減、要見到 00:00）：5.12 s 圈由
         // 00:05 落到 00:00（最後 1 秒顯示 0），唔會 ceil 到永遠見唔到 0。
         secs = (uint32_t)(((uint64_t)(total - pos) * fms) / 1000u);
@@ -2176,7 +2174,19 @@ static void cp_update_timer(void)
         pos = 0;
         secs = (uint32_t)(((uint64_t)played * fms) / 1000u);
     }
-    if (secs == s_cp_timer_seen && state == s_cp_timer_state && ps == s_cp_timer_ps) {
+    // 進度條寬度：剩餘比例（276 → 0）。**要先計**，因為圈尾「00:00」時 secs 可能
+    // 同上一 tick 一樣（0），但 bar 仲要繼續縮到 0（用家：0 要隱形，唔好跳 100%）。
+    uint32_t bar_w = 0;
+    if (state == 1) {
+        const uint32_t t = (total != 0) ? total : 1u;
+        const uint32_t left = (pos < t) ? (t - pos) : 0u;
+        bar_w = (uint32_t)(((uint64_t)left * 276u) / t);
+        if (bar_w > 276u) bar_w = 276u;
+    } else if (state == 2) {
+        bar_w = 276u;                        // 未知長度：冇比例可減，保持滿
+    }
+    if (secs == s_cp_timer_seen && state == s_cp_timer_state && ps == s_cp_timer_ps &&
+        bar_w == s_cp_timer_bar_w) {
         return;
     }
     s_cp_timer_seen = secs;
@@ -2204,30 +2214,19 @@ static void cp_update_timer(void)
         lv_label_set_text(s_cp_timer_chip, chip);
     }
     if (s_cp_timer_bar != NULL) {
-        uint32_t nw = 0;
-        if (state == 1) {
-            // **進度條要減**（2026-12-08 用家：而家係增加長度）：由滿（剩 total 步）
-            // 縮到 0（剩 0 步）；pos 係圈內已播步數。
-            const uint32_t t = (total != 0) ? total : 1u;
-            const uint32_t left = (pos < t) ? (t - pos) : 0u;
-            nw = (uint32_t)(((uint64_t)left * 276u) / t);
-            if (nw > 276u) nw = 276u;
-        } else if (state == 2) {
-            nw = 276u;                       // 未知長度：冇比例可減，保持滿
-        }
-        // **右端固定**（用家：要貼到最底／最尾）：LVGL 預設縮寬係左對齊，條會由右邊
-        // 縮入嚟、右端離開 track 尾；改成 x = 10 + (276 − w)，右端永遠貼住 x=286。
-        lv_obj_set_x(s_cp_timer_bar, 10 + (int32_t)(276u - nw));
-        lv_obj_set_width(s_cp_timer_bar, (int32_t)nw);
-        s_cp_timer_bar_w = nw;
+        // 原來的「由右邊減到左邊」：只改寬度（LVGL 左對齊，左端固定 x=10），
+        // 右邊縮入，到 0 就完全見唔到。
+        lv_obj_set_x(s_cp_timer_bar, 10);
+        lv_obj_set_width(s_cp_timer_bar, (int32_t)bar_w);
+        s_cp_timer_bar_w = bar_w;
     }
-    if (secs != s_cp_timer_log_s) {
+    if (secs != s_cp_timer_log_s || bar_w != s_cp_timer_log_bar) {
         s_cp_timer_log_s = secs;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276 x=%d）",
+        s_cp_timer_log_bar = bar_w;
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
-                 10 + (int)(276u - s_cp_timer_bar_w));
+                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w);
     }
 }
 
