@@ -1230,7 +1230,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
     }
     // 模式時間：**步數 × frame_interval_ms**（冇 pixel 的 build 全部 0）。
     uint32_t m_steps = 0, m_total = 0, m_ms = 0;
-    uint32_t m_elapsed_ms = 0, m_total_ms = 0;
+    uint32_t m_elapsed_ms = 0, m_total_ms = 0, m_remaining_ms = 0;
     uint32_t m_on_end = 0;
     uint32_t m_state = 0;
     if (nc_px_paint_steps_played != NULL) {
@@ -1239,6 +1239,10 @@ size_t nc_display_status_json(char *buf, size_t cap)
         m_ms = (nc_px_paint_interval_ms != NULL) ? nc_px_paint_interval_ms() : 20u;
         m_elapsed_ms = m_steps * m_ms;
         m_total_ms = m_total * m_ms;
+        // 倒數（remaining）：同 TFT 計時卡一樣語義——剩下的步 × interval；
+        // steps 到頂就 0（唔會 wrap 返滿圈）。
+        const uint32_t left_steps = (m_total > m_steps) ? (m_total - m_steps) : 0u;
+        m_remaining_ms = left_steps * m_ms;
         m_on_end = (nc_px_paint_on_end != NULL) ? nc_px_paint_on_end() : 0u;
         m_state = (nc_px_paint_play_state != NULL) ? nc_px_paint_play_state() : 0u;
     }
@@ -1250,7 +1254,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"osd_soak\":%u,\"osd_soak_left\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
-        "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"on_end\":%u,\"state\":%u},"
+        "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"remaining_ms\":%u,\"on_end\":%u,\"state\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
@@ -1279,7 +1283,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_enc_drv_longs(), (unsigned)nc_enc_drv_virtual(),
         nc_enc_drv_raw(), (int)nc_enc_drv_steps(),
         (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
-        (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_on_end, (unsigned)m_state,
+        (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_remaining_ms,
+        (unsigned)m_on_end, (unsigned)m_state,
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,

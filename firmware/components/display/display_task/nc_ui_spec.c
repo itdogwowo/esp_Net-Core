@@ -2167,7 +2167,9 @@ static void cp_update_timer(void)
         if (ps != 0 && played > 0 && pos == 0) {
             pos = total;
         }
-        secs = (uint32_t)(((uint64_t)(total - pos) * fms + 999u) / 1000u);
+        // **倒數用 floor**（2026-12-08 用家：要減、要見到 00:00）：5.12 s 圈由
+        // 00:05 落到 00:00（最後 1 秒顯示 0），唔會 ceil 到永遠見唔到 0。
+        secs = (uint32_t)(((uint64_t)(total - pos) * fms) / 1000u);
     } else {
         state = 2;
         pos = 0;

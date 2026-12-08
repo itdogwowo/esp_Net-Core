@@ -21858,3 +21858,26 @@ cache 住就完全見唔到（用戶之前開過嘅 tab 唔 refresh 就冇新 co
 
 **顯示器理解 vs 實際燈效**：TFT／status 係「狀態」（playing／paused／stopped、剩幾秒）；
 LED 係「最後一格畫面」——pause／stop 之後狀態變 stopped 但燈仍顯示該格，兩層分開處理。
+
+### 7.718 2026-12-08（計時卡真倒數：floor，會見到 00:00；status 加 remaining_ms）
+
+**用家**：「時間要倒數，我的意思是現在的顯示方式是加而不是減。」
+
+**原因**
+- TFT 計時卡剩餘秒數用 **ceil**：5,120 ms 圈由 `00:06` 落到 `00:01`，下一圈又跳
+  `00:06`——永遠見唔到 `00:00`，睇落似「加」。
+- `status display.mode` 只有 `elapsed_ms`（一直加），冇 remaining。
+
+**改**
+- `nc_ui_spec.c`：計時卡剩餘秒改 **floor**（`(total-pos)×fms/1000`）→
+  `00:05→00:04→…→00:00`（最後約 1 秒顯示 0）；暫停／停喺圈尾照顯示 0。
+- `nc_display_task.c`：`display.mode` 加 **`remaining_ms`**＝`(total-steps)×interval`
+  （圈內遞減；steps 到頂 = 0，唔會 wrap 返滿圈）。
+- 文件：status §7.718、AGENTS。
+
+**上板實測**（CP-F、fw `82a0bc3b-dirty`、app `0273fb30`）
+- `status display.mode.remaining_ms` 每 1 s：**4540 → 3500 → 2460 → 1420 → 380**
+  （之後 5.12 s 圈重數）；`elapsed_ms` 同步加。
+- TFT log：`計時：00:03 → 00:02 → 00:00`（之前冇 0），跟住 auto-play 換 mode 再
+  `00:04`（新圈由滿開始）。
+- 注意：loop 每圈（5.12 s）重數係預期；要停就 `on_end=stop`（00:00＋凍結最後一格）。
