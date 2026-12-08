@@ -112,8 +112,10 @@ typedef struct {
     uint32_t           mapping_id;           // mode 預設 mapping（BAD = 空）
     const char        *mapping;              // 顯示用
     uint32_t           map_id;               // 已解析 map；BAD = 未指定
-    int16_t            play_loop;            // -1 = 無限
-    uint16_t           maxF;                 // 0 = 唔限
+    int16_t            play_loop;            // 總出現次數：-1=每循環都播（預設）、0=唔播、N=最多 N 次
+    int16_t            play_count;           // 同一次出現連播幾次：-1=無限、>=1（預設 1）
+    uint16_t           play_interval;        // 每隔幾個循環播一次：0=每循環（預設）
+    uint16_t           maxF;                 // 每次播放最多幾多幀；0 = 唔限
     // 效果參數（2026-12-03）：mode JSON 頂層 "params": { "<效果>": { "<key>": <num> } }
     // 標準 key：pixel_n／speed／reverse／step／spacing／offset（最多 6 條）。
     uint8_t            nparam;

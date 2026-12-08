@@ -129,3 +129,21 @@ Record     ： id u16 | steps u32 | name_len u8 | name[name_len]     (ver 2)
   還原步數（÷interval），整份換入（`set_remote()`）保住報數。
 - WebMaster 檢視器（`ncbin.py`＋`86-ncbin.js`）支援 ver 1／2，record 顯示 `steps`、
   header 顯示 `steps_sum`。
+### 9b. 播放參數（2026-12-08 對齊 mp pixel_task）
+
+mode JSON（除咗 `maxF`）仲有三個「循環／次」參數，全部由 paint 的播放佇列處理
+（`nc_px_layer.c` parse → `nc_px_paint_task.c` 的 `q_should()`／`q_scan()`）：
+
+| 參數 | 預設 | 意義 |
+|---|---|---|
+| `play_loop` | **-1** | 總出現次數：-1＝每循環都播、0＝唔播、N＝最多 N 次 |
+| `play_count` | 1 | 同一次出現連播幾次：-1＝無限、>=1 |
+| `play_interval` | 0 | 每隔幾個循環播一次：0＝每循環、1＝隔一循環（每 2 圈一次） |
+| `maxF` | 0 | 每次播放最大幀數；0＝跟效果自然長度（＝效果波長，見 §9） |
+
+- 佇列＝registry `list` 次序（`auto_play=true`）或單一 mode（手動 UI／`0x3105`／`0xF06D`）；
+  每次播放到 `steps_total` 步就結算：`play_count` 未滿→原地重播（效果相位歸零），
+  否則按次序搵下一個（`pass` 每掃完一圈 +1，`play_interval`／出現次數用嚟過濾）。
+- 開機 `auto_play=true` 由 list 次序起播（上次選擇如果喺 list 就由嗰個 slot 開始）。
+- 上板實測：id 1→2→3→1 每 5.12 s；`play_count=2` 會見 `重播 mode：color（第 2 次）`；
+  `play_loop=1` 嘅 mode 只第一圈出現。

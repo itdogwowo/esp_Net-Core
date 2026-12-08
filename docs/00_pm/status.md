@@ -21671,3 +21671,43 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 **提醒**：`0x3105` 冇 ACK（mp 語義），`/api/cmd` 等唔到回覆會回 504，但模式已切；
 要確認就發 `0x3103`。設定模式三條路：WebMaster 模式頁「套用到裝置」／`0x3105`／
 UI 虛擬旋鈕（`0x1401`）；LVGL Studio 設計模擬器唔會控制真機。
+### 7.711 2026-12-08（模式播放參數：play_loop／play_count／play_interval＋registry 次序 auto-play）
+
+**用家**：「我記得內部是有參數能夠設定。循環還是會。進次序自動播放的」。
+
+**舊項目語義**（`mp_Net-Core/slave/tasks/pixel_task.py`；單位全部係「幀／循環」，唔係時間）
+- `play_loop`：總出現次數。-1＝每循環都播（預設）、0＝唔播、N＝最多 N 次。
+- `play_count`：同一次出現連播幾次。-1＝無限、>=1（預設 1）。
+- `play_interval`：每隔幾個循環播一次。0＝每循環。
+- `maxF`：每次播放最大幀數；0＝唔限（用效果自然結束）。
+- registry：`auto_play`＋`list`（次序）。一次出現播完（效果跑完一輪或 maxF 到）→
+  `play_count` 未滿就重播，否則 `_find_next()` 按 list 下一個；掃完一圈 pass++；
+  手動 set mode 會把 show_list 換成單一 mode（照樣循環）。
+- 我們之前只 parse `play_loop`（而且預設 1，錯）＋`maxF`，換場條件係「maxF 或 500 幀」；
+  `play_count/play_interval` 完全冇 parse，自然結束亦冇用效果波長 → 次序／循環都係假嘅。
+
+**改動**
+- `nc_px_mode_t` 加 `play_count`／`play_interval`，parse 對齊 mp 預設／夾值
+  （`play_loop` 預設 **-1**、`play_count` 預設 1、`play_interval` 預設 0）。
+- paint 新增播放佇列（`q_registry/q_single_id/q_pass/q_idx/q_repeat/q_appear[]`）：
+  - 佇列＝registry `list` 次序（auto_play）或單一 mode（手動 UI／0x3105／0xF06D）；
+  - `q_should()`：`play_loop=0` 跳、`(pass-1)%(play_interval+1)` 跳、出現次數滿跳；
+  - 每次播放長度＝`steps_total`（效果波長 × speed/gcd，`maxF` 封頂）；到咗：
+    `play_count` 未滿→`重播 mode`（bump plan gen，效果相位一同歸零）；否則 `q_scan()`
+    揀下一個（掃完一圈 pass++）；
+  - `content_prepare_next()` 用同一 `q_scan(false)` 預覽下一個，swap 預建唔會預錯；
+  - 開機 auto_play→由 list 次序起播（上次選擇如果喺 list 就由嗰個 slot 開始）；
+    冇 auto_play／手動→單一 mode 佇列；`0xF06F` reload 同樣重新初始化。
+- UI：每次換場轉盤中央跟住變（§7.710），計時卡秒數由新 mode 的 `steps_total` 重新倒數。
+
+**上板實測**（CP-F、registry `auto_play=true`、`list=["breathe","color","demo"]`）
+- 次序：`0x3103` id 1→2→3→1…（每隻 256 步×20 ms＝5.12 s）；log
+  `auto_play：breathe → color（pass 1、slot 1、loop=-1 count=1 int=0）`。
+- `play_count=2`（color）：播完即 log `重播 mode：color（第 2 次、pass 1）`，
+  `0x3103` elapsed 由 4180 重置到 300（同一 mode 再播一次先換）。
+- `play_loop=1`（demo）：第一圈播完之後唔再出現——`0x3103` id 序列
+  `3 3 3 1 1 2 2 2 1 1 2 2 2 1 1 …`（demo 只出現第一圈），
+  log `auto_play：demo → breathe（pass 2、slot 0…）`。
+- 轉盤跟隨每次換場都有 `CP 轉盤跟隨播放中 mode：…`；host `run_all.sh` 全綠。
+- 測試後已還原 color／demo 參數（play_loop=-1、無 play_count），registry 保留三隻次序；
+  板現時按 breathe→color→demo 自動循環。

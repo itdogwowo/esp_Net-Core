@@ -123,8 +123,21 @@ typedef struct {
     char              map_name[NC_PX_LAYER_NAME_MAX];
     char              pixel_dir[64];      // /data/pixel（reload 用）
     bool              auto_play;          // registry.json 的 auto_play
-    uint32_t          mode_frames;        // 這個 mode 已播幾幀
-    uint32_t          mode_limit;         // 幾幀後換下一個（maxF，0=500）
+    uint32_t          mode_frames;        // 這個 mode 已播幾幀（診斷）
+
+    // ── 播放佇列（mp 語義 2026-12-08）────────────────────────────
+    // registry auto_play=true → 按 list 次序循環；手動選 mode（UI／0x3105／0xF06D）
+    // → 單一 mode 佇列（mp `_apply_target` 把 show_list 換成一個 mode）。
+    // 播放長度 = steps_total（效果波長／maxF 封頂）；play_count/play_loop/
+    // play_interval 全部以「循環／次」為單位（唔係時間）。
+    bool              q_registry;     // true = registry list；false = 單一 mode
+    uint16_t          q_single_id;    // q_registry=false 時的模式 raw id
+    uint32_t          q_pass;         // 目前循環（1-based；每 wrap +1）
+    uint32_t          q_idx;          // 下一個要掃的 slot
+    uint32_t          q_cur_slot;     // 目前播緊的 slot（診斷）
+    uint32_t          q_repeat;       // 本次出現已播幾次（play_count 用）
+    struct { uint16_t id; uint16_t n; } q_appear[32];   // 每個 mode 已出現次數
+    uint8_t           q_nappear;
 
     // 0xF06B 快照：最近一次 commit 的 4 B/px 畫面（最多 SHOWFRAME_PX_MAX 顆）。
     // 由 paint loop 寫、nc4 decode task 讀 → 用 spinlock 護住。
@@ -263,6 +276,171 @@ static const nc_px_mode_t *mode_find_by_id(uint16_t id)
     return NULL;
 }
 
+// ═══════════════════════ 播放佇列（mp 語義 2026-12-08）═══════════════════════
+// mode JSON 三個參數（單位係「循環／次」，唔係時間；同舊專案 pixel_task.py 一致）：
+//   play_loop     -1=每循環都播（預設）、0=唔播、N=最多出現 N 次
+//   play_count    同一次出現連播幾次（-1=無限、預設 1）
+//   play_interval 每隔幾個循環播一次（0=每循環）
+// registry list 次序＝播放次序。auto_play=true 開機就由 list 行；手動選 mode 就
+// 變成單一 mode 嘅佇列（mp `_apply_target` 換 show_list 語義），照樣會循環。
+#define Q_APPEARS_MAX 32u
+
+static uint32_t q_len(void)
+{
+    const nc_px_show_t *reg = nc_px_show();
+    if (s_content.q_registry) {
+        return (reg != NULL) ? reg->nlist : 0u;
+    }
+    return (s_content.q_single_id != 0) ? 1u : 0u;
+}
+
+static const nc_px_mode_t *q_mode_at(uint32_t i)
+{
+    if (s_content.q_registry) {
+        const nc_px_show_t *reg = nc_px_show();
+        if (reg == NULL || i >= reg->nlist) {
+            return NULL;
+        }
+        return nc_px_mode_find_id(reg->list_ids[i]);
+    }
+    return mode_find_by_id(s_content.q_single_id);
+}
+
+static uint32_t q_appear_get(uint16_t id)
+{
+    for (uint32_t i = 0; i < s_content.q_nappear; i++) {
+        if (s_content.q_appear[i].id == id) {
+            return s_content.q_appear[i].n;
+        }
+    }
+    return 0;
+}
+
+static void q_appear_bump(uint16_t id)
+{
+    for (uint32_t i = 0; i < s_content.q_nappear; i++) {
+        if (s_content.q_appear[i].id == id) {
+            s_content.q_appear[i].n++;
+            return;
+        }
+    }
+    if (s_content.q_nappear < Q_APPEARS_MAX) {
+        s_content.q_appear[s_content.q_nappear].id = id;
+        s_content.q_appear[s_content.q_nappear].n = 1;
+        s_content.q_nappear++;
+    }
+}
+
+// 呢個循環（pass）呢個 mode 應唔應該播。
+static bool q_should(const nc_px_mode_t *m, uint32_t pass)
+{
+    if (m == NULL) {
+        return false;
+    }
+    if (m->play_loop == 0) {
+        return false;
+    }
+    const uint32_t iv = (uint32_t)m->play_interval + 1u;
+    if (iv != 0u && ((pass - 1u) % iv) != 0u) {
+        return false;                      // 相隔循環
+    }
+    if (m->play_loop > 0 && q_appear_get(m->id) >= (uint32_t)m->play_loop) {
+        return false;                      // 總出現次數已滿
+    }
+    return true;
+}
+
+// 由 q_idx 開始掃一個循環，回下一個要播的 mode。
+// mutate=true：真正推進 idx／pass、記出現次數（換場用）；
+// mutate=false：預覽下一個（content_prepare_next 預建用），唔改狀態。
+static const nc_px_mode_t *q_scan(bool mutate, uint32_t *slot_out)
+{
+    const uint32_t n = q_len();
+    if (n == 0) {
+        return NULL;
+    }
+    uint32_t idx = s_content.q_idx;
+    uint32_t pass = s_content.q_pass;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint32_t slot = idx;
+        idx = slot + 1u;
+        if (idx >= n) {                    // 掃完一輪 → 下一個循環
+            idx = 0;
+            pass++;
+        }
+        const nc_px_mode_t *m = q_mode_at(slot);
+        if (!q_should(m, pass)) {
+            continue;
+        }
+        if (mutate) {
+            s_content.q_idx = idx;
+            s_content.q_pass = pass;
+            s_content.q_cur_slot = slot;
+            q_appear_bump(m->id);
+        } else if (slot_out != NULL) {
+            *slot_out = slot;
+        }
+        return m;
+    }
+    return NULL;
+}
+
+// 手動選 mode（UI／0x3105／0xF06D）：單一 mode 佇列，照 play_loop/count/interval 循環。
+static void content_play_start_single(const nc_px_mode_t *mode)
+{
+    s_content.q_registry = false;
+    s_content.q_single_id = (mode != NULL) ? mode->id : 0;
+    s_content.q_pass = 1;
+    s_content.q_idx = 0;
+    s_content.q_cur_slot = 0;
+    s_content.q_repeat = 1;
+    s_content.q_nappear = 0;
+    if (mode != NULL) {
+        q_appear_bump(mode->id);
+    }
+}
+
+// auto_play：由 registry list 開始（start 一般都係 list 入面嘅一個）。
+static void content_play_start_registry(const nc_px_mode_t *start)
+{
+    const nc_px_show_t *reg = nc_px_show();
+    if (reg == NULL || reg->nlist == 0) {
+        content_play_start_single(start);
+        return;
+    }
+    s_content.q_registry = true;
+    s_content.q_single_id = 0;
+    s_content.q_pass = 1;
+    s_content.q_repeat = 1;
+    s_content.q_nappear = 0;
+    uint32_t slot = 0;
+    bool found = (start == NULL);
+    if (start != NULL) {
+        for (uint32_t i = 0; i < reg->nlist; i++) {
+            if (reg->list_ids[i] == start->name_id) {
+                slot = i;
+                found = true;
+                break;
+            }
+        }
+    }
+    if (!found) {
+        // 起播 mode 唔喺 list 入面（例如 NCSTORE 舊選擇）→ 當手動單一 mode，
+        // 唔好偷偷跳去 list[0] 再掃（會亂次序）。
+        content_play_start_single(start);
+        return;
+    }
+    if (start != NULL) {
+        q_appear_bump(start->id);
+    }
+    s_content.q_cur_slot = slot;
+    s_content.q_idx = slot + 1u;
+    if (s_content.q_idx >= reg->nlist) {
+        s_content.q_idx = 0;
+        s_content.q_pass++;
+    }
+}
+
 // pair 擁有的 layout；effect 只經 nc_pipe_aprog_publish()／snapshot 拿 aprog 副本。
 static SemaphoreHandle_t s_plan_mtx;
 static volatile uint32_t s_plan_gen;
@@ -275,6 +453,31 @@ static uint32_t s_last_eff_seq;
 static uint32_t s_sf_seq;                  // s_sf_done 屬於邊個 effect seq
 static uint32_t s_sf_done;                 // 已經 commit 咗幾個子幀
 static nc_pipe_effect_frame_t s_eff_frame;
+
+// 重播目前 mode（play_count 未用完／單一佇列循環）：步數同效果相位一齊歸零。
+// 歸零效果相位＝bump plan gen（effect 任務見到新 gen 會 s_step=0 重建）——呢個係
+// swap／rebuild 以外唯一可令生成器 restart 的機制。
+static void content_play_restart_current(const nc_px_mode_t *mode)
+{
+    if (s_plan_mtx != NULL && xSemaphoreTake(s_plan_mtx, portMAX_DELAY) != pdTRUE) {
+        return;
+    }
+    s_content.steps_played = 0;
+    s_content.mode_frames = 0;
+    s_content.step = 0;
+    s_last_eff_seq = 0;
+    s_sf_seq = 0;
+    s_sf_done = 0;
+    s_plan_gen++;
+    nc_pipe_aprog_publish(s_content.layout.aprog, s_content.layout.naprog, s_plan_gen);
+    if (s_plan_mtx != NULL) {
+        xSemaphoreGive(s_plan_mtx);
+    }
+    ESP_LOGI(TAG, "重播 mode：%s（第 %u 次、pass %u%s）",
+             (mode != NULL) ? nc_px_name_dict_global_str(mode->name_id) : "?",
+             (unsigned)s_content.q_repeat, (unsigned)s_content.q_pass,
+             ((mode != NULL) && mode->play_count < 0) ? "、無限連播" : "");
+}
 
 // 找回「效果用」的環：先問 render 實際綁到邊條（i80 後端起唔到時會係 mock.prd），
 // 問唔到才退回「名入面有 prd」的舊規則。
@@ -910,6 +1113,8 @@ static void content_loop(void *arg)
                         content_set_fallback("切換 mode 失敗");
                     } else {
                         content_note_mode(next);   // 0x3103／UI 綠點即時反映
+                        // 手動選 mode＝單一佇列（mp `_apply_target` 語義），照樣循環。
+                        content_play_start_single(next);
                     }
                 }
             }
@@ -981,7 +1186,13 @@ static void content_state_reset(void)
     s_sf_done = 0;
     s_content.auto_play = false;
     s_content.mode_frames = 0;
-    s_content.mode_limit = 500;
+    s_content.q_registry = false;
+    s_content.q_single_id = 0;
+    s_content.q_pass = 1;
+    s_content.q_idx = 0;
+    s_content.q_cur_slot = 0;
+    s_content.q_repeat = 1;
+    s_content.q_nappear = 0;
     s_content.last_valid = false;
     s_content.last_px = 0;
     s_content.last_seq = 0;
@@ -1184,30 +1395,15 @@ static void ensure_pixel_dirs(const char *pixel_dir)
 }
 
 // 由 mode 建 plan（切換 mode 同開機共用）。只在 paint loop／on_start 呼叫。
-// playlist 的下一個：registry list 次序（同 auto_play 一致），跳過唔存在／同一個 mode。
+// 預覽「下一個會播的 mode」：行同一套佇列規則（play_loop/count/interval），但
+// 唔改狀態（mutate=false）。同一個 mode 就唔需要預建（重播只係歸零）
 static const nc_px_mode_t *playlist_next_mode(void)
 {
-    const nc_px_show_t *reg = nc_px_show();
-    if (reg == NULL || reg->nlist < 2 ||
-        s_content.mode_name_id == NC_PX_NAME_DICT_BAD_ID) {
+    const nc_px_mode_t *m = q_scan(false, NULL);
+    if (m == NULL || m->name_id == s_content.mode_name_id) {
         return NULL;
     }
-    int cur = -1;
-    for (uint32_t i = 0; i < reg->nlist; i++) {
-        if (reg->list_ids[i] == s_content.mode_name_id) {
-            cur = (int)i;
-            break;
-        }
-    }
-    const int start = (cur >= 0) ? (cur + 1) : 0;
-    for (uint32_t n = 0; n < reg->nlist; n++) {
-        const int idx = (start + n) % reg->nlist;
-        const nc_px_mode_t *m = nc_px_mode_find_id(reg->list_ids[idx]);
-        if (m != NULL && m->name_id != s_content.mode_name_id) {
-            return m;
-        }
-    }
-    return NULL;
+    return m;
 }
 
 // 播放期間預建下一個 mode 的 layout＋flat（PSRAM）。成功後 next_ready = true，
@@ -1332,6 +1528,8 @@ static void content_refresh_timing(const nc_px_mode_t *mode)
 {
     s_content.steps_played = 0;
     s_content.steps_total = nc_px_mode_steps(mode);
+    s_content.q_repeat = 1;             // 新一次出現：play_count 由 1 數起
+    s_content.mode_frames = 0;
     const nc_system_cfg_t *sys = nc_cfg_system();
     s_content.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
                              ? sys->frame_interval_ms : 20u;
@@ -1360,7 +1558,6 @@ static esp_err_t content_swap_next(const nc_px_mode_t *mode)
     s_content.white = (mode->white > 100) ? 100 : mode->white;
     s_content.step = 0;
     s_content.mode_frames = 0;
-    s_content.mode_limit = (mode->maxF > 0) ? mode->maxF : 500;
     s_content.ready = true;
     s_content.fallback = false;
     s_content.next_ready = false;
@@ -1491,7 +1688,6 @@ static esp_err_t content_apply_mode_locked(const nc_px_mode_t *mode)
              nc_px_name_dict_global_str(mode->name_id));
     s_content.step = 0;
     s_content.mode_frames = 0;
-    s_content.mode_limit = (mode->maxF > 0) ? mode->maxF : 500;
     if (s_content.layout.flat_err != 0) {
         ESP_LOGW(TAG, "6 B 表建唔到（%s）：行 runs（熱路徑會慢）",
                  esp_err_to_name((esp_err_t)s_content.layout.flat_err));
@@ -1588,6 +1784,11 @@ static esp_err_t content_reload(void)
         return ae;
     }
     content_note_mode(mode);         // reload 後仍／變成播這一個（0x3103 要老實）
+    if (s_content.auto_play && reg != NULL && reg->nlist > 0) {
+        content_play_start_registry(mode);
+    } else {
+        content_play_start_single(mode);
+    }
     ESP_LOGI(TAG, "reload 完成：mode=%s auto_play=%d",
              nc_px_name_dict_global_str(mode->name_id),
              s_content.auto_play ? 1 : 0);
@@ -1595,44 +1796,50 @@ static esp_err_t content_reload(void)
     return ESP_OK;
 }
 
-// registry auto_play：播夠 mode_limit 幀就按 list 次序換下一個。
-// 手動 0xF06D 不影響 auto_play；下一次照 list 中目前 mode 的下一項。
+// 播放結束判斷（每 commit 一幀叫一次）：mp 語義——
+//   本次播放長度 = steps_total（效果波長／maxF 封頂）；到咗：
+//   ① play_count 未用完（或 -1 無限）→ 原地重播（效果相位一齊歸零）；
+//   ② 否則由佇列搵下一個要播的 mode（play_loop/play_interval 過濾）；
+// autoplay 佇列＝registry list 次序；手動選 mode＝單一 mode 佇列，一樣會循環。
 static void content_auto_advance(void)
 {
-    if (!s_content.auto_play) {
+    if (!s_content.ready || s_content.fallback) {
         return;
     }
     s_content.mode_frames++;
-    if (s_content.mode_frames < s_content.mode_limit) {
+    if (s_content.steps_total == 0) {
+        return;                        // 冇自然長度（.nce／冇 maxF）→ 唔自動結束（mp 同）
+    }
+    if (s_content.steps_played < s_content.steps_total) {
         return;
     }
-    s_content.mode_frames = 0;
-    const nc_px_show_t *reg = nc_px_show();
-    if (reg == NULL || reg->nlist < 2) {
+    const nc_px_mode_t *cur = mode_find_by_id((uint16_t)s_cur_mode_id);
+    const int16_t pc = (cur != NULL) ? cur->play_count : 1;
+    if (cur != NULL && (pc < 0 || s_content.q_repeat < (uint32_t)pc)) {
+        s_content.q_repeat++;
+        content_play_restart_current(cur);
         return;
     }
-    int cur = -1;
-    for (uint32_t i = 0; i < reg->nlist; i++) {
-        if (reg->list_ids[i] == s_content.mode_name_id) {
-            cur = (int)i;
-            break;
+    const nc_px_mode_t *next = q_scan(true, NULL);
+    if (next == NULL) {
+        // 今個循環冇 mode 啱播（例如全部 play_loop 用完）→ 原地重播（mp 會空白輪；
+        // 我哋寧願保持畫面，log 講清楚）
+        ESP_LOGD(TAG, "auto_play：今個循環冇 mode 啱播 → 原地重播");
+        if (cur != NULL) {
+            s_content.q_repeat = 1;
+            content_play_restart_current(cur);
         }
+        return;
     }
-    const int start = (cur >= 0) ? (cur + 1) : 0;
-    for (uint32_t n = 0; n < reg->nlist; n++) {
-        const int idx = (start + n) % reg->nlist;
-        const nc_px_mode_t *mode = nc_px_mode_find_id(reg->list_ids[idx]);
-        if (mode != NULL) {
-            char old[NC_PX_LAYER_NAME_MAX];
-            snprintf(old, sizeof(old), "%s", s_content.mode_name);
-            if (content_apply_mode(mode) == ESP_OK) {
-                content_note_mode(mode);   // auto_play 換場：0x3103／UI 綠點跟住變
-                ESP_LOGI(TAG, "auto_play：%s → %s（每 %u 幀）", old,
-                         nc_px_name_dict_global_str(mode->name_id),
-                         (unsigned)s_content.mode_limit);
-                return;
-            }
-        }
+    char old[NC_PX_LAYER_NAME_MAX];
+    snprintf(old, sizeof(old), "%s", s_content.mode_name);
+    if (content_apply_mode(next) == ESP_OK) {
+        content_note_mode(next);       // auto_play 換場：0x3103／UI 綠點跟住變
+        const int16_t npl = next->play_loop;
+        ESP_LOGI(TAG, "auto_play：%s → %s（pass %u、slot %u、loop=%d count=%d int=%u）",
+                 old, nc_px_name_dict_global_str(next->name_id),
+                 (unsigned)s_content.q_pass, (unsigned)s_content.q_cur_slot,
+                 (int)npl, (int)next->play_count, (unsigned)next->play_interval);
     }
 }
 
@@ -1742,11 +1949,34 @@ static void content_start_pipeline(void)
     }
     const nc_px_show_t *reg = nc_px_show();
     s_content.auto_play = (reg != NULL) ? reg->auto_play : false;
+    // auto_play：由 registry list 次序開始；上次選擇如果喺 list 入面就由嗰個 slot
+    // 開始（保留「記得上次」），否則由 list[0] 開始（mp 行為）。
+    if (s_content.auto_play && reg != NULL && reg->nlist > 0) {
+        uint32_t slot = 0;
+        if (mode != NULL) {
+            for (uint32_t i = 0; i < reg->nlist; i++) {
+                if (reg->list_ids[i] == mode->name_id) {
+                    slot = i;
+                    break;
+                }
+            }
+        }
+        const nc_px_mode_t *m2 = nc_px_mode_find_id(reg->list_ids[slot]);
+        if (m2 != NULL) {
+            mode = m2;
+            why = "registry auto_play 次序";
+        }
+    }
     if (content_apply_mode(mode) != ESP_OK) {
         content_set_fallback("plan 冇有效 job（effect／group 名對唔上？）");
         return;
     }
     content_note_mode(mode);        // 開機在播邊個：0x3103／UI 綠點即刻正確
+    if (s_content.auto_play && reg != NULL && reg->nlist > 0) {
+        content_play_start_registry(mode);
+    } else {
+        content_play_start_single(mode);
+    }
     ESP_LOGI(TAG, "開機起播：%s（%s）",
              nc_px_name_dict_global_str(mode->name_id), why);
     ESP_LOGI(TAG, "pair 就緒：%u px、prd 環 %s", (unsigned)s_content.px,

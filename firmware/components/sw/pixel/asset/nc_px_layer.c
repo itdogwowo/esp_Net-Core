@@ -648,7 +648,10 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
     out->name_id = NC_PX_NAME_DICT_BAD_ID;
     out->mapping_id = NC_PX_NAME_DICT_BAD_ID;
     out->map_id = NC_PX_NAME_DICT_BAD_ID;
-    out->play_loop = 1;
+    // 播放語意（mp 預設）：play_loop=-1（每循環）、play_count=1、play_interval=0。
+    out->play_loop = -1;
+    out->play_count = 1;
+    out->play_interval = 0;
     const char *const end = json + len;
     const char *const body = skip_bom(json, end);
     nc_px_js_t j;
@@ -679,9 +682,24 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
                 }
                 out->map_id = out->mapping_id;
             } else if (strcmp(key, "play_loop") == 0) {
-                if (!parse_play_loop(&j, &out->play_loop) && !nc_px_js_skip(&j)) {
+                int16_t raw = -1;
+                if (!parse_play_loop(&j, &raw) && !nc_px_js_skip(&j)) {
                     return ESP_ERR_INVALID_ARG;
                 }
+                out->play_loop = (raw < 0) ? -1 : raw;   // 負數一律當「常駐每輪」
+            } else if (strcmp(key, "play_count") == 0) {
+                int16_t raw = 1;
+                if (!parse_play_loop(&j, &raw) && !nc_px_js_skip(&j)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+                // mp：0／缺省 → 1；負數 → -1（無限連播）
+                out->play_count = (raw < 0) ? -1 : ((raw < 1) ? 1 : raw);
+            } else if (strcmp(key, "play_interval") == 0) {
+                int16_t raw = 0;
+                if (!parse_play_loop(&j, &raw) && !nc_px_js_skip(&j)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+                out->play_interval = (raw < 0) ? 0u : (uint16_t)raw;
             } else if (strcmp(key, "params") == 0) {
                 // 效果參數：{ "<效果名>": { "<key>": number, … }, … }
                 // 標準 key：pixel_n／speed／reverse／step／spacing／offset。
