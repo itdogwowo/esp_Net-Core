@@ -181,6 +181,10 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
    （`nc_px_paint_hook.h`）。舊 `nc_px_paint_*` 變相容層；指令暫留 paint 只轉發。
    上板驗證見 status §7.727（fw `4db44ed-dirty`／app `68986594`）。
    **剩 P1b**：指令 handler 物理搬去 effect 的 action table。
-2. **P2（下一步）**：全頁緩衝（2×153,600 B、LVGL FULL、flush 等回執）→ `lcd_out`
-   搬 render（LCD 專用通道）→ build → 上板驗 §4.3 → commit。
+2. **P2（✅ 2026-12-08 完成）**：
+   - P2a：LVGL FULL＋2×153,600 B PSRAM 全頁緩衝；flush 交整頁＋等回執（有緩衝才更新）；
+     stage 鏈跑整頁；tile 環退役（status §7.728）。
+   - P2b：`display_out` loop 搬去 render 的 `lcd_out`（同 push 同一任務）；display 只
+     生產頁（status §7.729）。
+   - 仍未搬：renderer boot／brightness（留喺 display component）。
 3. 文件：`AGENTS §10.1`／`status`／`ui-feature-matrix` 對齊。

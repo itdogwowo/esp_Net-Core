@@ -33,6 +33,7 @@
 #include "nc_prio.h"
 #include "nc_task.h"
 #include "nc_disp_pipeline.h"
+#include "nc_display_out.h"
 #include "nc_display_settings.h"
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
@@ -1028,86 +1029,87 @@ static void display_loop(void *arg)
 }
 
 // 輸出 loop：消費 tile 環 → stage 鏈 → renderer submit（renderer 只認 buffer）。
-static void display_out_loop(void *arg)
+// ── 輸出步（由 render 任務的 lcd_out loop 叫；2026-12-08 P2b）──────────
+// 顯示硬體提交搬去 render：display 只生產整頁緩衝；render 每圈叫呢個 step。
+// bind() 記住呼叫者做 notify／回執目標（flush_cb 用）。
+void nc_display_out_bind(void)
 {
-    (void)arg;
     s_out_task = xTaskGetCurrentTaskHandle();
-    while (!nc_task_exit_requested()) {
-        if (!s_started) {
-            vTaskDelay(pdMS_TO_TICKS(10));
-            nc_task_beat();
-            continue;
-        }
-        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
-        uint8_t *px = s_page_px;
-        if (px == NULL) {
-            nc_task_beat();
-            continue;
-        }
-        const int64_t t0 = esp_timer_get_time();
-        nc_disp_frame_t f = {
-            .x = 0,
-            .y = 0,
-            .w = s_page_w,
-            .h = s_page_h,
-            .stride = (uint16_t)(s_page_w * 2u),
-            .fmt = NC_DISP_FMT_RGB565_LE,
-            .bytes = (uint32_t)s_page_w * (uint32_t)s_page_h * 2u,
-        };
-        bool ok = true;
-        for (uint8_t i = 0; i < s_n_stages; i++) {
-            if (!nc_disp_stage_run(s_stages[i], &f, px)) {
-                static bool s_once;
-                if (!s_once) {
-                    s_once = true;
-                    ESP_LOGE(TAG, "stage[%u] 失敗：w=%u h=%u stride=%u fmt=%u",
-                             (unsigned)i, (unsigned)f.w, (unsigned)f.h,
-                             (unsigned)f.stride, (unsigned)f.fmt);
-                }
-                ok = false;
-                break;
-            }
-        }
-        s_page_stage_us = (uint32_t)(esp_timer_get_time() - t0);
-        if (ok) {
-            const int64_t t1 = esp_timer_get_time();
-            nc_renderer_frame_t rf = {
-                .pixels = px, .x = 0, .y = 0, .w = f.w, .h = f.h, .format = f.fmt,
-            };
-            const esp_err_t se = nc_renderer_submit(&rf);
-            if (se != ESP_OK) {
-                static bool s_once;
-                if (!s_once) {
-                    s_once = true;
-                    ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u stride=%u fmt=%u（panel fmt=%u）",
-                             esp_err_to_name(se), (unsigned)f.w, (unsigned)f.h,
-                             (unsigned)f.stride, (unsigned)rf.format,
-                             (unsigned)nc_renderer_color_format());
-                }
-                ok = false;                 // 失敗次數喺下面統一計一次
-            }
-            s_page_out_us = (uint32_t)(esp_timer_get_time() - t1);
-        }
-        if (!ok) {
-            s_flush_fail++;
-            if (s_flush_fail == 1u || (s_flush_fail % 100u) == 0u) {
-                ESP_LOGE(TAG, "整頁輸出失敗（fail=%u）", (unsigned)s_flush_fail);
-            }
-        } else {
-            s_page_cons++;
-            s_out_frames++;
-        }
-        s_page_px = NULL;
-        xSemaphoreGive(s_page_done);        // 放返呢頁俾 LVGL（有緩衝才更新）
+}
 
-        const uint32_t now = tick_ms();
-        if ((now - s_fps_mark_ms) >= 1000u) {
-            s_fps = (s_out_frames * 1000u) / (now - s_fps_mark_ms);
-            s_out_frames = 0;
-            s_fps_mark_ms = now;
-        }
-        nc_task_beat();
+bool nc_display_out_step(uint32_t wait_ms)
+{
+    if (!s_started) {
+        return false;
     }
+    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+    uint8_t *px = s_page_px;
+    if (px == NULL) {
+        return false;
+    }
+    const int64_t t0 = esp_timer_get_time();
+    nc_disp_frame_t f = {
+        .x = 0,
+        .y = 0,
+        .w = s_page_w,
+        .h = s_page_h,
+        .stride = (uint16_t)(s_page_w * 2u),
+        .fmt = NC_DISP_FMT_RGB565_LE,
+        .bytes = (uint32_t)s_page_w * (uint32_t)s_page_h * 2u,
+    };
+    bool ok = true;
+    for (uint8_t i = 0; i < s_n_stages; i++) {
+        if (!nc_disp_stage_run(s_stages[i], &f, px)) {
+            static bool s_once;
+            if (!s_once) {
+                s_once = true;
+                ESP_LOGE(TAG, "stage[%u] 失敗：w=%u h=%u stride=%u fmt=%u",
+                         (unsigned)i, (unsigned)f.w, (unsigned)f.h,
+                         (unsigned)f.stride, (unsigned)f.fmt);
+            }
+            ok = false;
+            break;
+        }
+    }
+    s_page_stage_us = (uint32_t)(esp_timer_get_time() - t0);
+    if (ok) {
+        const int64_t t1 = esp_timer_get_time();
+        nc_renderer_frame_t rf = {
+            .pixels = px, .x = 0, .y = 0, .w = f.w, .h = f.h, .format = f.fmt,
+        };
+        const esp_err_t se = nc_renderer_submit(&rf);
+        if (se != ESP_OK) {
+            static bool s_once;
+            if (!s_once) {
+                s_once = true;
+                ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u stride=%u fmt=%u（panel fmt=%u）",
+                         esp_err_to_name(se), (unsigned)f.w, (unsigned)f.h,
+                         (unsigned)f.stride, (unsigned)rf.format,
+                         (unsigned)nc_renderer_color_format());
+            }
+            ok = false;
+        }
+        s_page_out_us = (uint32_t)(esp_timer_get_time() - t1);
+    }
+    if (!ok) {
+        s_flush_fail++;
+        if (s_flush_fail == 1u || (s_flush_fail % 100u) == 0u) {
+            ESP_LOGE(TAG, "整頁輸出失敗（fail=%u）", (unsigned)s_flush_fail);
+        }
+    } else {
+        s_page_cons++;
+        s_out_frames++;
+    }
+    s_page_px = NULL;
+    xSemaphoreGive(s_page_done);        // 放返呢頁俾 LVGL（有緩衝才更新）
+
+    const uint32_t now = tick_ms();
+    if ((now - s_fps_mark_ms) >= 1000u) {
+        s_fps = (s_out_frames * 1000u) / (now - s_fps_mark_ms);
+        s_out_frames = 0;
+        s_fps_mark_ms = now;
+    }
+    return true;
 }
 
 static const nc_task_loop_t s_loops[] = {
@@ -1119,15 +1121,6 @@ static const nc_task_loop_t s_loops[] = {
         .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（同 pixel 一樣）
         .layer = 6,
         .period_ms = 0,        // loop 自己控節拍（LVGL 要穩定 5 ms）
-    },
-    {
-        .name = "display_out",
-        .fn = display_out_loop,
-        .stack = 4096,
-        .prio = 6,             // 比 UI loop 高少少：buffer 到手就快啲送去 panel
-        .core = NC_TASK_CORE_ANY,
-        .layer = 6,
-        .period_ms = 0,        // 阻塞等 notify（有 5 ms 安全網）
     },
 };
 

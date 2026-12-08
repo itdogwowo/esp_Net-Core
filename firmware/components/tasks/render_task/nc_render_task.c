@@ -1173,6 +1173,21 @@ static void px_stop(void)
     }
 }
 
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+#include "nc_display_out.h"     // display 提供的「一頁一步」（P2b：LCD 通道歸 render）
+
+// LCD 專用通道：等 display 交整頁 → stage 鏈 → renderer submit → 回執。
+static void lcd_out_loop(void *arg)
+{
+    (void)arg;
+    nc_display_out_bind();      // flush_cb 用呢個 handle notify／等回執
+    while (!nc_task_exit_requested()) {
+        (void)nc_display_out_step(5);
+        nc_task_beat();
+    }
+}
+#endif
+
 static const nc_task_loop_t s_push_loops[] = {
     {
         // 推送：DMA 完成 → 還格；畫好的格 → submit。唔使等畫波節拍。
@@ -1184,6 +1199,18 @@ static const nc_task_loop_t s_push_loops[] = {
         .layer = 5,
         .period_ms = 0,
     },
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+    {
+        // LCD 專用通道（一頁一頁）：同 pixel push 同一個任務，硬件全部歸 render。
+        .name = "lcd_out",
+        .fn = lcd_out_loop,
+        .stack = 3072,
+        .prio = NC_PRIO_OTHERS_MAX,
+        .core = NC_TASK_CORE_ANY,
+        .layer = 6,
+        .period_ms = 0,
+    },
+#endif
 };
 
 // 第四層：公用輸出／渲染（LED 現在、LCD 將來；唔屬 pixel 系列）。
@@ -1198,7 +1225,7 @@ static const nc_task_t s_task = {
     .on_start = px_start,
     .on_stop = px_stop,
     .loops = s_push_loops,
-    .nloops = 1,
+    .nloops = (int)(sizeof(s_push_loops) / sizeof(s_push_loops[0])),
 };
 
 NC_TASK_AUTO_REG(render, &s_task);

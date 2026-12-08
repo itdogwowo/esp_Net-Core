@@ -22183,3 +22183,32 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 
 **未做**：P2b——把 `display_out` loop（同 renderer 提交）搬去 `render` 任務
 （LCD 專用通道）；目前 loop 仍然喺 display，只係「一頁一頁」已落地。
+
+### 7.729 2026-12-08（P2b：LCD 輸出 loop 搬去 render——硬件歸 render，display 只生產頁）
+
+**用家定案**：render 專門處理所有硬件，LCD 走專用通道；display「一個任務不斷把
+緩衝提交出去」唔應該自己做硬件。
+
+**改動**
+- `display_task`：抇走 `display_out` loop（`s_loops` 由 2 → **1**：只淨 LVGL 生產）。
+  輸出步改成 API（`include/nc_display_out.h`）：
+  `nc_display_out_bind()`（記 notify／回執目標）＋
+  `nc_display_out_step(wait_ms)`（等一頁 → stage 鏈 → `nc_renderer_submit` → 回執）。
+- `render_task`：新增 loop **`lcd_out`**（同 `push` 同一個任務；`s_loops` 1 → **2**），
+  開頭 `nc_display_out_bind()`、每圈 `nc_display_out_step(5)`。
+- CMake：render 只在 `NC_DISPLAY=ON` 才 include／link `display_task`
+  （`target_include_directories` ＋ `idf::display_task`；`REQUIRES ${var}` 喺
+  component discovery 階段攞唔到 display_task／`target_link_libraries(… display_task)`
+  會變成 `-ldisplay_task`，兩者都試過失敗）。純 LED 的 build 零依賴。
+
+**上板實測**（CP-F `0x9830`、fw `c8f07bc-dirty`、app `14760706`）
+- `0x1005`：`render` **loops=2**（push＋lcd_out）、`display` **loops=1**；兩者 level=4／started=1。
+- `status display`：`draws 39`、`puts=cons=39`、`fail=0`、`flush_fail=0`、`drops=0`、
+  `stage_us 18,713`、`out_us 16,412`（同 P2a 一致）。
+- UI 互動（`0x1401` enc_delta＋VBTN1）：`draws 121`、`ui.errors=0`、`pipe.drops=0`。
+- 記憶體：`h_int 89,159`、`h_ps 7,883,644`（同 P2a 同級）。
+- **回歸**：冇 display 的 `ESP32-S3-Matrix-LED-Textkit` 建置成功（839.8 KB）；
+  host `run_all.sh` 全綠。
+
+**未做（可選）**：renderer 的 boot／brightness 仍然喺 display component（今次只搬
+「每頁提交」）。要連 init 都歸 render 係下一步（會掂 panel descriptor 同 TFT 熱載入）。
