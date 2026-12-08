@@ -29,6 +29,7 @@
 #include "nc_px_effect_hook.h"   // 效果插件 tick（ncm 載入器註冊）
 #include "nc_px_nce.h"     // .nce 值流信箱
 #include "nc_task.h"
+#include "nc_px_content.h"   // 模式生命週期（2026-12-08 由 paint 搬入效果層）
 
 static const char *TAG = "px_effect";
 
@@ -415,6 +416,9 @@ static void effect_loop(void *arg)
         load();
     }
     while (!nc_task_exit_requested()) {
+        // 模式生命週期（2026-12-08 任務邊界）：pending mode／stop、圈尾保持、
+        // 換場決策全部喺效果層自己跑；paint 只負責建 layout 同畫。
+        nc_content_tick();
         // 效果插件由效果器驅動：ncm 只係載入器，喺 on_start 註冊一個 tick 函數；
         // 喺呢度（effect 自己核心、自己迴圈）叫，publish nce 都喺同一個 core。
         const nc_px_effect_tick_fn_t tick = nc_px_effect_tick_hook();

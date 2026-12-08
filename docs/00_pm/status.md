@@ -22110,3 +22110,43 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 - 未儲存 tab：`dots=1`、`bg=rgba(0,0,0,0)`、`border=1.5px rgb(240,165,60)`、
   `radius=50%`（空心圈）
 - 截圖 `.devtmp/webmaster-tabdot-2026-12-08.png`。
+
+### 7.727 2026-12-08（P1 任務邊界：模式生命週期搬去效果層；paint 只剩畫）
+
+**用家定案**（[task-boundaries.md](../03_notes/task-boundaries.md)）：
+- 效果管理屬**效果層**（`pixel_effect_task`），唔應該住喺 `pixel_paint_task`（佢嘅定義
+  係配對＋抖動）。
+- display 應該「一個任務不斷把緩衝提交出去」；render 管大部分硬件（LCD 走專用通道）。
+- 顯示更新方式：**一頁一頁**（提交的緩衝＝一整頁）。
+
+**P1 做咗（今次 commit）**
+- 新 `firmware/components/tasks/pixel_effect_task/{include/nc_px_content.h, nc_px_content.c}`：
+  模式表、registry／單一 mode 佇列（play_loop／play_count／play_interval）、`on_end`、
+  步數與計時、圈尾 600 ms 保持、目錄 feed（`nc_mode_catalog_set_local`）、
+  `nc_content_request_mode/stop`、狀態查詢——**全部 state 喺效果層**。
+- 效果層 loop 每圈 `nc_content_tick()`；`pixel_paint_task` 每圈只做
+  `take_apply → 建 layout → 畫一格／凍結 → step_done`，另加 3 個 callback
+  （`nc_px_paint_apply_mode/restart_plan/fallback`，見 `nc_px_paint_hook.h`）。
+- paint 舊 API（`nc_px_paint_*`）保留做**相容層**，全部轉問 content；指令 handler
+  仍然喺 paint（暫），但只係轉發（`nc_content_request_mode/stop/on_end/reload`）。
+- 舊 paint 碼淨減 **670 行**（3,177 → ~2,500），冇再持有模式狀態。
+
+**上板實測**（CP-F `0x9830`、fw `4db44ed-dirty`、app `68986594`）
+- 開機起播 → 每圈 log 由 `px_content` 出：`播放完一圈：保持 00:00／bar 0 600 ms` →
+  `重播 mode：demo_buf（pass N）`（5.12 s 圈＋0.6 s 保持，同重構前一致）。
+- `0x3103`：`id/elapsed/total/running` 由 content 答（pause 後 elapsed 凍結 1120、
+  running=0；off 後 id=0／total=0）。
+- `0x3105 id=3 delay=3000`：1.2 s 時仍然 id=4；3.7 s 時 id=3、elapsed 880（倒數正確）。
+- `0x3106 action=0` 暫停（畫面保持）；`action=1` 熄燈；再 `0x3105` 恢復。
+- `0xF087 on_end=next`（registry 改回 `["demo","demo_buf"]`＋`0xF06F` reload）：
+  demo(3) 一圈後 → demo_buf(4)；`on_end=stop`：id=4、elapsed 5120、running=0（凍結）。
+- `0x1005`：render／pixel_encode_task／display／pixel_paint_task／pixel_effect_task
+  全部 `level=4、started=1`；`display.fail=0、ui.errors=0、draws` 上升。
+- `status sys`：`h_int 36,343`、`h_ps 8,193,384`（同重構前排同一水平）。
+
+**測試**：host `run_all.sh` 全綠（C 側冇改介面）；build 0 warning。
+
+**未做（下一步）**
+- P1b：指令 handler 由 paint 搬去 effect 的 action table（目前只係轉發）。
+- P2：display 改全頁緩衝（2×153,600 B PSRAM、LVGL FULL、一頁一 submit）＋
+  `display_out` 搬去 render（LCD 專用通道）。

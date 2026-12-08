@@ -7,8 +7,8 @@
 # 職責：按 plan 的 aprog 逐條 evaluate program → 雙 pool（ack 防撕裂）→
 # 經 nc_pipeline.h 的 fixed frame 交指標給 pixel_paint_task。唔碰 map／write／環。
 idf_component_register(
-    SRCS "nc_px_effect_task.c" "nc_px_pipe_stats.c"
-    REQUIRES task pixel
+    SRCS "nc_px_effect_task.c" "nc_px_pipe_stats.c" "nc_px_content.c"
+    REQUIRES task pixel config mode
     INCLUDE_DIRS "include"      # nc_pipeline.h：effect ↔ pair 的唯一介面
     PRIV_REQUIRES freertos esp_timer heap log
     # 任務同 pipe API 都係 constructor 自己登記；冇 symbol 被 main 直接引用，

@@ -175,6 +175,12 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
 
 ## 6. 落地次序（兩段都做，但分兩個可驗證 commit）
 
-1. **P1**：content 模組 → 搬指令／UI API → 移走 paint 舊碼 → build → host tests → 上板驗 §3.4 → commit。
-2. **P2**：全頁緩衝 → `lcd_out` 搬 render → build → 上板驗 §4.3 → commit。
+1. **P1（✅ 2026-12-08 完成）**：`nc_px_content`（模式表／佇列／on_end／步數計時／
+   圈尾保持／目錄 feed）搬入 `pixel_effect_task`；效果 loop 每圈 `nc_content_tick()`；
+   paint 只留 `take_apply → layout → 畫/凍結 → step_done`＋3 個 callback
+   （`nc_px_paint_hook.h`）。舊 `nc_px_paint_*` 變相容層；指令暫留 paint 只轉發。
+   上板驗證見 status §7.727（fw `4db44ed-dirty`／app `68986594`）。
+   **剩 P1b**：指令 handler 物理搬去 effect 的 action table。
+2. **P2（下一步）**：全頁緩衝（2×153,600 B、LVGL FULL、flush 等回執）→ `lcd_out`
+   搬 render（LCD 專用通道）→ build → 上板驗 §4.3 → commit。
 3. 文件：`AGENTS §10.1`／`status`／`ui-feature-matrix` 對齊。
