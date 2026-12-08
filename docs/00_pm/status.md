@@ -22150,3 +22150,36 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 - P1b：指令 handler 由 paint 搬去 effect 的 action table（目前只係轉發）。
 - P2：display 改全頁緩衝（2×153,600 B PSRAM、LVGL FULL、一頁一 submit）＋
   `display_out` 搬去 render（LCD 專用通道）。
+
+### 7.728 2026-12-08（P2a：display 改「一頁一頁」——LVGL FULL＋2×整頁 PSRAM＋等回執）
+
+**用家定案**（§4.1 task-boundaries）：唔要逐小塊更新，**一頁一頁**；提交的緩衝
+＝一整頁（320×240×2 = 153,600 B）；「有緩衝才更新」。
+
+**改動**
+- `display_task`：LVGL 改 `LV_DISPLAY_RENDER_MODE_FULL`，兩個 draw buffer 放
+  **PSRAM**（2 × 153,600 B）；`flush_cb` 交整頁 → `xTaskNotifyGive` 輸出 loop →
+  等 `s_page_done` 回執（200 ms timeout）先 `flush_ready`（天然背壓）。
+- 輸出 loop：整頁跑 stage 鏈（fmt／brightness／overlay）→ `nc_renderer_submit()`；
+  完成 `xSemaphoreGive(s_page_done)`。**tile 環（nc_disp_q）退役**，`pipe` 欄位改報
+  頁 mailbox 計數（slots=2、payload=153,600）。
+- `drv_spi`：`tx_raw()` 見到 buffer 喺外部 RAM 就加 `SPI_TRANS_DMA_USE_PSRAM`。
+  **呢個係關鍵**：唔加嘅話 IDF 會逐筆配 internal DMA bounce buffer（32 KB），
+  整頁 153,600 B 分 5 chunk → 開機即 `ESP_ERR_NO_MEM`、`draws=0`。
+  （S3 `SOC_PSRAM_DMA_CAPABLE=1`，PSRAM→GPSPI DMA 有速度限制但正確。）
+- 診斷：submit／stage 第一次失敗會 log err code＋w/h/stride/fmt（之後靜默計數）。
+
+**上板實測**（CP-F `0x9830`、fw `aee1929-dirty`、app `808151c2`）
+- 開機：`顯示就緒：… LVGL FULL 整頁 2×153600 B（PSRAM）、stage 3：fmt,brightness,overlay`
+- `status display`：`draws 33→155（互動時）`、`fail=0`、`flush_fail=0`、
+  `pipe{en:1,slots:2,lines:240,payload:153600,puts:33,cons:33,drops:0}`
+- 每頁成本：**stage 18.6–19.1 ms ＋ SPI 傳輸 16.7 ms ≈ 35 ms（上限 ~28 fps）**；
+  idle 時 LVGL 唔重畫 → `fps 3`（正常）。
+- UI 互動（`0x1401` enc_delta ＋ VBTN1 confirm）：`page=control_panel`、`draws` 上升、
+  `ui.errors=0`、`pipe.drops=0`。
+- 記憶體：`h_int 88,979`（internal draw buffer 2×20 KB 釋放）；`h_ps 7,883,128`
+  （−307 KB 頁緩衝）。
+- build：1,605,056 B、0 warning。
+
+**未做**：P2b——把 `display_out` loop（同 renderer 提交）搬去 `render` 任務
+（LCD 專用通道）；目前 loop 仍然喺 display，只係「一頁一頁」已落地。

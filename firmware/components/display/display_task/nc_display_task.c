@@ -62,8 +62,7 @@ static const char *TAG = "display";
 #define DISP_PERIOD_MS  5           // LVGL timer handler 節拍
 
 static lv_display_t *s_disp;
-static uint8_t      *s_buf1;
-static uint8_t      *s_buf2;
+static uint8_t      *s_page_buf[2];
 static uint32_t      s_flush_fail;
 static uint32_t      s_flush_calls;
 static uint32_t      s_fps;
@@ -72,22 +71,28 @@ static bool          s_ui_spec;
 static void         *s_bus_ctx;
 static uint8_t       s_bus_kind;   // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
 
-// 緩衝管線（LVGL flush → ring → stage → renderer submit）
-static nc_disp_pipeline_t *s_pipe;
-static bool          s_pipe_on;
-static uint16_t      s_pipe_max_w;
-static uint16_t      s_pipe_max_h;
-static uint32_t      s_pipe_seq;      // 消費者已處理 seq
-static uint32_t      s_pipe_fail;     // stage／submit 失敗次數
-static uint32_t      s_out_frames;    // 這一秒輸出格數（計 fps）
+// 全頁緩衝（2026-12-08 用家定案「一頁一頁更新」）：
+//   LVGL 用 LV_DISPLAY_RENDER_MODE_FULL 直接畫入 s_page_buf[0/1]（每頁 w×h×2 B，PSRAM）。
+//   flush_cb 把整頁交出去、等輸出 loop 回執（有緩衝才更新）；輸出 loop 跑 stage 鏈
+//   → nc_renderer_submit()。tile 環（nc_disp_q）退役，唔再逐小塊更新。
+static uint8_t      *s_page_buf[2];
+static SemaphoreHandle_t s_page_done;      // 輸出完成回執（flush 等它）
+static TaskHandle_t  s_out_task;
+static uint8_t      *volatile s_page_px;   // 待送出的整頁（LVGL 緩衝指標）
+static volatile uint16_t s_page_w;
+static volatile uint16_t s_page_h;
+static volatile uint32_t s_page_puts;      // flush 交頁次數
+static volatile uint32_t s_page_cons;      // 實際送出頁數
+static volatile uint32_t s_page_drops;     // 等唔到回執（timeout）
+static volatile uint32_t s_page_stage_us;
+static volatile uint32_t s_page_out_us;
+static uint32_t      s_out_frames;    // 這一秒輸出頁數（計 fps）
 static uint32_t      s_fps_mark_ms;
 #define DISP_STAGES_MAX (NC_CFG_DISP_STAGES_MAX + 1)   // + overlay/OSD
 static nc_disp_stage_t  s_stage_pool[DISP_STAGES_MAX];
 static nc_disp_stage_t *s_stages[DISP_STAGES_MAX];
 static nc_disp_stage_t  s_stage_osd;
 static uint8_t          s_n_stages;
-static uint16_t         s_tile_lines = DISP_LINES_DEFAULT;
-static uint8_t          s_pipe_slots = DISP_PIPE_SLOTS;
 static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
 static bool             s_enc_on;          // 旋鈕 driver 起咗
 
@@ -181,91 +186,27 @@ static uint32_t tick_ms(void)
 }
 
 // LVGL partial mode：draw buf 已按 area 重排（stride = area 寬），所以可以線性 copy。
+// FULL 模式：LVGL 每幀 call 一次，area = 全屏、px_map = 其中一塊頁緩衝。
+// 交頁 → notify 輸出 loop → 等回執（有緩衝才更新）→ flush_ready。
+#define DISP_PAGE_TIMEOUT_MS 200u
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    const int32_t w = lv_area_get_width(area);
-    const int32_t h = lv_area_get_height(area);
-    if (w <= 0 || h <= 0) {
-        lv_display_flush_ready(disp);
-        return;
-    }
-    const uint32_t bytes = (uint32_t)w * (uint32_t)h * 2u;
+    (void)area;
     s_flush_calls++;
-
-    if (s_pipe_on) {
-        if (w > s_pipe_max_w) {
-            s_pipe_fail++;
-            ESP_LOGE(TAG, "flush tile 闊 %ld 超出環上限 %u", (long)w,
-                     (unsigned)s_pipe_max_w);
-            lv_display_flush_ready(disp);
-            return;
-        }
-        // LVGL partial 的 flush 高度 = buffer_bytes/(area_w*2)，窄 area 可以高過 ring max_h。
-        // 同一 tile 拆成最多 max_h 行，逐段 copy 入 ring（每段 commit 前已 copy，安全）。
-        const int32_t chunk_max = (int32_t)s_pipe_max_h;
-        int32_t rows_left = h;
-        int32_t src_row = 0;
-        while (rows_left > 0) {
-            const int32_t chunk = (rows_left > chunk_max) ? chunk_max : rows_left;
-            const uint32_t chunk_bytes = (uint32_t)w * (uint32_t)chunk * 2u;
-            nc_disp_frame_t *f = nc_disp_pipeline_begin(s_pipe, DISP_PIPE_TIMEOUT_MS);
-            if (f == NULL) {
-                s_pipe_fail++;
-                if (s_pipe_fail == 1 || (s_pipe_fail % 100u) == 0) {
-                    ESP_LOGE(TAG, "顯示環滿：tile copy 等唔到空格（fail=%u）",
-                             (unsigned)s_pipe_fail);
-                }
-                break;
-            }
-            uint8_t *dst = nc_disp_pipeline_payload(s_pipe, f);
-            f->ts_us = (uint32_t)esp_timer_get_time();
-            f->x = (uint16_t)area->x1;
-            f->y = (uint16_t)(area->y1 + src_row);
-            f->w = (uint16_t)w;
-            f->h = (uint16_t)chunk;
-            f->stride = (uint16_t)(w * 2);
-            f->fmt = NC_DISP_FMT_RGB565_LE;
-            f->bytes = chunk_bytes;
-            if (dst == NULL) {
-                nc_disp_pipeline_abort(s_pipe);
-                s_pipe_fail++;
-                break;
-            }
-            memcpy(dst, px_map + (size_t)src_row * (size_t)w * 2u, chunk_bytes);
-            nc_disp_pipeline_commit(s_pipe);
-            src_row += chunk;
-            rows_left -= chunk;
-        }
+    if (s_out_task == NULL) {
         lv_display_flush_ready(disp);
         return;
     }
-
-    // 冇環（配置失敗）→ 明示 fallback：同一 stage 鏈喺 LVGL buffer 上跑完同步送。
-    nc_disp_frame_t f;
-    memset(&f, 0, sizeof(f));
-    f.x = (uint16_t)area->x1;
-    f.y = (uint16_t)area->y1;
-    f.w = (uint16_t)w;
-    f.h = (uint16_t)h;
-    f.stride = (uint16_t)(w * 2);
-    f.fmt = NC_DISP_FMT_RGB565_LE;
-    f.bytes = bytes;
-    bool ok = true;
-    for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], &f, px_map)) {
-            ok = false;
-            break;
+    s_page_w = (uint16_t)nc_renderer_view_width();
+    s_page_h = (uint16_t)nc_renderer_view_height();
+    s_page_px = px_map;
+    s_page_puts++;
+    xTaskNotifyGive(s_out_task);
+    if (xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS)) != pdTRUE) {
+        s_page_drops++;
+        if (s_page_drops == 1u || (s_page_drops % 100u) == 0u) {
+            ESP_LOGE(TAG, "整頁輸出等唔到回執（drops=%u）", (unsigned)s_page_drops);
         }
-    }
-    if (ok) {
-        nc_renderer_frame_t rf = {
-            .pixels = px_map, .x = f.x, .y = f.y, .w = f.w, .h = f.h, .format = f.fmt,
-        };
-        if (nc_renderer_submit(&rf) != ESP_OK) {
-            s_flush_fail++;
-        }
-    } else {
-        s_flush_fail++;
     }
     lv_display_flush_ready(disp);
 }
@@ -891,8 +832,9 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
                      (unsigned)dv->tft.pipeline.errors);
         }
     }
-    s_tile_lines = lines;
-    s_pipe_slots = slots;
+    // 全頁模式：tile_lines／slots 已經冇作用（保留解析＋錯誤提示，唔再傳落管線）。
+    (void)lines;
+    (void)slots;
 
     // ── LVGL ──
     lv_init();
@@ -908,49 +850,37 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    const size_t buf_bytes = (size_t)w * (size_t)lines * 2u;
-    s_buf1 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    s_buf2 = heap_caps_malloc(buf_bytes, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
-    if (s_buf1 == NULL || s_buf2 == NULL) {
-        ESP_LOGE(TAG, "LVGL draw buffer（2×%u B internal DMA）配置失敗", (unsigned)buf_bytes);
-        heap_caps_free(s_buf1);
-        heap_caps_free(s_buf2);
-        s_buf1 = s_buf2 = NULL;
+    // 一頁緩衝 = w×h×2（320×240 → 153,600 B）；兩頁放 PSRAM（internal 冇咁大）。
+    const size_t page_bytes = (size_t)w * (size_t)h * 2u;
+    s_page_buf[0] = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_page_buf[1] = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_page_buf[0] == NULL || s_page_buf[1] == NULL) {
+        ESP_LOGE(TAG, "全頁 draw buffer（2×%u B PSRAM）配置失敗", (unsigned)page_bytes);
+        heap_caps_free(s_page_buf[0]);
+        heap_caps_free(s_page_buf[1]);
+        s_page_buf[0] = s_page_buf[1] = NULL;
         nc_renderer_uninstall();
         bus_uninstall(s_bus_kind, s_bus_ctx);
         s_bus_ctx = NULL;
         return ESP_ERR_NO_MEM;
     }
-    lv_display_set_buffers(s_disp, s_buf1, s_buf2, buf_bytes,
-                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(s_disp, s_page_buf[0], s_page_buf[1], page_bytes,
+                           LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_flush_cb(s_disp, flush_cb);
 
-    // ── 顯示緩衝管線（tile ring → stage 鏈 → renderer）──
+    // ── stage 鏈（fmt／brightness／gamma…＋overlay；而家跑喺整頁上）──
     build_stage_chain(dv, w, h);
-    nc_disp_pipeline_cfg_t pipe_cfg = {
-        .max_w = w,
-        // LVGL partial 的 flush 高度 = buffer_bytes / (area_w*2)（用實際 invalidated 寬度），
-        // 窄過全屏時行數會多過 lines；ring 要預留（296 寬時 20 行 buffer → 21 行）。
-        .max_h = lines + 8,
-        .slots = slots,
-        .stages = s_stages,
-        .n_stages = s_n_stages,
-        .producer_timeout_ms = DISP_PIPE_TIMEOUT_MS,
-    };
-    s_pipe = nc_disp_pipeline_create(&pipe_cfg);
-    if (s_pipe == NULL) {
-        ESP_LOGE(TAG, "緩衝管線建立失敗 → fallback 同步直送（status pipe.en=0；明示）");
-        s_pipe_on = false;
-        s_pipe_fail++;
-    } else {
-        s_pipe_on = true;
-        s_pipe_max_w = w;
-        s_pipe_max_h = (uint16_t)(s_tile_lines + 8);
-        s_pipe_seq = 0;
-        s_pipe_fail = 0;
-        s_out_frames = 0;
-        s_fps_mark_ms = tick_ms();
+    if (s_page_done == NULL) {
+        s_page_done = xSemaphoreCreateBinary();
+        if (s_page_done == NULL) {
+            ESP_LOGE(TAG, "頁回執 semaphore 建立失敗");
+            return ESP_ERR_NO_MEM;
+        }
     }
+    s_page_puts = s_page_cons = s_page_drops = 0;
+    s_page_stage_us = s_page_out_us = 0;
+    s_out_frames = 0;
+    s_fps_mark_ms = tick_ms();
 
     // UI：設計層（ui_design/ JSON spec）優先；失敗就 fallback 內建 demo 頁（明示，唔靜默）。
     if (nc_ui_init() && nc_ui_load() > 0) {
@@ -969,11 +899,10 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     }
     s_started = true;
     ESP_LOGI(TAG,
-             "顯示就緒：panel %s（%s）%ux%u、LVGL partial %u 行／%u B、"
-             "緩衝管線 %s（%u 格、stage %u：%s）",
+             "顯示就緒：panel %s（%s）%ux%u、LVGL FULL 整頁 2×%u B（PSRAM）、"
+             "stage %u：%s（一頁一頁交、等回執）",
              nc_renderer_panel_id(), nc_renderer_panel_src(), (unsigned)w, (unsigned)h,
-             (unsigned)s_tile_lines, (unsigned)buf_bytes, s_pipe_on ? "on" : "off",
-             (unsigned)s_pipe_slots, (unsigned)s_n_stages, s_stage_desc);
+             (unsigned)page_bytes, (unsigned)s_n_stages, s_stage_desc);
     return ESP_OK;
 }
 
@@ -984,13 +913,11 @@ static void display_stop(void)
         lv_deinit();
         s_disp = NULL;
     }
-    if (s_buf1 != NULL) {
-        heap_caps_free(s_buf1);
-        s_buf1 = NULL;
-    }
-    if (s_buf2 != NULL) {
-        heap_caps_free(s_buf2);
-        s_buf2 = NULL;
+    for (int i = 0; i < 2; i++) {
+        if (s_page_buf[i] != NULL) {
+            heap_caps_free(s_page_buf[i]);
+            s_page_buf[i] = NULL;
+        }
     }
     if (s_enc_on) {
         nc_enc_drv_uninstall();
@@ -1007,11 +934,11 @@ static void display_stop(void)
         s_osd_buf[0] = s_osd_buf[1] = NULL;
     }
     s_osd_on = false;
-    if (s_pipe != NULL) {
-        nc_disp_pipeline_destroy(s_pipe);
-        s_pipe = NULL;
+    if (s_page_done != NULL) {
+        vSemaphoreDelete(s_page_done);
+        s_page_done = NULL;
     }
-    s_pipe_on = false;
+    s_out_task = NULL;
     nc_renderer_uninstall();
     bus_uninstall(s_bus_kind, s_bus_ctx);
     s_bus_ctx = NULL;
@@ -1104,45 +1031,74 @@ static void display_loop(void *arg)
 static void display_out_loop(void *arg)
 {
     (void)arg;
-    if (s_pipe != NULL) {
-        nc_disp_pipeline_set_consumer(s_pipe, xTaskGetCurrentTaskHandle());
-    }
+    s_out_task = xTaskGetCurrentTaskHandle();
     while (!nc_task_exit_requested()) {
-        if (!s_started || !s_pipe_on || s_pipe == NULL) {
+        if (!s_started) {
             vTaskDelay(pdMS_TO_TICKS(10));
             nc_task_beat();
             continue;
         }
-        uint8_t *px = NULL;
-        nc_disp_frame_t *f = nc_disp_pipeline_next(s_pipe, s_pipe_seq, &px);
-        if (f == NULL) {
-            // commit 會 notify；冇通知就 5 ms 後再 check（啟動初期／漏通知安全網）
-            (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
+        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5));
+        uint8_t *px = s_page_px;
+        if (px == NULL) {
             nc_task_beat();
             continue;
         }
         const int64_t t0 = esp_timer_get_time();
-        bool ok = nc_disp_pipeline_run_stages(s_pipe, f, px);
-        if (ok) {
-            nc_renderer_frame_t rf = {
-                .pixels = px, .x = f->x, .y = f->y, .w = f->w, .h = f->h,
-                .format = f->fmt,
-            };
-            if (nc_renderer_submit(&rf) != ESP_OK) {
-                s_flush_fail++;
+        nc_disp_frame_t f = {
+            .x = 0,
+            .y = 0,
+            .w = s_page_w,
+            .h = s_page_h,
+            .stride = (uint16_t)(s_page_w * 2u),
+            .fmt = NC_DISP_FMT_RGB565_LE,
+            .bytes = (uint32_t)s_page_w * (uint32_t)s_page_h * 2u,
+        };
+        bool ok = true;
+        for (uint8_t i = 0; i < s_n_stages; i++) {
+            if (!nc_disp_stage_run(s_stages[i], &f, px)) {
+                static bool s_once;
+                if (!s_once) {
+                    s_once = true;
+                    ESP_LOGE(TAG, "stage[%u] 失敗：w=%u h=%u stride=%u fmt=%u",
+                             (unsigned)i, (unsigned)f.w, (unsigned)f.h,
+                             (unsigned)f.stride, (unsigned)f.fmt);
+                }
                 ok = false;
+                break;
             }
+        }
+        s_page_stage_us = (uint32_t)(esp_timer_get_time() - t0);
+        if (ok) {
+            const int64_t t1 = esp_timer_get_time();
+            nc_renderer_frame_t rf = {
+                .pixels = px, .x = 0, .y = 0, .w = f.w, .h = f.h, .format = f.fmt,
+            };
+            const esp_err_t se = nc_renderer_submit(&rf);
+            if (se != ESP_OK) {
+                static bool s_once;
+                if (!s_once) {
+                    s_once = true;
+                    ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u stride=%u fmt=%u（panel fmt=%u）",
+                             esp_err_to_name(se), (unsigned)f.w, (unsigned)f.h,
+                             (unsigned)f.stride, (unsigned)rf.format,
+                             (unsigned)nc_renderer_color_format());
+                }
+                ok = false;                 // 失敗次數喺下面統一計一次
+            }
+            s_page_out_us = (uint32_t)(esp_timer_get_time() - t1);
         }
         if (!ok) {
-            s_pipe_fail++;
-            if (s_pipe_fail == 1 || (s_pipe_fail % 100u) == 0) {
-                ESP_LOGE(TAG, "輸出 stage／submit 失敗（fail=%u）", (unsigned)s_pipe_fail);
+            s_flush_fail++;
+            if (s_flush_fail == 1u || (s_flush_fail % 100u) == 0u) {
+                ESP_LOGE(TAG, "整頁輸出失敗（fail=%u）", (unsigned)s_flush_fail);
             }
+        } else {
+            s_page_cons++;
+            s_out_frames++;
         }
-        nc_disp_pipeline_note_out(s_pipe, (uint32_t)(esp_timer_get_time() - t0));
-        nc_disp_pipeline_release(s_pipe, f->seq);
-        s_pipe_seq = f->seq;
-        s_out_frames++;
+        s_page_px = NULL;
+        xSemaphoreGive(s_page_done);        // 放返呢頁俾 LVGL（有緩衝才更新）
 
         const uint32_t now = tick_ms();
         if ((now - s_fps_mark_ms) >= 1000u) {
@@ -1223,11 +1179,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
     }
     nc_ui_stat_t ust;
     nc_ui_stat(&ust);
-    nc_disp_pipeline_stat_t pst;
-    memset(&pst, 0, sizeof(pst));
-    if (s_pipe != NULL) {
-        nc_disp_pipeline_stats(s_pipe, &pst);
-    }
+    // 全頁模式：pipe 欄位改報頁 mailbox 的計數（tile 環已退役）。
     // 模式時間：**步數 × frame_interval_ms**（冇 pixel 的 build 全部 0）。
     uint32_t m_steps = 0, m_total = 0, m_ms = 0;
     uint32_t m_elapsed_ms = 0, m_total_ms = 0, m_remaining_ms = 0;
@@ -1285,11 +1237,11 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
         (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_remaining_ms,
         (unsigned)m_on_end, (unsigned)m_state,
-        s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
-        (unsigned)pst.payload_bytes,
-        (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,
-        (unsigned)pst.waits, (unsigned)pst.fill, (unsigned)pst.stage_avg_us,
-        (unsigned)pst.out_avg_us, (unsigned)s_pipe_fail,
+        1, 2u, (unsigned)nc_renderer_view_height(), s_stage_desc,
+        (unsigned)(nc_renderer_view_width() * nc_renderer_view_height() * 2u),
+        (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)s_page_drops,
+        0u, 0u, (unsigned)s_page_stage_us,
+        (unsigned)s_page_out_us, (unsigned)s_flush_fail,
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-", s_ui_spec ? ust.theme : "-",
         s_ui_spec ? ust.theme_mode : "-",

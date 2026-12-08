@@ -17,6 +17,7 @@
 
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -75,6 +76,12 @@ static esp_err_t tx_raw(nc_spi_dev_t *dev, uint32_t flags, uint8_t cmd_bits,
     if (len > 0) {
         t.base.length = (uint32_t)(len * 8);
         t.base.tx_buffer = buf;
+        // PSRAM 來源（例如 LVGL 全頁緩衝）：一定要開 DMA_USE_PSRAM，否則 IDF 會
+        // 逐筆配一個 internal DMA bounce buffer（32 KB 起）→ 大畫面直接 NO_MEM。
+        // S3 有 SOC_PSRAM_DMA_CAPABLE，可以同 cache 一齊由 PSRAM DMA 出去。
+        if (esp_ptr_external_ram(buf)) {
+            t.base.flags |= SPI_TRANS_DMA_USE_PSRAM;
+        }
     }
     return spi_device_polling_transmit(dev->handle, &t.base);
 }
