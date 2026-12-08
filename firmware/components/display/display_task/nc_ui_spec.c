@@ -2215,15 +2215,19 @@ static void cp_update_timer(void)
         } else if (state == 2) {
             nw = 276u;                       // 未知長度：冇比例可減，保持滿
         }
+        // **右端固定**（用家：要貼到最底／最尾）：LVGL 預設縮寬係左對齊，條會由右邊
+        // 縮入嚟、右端離開 track 尾；改成 x = 10 + (276 − w)，右端永遠貼住 x=286。
+        lv_obj_set_x(s_cp_timer_bar, 10 + (int32_t)(276u - nw));
         lv_obj_set_width(s_cp_timer_bar, (int32_t)nw);
         s_cp_timer_bar_w = nw;
     }
     if (secs != s_cp_timer_log_s) {
         s_cp_timer_log_s = secs;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276）",
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276 x=%d）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w);
+                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
+                 10 + (int)(276u - s_cp_timer_bar_w));
     }
 }
 
