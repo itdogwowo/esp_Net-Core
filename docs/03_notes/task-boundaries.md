@@ -180,7 +180,9 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
    paint 只留 `take_apply → layout → 畫/凍結 → step_done`＋3 個 callback
    （`nc_px_paint_hook.h`）。舊 `nc_px_paint_*` 變相容層；指令暫留 paint 只轉發。
    上板驗證見 status §7.727（fw `4db44ed-dirty`／app `68986594`）。
-   **剩 P1b**：指令 handler 物理搬去 effect 的 action table。
+   **P1b（✅ 2026-12-08）**：六條模式指令＋廣播規則搬去 effect 的 action table
+   （`nc_px_content_action.c`，table=`content`）；paint 完全唔再識 0x3105 系列
+   （status §7.730）。
 2. **P2（✅ 2026-12-08 完成）**：
    - P2a：LVGL FULL＋2×153,600 B PSRAM 全頁緩衝；flush 交整頁＋等回執（有緩衝才更新）；
      stage 鏈跑整頁；tile 環退役（status §7.728）。

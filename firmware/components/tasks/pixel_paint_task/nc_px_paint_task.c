@@ -198,6 +198,11 @@ uint8_t nc_px_paint_play_state(void)
     return nc_content_play_state();
 }
 
+uint8_t nc_px_paint_white(void)
+{
+    return s_content.white;
+}
+
 // ═══════════════════════ 播放佇列（mp 語義 2026-12-08）═══════════════════════
 // mode JSON 三個參數（單位係「循環／次」，唔係時間；同舊專案 pixel_task.py 一致）：
 //   play_loop     -1=每循環都播（預設）、0=唔播、N=最多出現 N 次
@@ -2025,156 +2030,13 @@ static void reply_bin(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
 #define NC4_CMD_MODE_SET       0x3105
 #define NC4_CMD_MODE_STOP      0x3106
 
-static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)f;
-    // 狀態全部喺效果層（nc_px_content）；paint 只負責 format 成協議 frame。
-    const uint16_t cur = nc_content_current_mode();
-    const bool has_mode = (cur != 0) && s_content.ready && !s_content.fallback;
-    const bool playing = has_mode && (nc_content_play_state() == NC_CONTENT_PLAYING);
-    // **時間由步數推**：實際時間 = 步數 × frame_interval_ms（唔用 wall clock）。
-    const uint32_t fms = nc_px_paint_interval_ms();
-    uint64_t elapsed_ms = (uint64_t)nc_content_steps_played() * fms;
-    uint64_t total_ms = (uint64_t)nc_content_steps_total() * fms;
-    if (elapsed_ms > 0xFFFFFFFFu) elapsed_ms = 0xFFFFFFFFu;
-    if (total_ms > 0xFFFFFFFFu) total_ms = 0xFFFFFFFFu;
-    const uint32_t elapsed = has_mode ? (uint32_t)elapsed_ms : 0u;
-    uint8_t p[11];
-    p[0] = 1;                                   // mode_type = LED
-    p[1] = (uint8_t)(cur & 0xFFu);              // mode_id
-    p[2] = (uint8_t)elapsed;
-    p[3] = (uint8_t)(elapsed >> 8);
-    p[4] = (uint8_t)(elapsed >> 16);
-    p[5] = (uint8_t)(elapsed >> 24);
-    const uint32_t total = has_mode ? (uint32_t)total_ms : 0u;   // 0 = 未知／不限
-    p[6] = (uint8_t)total;
-    p[7] = (uint8_t)(total >> 8);
-    p[8] = (uint8_t)(total >> 16);
-    p[9] = (uint8_t)(total >> 24);
-    p[10] = playing ? 1 : 0;
-    reply_bin(ctx, NC4_CMD_MODE_GET_RSP, p, sizeof(p));
-}
-
-// MODE_SET 本身**冇 ACK**（mp 語義）；主機要確認就發 0x3103 MODE_GET。
-static void on_mode_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)ctx;
-    const uint8_t type = (f->len >= 1) ? f->data[0] : 0;
-    const uint8_t id   = (f->len >= 2) ? f->data[1] : 0;
-    const uint16_t delay = (f->len >= 4) ? (uint16_t)(f->data[2] | (f->data[3] << 8)) : 0;
-    const uint8_t bri = (f->len >= 5) ? f->data[4] : 255;
-    if (type != 0 && type != 1) {
-        ESP_LOGW(TAG, "MODE_SET：mode_type=%u 未支援（只有 LED=1／全部=0）", type);
-        return;
-    }
-    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
-    const nc_px_mode_t *m = NULL;
-    if (tbl != NULL) {
-        for (uint32_t i = 0; i < tbl->n; i++) {
-            if (tbl->item[i].id == id) {
-                m = &tbl->item[i];
-                break;
-            }
-        }
-    }
-    if (m == NULL) {
-        ESP_LOGW(TAG, "MODE_SET：mode id=%u 唔存在（先 0x3101 MODE_LIST_QUERY）", id);
-        return;
-    }
-    if (bri != 255) {
-        // 255 = 不改（mp 約定）。這個管線係 12-bit 零拷貝，冇 per-pixel 亮度乘；
-        // 明示唔支援，唔好靜靜當冇事。
-        ESP_LOGW(TAG, "MODE_SET：brightness=%u 未支援（show 12-bit 零拷貝）→ 維持原亮度",
-                 bri);
-    }
-    (void)nc_content_request_mode(id, delay);   // 效果層排队（同 UI 共用一條隊）
-    ESP_LOGI(TAG, "MODE_SET：id=%u delay=%u ms", id, delay);
-}
-
-static void on_mode_stop(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)ctx;
-    const uint8_t action = (f->len >= 1) ? f->data[0] : 0;
-    // mp 語義：0=暫停（保留 mode 狀態、保持畫面）、1=全關閉（熄燈）。
-    // 2026-12-08 用家：一般「停」唔應該熄燈 → action 0 保持最後一格。
-    nc_content_stop(action);
-    ESP_LOGI(TAG, "MODE_STOP：action=%u（%s）", action,
-             (action == 1) ? "熄燈" : "暫停／保持最後一格");
-}
-
-// payload [mode_id:u8]；只排隊，paint loop 喺下一幀邊界 rebuild plan。
-// 回覆即刻回目前 mode（未切換）；主機用 0xF06B 確認新 frame。
-static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    if (f->len < 1) {
-        reply_json(ctx, NC4_CMD_SHOWMODE_RSP, "{\"err\":\"mode_id\"}");
-        return;
-    }
-    uint16_t id = f->data[0];
-    if (f->len >= 2) {
-        memcpy(&id, f->data, 2);          // 1-byte 舊協議／2-byte 新協議都收
-    }
-    const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
-    bool found = false;
-    uint32_t nent = 0;
-    const char *target_name = "";
-    if (tbl != NULL) {
-        for (uint32_t i = 0; i < tbl->n; i++) {
-            if (tbl->item[i].id == id) {
-                found = true;
-                nent = tbl->item[i].nentry;   // 診斷：mode 表裡實際幾條 entry
-                target_name = nc_px_name_dict_global_str(tbl->item[i].name_id);
-                break;
-            }
-        }
-    }
-    if (!found) {
-        reply_json(ctx, NC4_CMD_SHOWMODE_RSP, "{\"err\":\"mode_not_found\"}");
-        return;
-    }
-    (void)nc_content_request_mode(id, 0);   // 0xF06D 立即（無 delay）
-    char j[160];
-    (void)snprintf(j, sizeof(j),
-                   "{\"ok\":1,\"queued\":%u,\"n\":%u,\"mode\":\"%s\",\"white\":%u}",
-                   (unsigned)id, (unsigned)nent,
-                   (target_name != NULL) ? target_name : "",
-                   (unsigned)s_content.white);
-    reply_json(ctx, NC4_CMD_SHOWMODE_RSP, j);
-}
-
 // 0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——0=LOOP、1=NEXT、2=STOP。
 // payload 空＝查詢；1 byte＝設定。reply 0xF088 JSON（同 0xF06E 一樣係 str_u16）。
 #define NC4_CMD_PLAYEND     0xF087
 #define NC4_CMD_PLAYEND_RSP 0xF088
 
-static void on_playend(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    static const char *const names[3] = { "loop", "next", "stop" };
-    if (f->len >= 1) {
-        const uint8_t v = f->data[0];
-        if (v > 2) {
-            reply_json(ctx, NC4_CMD_PLAYEND_RSP, "{\"err\":\"on_end\"}");
-            return;
-        }
-        nc_content_set_on_end(v);
-        ESP_LOGI(TAG, "on_end 設為 %s（%u）：手動選 mode 播完一圈之後",
-                 names[v], (unsigned)v);
-    }
-    char j[72];
-    (void)snprintf(j, sizeof(j), "{\"ok\":1,\"on_end\":\"%s\",\"v\":%u}",
-                   names[nc_content_on_end() % 3u], (unsigned)nc_content_on_end());
-    reply_json(ctx, NC4_CMD_PLAYEND_RSP, j);
-}
-
 #define NC4_CMD_RELOAD     0xF06F
 #define NC4_CMD_RELOAD_RSP 0xF070
-
-static void on_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)f;
-    nc_content_reload();
-    reply_json(ctx, NC4_CMD_RELOAD_RSP, "{\"ok\":1,\"queued\":\"reload\"}");
-}
 
 #define NC4_CMD_PIPESTATS 0xF071
 #define NC4_CMD_PIPESTATS_RSP 0xF072
@@ -2624,12 +2486,6 @@ static void on_pipereset(nc4_ctx_t *ctx, const nc4_frame_t *f)
 
 static const nc_action_t s_actions[] = {
     { NC4_CMD_SHOWFRAME, on_showframe, "pair" },
-    { NC4_CMD_RELOAD, on_reload, "pair" },
-    { NC4_CMD_SHOWMODE, on_showmode, "pair" },
-    { NC4_CMD_PLAYEND,  on_playend,  "pair" },
-    { NC4_CMD_MODE_GET, on_mode_get, "pair" },
-    { NC4_CMD_MODE_SET, on_mode_set, "pair" },
-    { NC4_CMD_MODE_STOP, on_mode_stop, "pair" },
     { NC4_CMD_PIPESTATS, on_pipestats, "pair" },
     { NC4_CMD_PIPEBURN, on_pipeburn, "pair" },
     { NC4_CMD_PIPERESET, on_pipereset, "pair" },
@@ -2643,12 +2499,5 @@ static const nc_action_t s_actions[] = {
 
 NC_ACTION_TABLE_DEF(nc_pair_task_table, "pair", s_actions);
 
-// 廣播政策例外：MODE_SET／MODE_STOP 係單向命令（舊項目的 0x3105/0x3106 一樣），
-// 廣播時所有節點執行、但**唔回覆**。其他 pixel 查詢類未登記 → 預設 DROP。
-static const nc_bcast_rule_t s_px_bcast_rules[] = {
-    { NC4_CMD_MODE_SET,  NC_ACT_BCAST_EXEC_SILENT },
-    { NC4_CMD_MODE_STOP, NC_ACT_BCAST_EXEC_SILENT },
-};
-NC_ACTION_BCAST_DEF(s_px_bcast_rules);
 
 #endif  // CONFIG_NETCORE_CONTENT

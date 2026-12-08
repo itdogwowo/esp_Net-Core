@@ -22212,3 +22212,31 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 
 **未做（可選）**：renderer 的 boot／brightness 仍然喺 display component（今次只搬
 「每頁提交」）。要連 init 都歸 render 係下一步（會掂 panel descriptor 同 TFT 熱載入）。
+
+### 7.730 2026-12-08（P1b：模式指令搬到效果層 action table——paint 唔再識 0x3105 系列）
+
+**為什麼**：P1 之後模式狀態已經喺 effect，但六條指令 handler 仍然住喺 paint
+（只係轉發），邊界唔乾淨。用家定案：效果管理屬效果層。
+
+**改動**
+- 新 `pixel_effect_task/nc_px_content_action.c`：`0x3103/0x3104`、`0x3105`、`0x3106`、
+  `0xF06D/0xF06E`、`0xF06F/0xF070`、`0xF087/0xF088` 六組 handler＋action table
+  `"content"`＋廣播規則（MODE_SET／MODE_STOP＝EXEC_SILENT）。
+- paint 刪走六個 handler、action table 入面對應六條、同 `s_px_bcast_rules`；
+  `nc_px_paint_white()` 只留作相容（0xF06D 回覆改用 content 自己記的 white，
+  effect 唔再 include paint header）。
+- effect CMake：`REQUIRES … nc4`；`nc_px_content_action.c` 加入 SRCS。
+
+**上板實測**（CP-F `0x9830`、fw `c8f07bc-dirty`、app 新）
+- `0x3103` 起點 `{id:3, elapsed:4380, running:1}`。
+- `0xF06D id=3` → `{"ok":1,"queued":3,"n":1,"mode":"demo","white":0}`；`0x3103` 即轉 id=3。
+- `0x3105 id=4` → 切到 id=4（無 ACK，如 mp 語義）；`0x3106 action=0` → `running=0`、
+  elapsed 凍結；`action=1` → `id=0`。
+- `0xF087` → `{"ok":1,"on_end":"stop","v":2}`；`0xF06F` → `{"ok":1,"queued":"reload"}`；
+  reload 後回 registry `list[0]`（demo）。
+- `status display`：`draws 150→161`（互動）、`fail=0`、`flush_fail=0`、`ui.errors=0`、
+  `pipe.drops=0`。
+- 回歸：host `run_all.sh` 全綠；無 display 的 Matrix LED-Textkit build **+80 B** 照過。
+
+**現時邊界**：paint 完全不識模式指令；模式狀態＋指令＋佇列＋計時全部喺
+`pixel_effect_task`（`nc_px_content*`）。剩：renderer boot／brightness 仍喺 display。

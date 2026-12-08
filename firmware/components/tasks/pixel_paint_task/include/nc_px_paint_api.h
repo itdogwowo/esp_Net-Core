@@ -43,6 +43,9 @@ uint8_t nc_px_paint_on_end(void);
 // 0=PLAYING、1=PAUSED（0x3106 action=0）、2=STOPPED（on_end=stop／熄燈）。
 uint8_t nc_px_paint_play_state(void);
 
+// 目前套用 mode 的 white_mix（0..100）——0xF06D 的診斷回覆用（內容歸 effect）。
+uint8_t nc_px_paint_white(void);
+
 #ifdef __cplusplus
 }
 #endif

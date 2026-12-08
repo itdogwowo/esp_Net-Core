@@ -45,6 +45,7 @@ typedef struct {
     uint32_t mode_frames;
     bool     auto_play;
     uint8_t  on_end;
+    uint8_t  white;           // 目前 mode 的 white_mix（0..100）
     char     dir[64];
 
     // 播放佇列
@@ -509,6 +510,7 @@ void nc_content_apply_done(bool ok)
     s_applying = NULL;
     s_c.ready = true;
     s_c.fallback = false;
+    s_c.white = (m != NULL && m->white <= 100) ? m->white : 0;
     note_mode(m);
     refresh_timing(m);
 }
@@ -669,6 +671,11 @@ uint8_t nc_content_play_state(void)
 uint8_t nc_content_on_end(void)
 {
     return s_c.on_end;
+}
+
+uint8_t nc_content_white(void)
+{
+    return s_c.white;
 }
 
 void nc_content_set_on_end(uint8_t v)

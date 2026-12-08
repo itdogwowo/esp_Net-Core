@@ -86,6 +86,8 @@ uint32_t nc_content_steps_total(void);
 uint16_t nc_content_interval_ms(void);
 uint8_t nc_content_play_state(void);
 uint8_t nc_content_on_end(void);
+// 目前套用 mode 的 white_mix（0..100；0xF06D 診斷回覆用）。
+uint8_t nc_content_white(void);
 void nc_content_set_on_end(uint8_t v);
 
 #ifdef __cplusplus
