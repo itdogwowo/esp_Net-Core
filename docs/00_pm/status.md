@@ -21764,7 +21764,7 @@ full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉�
 **新增 `on_end` 政策**（2026-12-08）
 - `loop`（預設，mp `_apply_target` 語義）＝無限循環同一隻。
 - `next`＝按 registry `list` 次序跳去佢之後嗰隻，繼續 auto-play。
-- `stop`＝停（熄燈；`s_cur_mode_id=0`、steps/total 清 0、計時卡「待機」，等新指令）。
+- `stop`＝停（**凍結最後一格、唔熄燈**；mode／步數保留、計時卡 chip「停止」、`0x3103 running=0`；再 set mode 恢復。要真熄燈用 `0x3106 action=1`）。
 - 邊度設：
   1. WebMaster 模式頁下拉「倒數完：循環／下一個／停止」→ 送 `0xF087`；
   2. 指令 `0xF087` payload `[on_end:u8]`（0/1/2；空＝查詢）→ **`0xF088`**
@@ -21821,7 +21821,7 @@ cache 住就完全見唔到（用戶之前開過嘅 tab 唔 refresh 就冇新 co
 
 **改**
 - index.html：把下拉搬去**第二行**，前面加可見 label「**套用 mode 倒數完之後**」，
-  選項文字改「循環同一隻（預設）／跳下一個 mode／停止（熄燈）」，右邊加 hint
+  選項文字改「循環同一隻（預設）／跳下一個 mode／停止（保持畫面）」（2026-12-08 再修正：stop 係保持畫面、唔熄燈），右邊加 hint
   （0xF087；跨重開機寫 registry.json `on_end`）。
 - server.py：`GET /` 回 `Cache-Control: no-store`，refresh 一定拿新 index.html。
 - 實測（瀏覽器）：label 喺 x=391/y=186、select 喺 x=517/y=176（1264×805 viewport）；
@@ -21881,3 +21881,17 @@ LED 係「最後一格畫面」——pause／stop 之後狀態變 stopped 但燈
 - TFT log：`計時：00:03 → 00:02 → 00:00`（之前冇 0），跟住 auto-play 換 mode 再
   `00:04`（新圈由滿開始）。
 - 注意：loop 每圈（5.12 s）重數係預期；要停就 `on_end=stop`（00:00＋凍結最後一格）。
+
+### 7.719 2026-12-08（on_end=stop：真的停住、保持畫面、唔熄燈——文案／文件對齊）
+
+**用家**：「我剛才有一部分是指 on_end stop 停止的時候不用熄燈，直接真的停在那裏就可以了。」
+
+- 行為本身 §7.717 已改好：`on_end=stop`＝**凍結最後一格**（`PLAY_STOPPED`）、唔行 fallback、
+  唔熄燈；`0x3103` 保留 mode／elapsed／total、`running=0`；再 set mode 恢復。
+- 今次修正**文案**（行為唔變）：
+  - WebMaster 模式頁選項「停止（熄燈）」→ **「停止（保持畫面）」**；hint 加
+    「真熄燈用 `0x3106 action=1`」。
+  - commands.md `0xF087` 描述「停（熄燈）」→「停（凍結最後一格、唔熄燈）」。
+  - status §7.714／§7.716 舊句對齊（唔再寫「熄燈」）。
+- 持久設定照舊：`registry.json` 加 `"on_end": "stop"`（或 `"next"`／`"loop"`）→
+  「重新載入 /pixel」（`0xF06F`）。remote protocol 冇呢個欄位，所以係本機內容設定。

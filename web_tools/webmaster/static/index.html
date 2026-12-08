@@ -1198,9 +1198,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <select id="modeOnEnd" class="sel" style="max-width:170px" title="0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——循環同一隻／跳下一個（registry 次序）／停止">
                     <option value="0">循環同一隻（預設）</option>
                     <option value="1">跳下一個 mode</option>
-                    <option value="2">停止（熄燈）</option>
+                    <option value="2">停止（保持畫面）</option>
                   </select>
-                  <span class="muted">（0xF087；要跨重開機就寫 registry.json 的 on_end）</span>
+                  <span class="muted">（0xF087；要跨重開機就寫 registry.json 的 on_end；真熄燈用 0x3106 action=1）</span>
                 </div>
               </div>
             </div>
