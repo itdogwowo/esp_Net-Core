@@ -1032,6 +1032,11 @@ static void display_loop(void *arg)
         }
         if (s_enc_on) {
             int d = nc_enc_drv_take_delta();
+            if (d != 0) {
+                // 每次旋鈕／注入都留一行：同舊專案 `[CP] enc_delta=±1 pos=N` 對齊，
+                // UI 究竟食咗幾多步、而家累計位置係幾多，log 直接答。
+                ESP_LOGI(TAG, "ENC delta=%+d pos=%d", d, (int)nc_enc_drv_steps());
+            }
             while (d > 0) {
                 nc_ui_adjust(1);
                 d--;
@@ -1222,7 +1227,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"bright\":%u,\"pwm\":%d,\"osd\":%d,\"osd_n\":%u,\"osd_text\":%d,\"osd_gen\":%u,\"osd_h\":%u,"
         "\"osd_soak\":%u,\"osd_soak_left\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
-        "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d},"
+        "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
@@ -1249,7 +1254,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
         (unsigned)nc_enc_drv_longs(), (unsigned)nc_enc_drv_virtual(),
-        nc_enc_drv_raw(),
+        nc_enc_drv_raw(), (int)nc_enc_drv_steps(),
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,

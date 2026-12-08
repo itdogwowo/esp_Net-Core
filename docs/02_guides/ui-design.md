@@ -119,7 +119,10 @@ python3 tools/ui_spec.py check-baseline
 - `drv_enc`：A/B any-edge ISR 4-state 解碼（`nc_enc_decode_step`）＋按鈕 30 ms debounce latch。
 - display_task 映射：轉＝`nc_ui_focus_next`、confirm＝`nc_ui_confirm()`（卡→page.enter、
   按鈕→動作、switch→切換）、back＝`nc_ui_exit()`（= page.back）。
-- `status display.input{en,edges,presses}`；`/ui/start` dev 檔仍然保留做自動化測試。
+- `status display.input{en,edges,presses,longs,virt,raw,pos}`：`pos` ＝ **累計邏輯步數**
+  （detent；invert／steps 已套，虛擬注入都計）；每次 `delta≠0` 會 log
+  `ENC delta=%+d pos=%d`——對齊舊專案 `control_panel.py` 的 `enc_pos`＋`[CP] enc_delta pos=`
+  （2026-12-08 補）。`/ui/start` dev 檔仍然保留做自動化測試。
 
 ## 9. Slider／編輯模式／dev action（2026-12-06）
 

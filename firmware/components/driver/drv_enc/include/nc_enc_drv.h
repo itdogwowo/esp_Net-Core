@@ -75,6 +75,10 @@ uint32_t  nc_enc_drv_virtual(void);
 uint32_t  nc_enc_drv_longs(void);
 uint32_t  nc_enc_drv_edges(void);
 uint32_t  nc_enc_drv_presses(void);
+// 累計邏輯步數（detent；已套 invert／steps；虛擬注入都計）。對齊舊專案
+// `mp_Net-Core/slave/tasks/control_panel.py` 的 `log_schema=["enc_pos"]`＋每次
+// `[CP] enc_delta=±1 pos=N` —— 同一塊控制面板要答得出「轉咗幾格／而家位置」。
+int32_t   nc_enc_drv_steps(void);
 
 #ifdef __cplusplus
 }

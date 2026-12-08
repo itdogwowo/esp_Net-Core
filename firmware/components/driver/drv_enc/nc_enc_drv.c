@@ -31,6 +31,7 @@ typedef struct {
     atomic_uint      presses;
     atomic_uint      longs;
     atomic_int       virt_delta;    // 虛擬注入（已解碼邏輯增量）
+    atomic_int       pos;           // 累計邏輯步數（detent；invert/steps 已套）
     int              acc;           // steps 除數餘數
     bool             btn_active_high[2];
     atomic_uint      virt;          // 虛擬事件數
@@ -192,7 +193,17 @@ int nc_enc_drv_take_delta(void)
     const int acc = s.acc + raw;
     const int out = acc / div;
     s.acc = acc - out * div;
-    return (s.invert ? -out : out) + virt;
+    const int total = (s.invert ? -out : out) + virt;
+    if (total != 0) {
+        // 累計位置：UI 每 tick 取走的邏輯步數總和（真硬件＋虛擬注入）。
+        atomic_fetch_add(&s.pos, total);
+    }
+    return total;
+}
+
+int32_t nc_enc_drv_steps(void)
+{
+    return atomic_load(&s.pos);
 }
 
 void nc_enc_drv_inject_delta(int delta)

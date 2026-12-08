@@ -316,7 +316,9 @@ python3 tools/nc4.py --port <PORT> --addr 0x<CID> status cfg     # act.run 應�
 - `drv_enc`：A/B 任一 edge 入 ISR，4-state 表解碼（`nc_enc_decode_step`）；按鈕 falling edge＋
   30 ms debounce latch。API：`nc_enc_drv_take_delta/confirm/back`。
 - UI 映射（display_task）：轉→`nc_ui_focus_next`、confirm→`nc_ui_confirm()`、back→`nc_ui_exit()`
-  （= page.back）。`status display.input` 有 `en/edges/presses`。
+  （= page.back）。`status display.input` 有 `en/edges/presses/longs/virt/raw/pos`
+  （`pos` ＝累計 detent 步數；每次有 delta 會 log `ENC delta=%+d pos=%d`，對齊舊
+  ControlPanelTask 的 `enc_pos`／`[CP] enc_delta`，2026-12-08）。
 - 原 `PIN.list` 的 `encC`／`btn` 已搬入 `ENC.GPIO`（避免兩層 claim 同一腳）。
 
 ## 3. LED 10 個 schema key（`driver.json:LED.*`）

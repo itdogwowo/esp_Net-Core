@@ -21531,3 +21531,40 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 - 板上 `6c398403` 係由 `6c39840` 建的；之後的 commit（`7c7df3b` 等）只改 `tools/`／docs，
   firmware 內容一樣 → `tenv brief` 若提「fw ≠ 工作區 rev」係預期，唔需要重建。
 
+### 7.707 2026-12-08（旋鈕「步數」記錄：對齊舊專案 enc_pos；`display.input.pos`＋每步 log）
+
+**用家問**：「有步數的記錄嗎」→ 去 `mp_Net-Core` 睇原始行為。
+
+**原專案實際做法（`mp_Net-Core`）**
+- `slave/tasks/control_panel.py:67`：`log_schema = ["enc_pos"]`；`TaskManager.finalize()`
+  會把 slot 註冊入 `log_service`（fast log buffer，數值唔經 Python 物件）。
+- 每次 detent：`pos = self._enc.value()`、`step = ±1`、`self._lw_ex(0, pos)`、
+  即時 log `[CP] enc_delta={:+d} pos={}` → **累計位置喺 log 直接睇得到**。
+- 另一路徑 `slave/tasks/hw_sample_task.py:26`：`log_schema=["hw_enc0","hw_pin_btn"]`；
+  `hw_manager.sample_inputs()` 用 `_enc_last` 累加 `snap["enc"]`，並累加共享
+  `_enc_delta`（消費式）。
+- **語義注意**：本地 LVGL UI 走 `consume_input("enc")`，**完整累加 delta**
+  （快速轉不掉格）；「每次最多 ±1」只出現在 ControlPanelTask 經 ESP-NOW 廣播
+  給執行裝置那條路（舊機面板 → 另一塊板）。
+
+**我們之前**：只有 `edges`（ISR ×4 邊緣數，含虛擬）、`presses/longs/virt/raw`；
+`nc_enc_drv_take_delta()` 消費完就丟 → **冇累計步數、冇每步 log**。
+
+**改動**
+- `drv_enc` 加 `pos`（atomic）：`take_delta()` 每次實際交出的邏輯步數
+  （invert／steps 已套；虛擬注入都計）累加；新 API `nc_enc_drv_steps()`。
+- `status display.input` 加 `pos`（累計 detent 步數）。
+- display loop：每次 `delta != 0` log `ENC delta=%+d pos=%d`
+  （對齊舊 `[CP] enc_delta pos=`）。
+
+**上板實測**（CP-F、fw `2418d53b-dirty`、app `b9e4c84d`、image 1,601,152 B）
+- `input.pos=0` → 注入 `enc_delta +3` → `pos=3`、`virt=1`、log `ENC delta=+3 pos=3`；
+  → 注入 `enc_delta -1` → `pos=2`、log `ENC delta=-1 pos=2`。
+- `input.pos` 係**累計**（唔會清零）；reboot 歸 0。host `run_all.sh` 全綠
+  （`enc_test` 仍只驗純函式；pos 用真機 status＋log 驗）。
+- 語義同原專案本地 UI 一致（完整 delta）；冇採 ControlPanelTask 的 ±1 clamp
+  （那條係舊的跨機廣播；我們單機 UI 直接消費，快速轉唔掉格）。
+
+**未做／提醒**：新板冇實體旋鈕，`pos` 只會隨 `0x1401` 虛擬注入變；有實體板的
+話 A/B 各 4 個 edge ＝ 1 detent（`steps` 預設 4，hardware.json 可覆寫）。
+
