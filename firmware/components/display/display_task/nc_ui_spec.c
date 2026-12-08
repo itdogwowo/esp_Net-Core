@@ -2175,9 +2175,16 @@ static void cp_update_timer(void)
     if (s_cp_timer_val != NULL) {
         lv_label_set_text(s_cp_timer_val, buf);
     }
+    // chip 顯示**播放中的 mode 名**（唔係固定「倒數中」）——一眼睇到計時卡同模式
+    // 係同一件事；冇播就「待機」。
+    const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
+    const char *chip = (state == 0)
+                           ? "待機"
+                           : ((me != NULL && me->name[0] != '\0')
+                                  ? me->name
+                                  : ((state == 2) ? "計時中" : "倒數中"));
     if (s_cp_timer_chip != NULL) {
-        lv_label_set_text(s_cp_timer_chip,
-                          (state == 0) ? "待機" : (state == 1 ? "倒數中" : "計時中"));
+        lv_label_set_text(s_cp_timer_chip, chip);
     }
     if (s_cp_timer_bar != NULL) {
         uint32_t nw = 0;
@@ -2192,10 +2199,10 @@ static void cp_update_timer(void)
     }
     if (secs != s_cp_timer_log_s) {
         s_cp_timer_log_s = secs;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u）",
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur);
+                 (unsigned)cur, chip);
     }
 }
 
@@ -2624,6 +2631,14 @@ static void cp_draw_wheel(void)
                 }
             }
         }
+    }
+    // 非編輯時，轉盤中央跟隨真正播放中的 mode：外部設定（0x3105／0xF06D／
+    // 開機 restore／auto_play 換場）之後唔會再停留喺舊選擇，否則畫面上「模式卡」
+    // 同「計時／實際播放」就好似斷開連接（用家 2026-12-08 指出）。
+    if (!s_cp_edit && s_cp_cursor != s_cp_active_idx && n > 0) {
+        ESP_LOGI(TAG, "CP 轉盤跟隨播放中 mode：%s（idx %d→%d）",
+                 cp_mode_name(s_cp_active_idx), s_cp_cursor, s_cp_active_idx);
+        s_cp_cursor = s_cp_active_idx;
     }
     if (s_cp_dot[0]) lv_obj_clear_flag(s_cp_dot[0], LV_OBJ_FLAG_HIDDEN);
     if (s_cp_dot[1]) lv_obj_clear_flag(s_cp_dot[1], LV_OBJ_FLAG_HIDDEN);

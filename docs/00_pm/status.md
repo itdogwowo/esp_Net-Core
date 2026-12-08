@@ -21647,3 +21647,27 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 **未做**：remote 來源但對方冇報步數（steps=0）的模式，`0x3107` 會回 `total_ms=0`（如實）；
 `0xF085` 回覆係 raw JSON（`/api/cmd` 的 `json` 欄解析不到，hex 仍可讀）——測試域工具，未改。
 
+### 7.710 2026-12-08（模式卡／計時卡同「真正播放中」的 mode 對齊）
+
+**用家回報**：「時間不斷倒數，但和模式是斷開連接的好像，然後我無法設置模式」。
+
+**查到真正原因（UI 兩處唔同步）**
+- 模式卡：綠點會跟**真正播放中**的 mode（`nc_px_paint_current_mode()`），但**轉盤中央
+  label 只跟 UI 游標**。外部設定（`0x3105`／`0xF06D`／開機 restore／auto_play 換場）
+  之後，中央仲停喺舊選擇 → 望落去「模式卡」同「計時／實際播放」斷開。
+  修：非編輯時中央 label 跟隨 active（log `CP 轉盤跟隨播放中 mode：…`）。
+- 計時卡：chip 由固定「倒數中」改為顯示**播放中的 mode 名**（冇播 =「待機」），
+  每秒 log 都帶 mode 名 → 一眼對得上。
+- `0xF06D` 回覆的 `mode` 之前用 `s_content.mode_name`（送達時的**舊** mode 名），
+  改成查 mode 表答目標名（0xF06E 唔會再答錯）。
+- 順帶：轉盤跟隨時唔會喺 `s_cp_edit`（用戶揀緊）時搶游標。
+
+**驗證**（CP-F、fw `f764e345-dirty`、app `4a0717af`）
+- `0xF06D id=2` → `{"ok":1,"queued":2,"n":1,"mode":"color","white":0}`（之前會答舊名）。
+- `0x3105 id=1` → log `選中 mode：breathe`、`CP 轉盤跟隨播放中 mode：breathe（idx 1→0）`、
+  計時 `… mode 257 breathe`；`0x3103` 回 id=1、elapsed 3560／total 5120。
+- UI：`errors=0 draws=166`；虛擬旋鈕 confirm/edit 路徑照常（`CP confirm：edit=0→1`→套用）。
+
+**提醒**：`0x3105` 冇 ACK（mp 語義），`/api/cmd` 等唔到回覆會回 504，但模式已切；
+要確認就發 `0x3103`。設定模式三條路：WebMaster 模式頁「套用到裝置」／`0x3105`／
+UI 虛擬旋鈕（`0x1401`）；LVGL Studio 設計模擬器唔會控制真機。

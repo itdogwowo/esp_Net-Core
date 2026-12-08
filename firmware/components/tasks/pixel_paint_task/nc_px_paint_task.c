@@ -2221,11 +2221,13 @@ static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
     const nc_px_mode_tbl_t *tbl = nc_px_mode_table();
     bool found = false;
     uint32_t nent = 0;
+    const char *target_name = "";
     if (tbl != NULL) {
         for (uint32_t i = 0; i < tbl->n; i++) {
             if (tbl->item[i].id == id) {
                 found = true;
                 nent = tbl->item[i].nentry;   // 診斷：mode 表裡實際幾條 entry
+                target_name = nc_px_name_dict_global_str(tbl->item[i].name_id);
                 break;
             }
         }
@@ -2239,7 +2241,9 @@ static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
     char j[160];
     (void)snprintf(j, sizeof(j),
                    "{\"ok\":1,\"queued\":%u,\"n\":%u,\"mode\":\"%s\",\"white\":%u}",
-                   (unsigned)id, (unsigned)nent, s_content.mode_name, (unsigned)s_content.white);
+                   (unsigned)id, (unsigned)nent,
+                   (target_name != NULL) ? target_name : "",
+                   (unsigned)s_content.white);
     reply_json(ctx, NC4_CMD_SHOWMODE_RSP, j);
 }
 
