@@ -22090,3 +22090,23 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
   `min_depth=2` 變 `"enable": 0,`／`"list": []` 兩行。
 - pytest **354 passed / 1 skipped**（test_format 21 條：min_depth、inline_max=0、
   API 參數驗證）。
+
+### 7.726 2026-12-08（IDE tab 兩粒橙點合併成「一粒：形狀＝改咗未」）
+
+**用家**：「工具那裏我看見了一個橙色的點，他和修改點很接近，所以功能上有點重疊了。」
+
+- 原因：`ide-tab` 同時有兩粒點——`.tab-dot`（檔案類型，JSON 用 `#f0a53c`）＋
+  `.dot`（未儲存，`--amber` **都係 `#f0a53c`**）。dirty 的 JSON tab 就有兩粒同色點
+  並排；另外工具列已有「未儲存」chip，所以第三個指示器亦是重複。
+- 改法：**每個 tab 只留一粒點**，`--ext` 記類型色，`dirty` class 只改形狀：
+  - 乾淨：實心方點（2px 圓角）、類型色
+  - 未儲存：同一粒變**空心圈**（1.5px 邊框、50% 圓角）、仍然係類型色
+  - `title` 加「（未儲存）」；工具列的「未儲存」chip 保留（只講 active tab）
+- 檔案：`static/index.html`（CSS＋`80-ide.js?v=` bump）、`static/js/80-ide.js`
+  （唔再 append `.dot`，改加 `dirty` class）。
+
+**實測**（WebMaster 8011、CP-F `0x9830`，開 `hardware.json`＋`tasks.json` 並改動後者）
+- 乾淨 tab：`dots=1`、`bg=rgb(240,165,60)`、`radius=2px`（實心方點）
+- 未儲存 tab：`dots=1`、`bg=rgba(0,0,0,0)`、`border=1.5px rgb(240,165,60)`、
+  `radius=50%`（空心圈）
+- 截圖 `.devtmp/webmaster-tabdot-2026-12-08.png`。

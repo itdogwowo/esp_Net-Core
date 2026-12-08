@@ -443,7 +443,7 @@ http://127.0.0.1:8010/?panel=activity#ide                       # 預設顯示�
 ## IDE
 
 - 左邊樹由 `/manifest.json` 砌；`⟳` = `FILE_SCAN(0x200B)`；檔案有 **JSON／C／PY／MD／JS／BIN 顏色分類**。
-- 多 tab（每 tab 有類型色點）、未儲存圓點、`Ctrl/Cmd-S` 儲存、`確認`／`復原`（.bak）、下載、**刪除**。
+- 多 tab；每個 tab **只有一粒點**：顏色＝檔案類型（JSON 橙／C 藍／PY 綠／MD 紫／JS 黃／BIN 紅）、**空心圈＝未儲存**（2026-12-08 用家：以前類型點同未儲存點都係 `#f0a53c`，並排睇落重複）；工具列另有「未儲存」chip。`Ctrl/Cmd-S` 儲存、`確認`／`復原`（.bak）、下載、**刪除**。
 - **JSON lint**：即時標紅、gutter 標記、`JSON ✓ / ✗`；**格式化**（`Ctrl/Cmd-Shift-F`）。
   格式化一律經 `POST /api/format`（`formatting.py`，server 係唯一真相）：壞 JSON **唔會改內容**，
   只回報「第幾行、第幾欄」；副檔名唔係 `.json` 或檔案 >1 MiB 直接拒絕。

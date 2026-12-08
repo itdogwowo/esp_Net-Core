@@ -113,19 +113,16 @@ function ideRenderTabs() {
   for (const tab of state.ideTabs) {
     const el = document.createElement("div");
     const ext = ideExtInfo(tab.path);
-    el.className = "ide-tab ext-" + ext.cls + (tab.path === state.ideActive ? " active" : "");
-    el.title = tab.path;
+    el.className = "ide-tab ext-" + ext.cls +
+      (tab.path === state.ideActive ? " active" : "") + (tab.dirty ? " dirty" : "");
+    el.title = tab.path + (tab.dirty ? "（未儲存）" : "");
     const dot = document.createElement("span");
     dot.className = "tab-dot";
     el.appendChild(dot);
     const name = document.createElement("span");
     name.textContent = baseName(tab.path);
     el.appendChild(name);
-    if (tab.dirty) {
-      const d = document.createElement("span");
-      d.className = "dot";
-      el.appendChild(d);
-    }
+    // 未儲存唔再加第二粒點：CSS 用 .dirty 把同一粒點變空心圈（用家 2026-12-08）
     const x = document.createElement("span");
     x.className = "x";
     x.textContent = "×";

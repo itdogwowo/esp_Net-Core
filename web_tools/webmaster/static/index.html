@@ -454,14 +454,23 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 }
 .ide-tab:hover { color: var(--bench-200); background: var(--bench-900); }
 .ide-tab.active { color: var(--bench-100); background: var(--bench-850); box-shadow: inset 0 -2px 0 var(--led); }
-.ide-tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); }
-.ide-tab .tab-dot { width: 6px; height: 6px; border-radius: 2px; background: var(--bench-600); }
-.ide-tab.ext-json .tab-dot { background: #f0a53c; }
-.ide-tab.ext-c .tab-dot { background: #58c4dc; }
-.ide-tab.ext-py .tab-dot { background: #2fe0a8; }
-.ide-tab.ext-md .tab-dot { background: #c792ea; }
-.ide-tab.ext-js .tab-dot { background: #f7df1e; }
-.ide-tab.ext-bin .tab-dot { background: var(--danger); }
+/* 每個 tab 只有**一粒**點：顏色＝檔案類型（--ext），形狀＝有冇未儲存。
+   以前 JSON 的類型點同「未儲存」圓點都係 #f0a53c（--amber）並排，睇落重複
+   （用家 2026-12-08）→ 現在 dirty 就係同一粒點變空心圈，唔再加第二粒。 */
+.ide-tab .tab-dot {
+  width: 6px; height: 6px; border-radius: 2px; box-sizing: border-box;
+  background: var(--ext, var(--bench-600));
+}
+.ide-tab.ext-json { --ext: #f0a53c; }
+.ide-tab.ext-c { --ext: #58c4dc; }
+.ide-tab.ext-py { --ext: #2fe0a8; }
+.ide-tab.ext-md { --ext: #c792ea; }
+.ide-tab.ext-js { --ext: #f7df1e; }
+.ide-tab.ext-bin { --ext: var(--danger); }
+.ide-tab.dirty .tab-dot {
+  background: transparent; border: 1.5px solid var(--ext, var(--bench-400));
+  border-radius: 50%;
+}
 .ide-tab .x { opacity: .55; font: 400 13px/1 var(--font-ui); padding: 0 2px; }
 .ide-tab .x:hover { opacity: 1; color: var(--danger); }
 .ide-path { color: var(--bench-100); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 42%; }
@@ -1673,7 +1682,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/75-shell.js?v=20261207n5"></script>
 <script src="/static/js/78-lvfont.js?v=20261206lv1"></script>
 <script src="/static/js/79-lvgl.js?v=20261208q"></script>
-<script src="/static/js/80-ide.js?v=20261207n3"></script>
+<script src="/static/js/80-ide.js?v=20261208r"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/86-ncbin.js?v=20261208q1"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>
