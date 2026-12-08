@@ -21729,3 +21729,30 @@ UI 虛擬旋鈕（`0x1401`）；LVGL Studio 設計模擬器唔會控制真機。
 full rebuild（5–40 ms，每圈 log 一次「選中 mode」），有機會掉幀。現在 `q_scan()` 揀到
 同一個 mode 時只 `content_play_restart_current()`（bump plan gen 歸零效果相位），
 實測 8 秒內只有一次「選中 mode：breathe」，之後每圈照樣 00:05→00:01 倒數。
+
+### 7.713 2026-12-08（計時準確度實測；模式卡／計時卡同步——唔再「先計時、後轉畫面」）
+
+**用家**：「計時時間是不是準確的？我看見它是先開始計時，然後才轉模式的畫面上。」
+
+**時基（準確性）**
+- `elapsed_ms = steps_played × frame_interval_ms`（20 ms）、`total_ms = steps_total × interval`；
+  `steps` 是 paint 真正 commit 的視覺幀（整數，唔會累積漂移）。
+- 實測 10 秒：`0x3103` elapsed 1780 → 1560（期間轉咗 2 個 5,120 ms 圈）→ 等效
+  **10,020 ms vs wall 10,016 ms，誤差 +4 ms（0.04%）**。
+- 限制：如果 fps 真係跌（環滿 drop），elapsed 會**落後** wall-clock；但「效果時間」由
+  步數定義，這仍是正確的計時（唔會因界面刷新率講錯時間）。
+
+**為何睇落「先計時、後轉畫面」（已修）**
+- 主因：模式卡以前 **1 s** 才掃一次「播放中 mode」變更，計時卡 **250 ms** 更新 →
+  換 mode 後計時已跳、模式卡最多遲 1 s 才轉。
+- 修（`nc_ui_spec.c`）：模式卡檢查固定 **250 ms**；cur／目錄一變，**同一個 LVGL tick**
+  先 `cp_draw_wheel()` 再即時 `cp_update_timer()`（同時更新 `s_cp_timer_last_ms`）。
+- 固有延遲（細）：timer 用「已 commit 步數」，新 mode 第一幀要經 effect→render 環
+  （1–2 格＝20–40 ms）才真正出燈；rebuild/swap 另外 5–40 ms（swap 幾乎 0 ms）。
+
+**上板實測**（CP-F、fw `ada72e44-dirty`、app `9813cb28`）
+- `0xF06D id=2`：`選中 mode：color` t=34416 → `CP 轉盤跟隨播放中 mode：color` t=34589、
+  `計時：00:05（步 9/256…mode 258 color）` t=34593 —— **同一 tick（相差 4 ms）**；
+  之前模式卡可遲最多 1,000 ms。
+- `status display.pipe.fill=0/2`、`errors=0`、`display.mode={steps:62,total:256,elapsed_ms:1240}`。
+- 提醒：倒數每到 5,120 ms 會重數（單一 mode 循環），量度長度時要加回圈數。

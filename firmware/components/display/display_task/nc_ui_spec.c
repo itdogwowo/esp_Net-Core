@@ -2222,7 +2222,10 @@ void nc_ui_tick(uint32_t now_ms)
                                   ? nc_px_paint_pending_mode() : 0xFFFF;
         const int32_t left = (nc_px_paint_pending_ms != NULL)
                                  ? nc_px_paint_pending_ms() : -1;
-        const uint32_t period = (pend != 0xFFFF && left > 0) ? 250u : 1000u;
+        // 模式卡跟隨實際播放：以前冇倒數時 1 s 一次，換 mode 嗰下模式卡最多遲 1 s
+        // 才轉，計時卡（250 ms）已經開始 → 用家睇落「先計時、後轉畫面」（2026-12-08）。
+        // 統一 250 ms：兩張卡同一個 tick 更新，視覺上同步。
+        const uint32_t period = 250u;
         if ((uint32_t)(now_ms - s_cp_seen_ms) >= period) {
             s_cp_seen_ms = now_ms;
             const int n = cp_mode_count();
@@ -2245,6 +2248,10 @@ void nc_ui_tick(uint32_t now_ms)
                              (unsigned)pend);
                 }
                 cp_draw_wheel();
+                // 換 mode／目錄變 → 同一個 tick 即刻更新計時卡，兩張卡同一個 LVGL
+                // 刷新週期出街（唔會「計時先、模式卡後」）。
+                s_cp_timer_last_ms = now_ms;
+                cp_update_timer();
             }
         }
         // 計時卡：每 250 ms 由步數更新（秒數有變才重畫，唔會每 tick 都 invalidate）。
