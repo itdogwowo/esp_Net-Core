@@ -1180,6 +1180,11 @@ static void px_stop(void)
 static void lcd_out_loop(void *arg)
 {
     (void)arg;
+    // P2c：面板／匯流排／renderer 由 render 任務發起（冪等；display 自己都會叫）。
+    const esp_err_t lcd_e = nc_display_panel_boot();
+    if (lcd_e != ESP_OK) {
+        ESP_LOGE("render", "LCD 通道 boot 失敗：%s（display 會再試）", esp_err_to_name(lcd_e));
+    }
     nc_display_out_bind();      // flush_cb 用呢個 handle notify／等回執
     while (!nc_task_exit_requested()) {
         (void)nc_display_out_step(5);

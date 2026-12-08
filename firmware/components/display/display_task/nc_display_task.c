@@ -753,11 +753,16 @@ static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t 
              sizeof(s_stage_desc) - strlen(s_stage_desc), ",overlay");
 }
 
-static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
-{
-    (void)res;
-    (void)nres;
+// ── 面板／匯流排／renderer 開機（P2c：由 render 任務發起；冪等）──────
+// 用家定案：大部份硬件歸 render。boot 入口由 render 的 lcd_out loop 叫一次；
+// display 自己嘅 display_start 亦會叫（邊個先都只會做一次）。
+static bool s_panel_booted;
 
+esp_err_t nc_display_panel_boot(void)
+{
+    if (s_panel_booted) {
+        return ESP_OK;
+    }
     panel_cfg_t pcfg;
     esp_err_t e = panel_cfg_from_config(&pcfg);
     if (e != ESP_OK) {
@@ -794,6 +799,32 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     }
     s_bus_ctx = bus_ctx;
     s_bus_kind = pcfg.kind;
+    s_panel_booted = true;
+    ESP_LOGI(TAG, "面板通道就緒（%s；boot 由 render／display 任一方發起，冪等）",
+             (pcfg.kind == NC_TFT_BUS_I80) ? "I80" : "SPI");
+    return ESP_OK;
+}
+
+void nc_display_panel_teardown(void)
+{
+    if (!s_panel_booted) {
+        return;
+    }
+    nc_renderer_uninstall();
+    bus_uninstall(s_bus_kind, s_bus_ctx);
+    s_bus_ctx = NULL;
+    s_panel_booted = false;
+}
+
+static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
+{
+    (void)res;
+    (void)nres;
+
+    const esp_err_t e = nc_display_panel_boot();
+    if (e != ESP_OK) {
+        return e;
+    }
 
     // ── 旋鈕輸入（ENC；hardware.enc[0]）──
     const nc_hardware_cfg_t *hw = nc_cfg_hardware();
@@ -845,9 +876,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_disp = lv_display_create(w, h);
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
-        nc_renderer_uninstall();
-        bus_uninstall(s_bus_kind, s_bus_ctx);
-        s_bus_ctx = NULL;
+        nc_display_panel_teardown();
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
@@ -860,9 +889,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         heap_caps_free(s_page_buf[0]);
         heap_caps_free(s_page_buf[1]);
         s_page_buf[0] = s_page_buf[1] = NULL;
-        nc_renderer_uninstall();
-        bus_uninstall(s_bus_kind, s_bus_ctx);
-        s_bus_ctx = NULL;
+        nc_display_panel_teardown();
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_buffers(s_disp, s_page_buf[0], s_page_buf[1], page_bytes,
@@ -940,9 +967,7 @@ static void display_stop(void)
         s_page_done = NULL;
     }
     s_out_task = NULL;
-    nc_renderer_uninstall();
-    bus_uninstall(s_bus_kind, s_bus_ctx);
-    s_bus_ctx = NULL;
+    nc_display_panel_teardown();
 }
 
 static void display_loop(void *arg)

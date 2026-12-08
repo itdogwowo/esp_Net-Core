@@ -12,6 +12,11 @@
 extern "C" {
 #endif
 
+// 面板通道開機（P2c）：由 render 任務的 lcd_out loop 發起（冪等）；display 自己
+// 的 on_start 亦會叫，邊個先都只做一次。teardown 兩邊都可以叫。
+esp_err_t nc_display_panel_boot(void);
+void nc_display_panel_teardown(void);
+
 // render 的 lcd_out loop 開頭叫一次：記住自己做 notify／回執目標（flush_cb 用）。
 void nc_display_out_bind(void);
 

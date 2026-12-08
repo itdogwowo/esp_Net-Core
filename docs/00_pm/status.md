@@ -22240,3 +22240,34 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 
 **現時邊界**：paint 完全不識模式指令；模式狀態＋指令＋佇列＋計時全部喺
 `pixel_effect_task`（`nc_px_content*`）。剩：renderer boot／brightness 仍喺 display。
+
+### 7.731 2026-12-08（P2c：面板通道 boot 歸 render——P1/P2 邊界收尾）
+
+**為什麼**：P2b 之後 LCD 的「每頁提交」已經喺 render，但面板／匯流排／renderer 的
+**開機（init）**仍然由 display 做 → 硬件 init 同提交分兩個任務，邊界未收乾淨。
+用家定案：大部份硬件歸 render。
+
+**改動**
+- `display_task`：把 `display_start()` 開頭那段（panel cfg → bus install →
+  `nc_renderer_install` → 亮度 NVS → `nc_renderer_init`）抽成
+  **`nc_display_panel_boot()`**（冪等，`s_panel_booted` 保護）＋
+  `nc_display_panel_teardown()`；宣告放 `include/nc_display_out.h`。
+- render 的 `lcd_out` loop 開頭叫 `nc_display_panel_boot()`（失敗只 log，display
+  自己會再試）；display_start 亦叫同一個冪等入口，所以**邊個先跑都只 init 一次**。
+- teardown 由 display_stop 叫（LVGL 失敗路徑亦改用 teardown）。
+
+**撞到並修好**：boot log 寫 `"…（%s）——由 %s 任務發起"` 但只傳一個參數 →
+`%s` 讀垃圾指標 → **開機 rst=4 panic、display.en=0**。修成單一 `%s` 後正常
+（呢個係典型 varargs 地雷，之後 log 一律數清參數）。
+
+**上板實測**（CP-F `0x9830`、fw `08fa3f5-dirty`、app `faf559bd`）
+- `status sys`：`rst=3`（software reset，冇 panic）、`up_s` 正常。
+- `status display`：`en=1`、`panel ST7789`、`bright=71`（NVS 持久值喺 boot 內套用）、
+  `pwm=1`、`draws 77`、`fail=0`、`flush_fail=0`、`puts=cons`、`drops=0`、
+  `ui.errors=0`。
+- `0x1005`：`render loops=2`（push＋lcd_out）、`display loops=1`、兩者 level=4。
+- build 0 warning；host `run_all.sh` 全綠；LED-only Matrix build 照過（NC_HAS_LCD 隔開）。
+
+**邊界收尾狀態**：P1a／P1b／P2a／P2b／P2c 全部落地——模式生命週期＋指令喺效果層；
+paint 只配對＋抖動；render 擁有 pixel push＋LCD 通道（boot＋每頁提交）；display 只
+生產整頁緩衝（LVGL FULL＋等回執）。

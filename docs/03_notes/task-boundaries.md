@@ -188,5 +188,7 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
      stage 鏈跑整頁；tile 環退役（status §7.728）。
    - P2b：`display_out` loop 搬去 render 的 `lcd_out`（同 push 同一任務）；display 只
      生產頁（status §7.729）。
-   - 仍未搬：renderer boot／brightness（留喺 display component）。
+   - P2c（✅ 2026-12-08）：panel／bus／renderer **boot** 抽成 `nc_display_panel_boot()`
+     （冪等），由 render 的 `lcd_out` loop 或 display_start 先到先做；teardown 對稱
+     （status §7.731）。**邊界重構完成**。
 3. 文件：`AGENTS §10.1`／`status`／`ui-feature-matrix` 對齊。
