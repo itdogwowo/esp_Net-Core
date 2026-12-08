@@ -150,6 +150,19 @@ python3 tools/tenv.py verify      # 紀錄和現實有冇漂移（不寫檔，ex
 所以同一塊板即使 image 是在**另一台電腦** build／OTA 的（本機 `artifacts/` 找不到），
 tenv 仍然答得出它支援甚麼。
 
+**probe 怎樣問板（2026-12-08 修）**：
+
+1. 開 port 用 `nc4_demux.open_serial()`（pyserial 直接 `open()` 會寫 DTR／RTS，
+   USJ 當成 reset 序列 → 每 probe 一次板子就重啟）。
+2. 新 firmware 對 **FF 廣播 `STATUS_GET` 是 DROP** 的（2026-12 政策，只有 `0x100D`
+   例外）→ probe 先發 `0x100D IDENTIFY_REQ`（force=1）拿 `0x100E` 的 cid，
+   之後所有 `STATUS_GET` 都用**單播** addr。
+3. 任務一多，`STATUS_GET keys=tasks` 會回 `block_too_big`（回覆上限 2,600 B）→
+   fallback 去 `0x1005 SYS_TASK_QUERY`（`0x1006` 回全任務 JSON array；`loops` 是
+   整數不是 dict）。pixel lane 靠這一步才看得到。
+4. `status cmds` 同樣可能 block_too_big；現時 `tests`／`effect-perf` 能力仍然只能靠
+   板上指令表（未做窄查詢 fallback），所以顯示 unknown 是預期。
+
 ---
 
 ## 4. `machine.json`：意圖，不是事實

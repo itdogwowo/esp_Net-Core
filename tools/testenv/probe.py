@@ -29,10 +29,18 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 
 from ncbuild import env as ncenv                      # noqa: E402
-from nc4_demux import Reader, decode_str_u16, pack, str_u16   # noqa: E402
+from nc4_demux import Reader, decode_str_u16, open_serial, pack, str_u16   # noqa: E402
 
 CMD_STATUS_GET = 0x1101
 CMD_STATUS_RSP = 0x1102
+# 任務太多時 STATUS_GET keys=tasks 會 block_too_big；改用窄查詢 0x1005。
+CMD_TASK_QUERY = 0x1005
+CMD_TASK_RSP = 0x1006
+# 節點發現：FF 廣播的 STATUS_GET 會被新 firmware DROP（2026-12 政策，只有
+# 0x100D 例外），所以探測要先點名拿 cid，之後全部查詢用單播。
+CMD_IDENTIFY_REQ = 0x100D
+CMD_IDENTIFY_RSP = 0x100E
+NC4_DISC_RSP_LEN = 26          # ver u8、cid u16、role u8、mac[6]、fw/app/up/caps u32
 
 # 板上四個 pixel 任務；右邊是舊 image 可能出現的 alias（見 AGENTS §5）。
 PIXEL_ROLES = {
@@ -215,8 +223,12 @@ def idf_facts(repo: Path, machine: dict, policy: dict, chip: str | None) -> dict
 
 # ───────────────────────── 板 ─────────────────────────
 
-def _status_query(ser, rd: "Reader", keys: str, timeout: float) -> dict | None:
-    ser.write(pack(CMD_STATUS_GET, str_u16(keys)))
+def _status_query(ser, rd: "Reader", keys: str, timeout: float,
+                  addr: int | None = None) -> dict | None:
+    # addr=None → 0xFFFF 廣播（舊 firmware／模擬）；新 firmware 已經 DROP 廣播查詢，
+    # 所以正常路徑一定先 _identify() 拿 cid，再單播。
+    ser.write(pack(CMD_STATUS_GET, str_u16(keys),
+                   addr=0xFFFF if addr is None else addr))
     f = rd.wait_for({CMD_STATUS_RSP}, timeout)
     if f is None:
         return None
@@ -230,6 +242,46 @@ def _status_query(ser, rd: "Reader", keys: str, timeout: float) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def _identify(ser, rd: "Reader", timeout: float) -> int | None:
+    """0x100D 廣播點名 → 0x100E 回 cid（0x100D 是 FF 唯一允許回覆的例外）。"""
+    # payload：ver u8=1、reply_cid u16=0xFFFF（廣播回覆）、timeout_ms u16、force u8=1
+    req = bytes([1]) + (0xFFFF).to_bytes(2, "little") + (200).to_bytes(2, "little") + b"\x01"
+    ser.write(pack(CMD_IDENTIFY_REQ, req))
+    f = rd.wait_for({CMD_IDENTIFY_RSP}, timeout)
+    if f is None:
+        return None
+    p = f[1]
+    if len(p) < NC4_DISC_RSP_LEN:
+        return None
+    cid = int.from_bytes(p[1:3], "little")
+    return cid if cid not in (0, 0xFFFF) else None
+
+
+def _task_query(ser, rd: "Reader", timeout: float, addr: int | None) -> list | None:
+    """0x1005 SYS_TASK_QUERY → 0x1006（str_u16len JSON array）。
+
+    為什麼要另一條路：任務一多，`STATUS_GET keys=tasks` 會超過回覆上限
+    （2600 B）→ 回 `{"err":"block_too_big"}`，探測就永遠睇唔到 pixel 任務。
+    0x1005 係為此存在的窄查詢（AGENTS §13 block_too_big 一列）。
+    """
+    ser.write(pack(CMD_TASK_QUERY, b"", addr=0xFFFF if addr is None else addr))
+    f = rd.wait_for({CMD_TASK_RSP}, timeout)
+    if f is None:
+        return None
+    text = decode_str_u16(f[1])
+    if not text:
+        return None
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    if isinstance(data, list):
+        return [x for x in data if isinstance(x, dict)]
+    if isinstance(data, dict) and isinstance(data.get("tasks"), list):
+        return [x for x in data["tasks"] if isinstance(x, dict)]
+    return None
+
+
 def _pixel_summary(tasks: list[dict] | None) -> dict | None:
     if tasks is None:
         return None
@@ -239,12 +291,19 @@ def _pixel_summary(tasks: list[dict] | None) -> dict | None:
         if t is None:
             out[role] = None
             continue
-        loops = [x for x in (t.get("loops") or []) if isinstance(x, dict)]
+        loops = t.get("loops")
+        if isinstance(loops, int):
+            # 0x1005 SYS_TASK_QUERY（窄查詢）回的是「loop 數量」整數；
+            # STATUS_GET keys=tasks 回的是逐 loop dict。兩種都收。
+            running = bool(loops) and bool(t.get("started"))
+        else:
+            loops = [x for x in (loops or []) if isinstance(x, dict)]
+            running = any(bool(x.get("running")) for x in loops)
         out[role] = {
             "name": t.get("name"),
             "level": t.get("level"),
             "started": t.get("started"),
-            "running": any(bool(x.get("running")) for x in loops),
+            "running": running,
         }
     return out
 
@@ -252,12 +311,9 @@ def _pixel_summary(tasks: list[dict] | None) -> dict | None:
 def _probe_one_port(port: str, baud: int, timeout: float) -> dict:
     out: dict = {"port": port, "ready": False, "error": None}
     try:
-        import serial
-    except Exception:
-        out["error"] = "pyserial 未安裝（pip3 install pyserial）"
-        return out
-    try:
-        s = serial.Serial(port, baud, timeout=0.2, write_timeout=2)
+        # 用共用 open_serial：pyserial 直接 open() 會寫 DTR／RTS，USJ 當成 reset
+        # （每開一次 port 板子就重啟，量到嘅資料全部假；AGENTS §7.486）。
+        s = open_serial(port, baud, timeout=0.2)
     except Exception as e:
         out["error"] = f"打唔開：{e}"
         return out
@@ -265,18 +321,24 @@ def _probe_one_port(port: str, baud: int, timeout: float) -> dict:
     try:
         time.sleep(0.35)          # TinyUSB CDC 枚舉後要一點時間才收資料
         rd = Reader(s)
-        sysj = _status_query(s, rd, "sys", timeout)
+        # 先 0x100D 點名拿 cid：新 firmware 會 DROP 廣播 STATUS_GET。
+        addr = _identify(s, rd, max(1.2, timeout))
+        out["identify_cid"] = f"{addr:04X}" if addr is not None else None
+        sysj = _status_query(s, rd, "sys", timeout, addr)
         sysd = sysj.get("sys") if isinstance(sysj, dict) else None
         if not isinstance(sysd, dict):
             if isinstance(sysj, dict) and sysj.get("err"):
                 out["error"] = f"STATUS 回 err={sysj['err']}"
+            elif addr is None:
+                out["error"] = ("冇 IDENTIFY_RSP；STATUS 亦冇回覆"
+                                "（app 未起／唔係 NC4／port 被其他程式佔住）")
             else:
-                out["error"] = "冇 STATUS_RSP（app 未起／唔係 NC4／port 被其他程式佔住）"
+                out["error"] = f"已點名 cid=0x{addr:04X} 但 STATUS 冇回覆"
             return out
 
-        cmdsj = _status_query(s, rd, "cmds", min(timeout, 2.0))
-        tasksj = _status_query(s, rd, "tasks", min(timeout, 2.0))
-        ncmj = _status_query(s, rd, "ncm", 1.2)
+        cmdsj = _status_query(s, rd, "cmds", min(timeout, 2.0), addr)
+        tasksj = _status_query(s, rd, "tasks", min(timeout, 2.0), addr)
+        ncmj = _status_query(s, rd, "ncm", 1.2, addr)
 
         caps = None
         cmds_error = None
@@ -306,6 +368,11 @@ def _probe_one_port(port: str, baud: int, timeout: float) -> dict:
                 tasks_truncated = True
             else:
                 tasks = raw
+        if tasks is None:
+            # STATUS_GET 太大（block_too_big）→ 改問 0x1005（窄查詢，唔受 2600 B 影響）。
+            tasks = _task_query(s, rd, max(1.2, min(timeout, 2.0)), addr)
+            if tasks is not None:
+                tasks_truncated = False
 
         ncm = None
         if isinstance(ncmj, dict):

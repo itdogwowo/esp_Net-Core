@@ -21496,6 +21496,15 @@ ESP32-S3 rev v0.2、16 MB flash、8 MB octal PSRAM、USJ、**MAC `58:e6:c5:6a:ea
 **測試**：host `run_all.sh` 全綠（39 支）；firmware build 0 warning（+816 B）；
 WebMaster pytest 339 passed／2 skipped。
 
+**工具（tenv）一起修好**：新 firmware 對 FF 廣播 `STATUS_GET` 一律 DROP，
+所以 `tools/tenv.py` 之前在這塊板 probe 唔到（board lane 全部 unknown）。改成
+先用 `0x100D` 點名拿 cid、之後全部單播；`status tasks` 撞 `block_too_big` 就 fallback
+去 `0x1005 SYS_TASK_QUERY`（0x1006 的 `loops` 是整數，要兩種格式都收）；
+開 port 改用 `nc4_demux.open_serial()`（避免每 probe 一次就 reset 板）。
+本機 `.testenv` 已 `tenv bind ESP32-S3-Control-Panel-F --cid EAB4 --project …ModeTest`，
+brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 unknown：`status cmds`
+同樣 block_too_big，未做窄查詢 fallback）。
+
 **現時板上狀態（方便下次接手）**
 - 跑 `ESP32-S3-Control-Panel-F-ModeTest`（display＋pixel mock＋content），
   `/pixel` 有測試四層（Matrix-Show 樣本＋`demo`），目錄 3 筆、上次選擇 demo（id 3）。
