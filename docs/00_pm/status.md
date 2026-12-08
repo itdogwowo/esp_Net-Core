@@ -21568,3 +21568,40 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 **未做／提醒**：新板冇實體旋鈕，`pos` 只會隨 `0x1401` 虛擬注入變；有實體板的
 話 A/B 各 4 個 edge ＝ 1 detent（`steps` 預設 4，hardware.json 可覆寫）。
 
+### 7.708 2026-12-08（效果步數 → 實際時間：計時卡／MODE_GET 都由步數推）
+
+**用家定義**（2026-12-08）：「效果一直是以步數來定義，效果的步數 × 間隔的時間就等於
+實際運行的時間，這也是計時那邊要處理的」——唔用 wall clock，計時要由步數換算。
+
+**做法**
+- paint 追蹤三個數：
+  - `steps_played`：成功 commit 的**視覺幀**數（真正送出一步才 ++）；
+  - `steps_total`：一個完整循環幾多步＝layout 內每條 aprog 的
+    `speed × program.total / gcd(step,total)` 取最大；mode 有 `maxF` 就封頂
+    （mp 語義：maxF＝每次播放最大幀數，效果自然結束更早跟效果）；
+  - `frame_ms`＝`system.json:frame_interval_ms`（預設 20）。
+- 新 API：`nc_px_paint_steps_played()/steps_total()/interval_ms()`（weak 給 display／UI 用）。
+- `0x3103 MODE_GET`：`elapsed_ms = steps_played × frame_ms`、
+  `total_ms = steps_total × frame_ms`（0＝未知／不限）；**唔再**用 wall clock。
+- `status display.mode{steps,total,ms,elapsed_ms,total_ms}`（冇 pixel 的 build 全 0）。
+- control_panel 底部「計時」卡（之前係靜態示範 `00:30`）：label＝剩餘 `MM:SS`（每圈重數）、
+  chip＝待機／倒數中／計時中、bar＝圈內進度；每 250 ms 由步數更新、秒變才重畫；
+  每秒 log `計時：MM:SS（步 N/總 × ms = 總 X ms、mode Y）`。
+  頁面 JSON 加 id `timer_val/timer_chip/timer_bar`（內嵌 pack 重 build，baseline 更新）。
+
+**上板實測**（CP-F、fw `b289f780-dirty`、app `7c3b90b3`、image 1,602,704 B）
+- 樣本效果 breathe：`end_Time=256` → `steps_total=256`、`ms=20` → **總 5,120 ms**。
+  `status display.mode={steps:1077,total:256,ms:20,elapsed_ms:21540,total_ms:5120}`。
+- `0x3105 id=1 delay=0` → `0x3103` 回 `elapsed_ms=2540、total_ms=5120、running=1`；
+  1 秒後 `elapsed_ms=3540` → **Δ1000 ms ＝ 50 步 × 20 ms**（步數時間同實際節拍一致）。
+- UI：`計時：00:04（步 831/256 × 20 ms = 總 5120 ms、mode 259）` → `00:03` → `00:02`；
+  `page=control_panel src=embed errors=0 draws=118`。
+- host `run_all.sh` 全綠（`ui_design/baseline.json` 已按新頁面更新）；build +1,552 B、0 warning。
+
+**注意**
+- 剩餘秒數用 ceil（5,120 ms → 開頭顯示 `00:06` 再落 `00:05`…；唔會未到 0 就顯示 0）。
+- `0x3107 MODE_DETAIL` 的 `total_ms` 仍 0：查詢非目前播放的 mode 冇 asset 表可算
+  （mp 原版亦係 0）。
+- 有 `.nce` 等非 PROGRAM 效果時 `program.total=0` → 該條唔計入步數；
+  全部未知就靠 `maxF`，兩者都冇 → `total=0`（UI 顯示「計時中」往上數）。
+

@@ -24,6 +24,10 @@ __attribute__((weak)) esp_err_t nc_px_paint_request_mode(uint16_t id, uint16_t d
 __attribute__((weak)) uint16_t  nc_px_paint_current_mode(void);
 __attribute__((weak)) uint16_t  nc_px_paint_pending_mode(void);
 __attribute__((weak)) int32_t   nc_px_paint_pending_ms(void);
+// 效果步數／時間：效果以「步」定義，實際時間 = 步數 × frame_interval_ms（2026-12-08）。
+__attribute__((weak)) uint32_t  nc_px_paint_steps_played(void);
+__attribute__((weak)) uint32_t  nc_px_paint_steps_total(void);
+__attribute__((weak)) uint16_t  nc_px_paint_interval_ms(void);
 
 // NCSTORE 的 key：上次選的模式（(type<<8)|id；0 = 未選）。
 // key 定義搬去 nc_mode_catalog.h（paint 開機要用同一條；唔好兩邊各自寫死）。
@@ -98,6 +102,14 @@ static void cp_rotary(int delta);
 static void cp_confirm(void);
 static bool cp_back(void);
 static void nc_cp_reset(void);
+static void cp_update_timer(void);
+
+// 計時卡（control_panel 底部）：步數 → 實際時間（步 × frame_interval_ms）。
+static lv_obj_t *s_cp_timer_val, *s_cp_timer_chip, *s_cp_timer_bar;
+static uint32_t s_cp_timer_seen = 0xFFFFFFFFu;
+static int32_t  s_cp_timer_state = -1;
+static uint32_t s_cp_timer_last_ms;
+static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
@@ -2121,6 +2133,72 @@ void nc_ui_request_reload(void)
     s_reload_req = true;
 }
 
+// 計時卡：由 pixel 管線的「步數」推實際時間。
+// 效果一直係用步（視覺幀）定義 —— 實際時間 = 步數 × frame_interval_ms；
+// 唔用 wall clock（fps 飄／環 drop 都唔會令倒數講錯）。模式多過一圈就每圈重新倒數。
+static void cp_update_timer(void)
+{
+    if (!s_cp_active || nc_px_paint_steps_played == NULL) {
+        return;
+    }
+    const uint32_t played = nc_px_paint_steps_played();
+    const uint32_t total = (nc_px_paint_steps_total != NULL)
+                               ? nc_px_paint_steps_total() : 0u;
+    const uint32_t fms = (nc_px_paint_interval_ms != NULL)
+                             ? nc_px_paint_interval_ms() : 20u;
+    const uint16_t cur = (nc_px_paint_current_mode != NULL)
+                             ? nc_px_paint_current_mode() : 0u;
+    int32_t state;          // 0 = 待機、1 = 倒數中、2 = 計時中（未知長度／無限）
+    uint32_t secs;
+    uint32_t pos;
+    if (cur == 0) {
+        state = 0;
+        secs = 0;
+        pos = 0;
+    } else if (total > 0) {
+        state = 1;
+        pos = played % total;                       // 每圈重來
+        secs = (uint32_t)(((uint64_t)(total - pos) * fms + 999u) / 1000u);
+    } else {
+        state = 2;
+        pos = 0;
+        secs = (uint32_t)(((uint64_t)played * fms) / 1000u);
+    }
+    if (secs == s_cp_timer_seen && state == s_cp_timer_state) {
+        return;
+    }
+    s_cp_timer_seen = secs;
+    s_cp_timer_state = state;
+    char buf[12];
+    snprintf(buf, sizeof buf, "%02u:%02u",
+             (unsigned)(secs / 60u), (unsigned)(secs % 60u));
+    if (s_cp_timer_val != NULL) {
+        lv_label_set_text(s_cp_timer_val, buf);
+    }
+    if (s_cp_timer_chip != NULL) {
+        lv_label_set_text(s_cp_timer_chip,
+                          (state == 0) ? "待機" : (state == 1 ? "倒數中" : "計時中"));
+    }
+    if (s_cp_timer_bar != NULL) {
+        uint32_t nw = 0;
+        if (state == 1) {
+            const uint32_t t = (total != 0) ? total : 1u;
+            nw = (uint32_t)(((uint64_t)pos * 276u) / t);
+            if (nw > 276u) nw = 276u;
+        } else if (state == 2) {
+            nw = 276u;
+        }
+        lv_obj_set_width(s_cp_timer_bar, (int32_t)nw);
+    }
+    if (secs != s_cp_timer_log_s) {
+        s_cp_timer_log_s = secs;
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u）",
+                 buf, (unsigned)played, (unsigned)total,
+                 (unsigned)fms, (unsigned)((uint64_t)total * fms),
+                 (unsigned)cur);
+    }
+}
+
 void nc_ui_tick(uint32_t now_ms)
 {
     if (!s_loaded) {
@@ -2161,6 +2239,11 @@ void nc_ui_tick(uint32_t now_ms)
                 }
                 cp_draw_wheel();
             }
+        }
+        // 計時卡：每 250 ms 由步數更新（秒數有變才重畫，唔會每 tick 都 invalidate）。
+        if ((uint32_t)(now_ms - s_cp_timer_last_ms) >= 250u) {
+            s_cp_timer_last_ms = now_ms;
+            cp_update_timer();
         }
     }
     if (s_cp_pending_init && s_cp_active) {
@@ -2679,6 +2762,10 @@ static void nc_cp_reset(void)
     memset(s_cp_dot, 0, sizeof s_cp_dot);
     memset(s_cp_segs, 0, sizeof s_cp_segs);
     s_cp_count = s_cp_bval = s_cp_slider = NULL;
+    s_cp_timer_val = s_cp_timer_chip = s_cp_timer_bar = NULL;
+    s_cp_timer_seen = 0xFFFFFFFFu;
+    s_cp_timer_state = -1;
+    s_cp_timer_log_s = 0xFFFFFFFFu;
 }
 
 static void nc_cp_on_page_loaded(const char *id)
@@ -2696,6 +2783,12 @@ static void nc_cp_on_page_loaded(const char *id)
     s_cp_count = find_widget("mode_count");
     s_cp_bval = find_widget("bright_val");
     s_cp_slider = find_widget("bright_sl");
+    s_cp_timer_val = find_widget("timer_val");
+    s_cp_timer_chip = find_widget("timer_chip");
+    s_cp_timer_bar = find_widget("timer_bar");
+    s_cp_timer_seen = 0xFFFFFFFFu;
+    s_cp_timer_state = -1;
+    s_cp_timer_log_s = 0xFFFFFFFFu;
     for (int i = 0; i < 31; i++) {
         char id2[12];
         snprintf(id2, sizeof id2, "seg_%d", i);

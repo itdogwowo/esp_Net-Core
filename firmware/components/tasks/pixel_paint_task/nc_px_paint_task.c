@@ -58,6 +58,7 @@
 
 #include "nc4.h"
 #include "nc_action.h"
+#include "nc_cfg.h"              // frame_interval_ms：步數 → 實際時間（2026-12-08）
 #include "nc_i80_drv.h"          // 0xF083：量真 DMA 槽（slot_buf／slot_bytes）
 #include "nc_pixel_core.h"
 #include "nc_prio.h"
@@ -95,7 +96,10 @@ typedef struct {
     nc_pixel_q_t  *q;           // render 建立的 prd 環（NULL = render 未起）
     uint32_t       px;          // 環的 px（= inventory 的 px）
     uint8_t       *canvas;      // px × 4（固定 PSRAM）；fallback/未 ready 時可為 NULL
-    uint32_t       step;        // 逐幀遞增的全域步數（動畫時間）
+    uint32_t       step;        // 逐幀遞增的全域步數（動畫時間；舊路徑未再使用）
+    uint32_t       steps_played; // 目前 mode 已播幾步（視覺幀；效果以步定義）
+    uint32_t       steps_total;  // 一個完整循環幾步（program 波長／maxF）；0 = 未知
+    uint16_t       frame_ms;     // system.json frame_interval_ms（步 → ms）
     uint8_t        white;       // 0..100；mode JSON 的 white／white_mix
     uint32_t       commits;     // 成功提交的幀數（= 0xF06B 的 seq）
     uint32_t       busy;        // 環滿而跳過的次數（自報 drops）
@@ -202,6 +206,22 @@ int32_t nc_px_paint_pending_ms(void)
     }
     const int32_t now = (int32_t)(esp_timer_get_time() / 1000);
     return (int32_t)s_pending_start_ms - now;
+}
+
+// ── 效果步數／時間（2026-12-08）────────────────────────────────
+uint32_t nc_px_paint_steps_played(void)
+{
+    return s_content.steps_played;
+}
+
+uint32_t nc_px_paint_steps_total(void)
+{
+    return s_content.steps_total;
+}
+
+uint16_t nc_px_paint_interval_ms(void)
+{
+    return (s_content.frame_ms != 0) ? s_content.frame_ms : 20u;
 }
 
 static void mode_request(uint16_t id, uint32_t delay_ms)
@@ -887,6 +907,9 @@ static void content_loop(void *arg)
             }
         }
         const bool ok = content_frame_once();
+        if (ok && s_content.ready && !s_content.fallback) {
+            s_content.steps_played++;   // 實際送出一個視覺幀 = 效果行了一步
+        }
         nc_task_beat();
         if (!ok) {
             // 環滿（renderer 由 frame_interval_ms 控制，通常 20 ms 一格）：
@@ -929,6 +952,8 @@ static void content_state_reset(void)
     s_content.q = NULL;
     s_content.px = 0;
     s_content.step = 0;
+    s_content.steps_played = 0;
+    s_content.steps_total = 0;
     s_content.white = 0;
     s_content.commits = 0;
     s_content.busy = 0;
@@ -1292,6 +1317,68 @@ static void apply_mode_params(const nc_px_mode_t *mode)
     }
 }
 
+// gcd（步數週期用）
+static uint32_t step_gcd(uint32_t a, uint32_t b)
+{
+    while (b != 0) {
+        const uint32_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return (a != 0) ? a : 1u;
+}
+
+// 由已建好的 layout 推「一個完整循環幾多步（視覺幀）」。
+// 效果相位 = (t/speed)*step + offset（mod total）→ 週期 = speed * total / gcd(step,total)。
+// 多條 aprog 取最長的；program 未知（.nce 等）當 0。
+static uint32_t layout_cycle_steps(const nc_px_layout_t *l)
+{
+    uint32_t best = 0;
+    if (l == NULL) {
+        return 0;
+    }
+    for (uint32_t i = 0; i < l->naprog; i++) {
+        const nc_px_aprog_t *ap = &l->aprog[i];
+        if (ap->asset == NULL || ap->prog.total == 0) {
+            continue;
+        }
+        const uint32_t total = ap->prog.total;
+        const uint32_t st = (ap->asset->step != 0) ? ap->asset->step : 1u;
+        const uint32_t sp = (ap->asset->speed != 0) ? ap->asset->speed : 1u;
+        const uint32_t g = step_gcd(st, total);
+        uint64_t period = (uint64_t)sp * (total / g);
+        if (period > 0xFFFFFFFFu) {
+            period = 0xFFFFFFFFu;
+        }
+        if ((uint32_t)period > best) {
+            best = (uint32_t)period;
+        }
+    }
+    return best;
+}
+
+// mode 一套新的播放：步數歸零，記總步數（program 波長／maxF 封頂）同 frame_ms。
+// 效果一直係用「步」定義 —— 實際時間 = 步數 × frame_interval_ms；0x3103 同 UI
+// 計時都讀呢兩個數，唔用 wall clock（fps 飄／環 drop 都唔會講錯時間）。
+static void content_refresh_timing(const nc_px_mode_t *mode)
+{
+    s_content.steps_played = 0;
+    uint32_t total = layout_cycle_steps(&s_content.layout);
+    const uint32_t maxf = (mode != NULL) ? mode->maxF : 0u;
+    if (maxf > 0) {
+        // mp 語義：maxF = 每次播放最大幀數；效果自然結束更早就跟效果。
+        total = (total > 0 && total < maxf) ? total : maxf;
+    }
+    s_content.steps_total = total;
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    s_content.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
+                             ? sys->frame_interval_ms : 20u;
+    ESP_LOGI(TAG, "mode 步數：total=%u 步 × %u ms = %u ms（maxF=%u）",
+             (unsigned)s_content.steps_total, (unsigned)s_content.frame_ms,
+             (unsigned)((uint64_t)s_content.steps_total * s_content.frame_ms),
+             (unsigned)maxf);
+}
+
 // 切換到已預建的下一張：swap layout／assets，唔重建。
 static esp_err_t content_swap_next(const nc_px_mode_t *mode)
 {
@@ -1316,6 +1403,7 @@ static esp_err_t content_swap_next(const nc_px_mode_t *mode)
     s_content.fallback = false;
     s_content.next_ready = false;
     s_content.next_mode_name[0] = '\0';
+    content_refresh_timing(mode);       // 步數 → 時間（計時／0x3103 用）
     s_last_eff_seq = 0;
     s_sf_seq = 0;
     s_sf_done = 0;
@@ -1486,6 +1574,7 @@ static esp_err_t content_apply_mode_locked(const nc_px_mode_t *mode)
              (unsigned)s_content.layout.nruns, (unsigned)s_content.layout.naprog,
              (unsigned)s_content.layout.skipped, (unsigned)s_last_apply_us,
              nc_px_ring_name(s_content.q));
+    content_refresh_timing(mode);   // 步數 → 時間（計時／0x3103 用）
     apply_mode_params(mode);
     return ESP_OK;
 }
@@ -2084,7 +2173,15 @@ static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
     const bool running = (s_cur_mode_id != 0) &&
                          ((int32_t)(now_ms - s_cur_mode_start_ms) >= 0) &&
                          s_content.ready && !s_content.fallback;
-    const uint32_t elapsed = running ? (now_ms - s_cur_mode_start_ms) : 0u;
+    // **時間由步數推**：效果一直係用步（視覺幀）定義，實際時間 = 步數 ×
+    // frame_interval_ms（2026-12-08 用家定案）。唔用 wall clock —— fps 飄、
+    // 環 drop、開機趕唔上都唔會令 elapsed/total 講錯。
+    const uint32_t fms = nc_px_paint_interval_ms();
+    uint64_t elapsed_ms = (uint64_t)s_content.steps_played * fms;
+    uint64_t total_ms = (uint64_t)s_content.steps_total * fms;
+    if (elapsed_ms > 0xFFFFFFFFu) elapsed_ms = 0xFFFFFFFFu;
+    if (total_ms > 0xFFFFFFFFu) total_ms = 0xFFFFFFFFu;
+    const uint32_t elapsed = running ? (uint32_t)elapsed_ms : 0u;
     uint8_t p[11];
     p[0] = 1;                                   // mode_type = LED
     p[1] = (uint8_t)(s_cur_mode_id & 0xFFu);    // mode_id
@@ -2092,7 +2189,11 @@ static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
     p[3] = (uint8_t)(elapsed >> 8);
     p[4] = (uint8_t)(elapsed >> 16);
     p[5] = (uint8_t)(elapsed >> 24);
-    p[6] = p[7] = p[8] = p[9] = 0;              // total_ms：我們冇固定長度（mp 都回 0）
+    const uint32_t total = running ? (uint32_t)total_ms : 0u;   // 0 = 未知／不限
+    p[6] = (uint8_t)total;
+    p[7] = (uint8_t)(total >> 8);
+    p[8] = (uint8_t)(total >> 16);
+    p[9] = (uint8_t)(total >> 24);
     p[10] = running ? 1 : 0;
     reply_bin(ctx, NC4_CMD_MODE_GET_RSP, p, sizeof(p));
 }

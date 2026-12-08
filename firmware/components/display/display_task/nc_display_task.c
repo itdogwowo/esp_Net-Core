@@ -44,6 +44,12 @@
 #include "nc_state.h"
 #include "nc_ui_spec.h"
 
+// pixel 管線（paint）的弱符號：產品（冇 pixel）唔存在 → NULL，mode 時間顯示 0。
+// 步數／時間語義見 nc_px_paint_api.h：實際時間 = 步數 × frame_interval_ms。
+__attribute__((weak)) uint32_t nc_px_paint_steps_played(void);
+__attribute__((weak)) uint32_t nc_px_paint_steps_total(void);
+__attribute__((weak)) uint16_t nc_px_paint_interval_ms(void);
+
 static const char *TAG = "display";
 
 #define DISP_LINES_DEFAULT 20u      // partial buffer 行數（320×20×2 = 12.8 KB；config 可 8..24）
@@ -1220,6 +1226,16 @@ size_t nc_display_status_json(char *buf, size_t cap)
     if (s_pipe != NULL) {
         nc_disp_pipeline_stats(s_pipe, &pst);
     }
+    // 模式時間：**步數 × frame_interval_ms**（冇 pixel 的 build 全部 0）。
+    uint32_t m_steps = 0, m_total = 0, m_ms = 0;
+    uint32_t m_elapsed_ms = 0, m_total_ms = 0;
+    if (nc_px_paint_steps_played != NULL) {
+        m_steps = nc_px_paint_steps_played();
+        m_total = (nc_px_paint_steps_total != NULL) ? nc_px_paint_steps_total() : 0;
+        m_ms = (nc_px_paint_interval_ms != NULL) ? nc_px_paint_interval_ms() : 20u;
+        m_elapsed_ms = m_steps * m_ms;
+        m_total_ms = m_total * m_ms;
+    }
     const int n = snprintf(
         buf, cap,
         "\"display\":{\"en\":1,\"panel\":\"%s\",\"src\":\"%s\",\"w\":%u,\"h\":%u,"
@@ -1228,6 +1244,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"osd_soak\":%u,\"osd_soak_left\":%u,"
         "\"draws\":%u,\"px\":%u,\"fail\":%u,\"flush_fail\":%u,"
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
+        "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
         "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
         "\"fail\":%u},"
@@ -1255,6 +1272,8 @@ size_t nc_display_status_json(char *buf, size_t cap)
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
         (unsigned)nc_enc_drv_longs(), (unsigned)nc_enc_drv_virtual(),
         nc_enc_drv_raw(), (int)nc_enc_drv_steps(),
+        (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
+        (unsigned)m_elapsed_ms, (unsigned)m_total_ms,
         s_pipe_on ? 1 : 0, (unsigned)pst.slots, (unsigned)s_tile_lines, s_stage_desc,
         (unsigned)pst.payload_bytes,
         (unsigned)pst.puts, (unsigned)pst.cons, (unsigned)pst.drops,

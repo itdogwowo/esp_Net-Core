@@ -123,6 +123,13 @@ python3 tools/ui_spec.py check-baseline
   （detent；invert／steps 已套，虛擬注入都計）；每次 `delta≠0` 會 log
   `ENC delta=%+d pos=%d`——對齊舊專案 `control_panel.py` 的 `enc_pos`＋`[CP] enc_delta pos=`
   （2026-12-08 補）。`/ui/start` dev 檔仍然保留做自動化測試。
+- **control_panel 底部「計時」卡（2026-12-08 由示範變真）**：效果一直係用**步**（視覺幀）
+  定義，實際時間 = **步數 × `system.json:frame_interval_ms`**（預設 20 ms）。
+  label 顯示剩餘 `MM:SS`（每圈重數）、chip＝待機／倒數中／計時中、bar＝圈內進度；
+  每 250 ms 由步數更新（秒變才重畫），每秒 log
+  `計時：MM:SS（步 N/總 × ms = 總 X ms、mode Y）`。
+  `status display.mode{steps,total,ms,elapsed_ms,total_ms}` 可以對數；冇 pixel 的
+  build（weak 符號 NULL）保持示範值。頁面 JSON 新增 id `timer_val/timer_chip/timer_bar`。
 
 ## 9. Slider／編輯模式／dev action（2026-12-06）
 

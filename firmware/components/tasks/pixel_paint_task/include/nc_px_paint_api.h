@@ -26,6 +26,14 @@ esp_err_t nc_px_paint_stop(void);
 uint16_t nc_px_paint_pending_mode(void);
 int32_t  nc_px_paint_pending_ms(void);
 
+// ── 效果步數／時間（2026-12-08）──────────────────────────────────
+// 效果一直係用「步（視覺幀）」定義（program 的 end_Time／mode 的 maxF），
+// **實際運行時間 = 步數 × frame_interval_ms**（system.json，預設 20 ms）。
+// 計時／0x3103 都用這個轉換，唔用 wall-clock（fps 飄／環 drop 都唔會講錯時間）。
+uint32_t nc_px_paint_steps_played(void);   // 目前 mode 已播幾步（視覺幀）
+uint32_t nc_px_paint_steps_total(void);    // 一個完整循環幾步；0 = 未知／不限
+uint16_t nc_px_paint_interval_ms(void);    // frame_interval_ms（預設 20）
+
 #ifdef __cplusplus
 }
 #endif

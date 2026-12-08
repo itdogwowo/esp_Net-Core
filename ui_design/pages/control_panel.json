@@ -735,6 +735,7 @@
               {
                 "type": "label",
                 "text": "倒數中",
+                "id": "timer_chip",
                 "font": "zh_s",
                 "color": "0x42C2FF",
                 "align": "center"
@@ -744,6 +745,7 @@
           {
             "type": "label",
             "text": "00:30",
+            "id": "timer_val",
             "x": 10,
             "y": 13,
             "font": "numM",
@@ -763,6 +765,7 @@
           },
           {
             "type": "obj",
+            "id": "timer_bar",
             "x": 10,
             "y": 34,
             "w": 165,
