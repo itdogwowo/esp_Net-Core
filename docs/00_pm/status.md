@@ -22007,7 +22007,7 @@ image 1,607,488 B／sha256 `fba64205…`；NC4 OTA 24.7 s ＝ **63.6 KB/s**、EN
     `{`／`}` 各自一行、**成員擠同一行**；scalar array → 一行 `[0,1]`
   - 唔摺得就一員一行，成員嘅值再自己遞歸摺（由外到內都會摺）
   - **array-of-object 一定一項一行**（`"tasks": [`／`"list": [` 每項各自）
-  - 一行超過 `INLINE_MAX = 240` 欄唔壓（唔好出超長行）；STATUS 的 `sys`
+  - 一行超過 `INLINE_MAX = 140` 欄唔壓（唔好出超長行）；STATUS 的 `sys`
     13 個欄位約 **194 欄 → 一行過**（實測見下），超長（例如 8 條長註解的
     `_comment` array 約 450 欄）仍然多行
   - `sort_keys` 照支援（之前 `dump_json` 未傳入，測試即場捉到）
@@ -22040,3 +22040,15 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
   `"sys": {…}` 折成一行）；pytest **349 passed / 1 skipped**。
 - 註：`"SPI": {` 自己仍然分行——因為 `"list"` 係 array-of-object（唔摺），
   符合用家兩個例子的形狀。
+
+**第三輪（用家：「表現有點不穩定……ETH 就完全過分極端了」）**——上限 240 太鬆，
+`ETH`（148 字）整段連 `GPIO` 併成一行，同 SPI 的層次感唔一致。
+- 量度：`ETH` 全摺 **148 字**、`TFT` 187、SPI list item **102／87**、UART 105、
+  I2S 128、I2C 46。→ 上限收到 **140**：record（array item）照摺，
+  section（ETH／TFT）唔摺，一員一行＋個別巢狀 block 自己摺。
+- 結果（板上 `/config/hardware.json`，**4,426 B → 3,635 B**）：
+  `ETH` 四個 scalar 各一行、`GPIO` 自己一個 block（7 個 GPIO 一行）；
+  `SPI`／`I2C`／`UART`／`I2S` list item 照舊一行。截圖
+  `.devtmp/webmaster-eth-spi-2026-12-08.png`。
+- 副作用（如實講）：STATUS 的 `sys`（194 字）同 `TFT`（187）都唔再摺，變一員一行。
+- 測試 18 條；pytest **351 passed / 1 skipped**。

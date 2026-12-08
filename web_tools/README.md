@@ -448,12 +448,21 @@ http://127.0.0.1:8010/?panel=activity#ide                       # 預設顯示�
   格式化一律經 `POST /api/format`（`formatting.py`，server 係唯一真相）：壞 JSON **唔會改內容**，
   只回報「第幾行、第幾欄」；副檔名唔係 `.json` 或檔案 >1 MiB 直接拒絕。
 - **排版風格「摺得落就摺」**（用家 2026-12-08 定案）：object 的成員可以擠成一行
-  （巢狀 object 一齊 inline）而且 ≤ `INLINE_MAX`（240 欄）→ `{`／`}` 各自一行、
+  （巢狀 object 一齊 inline）而且 ≤ `INLINE_MAX`（140 欄）→ `{`／`}` 各自一行、
   **成員擠同一行**；唔摺得就一員一行、個別成員再遞歸摺。**array-of-object 一定
   一項一行**（`"tasks": [`／`"list": [`）；scalar array 一行 `[0,1]`。例如板上
   `/config/hardware.json` 的 SPI：
 
   ```json
+  "ETH": {
+    "enable": 0,
+    "driver": "rmii",
+    "phy_type": "IP101",
+    "phy_addr": 1,
+    "GPIO": {
+      "mdc": -1,"mdio": -1,"ref_clk": -1,"spi": -1,"cs": -1,"rst": -1,"int": -1
+    }
+  },
   "SPI": {
     "enable": 1,
     "list": [

@@ -22,9 +22,9 @@ const $$ = (s) => Array.from(document.querySelectorAll(s));
  *     `"baudrate": 80000000,"phase": 0,"GPIO": {"sck": 21,"miso": -1},"host": -1`
  *   · 唔摺得就一員一行，成員嘅值再自己遞歸摺（由外到內都會摺）
  *   · array-of-object 一定一項一行（`"tasks": [`／`"list": [`）；scalar array 一行 `[0,1]`
- *   · 一行超過 JSON_INLINE_MAX（240）欄就唔摺
+ *   · 一行超過 JSON_INLINE_MAX（140）欄就唔摺
  */
-const JSON_INLINE_MAX = 240;
+const JSON_INLINE_MAX = 140;
 
 function jsonScalarText(v) {
   return v === undefined ? "null" : JSON.stringify(v);

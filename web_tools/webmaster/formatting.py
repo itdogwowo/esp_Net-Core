@@ -19,7 +19,7 @@
 - 唔摺得就一員一行，個別成員的值再自己遞歸摺（所以由外到內都會摺）
 - **array-of-object 一定一項一行**（`"tasks": [`／`"list": [` 每項各自多行）；
   scalar array → 一行 `[0,1]`（逗號後唔加空格；key 同值之間仍然 `: `）
-- 一行超過 `INLINE_MAX = 240` 欄就唔摺（寧願多行，唔好出超長行）
+- 一行超過 `INLINE_MAX = 140` 欄就唔摺（寧願多行，唔好出超長行）
 """
 from __future__ import annotations
 
@@ -43,7 +43,7 @@ def supports(path: str) -> bool:
 
 
 # 最內層「一行過」的行寬上限（字元）。超過就照多行——唔好出 200 欄的長龍。
-INLINE_MAX = 240
+INLINE_MAX = 140
 
 
 def _scalar(v) -> str:

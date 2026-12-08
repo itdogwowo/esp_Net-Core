@@ -78,17 +78,36 @@ def test_format_array_of_objects_not_inlined():
     assert r["text"].count("\n") == 10, r["text"]
 
 
-def test_format_leaf_fits_under_limit_compacts():
-    """典型 STATUS sys（13 欄、約 198 字）仍然壓成一行——用家要的「最內層一行過」。"""
+def test_format_section_too_long_stays_layered():
+    """用家 2026-12-08：「ETH 完全過分極端」——148 字 > INLINE_MAX(140) 唔摺，
+    section 每個成員一行、GPIO 自己一個 block（一層一層）。"""
+    eth = {"enable": 0, "driver": "rmii", "phy_type": "IP101", "phy_addr": 1,
+           "GPIO": {"mdc": -1, "mdio": -1, "ref_clk": -1, "spi": -1, "cs": -1,
+                    "rst": -1, "int": -1}}
+    assert len(formatting._inline_text(eth)) == 148, len(formatting._inline_text(eth))
+    out = formatting.dump_json({"ETH": eth})
+    assert out.startswith('{\n  "ETH": {\n    "enable": 0,\n'), out
+    assert '    "GPIO": {\n      "mdc": -1,"mdio": -1' in out, out
+    assert out.count("\n") == 10, out
+
+
+def test_format_spi_item_fits_and_folds():
+    """SPI list item（102 字）摺成一行；root 得一個成員所以連 key 都同一行。"""
+    spi_item = {"baudrate": 80000000, "phase": 0, "polarity": 0,
+                "GPIO": {"sck": 21, "miso": -1, "data": [14]}, "host": -1}
+    assert len(formatting._inline_text(spi_item)) == 102
+    out = formatting.dump_json({"item": spi_item})
+    assert out == '{\n  "item": ' + formatting._inline_text(spi_item) + '\n}', out
+
+
+def test_format_status_sys_too_long_stays_layered():
+    """STATUS 的 sys（194 字）> 140 → 一員一行（唔會擠成超長行）。"""
     sys_obj = {"chip": "esp32s3", "fw": "137872b-dirty", "app": "b6a50eb8", "heap": 36723,
                "up_s": 1191, "idf": "v6.1.1", "cid": 38960, "ndec": 1,
                "h_int": 36723, "h_dma": 28935, "h_ps": 8195204, "rep_ps": 1, "rst": 3}
     out = formatting.dump_json({"sys": sys_obj})
-    lines = out.split("\n")
-    # 摺得落就一路摺：root 得一個成員 → 連 sys 都 inline 埋
-    assert len(lines) == 3, out            # { / "sys": {…} / }
-    assert lines[1].startswith('  "sys": {"chip": "esp32s3"'), out
-    assert '"chip": "esp32s3","fw": "137872b-dirty"' in out
+    assert '  "sys": {\n    "chip": "esp32s3",\n' in out, out
+    assert out.count("\n") == 16, out
 
 
 def test_format_long_leaf_stays_multiline():
