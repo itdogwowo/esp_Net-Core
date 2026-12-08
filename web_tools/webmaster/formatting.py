@@ -20,6 +20,17 @@
 - **array-of-object 一定一項一行**（`"tasks": [`／`"list": [` 每項各自多行）；
   scalar array → 一行 `[0,1]`（逗號後唔加空格；key 同值之間仍然 `: `）
 - 一行超過 `INLINE_MAX = 140` 欄就唔摺（寧願多行，唔好出超長行）
+
+技術名：呢種排版係 **fit-to-width pretty printing**（Wadler–Leijen pretty printer
+的 `group`／`fits` 規則：塞得落就用「flat」一行，否則「break」多行），俗稱
+**compact-if-fits**。我們額外加一條：**array-of-object 永遠 break**（一項一行），
+所以 JSON 常見叫「record per line」／「layered JSON」。
+
+兩個可調參數（`dump_json`／`format_text` keyword，亦可經 `/api/format` 或
+`web_tools/settings.json` 的 `format` 段設定）：
+- `inline_max`：一行最多幾多字（預設 140；**0 = 完全唔摺**）
+- `min_depth`：幾深先開始摺（預設 0＝由根開始；`2` 即「只摺第 2 層或以下」，
+  可以做到「section 唔摺、list item 摺」而唔受長度影響）
 """
 from __future__ import annotations
 
@@ -44,6 +55,7 @@ def supports(path: str) -> bool:
 
 # 最內層「一行過」的行寬上限（字元）。超過就照多行——唔好出 200 欄的長龍。
 INLINE_MAX = 140
+INLINE_MIN_DEPTH = 0        # 0 = 由根開始摺；2 = 只摺第 2 層或以下
 
 
 def _scalar(v) -> str:
@@ -79,7 +91,8 @@ def _inline_text(v):
     return _scalar(v)
 
 
-def _dump(v, indent: int, unit: str, sort_keys: bool = False) -> str:
+def _dump(v, indent: int, unit: str, sort_keys: bool = False,
+          inline_max: int = INLINE_MAX, min_depth: int = INLINE_MIN_DEPTH) -> str:
     """自己排版（唔用 json.dumps(indent=…)）：唯一分別係最內層壓成一行。"""
     pad = unit * indent
     if isinstance(v, dict):
@@ -90,9 +103,10 @@ def _dump(v, indent: int, unit: str, sort_keys: bool = False) -> str:
         inl = [_inline_text(x) for _, x in items]
         if all(t is not None for t in inl):
             body = ",".join(f"{_scalar(k)}: {t}" for (k, _), t in zip(items, inl))
-            if len(unit * (indent + 1) + body) <= INLINE_MAX:
+            if inline_max > 0 and indent >= min_depth and \
+                    len(unit * (indent + 1) + body) <= inline_max:
                 return "{\n" + unit * (indent + 1) + body + "\n" + pad + "}"
-        parts = [unit * (indent + 1) + f"{_scalar(k)}: {_dump(x, indent + 1, unit, sort_keys)}"
+        parts = [unit * (indent + 1) + f"{_scalar(k)}: {_dump(x, indent + 1, unit, sort_keys, inline_max, min_depth)}"
                  for k, x in items]
         return "{\n" + ",\n".join(parts) + "\n" + pad + "}"
     if isinstance(v, list):
@@ -100,20 +114,25 @@ def _dump(v, indent: int, unit: str, sort_keys: bool = False) -> str:
             return "[]"
         if all(not isinstance(x, (dict, list)) for x in v):
             one = "[" + ",".join(_scalar(x) for x in v) + "]"
-            if len(pad) + len(one) <= INLINE_MAX:
+            if inline_max > 0 and len(pad) + len(one) <= inline_max:
                 return one
-        parts = [unit * (indent + 1) + _dump(x, indent + 1, unit, sort_keys) for x in v]
+        parts = [unit * (indent + 1) + _dump(x, indent + 1, unit, sort_keys, inline_max, min_depth) for x in v]
         return "[\n" + ",\n".join(parts) + "\n" + pad + "]"
     return _scalar(v)
 
 
-def dump_json(value, indent: int = 2, sort_keys: bool = False) -> str:
-    """value → 排版好的多行 JSON（最內層一行過），末尾唔加換行。"""
+def dump_json(value, indent: int = 2, sort_keys: bool = False,
+              inline_max: int = INLINE_MAX, min_depth: int = INLINE_MIN_DEPTH) -> str:
+    """value → 排版好的多行 JSON（compact-if-fits），末尾唔加換行。
+
+    inline_max=0 → 完全唔摺；min_depth=N → 只摺第 N 層或以下。
+    """
     unit = " " * max(1, int(indent))
-    return _dump(value, 0, unit, sort_keys)
+    return _dump(value, 0, unit, sort_keys, inline_max, min_depth)
 
 
-def format_text(path: str, text: str, indent: int = 2, sort_keys: bool = False) -> dict:
+def format_text(path: str, text: str, indent: int = 2, sort_keys: bool = False,
+                inline_max: int = INLINE_MAX, min_depth: int = INLINE_MIN_DEPTH) -> dict:
     """格式化 JSON 文字。回 `{changed, text, bytes_in, bytes_out}`。
 
     raise FormatError：副檔名唔支援／太大／JSON 壞（帶 line、col，1-based）。
@@ -126,7 +145,8 @@ def format_text(path: str, text: str, indent: int = 2, sort_keys: bool = False) 
         value = json.loads(text)
     except json.JSONDecodeError as e:
         raise FormatError(e.msg, line=e.lineno, col=e.colno) from None
-    out = dump_json(value, indent=indent, sort_keys=sort_keys) + "\n"
+    out = dump_json(value, indent=indent, sort_keys=sort_keys,
+                    inline_max=inline_max, min_depth=min_depth) + "\n"
     return {
         "changed": out != text,
         "text": out,

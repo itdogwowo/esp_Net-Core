@@ -77,6 +77,12 @@ DEFAULTS: dict[str, Any] = {
     "ui": {
         "default_view": "device",
     },
+    "format": {
+        # JSON 格式化（formatting.py）：compact-if-fits 的兩個旋鈕
+        "inline_max": 140,     # 一行最多幾多字（0 = 完全唔摺）
+        "min_depth": 0,        # 幾深先開始摺（0 = 由根開始；2 = 只摺第 2 層或以下）
+        "sort_keys": False,    # 輸出時按 key 排序
+    },
     "env": {
         # off=只檢查唔裝；safe=自動補便宜又必需的（deps／esptool）；
         # all=連 ESP-IDF 都自動裝（1–2 GB，開機背景跑）。
@@ -108,6 +114,9 @@ _SCHEMA: list[tuple[str, type | tuple[type, ...], Any]] = [
     ("flash.esptool_offset", (str, int), None),
     ("flash.browser_flash", bool, None),
     ("ui.default_view", str, ("device", "ide", "drive", "flash", "monitor")),
+    ("format.inline_max", int, (0, 2000)),
+    ("format.min_depth", int, (0, 64)),
+    ("format.sort_keys", bool, None),
     ("env.auto_install", str, ("off", "safe", "all")),
     ("env.idf_version", (str, type(None)), None),
     ("env.idf_targets", list, None),

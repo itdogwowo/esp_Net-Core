@@ -27,6 +27,12 @@
   "ui": {
     "default_view": "device"
   },
+  "format": {
+    "_comment": "JSON 格式化（compact-if-fits）：inline_max=一行字數上限（0=唔摺）、min_depth=幾深先摺（0=由根開始）、sort_keys=按 key 排序。改完唔使重啟（server 每次 request 重讀）。",
+    "inline_max": 140,
+    "min_depth": 0,
+    "sort_keys": false
+  },
   "_comment_env": "auto_install：off=只檢查；safe=開機自動補 deps／esptool；all=連 ESP-IDF 都自動裝（背景，10–30 分鐘）。",
   "env": {
     "auto_install": "all",

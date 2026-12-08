@@ -1731,10 +1731,22 @@ def create_app(sim_root: str | Path | None = None,
         text = body.get("text")
         if not isinstance(text, str):
             raise HTTPException(status_code=400, detail="text 必須係字串")
+        # 排版旋鈕：預設跟 web_tools/settings.json 的 format 段，request 可臨時覆寫。
+        conf, _used = settings.load(quiet=True)
+        fmt = conf.get("format") or {}
         try:
-            res = formatting.format_text(path, text,
-                                         indent=int(body.get("indent", 2)),
-                                         sort_keys=bool(body.get("sort_keys")))
+            inline_max = int(body.get("inline_max", fmt.get("inline_max", formatting.INLINE_MAX)))
+            min_depth = int(body.get("min_depth", fmt.get("min_depth", formatting.INLINE_MIN_DEPTH)))
+            sort_keys = bool(body.get("sort_keys", fmt.get("sort_keys", False)))
+            indent = int(body.get("indent", 2))
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=400, detail="inline_max／min_depth／indent 要係整數")
+        if not (0 <= inline_max <= 2000) or not (0 <= min_depth <= 64) or not (1 <= indent <= 8):
+            raise HTTPException(status_code=400,
+                                detail="範圍：inline_max 0–2000、min_depth 0–64、indent 1–8")
+        try:
+            res = formatting.format_text(path, text, indent=indent, sort_keys=sort_keys,
+                                         inline_max=inline_max, min_depth=min_depth)
         except formatting.FormatError as e:
             return {"ok": False, "detail": {"msg": str(e), "line": e.line, "col": e.col}}
         state.activity(x_actor or "api", "format",

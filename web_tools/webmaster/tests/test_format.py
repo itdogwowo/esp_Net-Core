@@ -110,6 +110,36 @@ def test_format_status_sys_too_long_stays_layered():
     assert out.count("\n") == 16, out
 
 
+def test_format_min_depth_keeps_sections_expanded():
+    """min_depth=2：第 1 層的 object 唔摺（section 分層），第 2 層的 record 照摺。"""
+    d = {"s": {"a": 1, "b": 2}, "list": [{"x": 1, "y": 2}]}
+    out = formatting.dump_json(d, min_depth=2)
+    assert '  "s": {\n    "a": 1,\n    "b": 2\n  }' in out, out
+    assert '      "x": 1,"y": 2' in out, out
+    # 預設（min_depth=0）則兩層都摺
+    out0 = formatting.dump_json(d)
+    assert '  "s": {\n    "a": 1,"b": 2\n  }' in out0, out0
+
+
+def test_format_inline_max_zero_disables_folding():
+    assert formatting.dump_json({"a": 1, "b": 2}, inline_max=0) == '{\n  "a": 1,\n  "b": 2\n}'
+
+
+def test_format_api_accepts_and_validates_knobs(workdir):
+    app = create_app(sim_root=workdir / "fs4")
+    with TestClient(app) as c:
+        r = c.post("/api/format", json={"path": "/config/x.json",
+                                        "text": '{"a":1,"b":2}', "inline_max": 0})
+        assert r.status_code == 200, r.text
+        assert r.json()["data"]["text"] == '{\n  "a": 1,\n  "b": 2\n}\n'
+        r = c.post("/api/format", json={"path": "/config/x.json",
+                                        "text": '{"a":1}', "min_depth": 99})
+        assert r.status_code == 400
+        r = c.post("/api/format", json={"path": "/config/x.json",
+                                        "text": '{"a":1}', "inline_max": "abc"})
+        assert r.status_code == 400
+
+
 def test_format_long_leaf_stays_multiline():
     """一行過長（> INLINE_MAX）就唔壓，寧願多行。"""
     value = {"a": "x" * 150, "b": "y" * 150}     # 約 320 字 > 240

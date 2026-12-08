@@ -56,15 +56,15 @@ function jsonInlineText(v) {
   return jsonScalarText(v);
 }
 
-function jsonDump(v, indent, unit, sortKeys) {
+function jsonDump(v, indent, unit, sortKeys, inlineMax, minDepth) {
   const pad = unit.repeat(indent);
   if (Array.isArray(v)) {
     if (v.length === 0) return "[]";
     if (v.every((x) => x === null || typeof x !== "object")) {
       const one = "[" + v.map(jsonScalarText).join(",") + "]";
-      if (pad.length + one.length <= JSON_INLINE_MAX) return one;
+      if (inlineMax > 0 && pad.length + one.length <= inlineMax) return one;
     }
-    const parts = v.map((x) => unit.repeat(indent + 1) + jsonDump(x, indent + 1, unit, sortKeys));
+    const parts = v.map((x) => unit.repeat(indent + 1) + jsonDump(x, indent + 1, unit, sortKeys, inlineMax, minDepth));
     return "[\n" + parts.join(",\n") + "\n" + pad + "]";
   }
   if (v !== null && typeof v === "object") {
@@ -75,23 +75,28 @@ function jsonDump(v, indent, unit, sortKeys) {
     const inl = items.map(([, x]) => jsonInlineText(x));
     if (inl.every((t) => t !== null)) {
       const body = items.map(([k], i) => jsonScalarText(k) + ": " + inl[i]).join(",");
-      if ((unit.repeat(indent + 1) + body).length <= JSON_INLINE_MAX) {
+      if (inlineMax > 0 && indent >= minDepth &&
+          (unit.repeat(indent + 1) + body).length <= inlineMax) {
         return "{\n" + unit.repeat(indent + 1) + body + "\n" + pad + "}";
       }
     }
     const parts = items.map(
-      ([k, x]) => unit.repeat(indent + 1) + jsonScalarText(k) + ": " + jsonDump(x, indent + 1, unit, sortKeys),
+      ([k, x]) => unit.repeat(indent + 1) + jsonScalarText(k) + ": " +
+        jsonDump(x, indent + 1, unit, sortKeys, inlineMax, minDepth),
     );
     return "{\n" + parts.join(",\n") + "\n" + pad + "}";
   }
   return jsonScalarText(v);
 }
 
-/* 顯示用：value → 多行 JSON 文字（最內層一行過）。 */
+/* 顯示用：value → 多行 JSON 文字（compact-if-fits）。
+ * opts: {indent=2, sortKeys=false, inlineMax=140（0=唔摺）, minDepth=0（幾深先摺）} */
 function fmtJson(v, opts) {
   const o = opts || {};
   const unit = " ".repeat(Math.max(1, Number(o.indent) || 2));
-  return jsonDump(v, 0, unit, !!o.sortKeys);
+  const inlineMax = o.inlineMax === undefined ? JSON_INLINE_MAX : Number(o.inlineMax);
+  const minDepth = o.minDepth === undefined ? 0 : Number(o.minDepth);
+  return jsonDump(v, 0, unit, !!o.sortKeys, inlineMax, minDepth);
 }
 
 const state = {

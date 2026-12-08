@@ -22052,3 +22052,41 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
   `.devtmp/webmaster-eth-spi-2026-12-08.png`。
 - 副作用（如實講）：STATUS 的 `sys`（194 字）同 `TFT`（187）都唔再摺，變一員一行。
 - 測試 18 條；pytest **351 passed / 1 skipped**。
+
+### 7.725 2026-12-08（JSON 排版：命名＋可調參數；格式化同檔案大小的關係）
+
+**用家問**：① 格式化之後會縮細嗎？② 這個行為叫什麼？③ 有冇參數可以調（例如深度）？
+
+**① 大小**：格式化只係加／減空白，唔係壓縮——結果取決於原檔。
+- 手寫「一員一行」的檔 → 會縮：板上 `/config/hardware.json` **4,426 → 3,635 B**
+  （−791 B／−17.9%）。
+- 原本 minify（單行）的檔 → 會變大：板上 `/config/tasks.json` **401 → 482 B**
+  （+81 B／+20.2%）。
+- 最細的一定係 minify（`json.dumps(separators=(",",":"))`）；格式化係為「睇」唔係為「細」。
+
+**② 名**：呢種排版叫 **fit-to-width pretty printing**——即 Wadler–Leijen pretty printer
+的 `group`／`fits` 規則：一組東西塞得落就用「flat」一行、塞唔落就「break」多行；
+俗稱 **compact-if-fits**。我們再加一條「**array-of-object 永不放行**」（一項一行），
+業界叫 **record per line**／layered JSON。Prettier 對「陣列唔拆行」叫 array collapse，
+而佢的 `fill` builder 就係「塞得幾多塞幾多」的近親（我們冇用 fill，係 hard break）。
+
+**③ 參數（今次實作）**
+| 參數 | 預設 | 作用 |
+|---|---:|---|
+| `format.inline_max` | 140 | 一行最多幾多字；**0 = 完全唔摺** |
+| `format.min_depth` | 0 | 幾深先開始摺（0 = 由根；`2` = 只摺第 2 層或以下） |
+| `format.sort_keys` | false | 輸出時按 key 排序 |
+
+- 位置：`web_tools/settings.json` 的 `format` 段（每次 request 重讀，**改完唔使重啟**）；
+  `POST /api/format` 亦可單次覆寫（`inline_max`／`min_depth`／`sort_keys`／`indent`），
+  範圍檢查：inline_max 0–2000、min_depth 0–64、indent 1–8（超範圍回 400）。
+- 前端 `fmtJson(v, {inlineMax, minDepth, sortKeys, indent})` 同一組參數。
+
+**驗證**
+- `min_depth=2`：`{"s":{"a":1,"b":2}}` → `"s"` 唔摺（depth 1）、但 `list` 第 2 層的
+  record 照摺——用「深度」控制而唔係長度。
+- `inline_max=0`：全部一員一行（回復舊式）。
+- API 實測（`/api/format`）：`{"SPI":…,"PIN":…}` 預設 `"PIN": {"enable": 0,"list": []}`；
+  `min_depth=2` 變 `"enable": 0,`／`"list": []` 兩行。
+- pytest **354 passed / 1 skipped**（test_format 21 條：min_depth、inline_max=0、
+  API 參數驗證）。

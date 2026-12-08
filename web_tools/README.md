@@ -478,6 +478,20 @@ http://127.0.0.1:8010/?panel=activity#ide                       # 預設顯示�
 
   前端顯示（原始 STATUS／指令結果／LVGL JSON／registry）用 `00-core.js` 的
   `fmtJson()`，**同 Python 側同一套規則**；server 仍然係編輯器「格式化」的唯一真相。
+- **叫咩名**：呢種排版係 **fit-to-width pretty printing**（Wadler–Leijen pretty printer
+  的 `group`／`fits`：塞得落就「flat」一行、塞唔落就「break」多行），俗稱
+  **compact-if-fits**；我們額外加「array-of-object 永不放行」＝ record per line。
+- **可調參數**（`web_tools/settings.json` 的 `format` 段；`/api/format` 單次亦可覆寫，
+  settings 每次 request 重讀，改完**唔使重啟**）：
+
+  | 參數 | 預設 | 作用 |
+  |---|---:|---|
+  | `format.inline_max` | 140 | 一行最多幾多字；**0 = 完全唔摺**（回復一員一行） |
+  | `format.min_depth` | 0 | 幾深先開始摺；`2` = 只摺第 2 層或以下（section 唔摺、record 摺） |
+  | `format.sort_keys` | false | 輸出時按 key 排序 |
+
+  例：`{"inline_max": 0}` 完全唔摺；`{"min_depth": 2}` 用「深度」而唔係「長度」控制
+  邊一層摺；`{"inline_max": 200, "min_depth": 2}` 深層 record 可以長到 200 字。
 - **主題**：Bench／Material／Dracula／Nord／Solarized（離線 CSS；記在 localStorage）。
 - **拖拉上載**到整個 IDE；上載／儲存都走 CDC FAT `BEGIN → CHUNK → END`，server END 後自動 `FILE_CONFIRM`。
 - CodeMirror 5、lint addon、主題全部 vendor 在 `static/vendor/codemirror/`（離線可用，含 LICENSE）。
