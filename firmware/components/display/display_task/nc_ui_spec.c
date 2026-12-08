@@ -112,6 +112,7 @@ static uint32_t s_cp_timer_seen = 0xFFFFFFFFu;
 static int32_t  s_cp_timer_state = -1;
 static int32_t  s_cp_timer_ps = -1;
 static uint32_t s_cp_timer_last_ms;
+static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px，滿 = 276；倒數要減）
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
 // firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
@@ -2205,20 +2206,24 @@ static void cp_update_timer(void)
     if (s_cp_timer_bar != NULL) {
         uint32_t nw = 0;
         if (state == 1) {
+            // **進度條要減**（2026-12-08 用家：而家係增加長度）：由滿（剩 total 步）
+            // 縮到 0（剩 0 步）；pos 係圈內已播步數。
             const uint32_t t = (total != 0) ? total : 1u;
-            nw = (uint32_t)(((uint64_t)pos * 276u) / t);
+            const uint32_t left = (pos < t) ? (t - pos) : 0u;
+            nw = (uint32_t)(((uint64_t)left * 276u) / t);
             if (nw > 276u) nw = 276u;
         } else if (state == 2) {
-            nw = 276u;
+            nw = 276u;                       // 未知長度：冇比例可減，保持滿
         }
         lv_obj_set_width(s_cp_timer_bar, (int32_t)nw);
+        s_cp_timer_bar_w = nw;
     }
     if (secs != s_cp_timer_log_s) {
         s_cp_timer_log_s = secs;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u）",
+        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/276）",
                  buf, (unsigned)played, (unsigned)total,
                  (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip, (unsigned)ps);
+                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w);
     }
 }
 
