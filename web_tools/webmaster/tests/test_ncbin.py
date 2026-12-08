@@ -310,3 +310,38 @@ def test_ncmodes_injected_remote():
     assert d["valid"] is True
     assert d["header"]["source_name"] == "remote"
     assert [r["name"] for r in d["records"]] == ["INJ-A", "INJ-B"]
+
+
+def _modes_blob(ver, items, src=1):
+    """items = [(id, name_bytes, steps)]；按 ver 1／2 砌 record。"""
+    recs = b""
+    for mid, name, steps in items:
+        if ver >= 2:
+            recs += (mid.to_bytes(2, "little") + steps.to_bytes(4, "little") +
+                     bytes([len(name)]) + name)
+        else:
+            recs += mid.to_bytes(2, "little") + bytes([len(name)]) + name
+    return (b"NCMODES\x00" + ver.to_bytes(2, "little") + bytes([src, 0]) +
+            len(items).to_bytes(4, "little") +
+            zlib.crc32(recs).to_bytes(4, "little") + recs)
+
+
+def test_ncmodes_v2_steps():
+    """ver 2：record 多 steps（模式報數＝一輪幾多步）；header 有 steps_sum。"""
+    blob = _modes_blob(2, [(0x0101, b"breathe", 256), (0x0102, b"color", 128)])
+    d = ncbin.parse(blob, "/cache/modes.ncst")
+    assert d["valid"] is True
+    assert d["header"]["ver"] == 2
+    assert d["header"]["steps_sum"] == 384
+    assert [(r["name"], r["steps"]) for r in d["records"]] == [
+        ("breathe", 256), ("color", 128)]
+    assert d["records"][0]["bytes"] == 7 + len(b"breathe")
+
+
+def test_ncmodes_v1_backcompat_steps_zero():
+    """舊 ver 1 檔仍然讀得（steps 當 0），唔好當壞檔。"""
+    d = ncbin.parse(_modes_blob(1, [(0x0103, b"demo", 0)]), "/x")
+    assert d["valid"] is True
+    assert d["header"]["ver"] == 1
+    assert d["records"][0]["steps"] == 0
+    assert d["records"][0]["name"] == "demo"

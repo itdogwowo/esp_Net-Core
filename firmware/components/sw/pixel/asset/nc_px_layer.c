@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "nc_px_asset.h"
 #include "nc_px_json.h"
 #include "nc_px_utf8.h"
 
@@ -900,4 +901,52 @@ esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out)
         }
     }
     return ESP_OK;
+}
+
+// ═══════════════════════ mode 步數（2026-12-08）═══════════════════════
+// 效果一直係用「步」（視覺幀）定義：program 最後一段的 end_Time＝波長（幀），
+// 再加 effects.json 的 step／speed 決定相位推進。一個 mode 要播幾多步取最長那條。
+static uint32_t mode_steps_gcd(uint32_t a, uint32_t b)
+{
+    while (b != 0) {
+        const uint32_t t = a % b;
+        a = b;
+        b = t;
+    }
+    return (a != 0) ? a : 1u;
+}
+
+uint32_t nc_px_mode_steps(const nc_px_mode_t *mode)
+{
+    if (mode == NULL) {
+        return 0;
+    }
+    uint32_t best = 0;
+    for (uint32_t i = 0; i < mode->nentry; i++) {
+        const nc_px_asset_t *a = nc_px_asset_find_id(mode->entry[i].effect_id);
+        if (a == NULL || a->kind != NC_PX_ASSET_PROGRAM || a->nseg == 0) {
+            continue;                       // .nce／未知效果：冇 program 波長
+        }
+        const nc_px_seg_t *seg = nc_px_asset_seg(a, (uint32_t)a->nseg - 1u);
+        const uint32_t total = (seg != NULL) ? (uint32_t)seg->end_f : 0u;
+        if (total == 0) {
+            continue;
+        }
+        const uint32_t st = (a->step != 0) ? a->step : 1u;
+        const uint32_t sp = (a->speed != 0) ? a->speed : 1u;
+        const uint32_t g = mode_steps_gcd(st, total);
+        uint64_t period = (uint64_t)sp * (total / g);
+        if (period > 0xFFFFFFFFu) {
+            period = 0xFFFFFFFFu;
+        }
+        if ((uint32_t)period > best) {
+            best = (uint32_t)period;
+        }
+    }
+    const uint32_t maxf = mode->maxF;
+    if (maxf > 0) {
+        // mp 語義：maxF＝每次播放最大幀數；效果自然結束更早就跟效果。
+        best = (best > 0 && best < maxf) ? best : maxf;
+    }
+    return best;
 }

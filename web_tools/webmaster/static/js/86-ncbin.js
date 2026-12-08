@@ -95,6 +95,10 @@ function ideRenderNcbin(c) {
     envRows.push(["config 檔數（flags 低 8 bit）", h.n_files]);
   }
   envRows.push(["count", h.count]);
+  if (h.steps_sum !== undefined) {
+    // NCMODES ver 2：每個 mode 一輪幾多步（時間 = 步數 × frame_interval_ms）
+    envRows.push(["steps_sum（所有模式步數合計）", h.steps_sum]);
+  }
   if (h.file_fp !== undefined) {
     envRows.push(["file_fp（檔案指紋：快路徑守門）", h.file_fp]);
   }
@@ -134,8 +138,13 @@ function ideRenderNcbin(c) {
   if (recs.length) {
     const wrap = _el("div", "ncm-tablewrap");
     const t = _el("table", "ncm-kv ncm-records");
+    // NCMODES ver 2 的 record 有 `steps`（模式報數：一輪幾多步）→ 多一欄。
+    const hasSteps = recs.some((r) => r.steps !== undefined);
+    const cols = ["#", "type", "key", "名"];
+    if (hasSteps) cols.push("步數");
+    cols.push("unit", "值", "len");
     const thead = _el("tr");
-    for (const col of ["#", "type", "key", "名", "unit", "值", "len"]) {
+    for (const col of cols) {
       thead.appendChild(_el("th", "", col));
     }
     t.appendChild(thead);
@@ -145,6 +154,7 @@ function ideRenderNcbin(c) {
       tr.appendChild(_el("td", "", r.type_name));
       tr.appendChild(_el("td", "mono", r.key));
       tr.appendChild(_el("td", "mono", r.name || r.id_dec || "—"));
+      if (hasSteps) tr.appendChild(_el("td", "mono", r.steps ?? "—"));
       tr.appendChild(_el("td", "", r.unit || "—"));
       const vtd = _el("td", "mono", r.value_text);
       if (r.value_note) vtd.title = r.value_note;

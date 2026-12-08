@@ -533,7 +533,10 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
 
     header 20 B：magic[8] | ver u16 | source u8 | reserved u8 |
                   count u32 | records_crc u32
-    record     ： id u16 | name_len u8 | name
+    record ver 2： id u16 | steps u32 | name_len u8 | name
+    record ver 1： id u16 | name_len u8 | name        （舊檔，steps 當 0）
+
+    `steps` ＝ 模式一輪幾多步（視覺幀）；時間 = steps × frame_interval_ms（system.json）。
     """
     out: dict[str, Any] = {
         "kind": "nccatalog",
@@ -558,26 +561,41 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
     src_name = {0: "none", 1: "local", 2: "remote"}.get(src, f"?{src}")
     out["header"] = {"ver": ver, "source": src, "source_name": src_name,
                      "count": count, "records_crc": f"{crc:08x}"}
-    if ver != 1:
-        out["warnings"].append(f"ver={ver}（預期 1）")
+    if ver not in (1, 2):
+        out["warnings"].append(f"ver={ver}（預期 1／2）")
     calc = zlib.crc32(recs) & 0xFFFFFFFF
     if calc != crc:
         out["valid"] = False
         out["errors"].append(f"records CRC 唔對：header {crc:08x}，實際 {calc:08x}")
     off = 0
+    steps_sum = 0
     for i in range(count):
         if off + 3 > len(recs):
             out["valid"] = False
             out["errors"].append(f"第 {i + 1} 筆被截斷（off={off}）")
             break
         mid = int.from_bytes(recs[off:off + 2], "little")
-        nlen = recs[off + 2]
-        if off + 3 + nlen > len(recs):
+        if ver >= 2:
+            if off + 7 > len(recs):
+                out["valid"] = False
+                out["errors"].append(f"第 {i + 1} 筆被截斷（steps）")
+                break
+            steps = int.from_bytes(recs[off + 2:off + 6], "little")
+            nlen = recs[off + 6]
+            name_off = off + 7
+            rec_len = 7 + nlen
+        else:
+            steps = 0
+            nlen = recs[off + 2]
+            name_off = off + 3
+            rec_len = 3 + nlen
+        if name_off + nlen > len(recs):
             out["valid"] = False
             out["errors"].append(f"第 {i + 1} 筆 name 被截斷")
             break
-        name = recs[off + 3:off + 3 + nlen].decode("utf-8", "replace")
-        off += 3 + nlen
+        name = recs[name_off:name_off + nlen].decode("utf-8", "replace")
+        off = name_off + nlen
+        steps_sum += steps
         out["records"].append({
             "n": i + 1,
             "type_name": "mode",
@@ -586,8 +604,11 @@ def _parse_ncmode_catalog(data: bytes) -> dict[str, Any]:
             "id": mid,
             "mode_type": (mid >> 8) & 0xFF or 1,
             "mode_id": mid & 0xFF,
-            "bytes": 3 + nlen,
+            "steps": steps,
+            "bytes": rec_len,
         })
+    if ver >= 2:
+        out["header"]["steps_sum"] = steps_sum
     if off != len(recs):
         out["warnings"].append(f"尾段多咗 {len(recs) - off} B（count={count}）")
     return out

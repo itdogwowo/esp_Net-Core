@@ -17,7 +17,8 @@ static const char *TAG = "modecat";
 #define NC_MODE_TMP       NC_MODE_PATH ".tmp"
 #define NC_MODE_BAK       NC_MODE_PATH ".bak"
 #define NC_MODE_HDR       20
-#define NC_MODE_VER       1
+#define NC_MODE_VER       2        // ver 2：record 多 steps（模式報數：一輪幾步）
+#define NC_MODE_VER_OLD   1        // ver 1 舊檔仍然讀，steps 當 0（開機掃描會補返）
 
 static const uint8_t k_magic[8] = {'N', 'C', 'M', 'O', 'D', 'E', 'S', 0};
 
@@ -84,7 +85,7 @@ static size_t rec_bytes(void)
     size_t n = 0;
     for (uint32_t i = 0; i < s_n; i++) {
         const size_t l = strlen(s_ent[i].name);
-        n += 2 + 1 + (l > NC_MODE_NAME_MAX ? NC_MODE_NAME_MAX : l);
+        n += 2 + 4 + 1 + (l > NC_MODE_NAME_MAX ? NC_MODE_NAME_MAX : l);
     }
     return n;
 }
@@ -113,9 +114,10 @@ static esp_err_t save_now(void)
             l = NC_MODE_NAME_MAX;
         }
         wr_u16(buf + off, s_ent[i].id);
-        buf[off + 2] = (uint8_t)l;
-        memcpy(buf + off + 3, s_ent[i].name, l);
-        off += 3 + l;
+        wr_u32(buf + off + 2, s_ent[i].steps);
+        buf[off + 6] = (uint8_t)l;
+        memcpy(buf + off + 7, s_ent[i].name, l);
+        off += 7 + l;
     }
     wr_u32(buf + 16, crc32_of(buf + NC_MODE_HDR, rn));
 
@@ -210,8 +212,9 @@ static esp_err_t load_file(const char *path)
     }
     const size_t got = fread(buf, 1, (size_t)sz, f);
     (void)fclose(f);
+    const uint16_t ver = rd_u16(buf + 8);
     if (got != (size_t)sz || memcmp(buf, k_magic, sizeof k_magic) != 0 ||
-        rd_u16(buf + 8) != NC_MODE_VER) {
+        (ver != NC_MODE_VER && ver != NC_MODE_VER_OLD)) {
         free(buf);
         return ESP_ERR_INVALID_STATE;
     }
@@ -223,20 +226,43 @@ static esp_err_t load_file(const char *path)
     }
     uint32_t i = 0;
     size_t off = NC_MODE_HDR;
-    while (i < count && off + 3 <= (size_t)sz) {
+    while (i < count) {
+        if (off + 3 > (size_t)sz) {
+            free(buf);
+            return ESP_ERR_INVALID_SIZE;
+        }
         const uint16_t id = rd_u16(buf + off);
-        size_t l = buf[off + 2];
-        if (l > NC_MODE_NAME_MAX || off + 3 + l > (size_t)sz) {
+        uint32_t steps = 0;
+        size_t name_off;
+        size_t l;
+        if (ver >= NC_MODE_VER) {
+            if (off + 7 > (size_t)sz) {
+                free(buf);
+                return ESP_ERR_INVALID_SIZE;
+            }
+            steps = rd_u32(buf + off + 2);
+            l = buf[off + 6];
+            name_off = off + 7;
+        } else {
+            l = buf[off + 2];          // ver 1：id u16 | len u8 | name
+            name_off = off + 3;
+        }
+        if (l > NC_MODE_NAME_MAX || name_off + l > (size_t)sz) {
+            free(buf);
             return ESP_ERR_INVALID_SIZE;
         }
         s_ent[i].id = id;
-        memcpy(s_ent[i].name, buf + off + 3, l);
+        s_ent[i].steps = steps;
+        memcpy(s_ent[i].name, buf + name_off, l);
         s_ent[i].name[l] = '\0';
-        off += 3 + l;
+        off = name_off + l;
         i++;
     }
     s_n = i;
     s_src = buf[10];
+    if (ver == NC_MODE_VER_OLD) {
+        s_dirty = true;                // 下次 tick 用 ver 2 重寫（steps 由掃描補）
+    }
     free(buf);
     return ESP_OK;
 }
@@ -346,6 +372,7 @@ esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n)
             j--;
         }
         s_ent[j].id = v;
+        s_ent[j].steps = 0;                // remote 清單冇步數（等 0x3108 total_ms 補）
         s_ent[j].name[0] = '\0';
         k++;
     }
@@ -356,7 +383,34 @@ esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n)
     return save_now();
 }
 
-esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name)
+esp_err_t nc_mode_catalog_set_remote(const nc_mode_ent_t *list, uint32_t n)
+{
+    if (n > NC_MODE_CAT_MAX || (n > 0 && list == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    // 整份換（按 id 升序；同名／同步數一齊入，唔會出現「先清空再補」的中間態）。
+    uint32_t k = 0;
+    for (uint32_t i = 0; i < n; i++) {
+        if (list[i].id == 0) {
+            continue;
+        }
+        uint32_t j = k;
+        while (j > 0 && s_ent[j - 1].id > list[i].id) {
+            s_ent[j] = s_ent[j - 1];
+            j--;
+        }
+        s_ent[j] = list[i];
+        s_ent[j].name[NC_MODE_NAME_MAX] = '\0';
+        k++;
+    }
+    s_n = k;
+    s_src = NC_MODE_SRC_REMOTE;
+    s_dirty = true;
+    s_gen++;
+    return save_now();                     // 一次落盤
+}
+
+esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name, uint32_t steps)
 {
     if (name == NULL) {
         name = "";
@@ -380,7 +434,11 @@ esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name)
         }
         e = &s_ent[j];
         e->id = id;
+        e->steps = 0;
         s_n++;
+    }
+    if (steps > 0) {
+        e->steps = steps;                  // 對方有報長度才覆蓋（0 = 未知，唔好清走）
     }
     snprintf(e->name, sizeof(e->name), "%s", name);
     if (s_src == NC_MODE_SRC_NONE) {

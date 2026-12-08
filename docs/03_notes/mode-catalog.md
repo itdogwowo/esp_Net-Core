@@ -38,9 +38,14 @@
 ```text
 Header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
               count u32 | records_crc u32
-Record     ： id u16 | name_len u8 | name[name_len]
+Record     ： id u16 | steps u32 | name_len u8 | name[name_len]     (ver 2)
+              id u16 | name_len u8 | name[name_len]                 (ver 1)
 ```
 
+- **ver 2（2026-12-08）**：record 多 `steps`＝該 mode **一輪幾多步**（視覺幀）。
+  效果一直用步定義，實際時間 = `steps × frame_interval_ms`；`0x3107` 的 `total_ms`
+  就係由呢個數換算（見 §9）。
+- **ver 1 舊檔仍然讀得**（`steps=0`）；開機後 local 掃描會補返並用 ver 2 重寫。
 - **整份原子覆寫**（`.tmp` → `fsync` → `.bak` → `rename`）；清單細（≤64 筆），
   唔需要 append-only。
 - 主檔壞／唔見 → 開機試 `.bak`，救返就標 dirty（下次 tick 寫返主檔）。
@@ -51,10 +56,10 @@ Record     ： id u16 | name_len u8 | name[name_len]
 
 | 角色 | 動作 |
 |---|---|
-| pixel 任務（有 pixel） | `nc_px_layer_load_all()` 成功後 → `nc_mode_catalog_set_local()`（source=local，立即落盤） |
-| 遠端查詢（面板） | `0x3101` 清單 → `nc_mode_catalog_set_remote_ids()`；`0x3107` 逐一 → `set_remote_name()`（2 s 節流） |
-| `0x3101 / 0x3107` 回答端 | 只讀目錄（**唔再依賴 pixel 任務**） |
-| UI（模式卡） | 只讀目錄（下一步接） |
+| pixel 任務（有 pixel） | `nc_px_layer_load_all()` 成功後 → `nc_mode_catalog_set_local()`（source=local，立即落盤；每筆帶 `steps`＝`nc_px_mode_steps()`） |
+| 自我取得／遠端（面板） | `0x3101` 清單 → `0x3107` 逐一收名＋`total_ms` → **一次過** `set_remote()`（source=remote；名／步數已 staging，無中間空目錄；步數 = total_ms ÷ interval） |
+| `0x3101 / 0x3107` 回答端 | 只讀目錄（**唔再依賴 pixel 任務**）；`0x3107` 的 `total_ms = steps × frame_interval_ms` |
+| UI（模式卡／計時） | 只讀目錄＋paint 的即時步數（開機 restore、`last_mode` 另存 store.ncst） |
 
 ## 6. 開機次序（舊專案踩過的坑）
 
@@ -105,3 +110,22 @@ Record     ： id u16 | name_len u8 | name[name_len]
 - **兩份 cache 分工**：目錄 = `/data/cache/modes.ncst`（可重建）；
   上次選擇 = `/data/cache/store.ncst`（user data，唔可以刪）。寫 store 之後一定要
   `nc_db_flush()`，否則只係 RAM 有。
+
+## 9. 模式「報數」：一輪幾多步（2026-12-08 用家定案）
+
+> 「效果一直是以步數來定義，效果的步數 × 間隔的時間就等於實際運行的時間。」
+
+- **模式長度＝步數**：mode JSON 的 `maxF`（每次播放最多幾幀；0＝播到效果自然結束）；
+  效果 program 最後一段 `end_Time`＝波長（幀）；`step`／`speed` 令相位推進不同，
+  所以一輪步數 = `speed × total / gcd(step, total)`，多條 entry 取最大。
+  實作：`nc_px_mode_steps(mode)`（`nc_px_layer.c`），有 `maxF` 就封頂；0＝未知。
+- **時間只是換算**：`ms = steps × frame_interval_ms`（`system.json`，預設 20）。
+  協議回報時間（`0x3104` 的 `elapsed_ms/total_ms`、`0x3108` 的 `total_ms`），
+  **唔設定長度**。
+- **`0x3105 MODE_SET` 只有 `start_delay_ms`（u16，時間）＋`brightness`**：
+  `start_delay_ms` 係「幾時起播」的對齊時間（多板同步），唔係模式長度。
+- **目錄記錄報數**：`set_local()` 由掃描填 `steps`（NCMODES ver 2）；
+  `0x3107` 答 `total_ms = steps × interval`；`0xF085` 由 `0x3108` 的 `total_ms`
+  還原步數（÷interval），整份換入（`set_remote()`）保住報數。
+- WebMaster 檢視器（`ncbin.py`＋`86-ncbin.js`）支援 ver 1／2，record 顯示 `steps`、
+  header 顯示 `steps_sum`。

@@ -21,8 +21,11 @@
 // 檔案佈局（全 LE）：
 //   header 20 B： "NCMODES\0" | ver u16 | source u8 | reserved u8 |
 //                 count u32 | records_crc u32
-//   record     ： id u16 | name_len u8 | name[name_len]
-//   —— 整份原子覆寫（.tmp → fsync → rename）；清單細（≤64 筆），唔需要 append。
+//   record     ： id u16 | steps u32 | name_len u8 | name[name_len]
+//   —— **ver 2（2026-12-08）**：record 多咗 `steps`（一個 mode 一輪幾多步；效果以
+//      步定義，時間 = steps × frame_interval_ms）；ver 1 舊檔仍然讀得（steps=0，
+//      開機後由 local 掃描補返）。整份原子覆寫（.tmp → fsync → rename）；清單細
+//      （≤64 筆），唔需要 append。
 #pragma once
 
 #include <stdbool.h>
@@ -52,6 +55,7 @@ typedef enum {
 
 typedef struct {
     uint16_t id;                      // (mode_type << 8) | mode_id
+    uint32_t steps;                   // 一輪幾多步（視覺幀）；0 = 未知（remote／.nce）
     char     name[NC_MODE_NAME_MAX + 1];
 } nc_mode_ent_t;
 
@@ -72,8 +76,12 @@ esp_err_t nc_mode_catalog_set_local(const nc_mode_ent_t *list, uint32_t n);
 
 // 寫入來源②：remote 清單（整份替換、名先留空、立即落盤）。
 esp_err_t nc_mode_catalog_set_remote_ids(const uint16_t *ids, uint32_t n);
+// 寫入來源②：整份已帶名／步數的 remote 目錄（self-fetch 一次過換：唔會中途清空
+// 目錄／步數，亦只落盤一次）。entries 會按 id 升序排。
+esp_err_t nc_mode_catalog_set_remote(const nc_mode_ent_t *list, uint32_t n);
 // 寫入來源②：remote 逐一細節（只改 RAM；tick 節流落盤）。
-esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name);
+// `steps` = 0 表示「對方冇報長度」；>0 才覆蓋（0x3108 的 total_ms / interval 換算）。
+esp_err_t nc_mode_catalog_set_remote_name(uint16_t id, const char *name, uint32_t steps);
 
 // 清空（連 source 一齊清）。
 esp_err_t nc_mode_catalog_clear(void);

@@ -21605,3 +21605,45 @@ brief 現在 board／pixel／ota 三條 lane 都 ✔（tests／effect-perf 仍 u
 - 有 `.nce` 等非 PROGRAM 效果時 `program.total=0` → 該條唔計入步數；
   全部未知就靠 `maxF`，兩者都冇 → `total=0`（UI 顯示「計時中」往上數）。
 
+### 7.709 2026-12-08（模式「報數」：目錄記 steps → `0x3107/0x3108` 回 total_ms；指令設的是步數定時間？）
+
+**用家問**：「應該是與模式配合，因為模式…應該會記錄報數的。這是我為什麼讓你查看一下舊項目
+的原因，還有指令協議設定模式。設定的是步數還是時間?」
+
+**查舊項目＋協議後的答案**
+- 舊項目：mode JSON 的 `maxF`＝每次播放最多幀數（0＝播到效果自然結束）；效果 program
+  最後一段 `end_Time`＝波長（幀）。`pixel_task._cur_frames` 計已播幀；
+  `slave/lib/sys/timer.py` 明文寫「效果長度（`end_Time`／`maxF`／`cycles`）係**幀數**不是時間」
+  → **模式長度＝步數**。
+- 指令協議（`slave/schema/pixel.json`）：`0x3105 MODE_SET` 只有
+  `mode_type／mode_id／start_delay_ms／brightness` —— **冇長度欄位**；
+  `start_delay_ms` 只係起播對齊（時間）。回報端 `0x3104` 有 `elapsed_ms／total_ms`、
+  `0x3108` 有 `total_ms u32` → **協議只回報時間（ms），唔設定長度**。
+- 結論：**內容用步數定義；協議回報時間 = 步數 × `frame_interval_ms`**。
+
+**改動**
+- `nc_px_mode_steps(mode)`（`nc_px_layer.c`）：每條 entry 找效果 asset，program 最後一段
+  `end_Time`（波長幀）× `speed / gcd(step,total)` 取最大；`maxF` 封頂；0＝未知（.nce）。
+- NCMODES **ver 2**：record 多 `steps u32`；v1 舊檔讀得（steps=0，開機掃描補）；paint
+  `modecat_feed_local()` 逐 mode 填 steps（log `mode 0x0101 breathe steps=256`）。
+- `0x3107/0x3108`：`total_ms = steps × frame_interval_ms`（mode 組件加 REQUIRES config）。
+- `0xF085`：由 `0x3108` 的 total_ms 還原 steps（÷interval）；新增 `set_remote()` **一次過
+  整份換**（之前 `set_remote_ids` 先存 41 B→2 s 後補名→57 B，中間會見到空目錄／0 步；
+  現在單次 57 B）。
+- paint `content_refresh_timing` 改用 `nc_px_mode_steps()`（同一真相）。
+- WebMaster `ncbin.py`＋`86-ncbin.js`：NCMODES v1／v2、record `steps`、header `steps_sum`、
+  檢視器加「步數」欄。
+
+**上板實測**（CP-F、fw `5204eb45-dirty`、app `5323b7d0`、image 1,602,912 B）
+- 開機後 `modes.ncst`：**ver=2、src=local、steps_sum=768**
+  （breathe／color／demo 各 256 步）。
+- `0x3107 0x0103` → `type=1,id=3,total_ms=5120,name="demo"`；`0x0101` → breathe 5120。
+- `0xF085` → `{"ok":1,"n":3,"named":3,"src":2}`；**即刻**讀目錄仍然
+  `ver=2 src=remote steps_sum=768`（名／步數保住）；log 只有一次
+  `目錄已存：source=2、3 筆、57 B`（無 41 B 中間態）。
+- `0x3105 id=2 delay=0` → `0x3103` `elapsed_ms=2540、total_ms=5120、running=1`。
+- host `run_all.sh` 全綠；WebMaster pytest **341 passed／2 skipped**；build 0 warning。
+
+**未做**：remote 來源但對方冇報步數（steps=0）的模式，`0x3107` 會回 `total_ms=0`（如實）；
+`0xF085` 回覆係 raw JSON（`/api/cmd` 的 `json` 欄解析不到，hex 仍可讀）——測試域工具，未改。
+

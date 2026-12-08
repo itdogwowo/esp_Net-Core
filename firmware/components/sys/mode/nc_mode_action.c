@@ -11,6 +11,7 @@
 
 #include "nc4.h"
 #include "nc_action.h"
+#include "nc_cfg.h"            // frame_interval_ms：目錄步數 → total_ms（0x3107／0x3108）
 #include "nc_mode_catalog.h"
 
 static const char *TAG = "modeact";
@@ -19,6 +20,16 @@ static const char *TAG = "modeact";
 #define CMD_MODE_LIST_RSP 0x3102
 #define CMD_MODE_DETAIL   0x3107
 #define CMD_MODE_DETAIL_RSP 0x3108
+
+// 步數 → 毫秒：效果以「步」定義，實際時間 = 步數 × frame_interval_ms（預設 20）。
+static uint32_t mode_step_ms(uint32_t steps)
+{
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    const uint32_t fms = ((sys != NULL) && (sys->frame_interval_ms > 0))
+                             ? sys->frame_interval_ms : 20u;
+    const uint64_t ms = (uint64_t)steps * fms;
+    return (ms > 0xFFFFFFFFu) ? 0xFFFFFFFFu : (uint32_t)ms;
+}
 
 static void reply(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
 {
@@ -81,11 +92,17 @@ static void on_mode_detail(nc4_ctx_t *ctx, const nc4_frame_t *f)
         e = nc_mode_catalog_find(mid);       // 目錄只存 mode_id 的情況
     }
     const char *name = (e != NULL) ? e->name : "";
+    // total_ms 由目錄記錄的步數換算（模式「報數」）：目錄係全板唯一一本，
+    // 唔使問 pixel 任務都答得到（remote 來源冇步數 → 0，如實）。
+    const uint32_t total_ms = (e != NULL) ? mode_step_ms(e->steps) : 0u;
     uint8_t p[1 + 1 + 4 + 2 + NC_MODE_NAME_MAX];
     size_t off = 0;
     p[off++] = type;
     p[off++] = mid;
-    p[off++] = 0; p[off++] = 0; p[off++] = 0; p[off++] = 0;   // total_ms = 0（無固定長度）
+    p[off++] = (uint8_t)total_ms;
+    p[off++] = (uint8_t)(total_ms >> 8);
+    p[off++] = (uint8_t)(total_ms >> 16);
+    p[off++] = (uint8_t)(total_ms >> 24);
     const size_t nl = strlen(name);
     p[off++] = (uint8_t)nl;
     p[off++] = 0;
@@ -179,11 +196,14 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
         }
         ids[n++] = (uint16_t)(cap.data[off] | (cap.data[off + 1] << 8));
     }
-    // ② 先逐筆 0x3107（自己答 0x3108）收名，**最後才整份換**——
+    // ② 先逐筆 0x3107（自己答 0x3108）收名＋total_ms，**最後才整份換**——
     //    如果先 set_remote_ids（清名），再問 detail，答案會係空（目錄被自己清掉）。
     static char names[NC_MODE_CAT_MAX][NC_MODE_NAME_MAX + 1];
+    static uint32_t steps[NC_MODE_CAT_MAX];
     uint32_t named = 0;
     for (uint32_t i = 0; i < n; i++) {
+        steps[i] = 0;
+        names[i][0] = '\0';
         const uint8_t t = (uint8_t)(((ids[i] >> 8) & 0xFF) ? ((ids[i] >> 8) & 0xFF) : 1);
         const uint8_t p[2] = { t, (uint8_t)(ids[i] & 0xFF) };
         nc4_frame_t q2 = { .addr = self, .cmd = CMD_MODE_DETAIL, .data = p, .len = 2 };
@@ -191,6 +211,15 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
         h_det(&sub, &q2);
         if (!cap.got || cap.cmd != CMD_MODE_DETAIL_RSP || cap.len < 8) {
             continue;
+        }
+        const uint32_t total_ms = (uint32_t)cap.data[2] | ((uint32_t)cap.data[3] << 8) |
+                                  ((uint32_t)cap.data[4] << 16) |
+                                  ((uint32_t)cap.data[5] << 24);
+        const nc_system_cfg_t *sys = nc_cfg_system();
+        const uint32_t fms = ((sys != NULL) && (sys->frame_interval_ms > 0))
+                                 ? sys->frame_interval_ms : 20u;
+        if (total_ms > 0) {
+            steps[i] = total_ms / fms;     // 0x3108 只報時間，這裡還原成步數
         }
         const uint16_t nl = (uint16_t)(cap.data[6] | (cap.data[7] << 8));
         if (8 + nl > cap.len) {
@@ -201,13 +230,17 @@ static void on_mode_self_fetch(nc4_ctx_t *ctx, const nc4_frame_t *f)
         names[i][cpy] = '\0';
         named++;
     }
-    // ③ 整份換入（source=remote），再補名。
-    (void)nc_mode_catalog_set_remote_ids(ids, n);
+    // ③ 整份一次過換入（source=remote）：名／步數已經喺上面 staging 好，
+    //    唔會出現「先清空、2 秒後補返」的中間態（UI 見到空目錄／0 步）。
+    static nc_mode_ent_t ents[NC_MODE_CAT_MAX];
     for (uint32_t i = 0; i < n; i++) {
-        if (names[i][0] != '\0') {
-            (void)nc_mode_catalog_set_remote_name(ids[i], names[i]);
-        }
+        ents[i].id = ids[i];
+        ents[i].steps = steps[i];
+        // 明確限長（names[i] 本身已 ≤ NC_MODE_NAME_MAX；寫 %.*s 免得 -Wformat-truncation）
+        (void)snprintf(ents[i].name, sizeof ents[i].name, "%.*s",
+                       (int)NC_MODE_NAME_MAX, names[i]);
     }
+    (void)nc_mode_catalog_set_remote(ents, n);
     snprintf(js, sizeof js, "{\"ok\":1,\"n\":%u,\"named\":%u,\"src\":%u}",
              (unsigned)n, (unsigned)named, (unsigned)nc_mode_catalog_source());
 out:

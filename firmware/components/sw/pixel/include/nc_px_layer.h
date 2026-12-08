@@ -158,6 +158,10 @@ const char *nc_px_mode_last_dropped_name(void);
 esp_err_t nc_px_mode_count(const char *json, size_t len, uint32_t *nentry);
 esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *pool,
                            uint32_t cap, nc_px_mode_t *out);
+// 一個 mode 完整播一輪幾多**步**（視覺幀）：各 entry 效果 program 波長的
+// `speed × total / gcd(step,total)` 取最大；mode 有 `maxF` 就封頂（mp 語義）。
+// 0 = 未知（.nce 等無 program、亦冇 maxF）。時間 = 步數 × frame_interval_ms。
+uint32_t nc_px_mode_steps(const nc_px_mode_t *mode);
 esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out);
 
 // 名字 ↔ 代號（給 log／測試用）

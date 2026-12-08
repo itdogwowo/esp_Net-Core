@@ -66,3 +66,6 @@ modules/build/
 # 暫存／除錯工作區（.devtmp）：入面有裝置 config 快照、pytest basetemp、臨時 script
 # 同截圖，全部係本機產物；歷史上曾被 commit 一次，之後唔應該再跟。
 /.devtmp/
+
+# WebMaster pytest 的 basetemp（每次跑 pytest 重建；唔係 source）
+web_tools/webmaster/pytest-of-*/

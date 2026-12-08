@@ -843,6 +843,7 @@ static void modecat_feed_local(void)
     if (tbl != NULL) {
         for (uint32_t i = 0; i < tbl->n && n < NC_MODE_CAT_MAX; i++) {
             list[n].id = (uint16_t)(0x0100u | (tbl->item[i].id & 0xFFu));
+            list[n].steps = nc_px_mode_steps(&tbl->item[i]);   // 模式報數：一輪幾多步
             snprintf(list[n].name, sizeof(list[n].name), "%s",
                      tbl->item[i].name ? tbl->item[i].name : "");
             n++;
@@ -850,6 +851,13 @@ static void modecat_feed_local(void)
     }
     (void)nc_mode_catalog_set_local(list, n);
     ESP_LOGI(TAG, "模式目錄 ← local：%u 筆", (unsigned)n);
+    for (uint32_t i = 0; i < n; i++) {
+        const nc_mode_ent_t *e = nc_mode_catalog_at(i);
+        if (e != NULL) {
+            ESP_LOGI(TAG, "  mode 0x%04X %-16s steps=%u", (unsigned)e->id,
+                     e->name, (unsigned)e->steps);
+        }
+    }
 }
 
 static esp_err_t content_apply_mode(const nc_px_mode_t *mode);static esp_err_t content_apply_mode(const nc_px_mode_t *mode);
@@ -1317,66 +1325,20 @@ static void apply_mode_params(const nc_px_mode_t *mode)
     }
 }
 
-// gcd（步數週期用）
-static uint32_t step_gcd(uint32_t a, uint32_t b)
-{
-    while (b != 0) {
-        const uint32_t t = a % b;
-        a = b;
-        b = t;
-    }
-    return (a != 0) ? a : 1u;
-}
-
-// 由已建好的 layout 推「一個完整循環幾多步（視覺幀）」。
-// 效果相位 = (t/speed)*step + offset（mod total）→ 週期 = speed * total / gcd(step,total)。
-// 多條 aprog 取最長的；program 未知（.nce 等）當 0。
-static uint32_t layout_cycle_steps(const nc_px_layout_t *l)
-{
-    uint32_t best = 0;
-    if (l == NULL) {
-        return 0;
-    }
-    for (uint32_t i = 0; i < l->naprog; i++) {
-        const nc_px_aprog_t *ap = &l->aprog[i];
-        if (ap->asset == NULL || ap->prog.total == 0) {
-            continue;
-        }
-        const uint32_t total = ap->prog.total;
-        const uint32_t st = (ap->asset->step != 0) ? ap->asset->step : 1u;
-        const uint32_t sp = (ap->asset->speed != 0) ? ap->asset->speed : 1u;
-        const uint32_t g = step_gcd(st, total);
-        uint64_t period = (uint64_t)sp * (total / g);
-        if (period > 0xFFFFFFFFu) {
-            period = 0xFFFFFFFFu;
-        }
-        if ((uint32_t)period > best) {
-            best = (uint32_t)period;
-        }
-    }
-    return best;
-}
-
 // mode 一套新的播放：步數歸零，記總步數（program 波長／maxF 封頂）同 frame_ms。
-// 效果一直係用「步」定義 —— 實際時間 = 步數 × frame_interval_ms；0x3103 同 UI
-// 計時都讀呢兩個數，唔用 wall clock（fps 飄／環 drop 都唔會講錯時間）。
+// 效果一直係用「步」定義 —— 實際時間 = 步數 × frame_interval_ms；0x3103、0x3107
+// detail 同 UI 計時都讀同一套步數（唔用 wall clock；fps 飄／環 drop 都唔會講錯）。
 static void content_refresh_timing(const nc_px_mode_t *mode)
 {
     s_content.steps_played = 0;
-    uint32_t total = layout_cycle_steps(&s_content.layout);
-    const uint32_t maxf = (mode != NULL) ? mode->maxF : 0u;
-    if (maxf > 0) {
-        // mp 語義：maxF = 每次播放最大幀數；效果自然結束更早就跟效果。
-        total = (total > 0 && total < maxf) ? total : maxf;
-    }
-    s_content.steps_total = total;
+    s_content.steps_total = nc_px_mode_steps(mode);
     const nc_system_cfg_t *sys = nc_cfg_system();
     s_content.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
                              ? sys->frame_interval_ms : 20u;
     ESP_LOGI(TAG, "mode 步數：total=%u 步 × %u ms = %u ms（maxF=%u）",
              (unsigned)s_content.steps_total, (unsigned)s_content.frame_ms,
              (unsigned)((uint64_t)s_content.steps_total * s_content.frame_ms),
-             (unsigned)maxf);
+             (unsigned)((mode != NULL) ? mode->maxF : 0u));
 }
 
 // 切換到已預建的下一張：swap layout／assets，唔重建。
