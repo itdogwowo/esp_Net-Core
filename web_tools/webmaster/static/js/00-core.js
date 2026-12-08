@@ -14,14 +14,15 @@
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
 
-/* ── JSON 排版（「最內層一行過」；用家 2026-12-08 定案）────────────────────────
+/* ── JSON 排版（「摺得落就摺」；用家 2026-12-08 定案）──────────────────────────
  * 風格同 server 側 web_tools/webmaster/formatting.py **一模一樣**（IDE 的「格式化」
  * 走 /api/format，仍然以 server 為唯一真相；呢個只係前端顯示用）：
- *   · 成員全部係 scalar／scalar array／空容器的 object → `{`／`}` 各自一行，
- *     所有成員擠喺同一行：`"name": "display","level": 4,"affinity": [0,1],"prio": 5`
- *   · scalar array → 一行 `[0,1]`（逗號後冇空格；key 同值之間仍然 `: `）
- *   · 有巢狀 object／array-of-object → 照多行，再一路遞歸落去
- *   · 一行超過 JSON_INLINE_MAX 欄就唔壓（寧願多行，唔好出超長行）
+ *   · object 成員可以擠成一行（巢狀 object 一齊 inline）且 ≤ JSON_INLINE_MAX →
+ *     `{`／`}` 各自一行、成員擠同一行，例如
+ *     `"baudrate": 80000000,"phase": 0,"GPIO": {"sck": 21,"miso": -1},"host": -1`
+ *   · 唔摺得就一員一行，成員嘅值再自己遞歸摺（由外到內都會摺）
+ *   · array-of-object 一定一項一行（`"tasks": [`／`"list": [`）；scalar array 一行 `[0,1]`
+ *   · 一行超過 JSON_INLINE_MAX（240）欄就唔摺
  */
 const JSON_INLINE_MAX = 240;
 
@@ -29,15 +30,29 @@ function jsonScalarText(v) {
   return v === undefined ? "null" : JSON.stringify(v);
 }
 
-function jsonIsFlat(v) {
-  if (Array.isArray(v)) return v.every((x) => x === null || typeof x !== "object");
-  if (v !== null && typeof v === "object") return Object.keys(v).length === 0;
-  return true;
-}
-
-function jsonFlatText(v) {
-  if (Array.isArray(v)) return "[" + v.map(jsonScalarText).join(",") + "]";
-  if (v !== null && typeof v === "object") return "{}";
+/* v 可唔可以「完全單行」（巢狀一齊擠）？可以就回文字，唔可以回 null。
+   唔准摺：array-of-object（`"tasks": [{…}]` 每項各自多行）；但 dict 入面的 dict
+   可以 inline（例如 `"GPIO": {"sck": 21,"miso": -1,"data": [14]}`）。 */
+function jsonInlineText(v) {
+  if (Array.isArray(v)) {
+    const parts = [];
+    for (const x of v) {
+      if (x !== null && typeof x === "object" && !Array.isArray(x)) return null;
+      const t = jsonInlineText(x);
+      if (t === null) return null;
+      parts.push(t);
+    }
+    return "[" + parts.join(",") + "]";
+  }
+  if (v !== null && typeof v === "object") {
+    const parts = [];
+    for (const [k, x] of Object.entries(v)) {
+      const t = jsonInlineText(x);
+      if (t === null) return null;
+      parts.push(jsonScalarText(k) + ": " + t);
+    }
+    return "{" + parts.join(",") + "}";
+  }
   return jsonScalarText(v);
 }
 
@@ -56,8 +71,10 @@ function jsonDump(v, indent, unit, sortKeys) {
     let items = Object.entries(v);
     if (items.length === 0) return "{}";
     if (sortKeys) items = items.slice().sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
-    if (items.every(([, x]) => jsonIsFlat(x))) {
-      const body = items.map(([k, x]) => jsonScalarText(k) + ": " + jsonFlatText(x)).join(",");
+    // 試吓全部成員摺成一行（巢狀 object 一齊 inline；array-of-object 唔摺）。
+    const inl = items.map(([, x]) => jsonInlineText(x));
+    if (inl.every((t) => t !== null)) {
+      const body = items.map(([k], i) => jsonScalarText(k) + ": " + inl[i]).join(",");
       if ((unit.repeat(indent + 1) + body).length <= JSON_INLINE_MAX) {
         return "{\n" + unit.repeat(indent + 1) + body + "\n" + pad + "}";
       }

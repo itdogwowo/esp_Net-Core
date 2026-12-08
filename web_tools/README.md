@@ -447,23 +447,28 @@ http://127.0.0.1:8010/?panel=activity#ide                       # 預設顯示�
 - **JSON lint**：即時標紅、gutter 標記、`JSON ✓ / ✗`；**格式化**（`Ctrl/Cmd-Shift-F`）。
   格式化一律經 `POST /api/format`（`formatting.py`，server 係唯一真相）：壞 JSON **唔會改內容**，
   只回報「第幾行、第幾欄」；副檔名唔係 `.json` 或檔案 >1 MiB 直接拒絕。
-- **排版風格「最內層一行過」**（用家 2026-12-08 定案）：最內層（成員全部係
-  scalar／scalar array／空容器）的 object → `{`／`}` 各自一行、**所有成員擠同一行**；
-  scalar array 一行 `[0,1]`；有巢狀就多行再遞歸。例如：
+- **排版風格「摺得落就摺」**（用家 2026-12-08 定案）：object 的成員可以擠成一行
+  （巢狀 object 一齊 inline）而且 ≤ `INLINE_MAX`（240 欄）→ `{`／`}` 各自一行、
+  **成員擠同一行**；唔摺得就一員一行、個別成員再遞歸摺。**array-of-object 一定
+  一項一行**（`"tasks": [`／`"list": [`）；scalar array 一行 `[0,1]`。例如板上
+  `/config/hardware.json` 的 SPI：
 
   ```json
-  {
-    "tasks": [
+  "SPI": {
+    "enable": 1,
+    "list": [
       {
-        "name": "display","level": 4,"affinity": [0,1],"prio": 5
+        "baudrate": 80000000,"phase": 0,"polarity": 0,"GPIO": {"sck": 21,"miso": -1,"data": [14]},"host": -1
+      },
+      {
+        "baudrate": 40000000,"phase": 0,"polarity": 0,"GPIO": {"sck": 8,"mosi": 9,"miso": -1}
       }
     ]
-  }
+  },
   ```
 
-  一行超過 `INLINE_MAX`（240 欄）就唔壓（寧願多行）。前端顯示（原始 STATUS／指令結果／
-  LVGL JSON／registry）用 `00-core.js` 的 `fmtJson()`，**同 Python 側同一套規則**；
-  server 仍然係編輯器「格式化」的唯一真相。
+  前端顯示（原始 STATUS／指令結果／LVGL JSON／registry）用 `00-core.js` 的
+  `fmtJson()`，**同 Python 側同一套規則**；server 仍然係編輯器「格式化」的唯一真相。
 - **主題**：Bench／Material／Dracula／Nord／Solarized（離線 CSS；記在 localStorage）。
 - **拖拉上載**到整個 IDE；上載／儲存都走 CDC FAT `BEGIN → CHUNK → END`，server END 後自動 `FILE_CONFIRM`。
 - CodeMirror 5、lint addon、主題全部 vendor 在 `static/vendor/codemirror/`（離線可用，含 LICENSE）。

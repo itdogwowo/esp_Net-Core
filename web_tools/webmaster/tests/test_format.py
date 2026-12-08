@@ -35,19 +35,47 @@ def test_format_leaf_object_one_line():
     )
 
 
-def test_format_nested_object_recurses_to_innermost():
+def test_format_nested_object_folds_whole_chain():
+    """摺得落就一路摺：巢狀 object 一齊 inline。"""
     src = '{"a":{"b":1,"c":{"d":2,"e":3}}}'
     r = formatting.format_text("/config/x.json", src)
+    assert r["text"] == '{\n  "a": {"b": 1,"c": {"d": 2,"e": 3}}\n}\n'
+
+
+def test_format_array_of_objects_keeps_one_per_line_but_folds_items():
+    """用家 2026-12-08 的第二個例子（hardware.json SPI）：array-of-object 唔摺，
+    但每個 list item 摺成一行、GPIO 直接 inline。"""
+    src = ('{"SPI":{"enable":1,"list":['
+           '{"baudrate":80000000,"phase":0,"polarity":0,'
+           '"GPIO":{"sck":21,"miso":-1,"data":[14]},"host":-1},'
+           '{"baudrate":40000000,"phase":0,"polarity":0,'
+           '"GPIO":{"sck":8,"mosi":9,"miso":-1}}]}}')
+    r = formatting.format_text("/config/hardware.json", src)
     assert r["text"] == (
         '{\n'
-        '  "a": {\n'
-        '    "b": 1,\n'
-        '    "c": {\n'
-        '      "d": 2,"e": 3\n'
-        '    }\n'
+        '  "SPI": {\n'
+        '    "enable": 1,\n'
+        '    "list": [\n'
+        '      {\n'
+        '        "baudrate": 80000000,"phase": 0,"polarity": 0,'
+        '"GPIO": {"sck": 21,"miso": -1,"data": [14]},"host": -1\n'
+        '      },\n'
+        '      {\n'
+        '        "baudrate": 40000000,"phase": 0,"polarity": 0,'
+        '"GPIO": {"sck": 8,"mosi": 9,"miso": -1}\n'
+        '      }\n'
+        '    ]\n'
         '  }\n'
         '}\n'
     )
+
+
+def test_format_array_of_objects_not_inlined():
+    """`"tasks": [{…}]` 唔可以整條 array 擠一行（用家第一個例子的形狀）。"""
+    src = '{"tasks":[{"name":"a","level":4},{"name":"b","level":-1}]}'
+    r = formatting.format_text("/config/tasks.json", src)
+    assert '"tasks": [\n' in r["text"]
+    assert r["text"].count("\n") == 10, r["text"]
 
 
 def test_format_leaf_fits_under_limit_compacts():
@@ -57,7 +85,9 @@ def test_format_leaf_fits_under_limit_compacts():
                "h_int": 36723, "h_dma": 28935, "h_ps": 8195204, "rep_ps": 1, "rst": 3}
     out = formatting.dump_json({"sys": sys_obj})
     lines = out.split("\n")
-    assert len(lines) == 5, out            # { / "sys": { / 成員一行 / } / }
+    # 摺得落就一路摺：root 得一個成員 → 連 sys 都 inline 埋
+    assert len(lines) == 3, out            # { / "sys": {…} / }
+    assert lines[1].startswith('  "sys": {"chip": "esp32s3"'), out
     assert '"chip": "esp32s3","fw": "137872b-dirty"' in out
 
 

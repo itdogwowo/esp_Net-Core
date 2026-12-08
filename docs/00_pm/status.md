@@ -22003,9 +22003,10 @@ image 1,607,488 B／sha256 `fba64205…`；NC4 OTA 24.7 s ＝ **63.6 KB/s**、EN
 
 - **server（唯一真相）**：`webmaster/formatting.py` 唔再用 `json.dumps(indent=…)`，
   自己 `dump_json()`：
-  - 最內層 object（成員全部係 scalar／scalar array／空容器）→ `{`／`}` 各自一行、
-    **成員擠同一行**；scalar array → 一行 `[0,1]`（逗號後冇空格、key 值之間 `: `）
-  - 有巢狀 object／array-of-object → 多行再遞歸（只有最內層壓）
+  - object 的成員可以擠成一行（**巢狀 object 一齊 inline**）而且 ≤ 上限 →
+    `{`／`}` 各自一行、**成員擠同一行**；scalar array → 一行 `[0,1]`
+  - 唔摺得就一員一行，成員嘅值再自己遞歸摺（由外到內都會摺）
+  - **array-of-object 一定一項一行**（`"tasks": [`／`"list": [` 每項各自）
   - 一行超過 `INLINE_MAX = 240` 欄唔壓（唔好出超長行）；STATUS 的 `sys`
     13 個欄位約 **194 欄 → 一行過**（實測見下），超長（例如 8 條長註解的
     `_comment` array 約 450 欄）仍然多行
@@ -22025,3 +22026,17 @@ image 1,607,488 B／sha256 `fba64205…`；NC4 OTA 24.7 s ＝ **63.6 KB/s**、EN
 - **原始 STATUS／指令 console**：`0x1101` 回 `sys` → 13 個欄位壓成一行（194 字）、
   外層 `{`／`"sys": {`／`}` 仍各自一行；截圖 `.devtmp/webmaster-statusfmt-2026-12-08.png`。
 - 兩邊（Python `dump_json` / JS `fmtJson`）同一份 13 欄案例輸出逐字元相同。
+
+**第二輪（用家：「好像還差一點點」）**——原本只摺「最內層」，`hardware.json` 的
+SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。改做**摺得落就摺**：
+- object 成員全部 inline 得（巢狀 object 一齊擠）且 ≤ 240 欄 → 成員同一行；
+  唔得就一員一行、每個值再遞歸摺。**array-of-object 仍然一定一項一行**
+  （所以 `"tasks": [` 同 `"list": [` 每項各自多行，唔會整條 array 擠埋）。
+- 實測（板上 `/config/hardware.json`，IDE 按「格式化」）：**4,426 B → 3,564 B**，
+  SPI 兩個 item 各一行、`GPIO` 直接 `{"sck": 21,"miso": -1,"data": [14]}`；
+  I2C／UART／I2S 的 `GPIO`／`config` 同樣 inline。截圖
+  `.devtmp/webmaster-hardwarefmt2-2026-12-08.png`。
+- 測試 16 條（新增 SPI array-of-object 形狀、array-of-object 唔摺斷言、
+  `"sys": {…}` 折成一行）；pytest **349 passed / 1 skipped**。
+- 註：`"SPI": {` 自己仍然分行——因為 `"list"` 係 array-of-object（唔摺），
+  符合用家兩個例子的形狀。
