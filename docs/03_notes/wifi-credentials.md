@@ -166,7 +166,8 @@ NVS namespace `wifi` → `nccred`；`wifi_ap_record_t aps[32]` 由 task stack �
 
 ## 8. 上板實測：NCSTORE 憑證（CP-F，2026-12-07）
 
-CP-F **冇編 Wi-Fi**（內部 RAM 差 ~85 KB），但憑證層照跑 —— 正好驗證
+CP-F **冇編 Wi-Fi**（內部 RAM 唔夠：Wi-Fi 總成本 ~147 KB，見
+[s3-wifi-budget-2026-12-05.md](s3-wifi-budget-2026-12-05.md)），但憑證層照跑 —— 正好驗證
 「先寫入、後編 WiFi」：換 firmware（把 WiFi 編入）之後同一份 DB 即刻用得著。
 
 | 動作 | 結果 |

@@ -21433,5 +21433,6 @@ UI log：模式目錄已更新（gen=2、2 筆）→ 重畫模式卡
 **測試**：host `ncStore_test`（8 節，含新增 §5b）＋全套 **39 個全綠**；
 webmaster **326 passed, 2 skipped**；firmware 建置 +3280 B。
 
-**未做**：把 WiFi 編入 CP-F（內部 RAM 差 ~85 KB）、AP fallback、憑證加密。
+**未做**：把 WiFi 編入 CP-F（內部 RAM 唔夠：Wi-Fi 成本 ~147 KB，見
+`s3-wifi-budget-2026-12-05.md`）、AP fallback、憑證加密。
 
