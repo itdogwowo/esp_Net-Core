@@ -73,6 +73,15 @@ void nc_disp_stage_fmt(nc_disp_stage_t *st, nc_disp_fmt_t target)
 }
 
 // ── 色彩 LUT（brightness／gamma／contrast／gain／posterize 共用）──
+// 100% 等於 identity：唔好逐像素跑 LUT（107 KB 一頁 = 一次多餘讀寫）。
+static bool process_noop(nc_disp_stage_t *st, nc_disp_frame_t *f, uint8_t *payload)
+{
+    (void)st;
+    (void)f;
+    (void)payload;
+    return true;
+}
+
 static bool process_color(nc_disp_stage_t *st, nc_disp_frame_t *f, uint8_t *payload)
 {
     if (st == NULL || f == NULL || payload == NULL ||
@@ -116,6 +125,10 @@ void nc_disp_stage_brightness(nc_disp_stage_t *st, uint8_t percent)
         g[i] = (uint16_t)(((uint32_t)i * p100 + 50u) / 100u);
     }
     build_lut(st, r, g, b);
+    if (p100 == 100u) {
+        // 全鏈最常見的預設：brightness 100 = 唔使做（省一整 pass 的 PSRAM 讀寫）。
+        st->process = process_noop;
+    }
 }
 
 void nc_disp_stage_gamma(nc_disp_stage_t *st, uint8_t gamma_x100, uint8_t brightness)

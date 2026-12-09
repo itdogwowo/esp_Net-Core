@@ -22687,3 +22687,41 @@ continuous window（`begin/present`）；chunk 32 KB 統一。
 
 **未上板／限制**：只在 ModeTest（有 runtime stats）量；production 冇開。`swdraw` 係
 unpinned，只可報總量。數值包含 run-time counter 的少量 context-switch overhead。
+
+
+### 7.745 2026-12-09（stage 鏈修正：brightness 100% 唔再跑 LUT；`lcd_out` −19.8 點）
+
+**背景**：§7.744 量到 `lcd_out` 每頁 24.86 ms CPU；拆帳係 stage 15.73 ms＋out 13.78 ms。
+用家問「20 MB/s 冇理由不夠用」，逐項追落去發現係**多餘 full-page pass**，唔關頻寬。
+
+**原因**
+- `nc_disp_stage_brightness(100)` 以前仍然跑 `process_color`：107 KB 一頁逐像素查
+  identity LUT（讀＋寫）——完全多餘。
+- `fmt` stage 又一個 full-page byte swap。
+- 即係一頁 107 KB 要做 **兩次 read+write**（428 KB PSRAM 流量）才到 `out`；
+  out 再嚟 bounce 107 KB。20 MB/s 本身夠，但流量係 5× 頁大小。
+- `out` 的 13.78 ms 主要係 **SPI polling**（80 MHz 107 KB 下限 10.73 ms，
+  `spi_device_polling_transmit()` busy-wait，直接計 CPU）＋bounce copy。
+
+**修正**
+- `nc_disp_stage_brightness()`：`p100 == 100` 時 `process = process_noop`（identity 唔使做）。
+- 一行語義等價改動；預設鏈 `fmt,brightness,overlay` 的 stage 由兩個 pass 變一個。
+
+**真機（CP-F 0x9830、10.2 s、253 頁、平均 107,030 B）**
+
+| 指標 | 修正前 | 修正後 |
+|---|---:|---:|
+| `stage_avg_us` | 15.73 ms | **4.24 ms** |
+| `out_avg_us` | 13.78 ms | 13.91 ms |
+| `lcd_out` CPU/頁 | 24.86 ms | **15.72 ms** |
+| `lcd_out` 佔核 | 58.7% | **38.9%** |
+| 頁率 | 23.6 頁/s | 24.8 頁/s |
+| 兩核忙 | 79.3% | 78.9%（仍然飽和） |
+
+- 省落的 CPU 大部分被更多頁／`swdraw`／`lvgl_loop` 吸收（頁率 +5%），所以總 CPU
+  仍然接近飽和——**per-page 成本**才係正確指標。
+- 剩餘 `out` 13.9 ms：SPI busy-wait 10.73＋bounce ~2.5＋commands。下一步係 **S2b
+  async**（`spi_device_queue_trans`＋semaphore，task 可以 sleep 等 DMA），預期
+  `lcd_out` 再降到 ~5 ms/頁；如要做到 LED render 咁薄（只 submit／reclaim），
+  再把 stage＋bounce 搬去獨立 lcd_encode 層（見 §7.744 討論）。
+- 驗證：host 41/41；production build 0x1720e0、ModeTest 0x18a7f0；真機 page=control_panel。

@@ -107,16 +107,39 @@
 - 同一 UI 細頁狀態（36.6 頁/s、最後一頁 750 B–48 KB）`lcd_out` 40.1% core；
   大頁狀態（23.6 頁/s、平均 107 KB）58.7% core → **成本跟 bytes 走**。
 
+### 2.5 修正：brightness=100 唔再跑 LUT（同日）
+
+上面 2.4 追到 stage 由**兩個 full-page pass**（fmt swap＋brightness identity LUT）組成；
+`nc_disp_stage_brightness(100)` 冇 early-out。改成 `process_noop` 後，同一塊板、
+同一頁狀態（10.2 s、253 頁、平均 107,030 B）：
+
+| 指標 | 修正前 | 修正後 |
+|---|---:|---:|
+| `stage_avg_us` | 15.73 ms | **4.24 ms** |
+| `out_avg_us` | 13.78 ms | 13.91 ms |
+| `lcd_out` CPU/頁 | 24.86 ms | **15.72 ms** |
+| `lcd_out` 佔核 | 58.7% | **38.9%** |
+| 頁率 | 23.6 頁/s | 24.8 頁/s |
+| 兩核忙 | 79.3% | 78.9% |
+
+- 修正前每頁 PSRAM 流量 ≈ fmt 214 KB＋brightness 214 KB＋bounce 107 KB＝**535 KB**；
+  20 MB/s 只夠 1× 頁（5.4 ms），但實際流量係 5×，所以「20 MB/s 唔夠」其實係
+  「做多咗 4 倍搬運」。
+- 修正後剩 ~321 KB/頁；`out` 13.9 ms 之中 **10.73 ms 係 SPI polling busy-wait**
+  （80 MHz 107 KB 物理下限），+bounce ~2.5 ms＋commands。
+- 省落的 CPU 被更多頁吸收（頁率 +5%），所以兩核仍然飽和；要減總 CPU 要
+  同時減「頁數／面積」，唔只係減 per-page 成本。
+
 ## 3. 觀察
 
-1. **顯示路徑係最大單一成本**（control panel 靜止已佔 1.45 核）；pixel 四任務合計
-   只 ~7.7% 核（`paint` 5.2、`effect` 0.8–2.7、`encode` 1.0、`push` 0.7）。
+1. **顯示路徑係最大單一成本**（control panel 靜止 ~1.4 核）；pixel 四任務合計
+   只 ~7.7% 核（`paint` 5.4、`effect` 1.6–2.7、`encode` 1.0、`push` 0.8）。
 2. **成本跟「頁數 × 面積」走**：大頁狀態 23.6 頁/s、平均 107 KB → `lcd_out` 58.7% core
    （24.9 ms CPU/頁，SPI 下限已佔 10.7 ms，因為 polling）；細頁狀態 36.6 頁/s
    → `lcd_out` 40.1% core。細頁多亦唔平——每頁固定成本照付。
 3. **呼吸焦點框**（`nc_ui_spec.c` 的 `cp_frame_pulse_start()`：border_opa 每 ~16 ms 變）
-   係已知設計取捨：code 註解記錄「閒置頁率 4.3→~23 頁/s」。今次量到 36.6 頁/s 係
-   另一頁面狀態（dirty rect 更細）；無論如何，靜態頁可以做到 0 頁。
+   係已知設計取捨：code 註解記錄「閒置頁率 4.3→~23 頁/s」。今次量到 23.6–36.6 頁/s
+   兩種頁面狀態；靜態頁可以做到 0 頁。
 4. **旋鈕注入**：`decode0` 由 1.3%→5.4%，但顯示任務已飽和；頁率唔會因注入再升。
 5. `rt_us` 唔係「兩核總執行時間」，係 FreeRTOS 原始 counter；用工具的分母（任務總和）
    才正確。
