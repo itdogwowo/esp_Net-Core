@@ -2046,6 +2046,16 @@ static const char *status_hint(const char *key)
 // 用 weak symbol 由 component 自己填 JSON（冇就回 en=0）。
 __attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
 __attribute__((weak)) size_t nc_display_pages_json(char *buf, size_t cap);
+__attribute__((weak)) size_t nc_clock_json(char *buf, size_t cap);
+
+static size_t status_put_clock(char *buf, size_t cap)
+{
+    if (nc_clock_json != NULL) {
+        return nc_clock_json(buf, cap);
+    }
+    const int n = snprintf(buf, cap, "\"clock\":{\"en\":0}");
+    return (n > 0) ? (size_t)n : 0;
+}
 
 static size_t status_put_pages(char *buf, size_t cap)
 {
@@ -2081,6 +2091,7 @@ static const status_block_t k_status_blocks[] = {
     { "net", status_put_net, 0 },
     { "display", status_put_display, 0 },
     { "pages", status_put_pages, 0 },
+    { "clock", status_put_clock, 0 },
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
     { "nce", status_put_nce, 0 },      // .nce 值流信箱：pub 次數＋bytes
 #endif

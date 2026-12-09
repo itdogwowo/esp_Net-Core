@@ -86,9 +86,12 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
 - 現有 schedule／pixel layout／names／modes 保留自己格式；未重寫。
 - 下一步：UI compiled page representation（widget/command table）＋RAM page cache。
 
-## 7. Clock／timer（下一批，定案方向）
+## 7. Clock（已落地第一批）
 
-- `nc_clock_now_us()`：read-only hardware counter（`esp_timer_get_time()`）；用於精確 elapsed，不經 task。
-- render 每個 beat 寫 `beat snapshot`（seqlock：seq／beat_us／tick）；需要跟節拍的任務讀它。
-- timer 表由 render 擁有；任務只經 queue 提交 absolute `due_us`；到期 event 經 queue 派發。
-- 不建立 clock task、不建立 per-task timer；計算留在各自任務。
+- 新 `nc_clock`：`nc_clock_now_us()`（read-only `esp_timer_get_time()`，精確 elapsed）＋
+  `nc_clock_beat_read()`（render beat snapshot）。
+- Render 的 beat timer（`render_tick`，20 ms）呼叫 `nc_clock_publish_beat(period_us)`；
+  seqlock：單 writer、多 reader、無 mutex。
+- `status clock`：`now_us／tick／beat_ms／beat_age_ms／interval_us`。
+- 真機：tick 378→521 / 2.87 s ≈50 Hz、beat_age 0–10 ms、interval 20,000 us。
+- **未做**：timer 表（任務提交 absolute due、render 掃描＋event queue）。

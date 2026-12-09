@@ -22,6 +22,7 @@
 //   driver/drv_i80、drv_spi、drv_rmt 硬件（PCLK／DMA／RMT channel／完成）
 #include "nc_render.h"
 #include "nc_render_clock.h"
+#include "nc_clock.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -698,6 +699,7 @@ static nc_render_clock_t s_clock;
 static void render_tick(void *arg)
 {
     (void)arg;
+    nc_clock_publish_beat((uint32_t)s_px.period_us);
     if (s_px.tick != NULL) {
         xSemaphoreGive(s_px.tick);
     }

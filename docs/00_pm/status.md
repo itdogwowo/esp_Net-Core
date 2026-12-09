@@ -22920,3 +22920,15 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   - 刪 cachepage → 2,484 B、pages=12。
 - 現有 schedule／pixel layout／names／modes 保留自己 cache；未重寫。
 - host tool `tools/cache_admin.py` 檢查 header／CRC（下載後用）。
+
+
+### 7.752 2026-12-10（nc_clock：單一時間源＋render beat snapshot）
+
+- 新 `sys/nc_clock`：
+  - `nc_clock_now_us()`／`now_ms()`：read-only hardware counter，精確 elapsed 不經 task；
+  - `nc_clock_publish_beat(interval_us)`：render beat timer（`render_tick`，20 ms）寫；
+  - `nc_clock_beat_read()`：seqlock（單 writer、多 reader、無 mutex、retry 8 次）。
+- `status clock` 新區塊；main weak 接入（冇 render 的 build 回 `en:0`）。
+- 真機 CP-F：`status clock` tick 378→521 / 2.87 s ≈50 Hz；beat_age 0–10 ms；
+  interval 20,000 us。
+- 未做：timer 表／absolute due event queue（下一批）。

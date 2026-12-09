@@ -14,7 +14,7 @@ idf_component_register(
          "nc_display_backend.c"
     INCLUDE_DIRS "include"
     REQUIRES task mem hw core log config pixel state
-    PRIV_REQUIRES freertos esp_timer esp_driver_gpio drv_i80 drv_spi drv_rmt
+    PRIV_REQUIRES freertos esp_timer esp_driver_gpio drv_i80 drv_spi drv_rmt nc_clock
     WHOLE_ARCHIVE
 )
 
