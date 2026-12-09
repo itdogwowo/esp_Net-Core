@@ -341,6 +341,29 @@ void nc_display_backend_teardown(void)
     s_booted = false;
 }
 
+bool nc_display_stage_apply(nc_disp_frame_t *bf, const nc_disp_job_t *job,
+                            uint8_t *payload)
+{
+    if (bf == NULL || job == NULL || payload == NULL) {
+        return false;
+    }
+    bool ok = true;
+    for (uint8_t i = 0; i < s_n_stages; i++) {
+        if (!nc_disp_stage_run(s_stages[i], bf, payload)) {
+            ok = false;
+            break;
+        }
+    }
+    if (ok) {
+        // OSD overlay：每頁由 job 帶入（band 只會掃到自己範圍）。
+        nc_disp_stage_overlay(&s_overlay, job->ov_src, job->ov_w, job->ov_h,
+                              job->ov_x, job->ov_y, (nc_disp_fmt_t)job->ov_fmt,
+                              job->ov_alpha);
+        ok = nc_disp_stage_run(&s_overlay, bf, payload);
+    }
+    return ok;
+}
+
 bool nc_display_backend_step(uint32_t wait_ms)
 {
     if (!s_booted) {

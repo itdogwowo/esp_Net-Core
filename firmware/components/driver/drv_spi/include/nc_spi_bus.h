@@ -93,6 +93,14 @@ esp_err_t     nc_spi_dev_frame(nc_spi_dev_t *dev, uint32_t ramwr_cmd,
 // 原始位元流（MSB-first）：燈鏈／sensor 用；CS 每筆自動拉低／放開、唔用 DC。
 esp_err_t     nc_spi_dev_raw_tx(nc_spi_dev_t *dev, const void *buf, size_t bits);
 
+// 串流 frame：begin（acquire bus＋RAMWR）→ chunk（逐塊 DMA，最後一塊放 CS）→ end。
+// 用途：LCD band/chunk 編碼器；唔需要 caller 有連續大 buffer。CS 喺 begin..end 保持。
+// buf 要 DMA-capable（internal）；external buffer 會行 PSRAM 直 DMA（有 underflow 風險）。
+esp_err_t     nc_spi_dev_frame_begin(nc_spi_dev_t *dev, uint32_t ramwr_cmd);
+esp_err_t     nc_spi_dev_frame_chunk(nc_spi_dev_t *dev, const void *buf,
+                                     size_t len, bool last);
+esp_err_t     nc_spi_dev_frame_end(nc_spi_dev_t *dev);
+
 // 帳面（status 用）
 uint32_t      nc_spi_dev_submitted(const nc_spi_dev_t *dev);
 uint32_t      nc_spi_dev_fail(const nc_spi_dev_t *dev);

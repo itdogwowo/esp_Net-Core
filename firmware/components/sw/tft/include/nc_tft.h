@@ -70,6 +70,12 @@ esp_err_t nc_tft_submit(const nc_tft_frame_t *frame);
 esp_err_t nc_tft_set_window(int x0, int y0, int x1, int y1);
 esp_err_t nc_tft_write_pixels(const void *pixels, size_t bytes);
 
+// 串流 frame（可選 backend）：begin 設窗口＋RAMWR，之後逐 chunk 交 DMA，end 收工。
+// 用嚟配合 render 的 chunk ring（唔使一次性連續大 buffer）。format 要等於 panel。
+esp_err_t nc_tft_frames_begin(const nc_tft_frame_t *frame);
+esp_err_t nc_tft_frames_chunk(const void *pixels, size_t bytes, bool last);
+esp_err_t nc_tft_frames_end(void);
+
 // 尺寸／模式
 uint16_t  nc_tft_raw_width(void);
 uint16_t  nc_tft_raw_height(void);

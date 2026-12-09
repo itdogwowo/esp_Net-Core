@@ -579,6 +579,98 @@ esp_err_t nc_tft_submit(const nc_tft_frame_t *frame)
     return ESP_OK;
 }
 
+// ── 串流 frame（chunk ring）──
+static struct {
+    bool     active;
+    uint32_t remaining;
+    uint32_t total;
+} s_stream;
+
+esp_err_t nc_tft_frames_begin(const nc_tft_frame_t *frame)
+{
+    if (!s_r.ready || !s_r.inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (frame == NULL || frame->w == 0 || frame->h == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_r.bus == NULL || s_r.bus->frame_begin == NULL ||
+        s_r.bus->frame_chunk == NULL || s_r.bus->frame_end == NULL) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    if (frame->format != s_r.panel.color_format) {
+        s_r.fail++;
+        set_err("stream format %u 唔係 panel %u", (unsigned)frame->format,
+                (unsigned)s_r.panel.color_format);
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (frame->x + frame->w > s_r.view_w || frame->y + frame->h > s_r.view_h) {
+        s_r.fail++;
+        set_err("stream frame 超出 %ux%u", (unsigned)s_r.view_w, (unsigned)s_r.view_h);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t e = nc_tft_set_window(frame->x, frame->y,
+                                          frame->x + frame->w - 1,
+                                          frame->y + frame->h - 1);
+    if (e != ESP_OK) {
+        return e;
+    }
+    const esp_err_t be = s_r.bus->frame_begin(s_r.bus_ctx, s_r.panel.reg_ramwr);
+    if (be != ESP_OK) {
+        s_r.fail++;
+        set_err("frame_begin 失敗：%s", esp_err_to_name(be));
+        return be;
+    }
+    s_stream.active = true;
+    s_stream.total = (uint32_t)frame->w * (uint32_t)frame->h * 2u;
+    s_stream.remaining = s_stream.total;
+    return ESP_OK;
+}
+
+esp_err_t nc_tft_frames_chunk(const void *pixels, size_t bytes, bool last)
+{
+    if (!s_stream.active) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (pixels == NULL || bytes == 0 || bytes > s_stream.remaining) {
+        s_r.fail++;
+        set_err("stream chunk %u B（剩 %u）", (unsigned)bytes,
+                (unsigned)s_stream.remaining);
+        return ESP_ERR_INVALID_ARG;
+    }
+    const esp_err_t e = s_r.bus->frame_chunk(s_r.bus_ctx, pixels, bytes, last);
+    if (e != ESP_OK) {
+        s_r.fail++;
+        set_err("frame_chunk 失敗：%s", esp_err_to_name(e));
+        return e;
+    }
+    s_stream.remaining -= (uint32_t)bytes;
+    return ESP_OK;
+}
+
+esp_err_t nc_tft_frames_end(void)
+{
+    if (!s_stream.active) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    const bool complete = (s_stream.remaining == 0);
+    const esp_err_t e = s_r.bus->frame_end(s_r.bus_ctx);
+    s_stream.active = false;
+    if (!complete) {
+        s_r.fail++;
+        set_err("stream 未送完（剩 %u B）", (unsigned)s_stream.remaining);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (e != ESP_OK) {
+        s_r.fail++;
+        set_err("frame_end 失敗：%s", esp_err_to_name(e));
+        return e;
+    }
+    s_r.draws++;
+    s_r.pixels += s_stream.total / 2u;
+    return ESP_OK;
+}
+
 uint16_t nc_tft_raw_width(void)  { return s_r.raw_w; }
 uint16_t nc_tft_raw_height(void) { return s_r.raw_h; }
 uint16_t nc_tft_view_width(void) { return s_r.view_w; }

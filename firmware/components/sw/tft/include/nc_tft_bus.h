@@ -63,6 +63,11 @@ typedef struct {
     esp_err_t (*present)(void *ctx);
     // 非同步 backend：等最後一筆 write_pixels／present 完成。可 NULL（同步）。
     esp_err_t (*wait_idle)(void *ctx);
+    // 串流 frame（可選）：begin（acquire bus＋RAMWR）→ chunk（每次 DMA）→ end。
+    // 有實作時 render 可以用 chunk ring，唔使一次性連續大 buffer。可 NULL（退回 write_pixels）。
+    esp_err_t (*frame_begin)(void *ctx, uint8_t ramwr_cmd);
+    esp_err_t (*frame_chunk)(void *ctx, const void *buf, size_t bytes, bool last);
+    esp_err_t (*frame_end)(void *ctx);
     uint8_t   (*lanes)(void *ctx);    // data line 數（1/2/4/8；I80 = 8/16）
     bool      (*has_dc)(void *ctx);   // 4-wire SPI 用 DC；QSPI／I80 用 WR 相位
 } nc_tft_bus_ops_t;

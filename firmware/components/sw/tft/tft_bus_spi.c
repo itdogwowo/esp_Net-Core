@@ -67,6 +67,24 @@ static esp_err_t op_set_window(void *ctx, const nc_tft_window_t *win,
     return nc_spi_dev_cmd(c->dev, win->raset, buf, n);
 }
 
+static esp_err_t op_frame_begin(void *ctx, uint8_t ramwr_cmd)
+{
+    spi_ctx_t *c = (spi_ctx_t *)ctx;
+    return nc_spi_dev_frame_begin(c->dev, ramwr_cmd);
+}
+
+static esp_err_t op_frame_chunk(void *ctx, const void *buf, size_t bytes, bool last)
+{
+    spi_ctx_t *c = (spi_ctx_t *)ctx;
+    return nc_spi_dev_frame_chunk(c->dev, buf, bytes, last);
+}
+
+static esp_err_t op_frame_end(void *ctx)
+{
+    spi_ctx_t *c = (spi_ctx_t *)ctx;
+    return nc_spi_dev_frame_end(c->dev);
+}
+
 static uint8_t op_lanes(void *ctx)
 {
     spi_ctx_t *c = (spi_ctx_t *)ctx;
@@ -108,6 +126,9 @@ esp_err_t nc_tft_bus_spi_install(const nc_tft_bus_spi_cfg_t *cfg,
     c->ops.cmd = op_cmd;
     c->ops.set_window = op_set_window;
     c->ops.write_pixels = op_pixels;
+    c->ops.frame_begin = op_frame_begin;
+    c->ops.frame_chunk = op_frame_chunk;
+    c->ops.frame_end = op_frame_end;
     c->ops.lanes = op_lanes;
     c->ops.has_dc = op_dc;
     *ops = &c->ops;

@@ -157,6 +157,25 @@
   可以處理下一頁，完成回呼才 reclaim）；現時係「交 DMA → block 等 → 還格」，
   CPU 0 但仍然佔住 task 的 wall time。
 
+### 2.7 實驗：lcd_encode／lcd_out 分層＋SPI streaming
+
+把 stage＋copy 搬出 `lcd_out`：
+
+```text
+lvgl producer → lcd_encode（copy 入 8 KB internal band＋stage）→ lcd_out
+             → nc_tft_frames_begin（窗口＋RAMWR）→ frame_chunk（DMA）→ end
+```
+
+| 任務 | CPU/10.22 s | %core | CPU/頁（107 KB） |
+|---|---:|---:|---:|
+| `lcd_out` | 391.4 ms | **3.8%** | **1.60 ms** |
+| `lcd_encode` | 1,065.3 ms | 10.4% | 4.37 ms |
+
+- 對照 S2a：`lcd_out` 58.7%／24.86 ms/頁；async 之後（60 KB）13.7%／3.63 ms/頁。
+- 頁率 23.9 頁/s、`fail=0`、underflow 0。
+- `lcd_out` 只剩：窗口（2 cmd）＋RAMWR＋14 次 chunk queue／wakeup＋reclaim。
+- 限制：仍然 LVGL 專用 producer API；未抽 generic source；display-only 未搬。
+
 ## 3. 觀察
 
 1. **顯示路徑係最大單一成本**（control panel 靜止 ~1.4 核）；pixel 四任務合計

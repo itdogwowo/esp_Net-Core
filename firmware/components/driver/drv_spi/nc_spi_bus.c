@@ -57,6 +57,7 @@ typedef struct nc_spi_dev_s {
     uint8_t           *bounce;      // PSRAM→internal DMA bounce（lazy；NULL = 未要／失敗）
     uint32_t           bounce_bytes;
     bool               bounce_tried;
+    bool               streaming;   // frame_begin..end 之間（bus 已 acquire）
 } nc_spi_dev_t;
 
 static nc_spi_bus_t s_bus[NC_SPI_BUS_MAX];
@@ -545,6 +546,90 @@ esp_err_t nc_spi_dev_frame(nc_spi_dev_t *dev, uint32_t ramwr_cmd,
         ESP_LOGD(TAG, "frame %u B／%d chunk 完成", (unsigned)len, chunk);
     }
     return e;
+}
+
+// 串流 frame：begin 做 acquire＋RAMWR；chunk 逐塊 queue DMA＋block 等；end 放 CS／bus。
+esp_err_t nc_spi_dev_frame_begin(nc_spi_dev_t *dev, uint32_t ramwr_cmd)
+{
+    if (dev == NULL || !dev->ready || dev->streaming) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t e = dev_acquire(dev);
+    if (e != ESP_OK) {
+        return e;
+    }
+    const uint32_t ramwr = ramwr_cmd & 0xFF;
+    if (dev->qspi) {
+        e = tx_raw(dev, SPI_TRANS_VARIABLE_CMD | SPI_TRANS_VARIABLE_ADDR |
+                        SPI_TRANS_CS_KEEP_ACTIVE,
+                   8, 0x32, 24, ramwr << 8, NULL, 0);
+    } else {
+        dev_set_dc(dev, 0);
+        e = tx_raw(dev, SPI_TRANS_VARIABLE_CMD | SPI_TRANS_CS_KEEP_ACTIVE,
+                   8, ramwr, 0, 0, NULL, 0);
+        dev_set_dc(dev, 1);
+    }
+    if (e != ESP_OK) {
+        dev_release(dev, e);
+        return e;
+    }
+    dev->streaming = true;
+    return ESP_OK;
+}
+
+esp_err_t nc_spi_dev_frame_chunk(nc_spi_dev_t *dev, const void *buf,
+                                 size_t len, bool last)
+{
+    if (dev == NULL || !dev->ready || !dev->streaming) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (len == 0) {
+        return ESP_OK;
+    }
+    const uint8_t *p = (const uint8_t *)buf;
+    const uint8_t *end = p + len;
+    esp_err_t e = ESP_OK;
+    while (p < end) {
+        size_t n = (size_t)(end - p);
+        if (n > NC_SPI_MAX_XFER) {
+            n = NC_SPI_MAX_XFER;
+        }
+        const bool last_piece = (p + n == end) && last;
+        const void *src = p;
+        if (esp_ptr_external_ram(p) && dev->bounce != NULL) {
+            // 同 frame() 一樣：PSRAM 先落 internal bounce。
+            if (!dev->bounce_tried) {
+                dev->bounce_tried = true;
+            }
+            if (n > dev->bounce_bytes) {
+                n = dev->bounce_bytes;
+            }
+            memcpy(dev->bounce, p, n);
+            src = dev->bounce;
+        }
+        uint32_t flags = last_piece ? 0 : SPI_TRANS_CS_KEEP_ACTIVE;
+        if (dev->qspi) {
+            flags |= SPI_TRANS_MODE_QIO;
+        }
+        e = tx_raw_wait(dev, flags, 0, 0, 0, 0, src, n);
+        if (e != ESP_OK) {
+            break;
+        }
+        p += n;
+    }
+    dev->submitted++;
+    dev->bus->submitted++;
+    return e;
+}
+
+esp_err_t nc_spi_dev_frame_end(nc_spi_dev_t *dev)
+{
+    if (dev == NULL || !dev->ready || !dev->streaming) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    dev->streaming = false;
+    dev_release(dev, ESP_OK);
+    return ESP_OK;
 }
 
 esp_err_t nc_spi_dev_raw_tx(nc_spi_dev_t *dev, const void *buf, size_t bits)

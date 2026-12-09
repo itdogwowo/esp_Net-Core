@@ -41,7 +41,12 @@
 #include "nc_state_schema.h"
 #include "nc_prio.h"
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
+#include "esp_heap_caps.h"
 #include "nc_display_backend.h"   // display backend（S2）：面板／stage／submit 都歸 render
+#include "nc_display_out.h"       // 生產者 job／page take／done（lvgl_task）
+#include "nc_tft.h"               // 窗口／submit／背光（硬件只由 render 掂）
+
+static esp_err_t lcd_pipe_init(void);
 #endif
 
 #include "nc_task.h"
@@ -1088,6 +1093,12 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
             ESP_LOGE("render_task", "LCD 通道 boot 失敗：%s", esp_err_to_name(lcd_e));
             return lcd_e;
         }
+        const esp_err_t pipe_e = lcd_pipe_init();
+        if (pipe_e != ESP_OK) {
+            ESP_LOGE("render_task", "LCD encode／out 初始化失敗：%s",
+                     esp_err_to_name(pipe_e));
+            return pipe_e;
+        }
     }
 #endif
     const int n = plan_lanes();
@@ -1191,16 +1202,278 @@ static void px_stop(void)
 }
 
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
-// LCD 專用通道：等 display 交整頁 → stage 鏈 → renderer submit → 回執。
+// ── LCD 分工（2026-12-09 完整版實驗）────────────────────────────────────────
+//   lcd_encode（獨立 OS task）：LVGL 生產者交嚟的 job → 逐 band copy 入 internal
+//     DMA buffer → stage 鏈（fmt／brightness／overlay）→ band queue。
+//   lcd_out：只做窗口命令＋tft submit＋reclaim＋節拍；唔再逐像素處理。
+//   一頁切成 N 個 band（每 band ≤ 8 KB internal），band 之間各自 set_window；
+//   唔使 continuous-window streaming API，先驗證分層同 render 薄化。
+#define LCD_BAND_BYTES 8192u
+#define LCD_BAND_SLOTS 3
+
+typedef struct {
+    nc_disp_job_t job;
+    uint16_t      bands;
+    uint16_t      rows_per_band;
+} lcd_page_t;
+
+typedef struct {
+    uint8_t  slot;
+    uint8_t  abort;
+    uint8_t  fmt;
+    uint16_t x, y, w, h;
+    uint32_t bytes;
+    uint32_t seq;
+    bool     last;
+    uint32_t stage_us;     // 這個 band 為止的累計 stage 時間（最後一個 band = 整頁）
+} lcd_band_t;
+
+static uint8_t      *s_lcd_band[LCD_BAND_SLOTS];
+static QueueHandle_t s_lcd_free;    // uint8_t slot index
+static QueueHandle_t s_lcd_bands;   // lcd_band_t
+static QueueHandle_t s_lcd_pages;   // lcd_page_t
+static bool          s_lcd_ready;
+static volatile uint32_t s_lcd_abort_seq;
+
+static esp_err_t lcd_pipe_init(void)
+{
+    if (s_lcd_ready) {
+        return ESP_OK;
+    }
+    for (int i = 0; i < LCD_BAND_SLOTS; i++) {
+        if (s_lcd_band[i] == NULL) {
+            s_lcd_band[i] = heap_caps_malloc(LCD_BAND_BYTES,
+                                             MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        }
+        if (s_lcd_band[i] == NULL) {
+            ESP_LOGE("lcd_enc", "band buffer %u B internal 配唔到", LCD_BAND_BYTES);
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    if (s_lcd_free == NULL) {
+        s_lcd_free = xQueueCreate(LCD_BAND_SLOTS, sizeof(uint8_t));
+    }
+    if (s_lcd_bands == NULL) {
+        s_lcd_bands = xQueueCreate(LCD_BAND_SLOTS, sizeof(lcd_band_t));
+    }
+    if (s_lcd_pages == NULL) {
+        s_lcd_pages = xQueueCreate(2, sizeof(lcd_page_t));
+    }
+    if (s_lcd_free == NULL || s_lcd_bands == NULL || s_lcd_pages == NULL) {
+        ESP_LOGE("lcd_enc", "LCD band queue 建立失敗");
+        return ESP_ERR_NO_MEM;
+    }
+    xQueueReset(s_lcd_free);
+    xQueueReset(s_lcd_bands);
+    xQueueReset(s_lcd_pages);
+    for (uint8_t i = 0; i < LCD_BAND_SLOTS; i++) {
+        (void)xQueueSend(s_lcd_free, &i, 0);
+    }
+    s_lcd_abort_seq = 0;
+    s_lcd_ready = true;
+    ESP_LOGI("lcd_enc", "LCD encode／out 就緒：%u band × %u B（internal DMA）",
+             (unsigned)LCD_BAND_SLOTS, (unsigned)LCD_BAND_BYTES);
+    return ESP_OK;
+}
+
+// ── 編碼：job → band（copy＋stage）；只做 buffer，唔碰硬件 ──
+static void lcd_encode_loop(void *arg)
+{
+    (void)arg;
+    while (!nc_task_exit_requested()) {
+        if (!s_lcd_ready) {
+            vTaskDelay(pdMS_TO_TICKS(5));
+            nc_task_beat();
+            continue;
+        }
+        nc_disp_job_t job;
+        if (!nc_display_page_take(&job, 5)) {
+            nc_task_beat();
+            continue;
+        }
+        if (job.px == NULL || job.w == 0 || job.h == 0 ||
+            job.bytes != (uint32_t)job.w * (uint32_t)job.h * 2u) {
+            nc_display_page_done(&job, false, 0, 0);
+            continue;
+        }
+        const uint32_t stride = (uint32_t)job.w * 2u;
+        if (stride > LCD_BAND_BYTES) {
+            ESP_LOGE("lcd_enc", "band 太細（stride=%u）", (unsigned)stride);
+            nc_display_page_done(&job, false, 0, 0);
+            continue;
+        }
+        uint32_t rpb = LCD_BAND_BYTES / stride;
+        if (rpb == 0) {
+            rpb = 1;
+        }
+        if (rpb > job.h) {
+            rpb = job.h;
+        }
+        const uint32_t bands = ((uint32_t)job.h + rpb - 1u) / rpb;
+        lcd_page_t page = {
+            .job = job,
+            .bands = (uint16_t)bands,
+            .rows_per_band = (uint16_t)rpb,
+        };
+        if (xQueueSend(s_lcd_pages, &page, pdMS_TO_TICKS(100)) != pdTRUE) {
+            nc_display_page_done(&job, false, 0, 0);
+            continue;
+        }
+
+        uint32_t stage_sum = 0;
+        bool ok = true;
+        for (uint32_t i = 0; i < bands; i++) {
+            if (s_lcd_abort_seq == job.seq) {       // render 已經放棄這一頁
+                ok = false;
+                break;
+            }
+            uint32_t rows = (uint32_t)job.h - i * rpb;
+            if (rows > rpb) {
+                rows = rpb;
+            }
+            uint8_t slot = 0;
+            if (xQueueReceive(s_lcd_free, &slot, pdMS_TO_TICKS(200)) != pdTRUE) {
+                ESP_LOGW("lcd_enc", "冇 free band（seq=%u i=%u）", (unsigned)job.seq,
+                         (unsigned)i);
+                ok = false;
+                break;
+            }
+            const uint32_t bytes = rows * stride;
+            memcpy(s_lcd_band[slot],
+                   job.px + (size_t)i * (size_t)rpb * (size_t)stride,
+                   bytes);
+            const int64_t st0 = esp_timer_get_time();
+            nc_disp_frame_t bf = {
+                .x = job.x,
+                .y = (uint16_t)(job.y + i * rpb),
+                .w = job.w,
+                .h = (uint16_t)rows,
+                .stride = (uint16_t)stride,
+                .fmt = job.fmt,
+                .bytes = bytes,
+                .seq = job.seq,
+            };
+            const bool bok = nc_display_stage_apply(&bf, &job, s_lcd_band[slot]);
+            stage_sum += (uint32_t)(esp_timer_get_time() - st0);
+            lcd_band_t band = {
+                .slot = slot,
+                .abort = 0,
+                .fmt = bf.fmt,
+                .x = job.x,
+                .y = bf.y,
+                .w = job.w,
+                .h = (uint16_t)rows,
+                .bytes = bytes,
+                .seq = job.seq,
+                .last = (i + 1u == bands),
+                .stage_us = stage_sum,
+            };
+            if (!bok || xQueueSend(s_lcd_bands, &band, pdMS_TO_TICKS(200)) != pdTRUE) {
+                (void)xQueueSend(s_lcd_free, &slot, 0);
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) {
+            // 叫 render 收工（abort band 唔帶有效 slot）
+            lcd_band_t ab = { .abort = 1, .fmt = job.fmt, .seq = job.seq, .last = true };
+            (void)xQueueSend(s_lcd_bands, &ab, pdMS_TO_TICKS(20));
+        }
+        nc_task_beat();
+    }
+}
+
+// ── 輸出：只做窗口／submit／reclaim（節拍器）──
 static void lcd_out_loop(void *arg)
 {
     (void)arg;
     while (!nc_task_exit_requested()) {
-        (void)nc_display_backend_step(5);
+        if (!s_lcd_ready) {
+            vTaskDelay(pdMS_TO_TICKS(5));
+            nc_task_beat();
+            continue;
+        }
+        const int bright = nc_display_take_brightness();
+        if (bright >= 0) {
+            (void)nc_tft_set_brightness((uint8_t)bright);
+        }
+        lcd_page_t page;
+        if (xQueueReceive(s_lcd_pages, &page, pdMS_TO_TICKS(5)) != pdTRUE) {
+            nc_task_beat();
+            continue;
+        }
+        const int64_t out0 = esp_timer_get_time();
+        bool ok = true;
+        uint16_t got = 0;
+        uint32_t stage_us = 0;
+        bool streaming = false;
+        // 有串流 backend（SPI）就整頁一次窗口＋RAMWR，chunk 逐塊交 DMA；
+        // 冇（例如 I80 未實作）就退回逐 band set_window＋submit。
+        const nc_tft_frame_t page_rf = {
+            .pixels = NULL,
+            .x = page.job.x,
+            .y = page.job.y,
+            .w = page.job.w,
+            .h = page.job.h,
+            .format = nc_tft_color_format(),
+        };
+        if (nc_tft_frames_begin(&page_rf) == ESP_OK) {
+            streaming = true;
+        }
+        while (got < page.bands) {
+            lcd_band_t band;
+            if (xQueueReceive(s_lcd_bands, &band, pdMS_TO_TICKS(200)) != pdTRUE) {
+                ok = false;
+                break;
+            }
+            if (band.seq != page.job.seq) {
+                // 上一頁 abort 留下的 band：還 slot 之後跳過。
+                if (!band.abort) {
+                    (void)xQueueSend(s_lcd_free, &band.slot, 0);
+                }
+                continue;
+            }
+            if (band.abort || band.bytes == 0 || band.w == 0 || band.h == 0) {
+                ok = false;
+                break;
+            }
+            if (streaming) {
+                if (nc_tft_frames_chunk(s_lcd_band[band.slot], band.bytes,
+                                        band.last) != ESP_OK) {
+                    ok = false;
+                }
+            } else {
+                const nc_tft_frame_t rf = {
+                    .pixels = s_lcd_band[band.slot],
+                    .x = band.x,
+                    .y = band.y,
+                    .w = band.w,
+                    .h = band.h,
+                    .format = band.fmt,
+                };
+                if (nc_tft_submit(&rf) != ESP_OK) {
+                    ok = false;
+                }
+            }
+            stage_us = band.stage_us;
+            (void)xQueueSend(s_lcd_free, &band.slot, 0);
+            got++;
+            if (!ok) {
+                break;
+            }
+        }
+        if (streaming) {
+            (void)nc_tft_frames_end();
+        }
+        if (!ok) {
+            s_lcd_abort_seq = page.job.seq;   // encode 見到就停，唔好再交 band
+        }
+        const uint32_t out_us = (uint32_t)(esp_timer_get_time() - out0);
+        nc_display_page_done(&page.job, ok, stage_us, out_us);
         nc_task_beat();
     }
 }
-#endif
+#endif  // NC_HAS_LCD
 
 static const nc_task_loop_t s_push_loops[] = {
     {
@@ -1215,7 +1488,17 @@ static const nc_task_loop_t s_push_loops[] = {
     },
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
     {
-        // LCD 專用通道（一頁一頁）：同 pixel push 同一個任務，硬件全部歸 render。
+        // LCD 編碼：copy＋stage＋切 band；同 render 同一個任務宣告、獨立 OS task。
+        .name = "lcd_encode",
+        .fn = lcd_encode_loop,
+        .stack = 4096,
+        .prio = NC_PRIO_OTHERS_MAX,
+        .core = NC_TASK_CORE_ANY,
+        .layer = 6,
+        .period_ms = 0,
+    },
+    {
+        // LCD 專用通道（一頁一頁）：只窗口／submit／reclaim（節拍器）。
         .name = "lcd_out",
         .fn = lcd_out_loop,
         .stack = 3072,

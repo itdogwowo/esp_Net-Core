@@ -9,8 +9,11 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #include "esp_err.h"
+#include "nc_disp_stage.h"
+#include "nc_display_out.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -21,7 +24,13 @@ esp_err_t nc_display_backend_boot(void);
 // 收硬件（同 boot 對稱；render 的 on_stop 叫）。
 void nc_display_backend_teardown(void);
 // 等一頁 → stage 鏈 → tft submit → 回執。回 true = 處理咗一頁。
+// （display-only build 的過渡路徑；pixel build 由 lcd_encode／lcd_out 分工。）
 bool nc_display_backend_step(uint32_t wait_ms);
+
+// 對一個 band（或整頁）跑 stage 鏈＋job 帶入的 OSD overlay。
+// payload 係 band buffer；bf 描述 band rect；完成後 bf->fmt 會係 panel format。
+bool nc_display_stage_apply(nc_disp_frame_t *bf, const nc_disp_job_t *job,
+                            uint8_t *payload);
 
 #ifdef __cplusplus
 }

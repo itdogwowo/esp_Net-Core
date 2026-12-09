@@ -38,7 +38,7 @@ extern "C" {
 
 #define NC_TASK_MAX        20      // 管理器最多幾個任務
 #define NC_TASK_LAYERS     8       // 開機層（0 = 最先）
-#define NC_TASK_LOOPS_MAX  2       // 一個任務最多幾個 loop（例：兩核各一個解碼）
+#define NC_TASK_LOOPS_MAX  3       // 一個任務最多幾個 loop（例：decode 兩核＋LCD encode／out）
 #define NC_TASK_MEM_MAX    8
 #define NC_TASK_CLAIM_MAX  8
 #define NC_TASK_PROV_MAX   8

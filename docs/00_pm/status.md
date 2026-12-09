@@ -22765,3 +22765,49 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 **下一步**：`lcd_out` 只剩 stage（~2.4 ms）＋bounce copy＋命令；要再薄可以
 （a）LVGL 直接輸出 `RGB565_SWAPPED` 去掉 fmt pass，或（b）真正 async token／
 `lcd_encode` 層（寫 internal chunk ring，render 只 submit／reclaim）。
+
+
+### 7.747 2026-12-09（實驗：lcd_encode／lcd_out 分層＋SPI chunk streaming；render 3.8% 核）
+
+**用家方向**：`render_task` 係節拍器，要盡量薄；可以加 `lcd_encode_task`；唔會另建第二個節拍。
+今次係**實驗版**：把 stage＋copy 搬出 `lcd_out`，render 只做窗口／queue／reclaim。
+
+**實作**
+- 新 OS task **`lcd_encode`**（依附 render_task 宣告，`NC_TASK_LOOPS_MAX` 2→3）：
+  `nc_display_page_take()` → 逐 band（8 KB internal）由 PSRAM copy → stage 鏈
+  （fmt／brightness／overlay）→ band queue。
+- `lcd_out`：只做 `nc_tft_frames_begin()`（窗口＋RAMWR）→ 每 band
+  `nc_tft_frames_chunk()`（queue DMA＋block 等）→ `nc_tft_frames_end()` → `done()`。
+- `drv_spi` 新增 streaming：`frame_begin`（acquire bus＋RAMWR）／`frame_chunk`（逐塊
+  `queue_trans`＋`get_trans_result`，CS 保持）／`frame_end`（放 CS／bus）。
+- `tft` 新增 `nc_tft_frames_begin/chunk/end`（format／幾何驗證）；bus 冇 streaming
+  （I80 未實作）就退回逐 band `nc_tft_submit()`。
+- buffer：3 × 8 KB internal band ring（`h_int 21.2 KB`）；因為 band 係 internal，
+  PSRAM bounce 唔會再配（省 16 KB）。
+
+**真機（CP-F 0x9830、10.22 s、244 頁、平均 107,321 B）**
+
+| 任務 | CPU | %core | 每頁 CPU |
+|---|---:|---:|---:|
+| `lcd_out`（窗口＋queue＋reclaim） | 391.4 ms | **3.8%** | **1.60 ms** |
+| `lcd_encode`（copy＋stage） | 1,065.3 ms | 10.4% | 4.37 ms |
+| 合計 LCD 輸出 | 1,456.7 ms | 14.2% | 5.97 ms |
+
+- 對照：S2a（stage 在 render）`lcd_out` **58.7%／24.86 ms/頁**；async 之後（60 KB 頁）
+  **13.7%／3.63 ms/頁**；今次 107 KB 頁、render **3.8%／1.60 ms/頁**。
+- 頁率 23.9 頁/s；`fail=0`、`flush_fail=0`、underflow 0；`draws` 由逐 band 變逐頁。
+- 總 CPU（兩核）仍 ~71.5%；`lcd_encode` 出現喺 `status rt`，`lcd_out` 已經係最薄。
+
+**未做／限制（實驗版）**
+- 仍然用 LVGL 專用 producer API（`nc_display_page_*`）；**未抽 generic source
+  contract**，所以 JPEG／raw video 未可以直接 plug（下一步）。
+- `lcd_encode` 係 render_task 宣告下的一個 loop，未獨立成 `tasks/lcd_encode_task`
+  component；OS task 名已經係 `lcd_encode`。
+- display-only（production CP-F，pixel=n）仍然行舊 `nc_display_backend_step()`；
+  未搬去 encode／out。
+- 未接現有節拍（demand-driven；用家定案：唔另建第二個節拍）。
+- 每個 band 都跑 stage：`border`／`checksum` 類 stage 的語義會變（預設鏈冇用）。
+- 我未目視畫面（遠端只有 counters）；`fail=0`、`draws` 上升，顏色／方向要人眼確認。
+
+**下一步**：generic `nc_disp_frame_t`＋source queue＋LVGL port；獨立 `lcd_encode_task`；
+顯示-only build 搬同一條路；然後 JPEG／video source。
