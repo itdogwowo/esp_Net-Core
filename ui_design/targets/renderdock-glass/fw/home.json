@@ -1,0 +1,715 @@
+{
+  "_comment": "主頁（renderdock-glass home）：28px 圓形頁數＋16px 標題；玻璃卡內 7 行 42px 選單（scroll 容器，一屏 4 行＋第 5 行露出少少）；行有 icon／標題／描述／chip，確認＝page.enter。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "home",
+    "title": "控制台",
+    "icon": "layout-dashboard",
+    "desc": "主控 · 選頁",
+    "order": 0,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 5,
+        "w": 28,
+        "h": 28,
+        "style": {
+          "bg": "0x0B0F16",
+          "opa": 230,
+          "radius": 14,
+          "border": 2,
+          "border_color": "0x3DDC97",
+          "border_opa": 255
+        }
+      },
+      {
+        "type": "label",
+        "text": "7",
+        "x": 17,
+        "y": 10,
+        "font": "zh",
+        "color": "0x3DDC97"
+      },
+      {
+        "type": "label",
+        "text": "控制台",
+        "x": 44,
+        "y": 5,
+        "font": "zh",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "label",
+        "text": "7 個功能頁 · 旋鈕選頁",
+        "x": 44,
+        "y": 25,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 42,
+        "w": 304,
+        "h": 190,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "id": "menu",
+        "scroll": true,
+        "children": [
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 6,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_control",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "control"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0x42C2FF",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0x42C2FF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0x42C2FF"
+              },
+              {
+                "type": "label",
+                "text": "控制面板",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "模式 · 計時 · 亮度",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 50,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_pixel",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "pixel"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0xF5A83C",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0xF5A83C",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0xF5A83C"
+              },
+              {
+                "type": "label",
+                "text": "Pixel 實驗",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "12 模式 · Sweet Rain",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              },
+              {
+                "type": "obj",
+                "x": 248,
+                "y": 13,
+                "w": 26,
+                "h": 16,
+                "style": {
+                  "bg": "0x42C2FF",
+                  "opa": 20,
+                  "radius": 8,
+                  "border": 1,
+                  "border_color": "0x42C2FF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "12",
+                "x": 254,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x42C2FF"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 94,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_lab",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "lab"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0xB18CFF",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0xB18CFF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0xB18CFF"
+              },
+              {
+                "type": "label",
+                "text": "PixelLab",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "RGB · APA · PWM",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 138,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_network",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "network"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0x3DDC97",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0x3DDC97",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0x3DDC97"
+              },
+              {
+                "type": "label",
+                "text": "網路",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "Wi-Fi · ESP-NOW",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              },
+              {
+                "type": "obj",
+                "x": 238,
+                "y": 13,
+                "w": 36,
+                "h": 16,
+                "style": {
+                  "bg": "0x3DDC97",
+                  "opa": 20,
+                  "radius": 8,
+                  "border": 1,
+                  "border_color": "0x3DDC97",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "已連",
+                "x": 244,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x3DDC97"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 182,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_remote",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "remote"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0x42C2FF",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0x42C2FF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0x42C2FF"
+              },
+              {
+                "type": "label",
+                "text": "遠端遙控",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "usb0 · Sync Breath",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              },
+              {
+                "type": "obj",
+                "x": 238,
+                "y": 13,
+                "w": 36,
+                "h": 16,
+                "style": {
+                  "bg": "0x42C2FF",
+                  "opa": 20,
+                  "radius": 8,
+                  "border": 1,
+                  "border_color": "0x42C2FF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "同步",
+                "x": 244,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x42C2FF"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 226,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_status",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "status"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0xB18CFF",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0xB18CFF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0xB18CFF"
+              },
+              {
+                "type": "label",
+                "text": "系統狀態",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "管線 · 記憶體",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              },
+              {
+                "type": "obj",
+                "x": 238,
+                "y": 13,
+                "w": 36,
+                "h": 16,
+                "style": {
+                  "bg": "0x3DDC97",
+                  "opa": 20,
+                  "radius": 8,
+                  "border": 1,
+                  "border_color": "0x3DDC97",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "正常",
+                "x": 244,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x3DDC97"
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 270,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_settings",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "settings"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0xAEB6C4",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0xAEB6C4",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0xAEB6C4"
+              },
+              {
+                "type": "label",
+                "text": "設定",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "亮度 · 主題 · OSD",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_control",
+      "kind": "row"
+    },
+    {
+      "id": "row_pixel",
+      "kind": "row"
+    },
+    {
+      "id": "row_lab",
+      "kind": "row"
+    },
+    {
+      "id": "row_network",
+      "kind": "row"
+    },
+    {
+      "id": "row_remote",
+      "kind": "row"
+    },
+    {
+      "id": "row_status",
+      "kind": "row"
+    },
+    {
+      "id": "row_settings",
+      "kind": "row"
+    }
+  ]
+}

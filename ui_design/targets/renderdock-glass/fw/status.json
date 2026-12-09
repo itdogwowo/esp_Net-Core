@@ -1,0 +1,559 @@
+{
+  "_comment": "系統狀態（renderdock-glass status）：管線四階段進度＋最近完成三項＋頁尾 chips。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "status",
+    "title": "系統狀態",
+    "icon": "activity",
+    "desc": "管線 · 最近完成",
+    "order": 6,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "系統狀態",
+        "x": 136,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 249,
+        "y": 6,
+        "w": 63,
+        "h": 15,
+        "style": {
+          "bg": "0x3DDC97",
+          "opa": 20,
+          "radius": 7,
+          "border": 1,
+          "border_color": "0x3DDC97",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "● 運行中",
+        "x": 255,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0x3DDC97"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 30,
+        "w": 304,
+        "h": 94,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "管線階段",
+            "x": 6,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "效果",
+            "x": 6,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 27,
+            "w": 170,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 27,
+            "w": 146,
+            "h": 3,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "1.2 ms",
+            "x": 261,
+            "y": 21,
+            "font": "zh_s",
+            "color": "0x63D8A6"
+          },
+          {
+            "type": "label",
+            "text": "配對",
+            "x": 6,
+            "y": 38,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 43,
+            "w": 170,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 43,
+            "w": 109,
+            "h": 3,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "3.1 ms",
+            "x": 261,
+            "y": 37,
+            "font": "zh_s",
+            "color": "0x63D8A6"
+          },
+          {
+            "type": "label",
+            "text": "編碼",
+            "x": 6,
+            "y": 54,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 59,
+            "w": 170,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 59,
+            "w": 88,
+            "h": 3,
+            "style": {
+              "bg": "0x42C2FF",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "9.4 ms",
+            "x": 261,
+            "y": 53,
+            "font": "zh_s",
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "label",
+            "text": "輸出",
+            "x": 6,
+            "y": 70,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 75,
+            "w": 170,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 56,
+            "y": 75,
+            "w": 48,
+            "h": 3,
+            "style": {
+              "bg": "0xB18CFF",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "4.8 ms",
+            "x": 261,
+            "y": 69,
+            "font": "zh_s",
+            "color": "0xB18CFF"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 128,
+        "w": 304,
+        "h": 70,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "最近完成",
+            "x": 6,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "✓",
+            "x": 6,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0x3DDC97"
+          },
+          {
+            "type": "label",
+            "text": "s030_macro",
+            "x": 20,
+            "y": 21,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "49m · 480 frames",
+            "x": 194,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 19,
+            "w": 296,
+            "h": 16,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_job_0",
+            "on_press": {
+              "action": "show.job",
+              "arg": "s030_macro"
+            }
+          },
+          {
+            "type": "label",
+            "text": "✓",
+            "x": 6,
+            "y": 38,
+            "font": "zh_s",
+            "color": "0x3DDC97"
+          },
+          {
+            "type": "label",
+            "text": "logo_sting",
+            "x": 20,
+            "y": 37,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "21m · 240 frames",
+            "x": 194,
+            "y": 38,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 35,
+            "w": 296,
+            "h": 16,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_job_1",
+            "on_press": {
+              "action": "show.job",
+              "arg": "logo_sting"
+            }
+          },
+          {
+            "type": "label",
+            "text": "×",
+            "x": 6,
+            "y": 54,
+            "font": "zh_s",
+            "color": "0xFF5F57"
+          },
+          {
+            "type": "label",
+            "text": "fluid_test_b",
+            "x": 20,
+            "y": 53,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "exit 139 · 31 frames",
+            "x": 182,
+            "y": 54,
+            "font": "zh_s",
+            "color": "0xFF9B95"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 51,
+            "w": 296,
+            "h": 16,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_job_2",
+            "on_press": {
+              "action": "show.job",
+              "arg": "fluid_test_b"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 206,
+        "w": 37,
+        "h": 15,
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 8,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 35
+        }
+      },
+      {
+        "type": "label",
+        "text": "rst 3",
+        "x": 14,
+        "y": 207,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      },
+      {
+        "type": "obj",
+        "x": 50,
+        "y": 206,
+        "w": 45,
+        "h": 15,
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 10,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 35
+        }
+      },
+      {
+        "type": "label",
+        "text": "50 fps",
+        "x": 56,
+        "y": 207,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      },
+      {
+        "type": "obj",
+        "x": 100,
+        "y": 206,
+        "w": 54,
+        "h": 15,
+        "style": {
+          "bg": "0x3DDC97",
+          "opa": 18,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0x3DDC97",
+          "border_opa": 35
+        }
+      },
+      {
+        "type": "label",
+        "text": "drops 0",
+        "x": 106,
+        "y": 207,
+        "font": "zh_s",
+        "color": "0x3DDC97"
+      },
+      {
+        "type": "label",
+        "text": "fw 060ec88",
+        "x": 183,
+        "y": 207,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      },
+      {
+        "type": "obj",
+        "x": 276,
+        "y": 206,
+        "w": 36,
+        "h": 15,
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 8,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20
+        }
+      },
+      {
+        "type": "label",
+        "text": "分頁",
+        "x": 282,
+        "y": 207,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_job_0",
+      "kind": "row"
+    },
+    {
+      "id": "row_job_1",
+      "kind": "row"
+    },
+    {
+      "id": "row_job_2",
+      "kind": "row"
+    }
+  ]
+}

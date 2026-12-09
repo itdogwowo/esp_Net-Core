@@ -1,0 +1,491 @@
+{
+  "_comment": "網路（renderdock-glass network）：Wi-Fi／IP／RSSI＋ESP-NOW 節點清單＋統計。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "network",
+    "title": "網路",
+    "icon": "wifi",
+    "desc": "Wi-Fi · ESP-NOW",
+    "order": 4,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "網路",
+        "x": 148,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 249,
+        "y": 6,
+        "w": 63,
+        "h": 15,
+        "style": {
+          "bg": "0x3DDC97",
+          "opa": 20,
+          "radius": 7,
+          "border": 1,
+          "border_color": "0x3DDC97",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "● 已連線",
+        "x": 255,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0x3DDC97"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 30,
+        "w": 304,
+        "h": 56,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "Wi-Fi",
+            "x": 8,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "NCSD-9830",
+            "x": 233,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "IP",
+            "x": 8,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "192.168.1.83",
+            "x": 225,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 20,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "RSSI",
+            "x": 8,
+            "y": 40,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "−52 dBm",
+            "x": 246,
+            "y": 40,
+            "font": "zh_s",
+            "color": "0x63D8A6"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 38,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 92,
+        "w": 304,
+        "h": 84,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "ESP-NOW",
+            "x": 6,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "頻道 6 · 3/8",
+            "x": 229,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 27,
+            "w": 5,
+            "h": 5,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "node:0012",
+            "x": 20,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "−48 dBm",
+            "x": 246,
+            "y": 22,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 19,
+            "w": 296,
+            "h": 17,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_node_0012",
+            "on_press": {
+              "action": "now.node.select",
+              "arg": "node:0012"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 45,
+            "w": 5,
+            "h": 5,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "node:1401",
+            "x": 20,
+            "y": 40,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "−61 dBm",
+            "x": 246,
+            "y": 40,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 37,
+            "w": 296,
+            "h": 17,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_node_1401",
+            "on_press": {
+              "action": "now.node.select",
+              "arg": "node:1401"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 63,
+            "w": 5,
+            "h": 5,
+            "style": {
+              "bg": "0x4B515A",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "node:5960",
+            "x": 20,
+            "y": 58,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "未連",
+            "x": 272,
+            "y": 58,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 55,
+            "w": 296,
+            "h": 17,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 6,
+              "border": 0
+            },
+            "id": "row_node_5960",
+            "on_press": {
+              "action": "now.node.select",
+              "arg": "node:5960"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "RSSI",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "−52 dBm",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 112,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "節點",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "3 / 8",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 216,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "ECHO",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "0",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_node_0012",
+      "kind": "row"
+    },
+    {
+      "id": "row_node_1401",
+      "kind": "row"
+    },
+    {
+      "id": "row_node_5960",
+      "kind": "row"
+    }
+  ]
+}

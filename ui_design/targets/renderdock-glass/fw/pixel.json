@@ -1,0 +1,523 @@
+{
+  "_comment": "Pixel 實驗（renderdock-glass pixel）：4 個模式行（執行/排隊/暫停/待機）＋FPS／DROPS／模式統計。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "pixel",
+    "title": "Pixel 實驗",
+    "icon": "lightbulb",
+    "desc": "12 模式",
+    "order": 2,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "Pixel 實驗",
+        "x": 133,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 259,
+        "y": 6,
+        "w": 53,
+        "h": 15,
+        "style": {
+          "bg": "0x42C2FF",
+          "opa": 20,
+          "radius": 7,
+          "border": 1,
+          "border_color": "0x42C2FF",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "12 模式",
+        "x": 265,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0x42C2FF"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 30,
+        "w": 304,
+        "h": 102,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 13,
+            "w": 6,
+            "h": 6,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Sweet Rain",
+            "x": 22,
+            "y": 9,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16×600",
+            "x": 190,
+            "y": 9,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 9,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x3DDC97",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "執行中",
+            "x": 256,
+            "y": 9,
+            "font": "zh_s",
+            "color": "0x3DDC97"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 4,
+            "w": 296,
+            "h": 21,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_sweet",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "sweet"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 36,
+            "w": 6,
+            "h": 6,
+            "style": {
+              "bg": "0x42C2FF",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Aurora",
+            "x": 22,
+            "y": 32,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16×300",
+            "x": 190,
+            "y": 32,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 262,
+            "y": 32,
+            "w": 36,
+            "h": 14,
+            "style": {
+              "bg": "0x42C2FF",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x42C2FF",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "排隊",
+            "x": 268,
+            "y": 32,
+            "font": "zh_s",
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 27,
+            "w": 296,
+            "h": 21,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_aurora",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "aurora"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 59,
+            "w": 6,
+            "h": 6,
+            "style": {
+              "bg": "0xF5A83C",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Ember",
+            "x": 22,
+            "y": 55,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "8×600",
+            "x": 197,
+            "y": 55,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 55,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0xF5A83C",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0xF5A83C",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "已暫停",
+            "x": 256,
+            "y": 55,
+            "font": "zh_s",
+            "color": "0xF5A83C"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 50,
+            "w": 296,
+            "h": 21,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_ember",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "ember"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 82,
+            "w": 6,
+            "h": 6,
+            "style": {
+              "bg": "0x8B95A8",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Tide",
+            "x": 22,
+            "y": 78,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16×600",
+            "x": 190,
+            "y": 78,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 262,
+            "y": 78,
+            "w": 36,
+            "h": 14,
+            "style": {
+              "bg": "0x8B95A8",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x8B95A8",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "待機",
+            "x": 268,
+            "y": 78,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 73,
+            "w": 296,
+            "h": 21,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_tide",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "tide"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "FPS",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "50 fps",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 112,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "DROPS",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "0",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 216,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "模式",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "4 / 12",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_sweet",
+      "kind": "row"
+    },
+    {
+      "id": "row_aurora",
+      "kind": "row"
+    },
+    {
+      "id": "row_ember",
+      "kind": "row"
+    },
+    {
+      "id": "row_tide",
+      "kind": "row"
+    }
+  ]
+}

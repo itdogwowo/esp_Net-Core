@@ -236,6 +236,11 @@ class BinFont {
       const w = r.bits(this.whBits);
       const h = r.bits(this.whBits);
 
+      // advanceWidthFormat=1 → FP4（1/16 px）。例：zh_hant_12 每字 192 = 12 px。
+      // 本層 measure／draw 全部用 px，所以要喺呢度除 16；唔除就字距大 16 倍。
+      // （zh_hant_16／icons_16 係 format 0，已經係 px，唔受影響。）
+      if (this.advanceWidthFormat === 1) adv /= 16;
+
       // ofs_y：glyph 頂端到「行頂」的距離。
       //
       // .bin 裡的 y 是 **baseline 往上量的字形底邊**（不是 OpenType 的 bearing）：

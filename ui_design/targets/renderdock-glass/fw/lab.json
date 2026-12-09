@@ -1,0 +1,479 @@
+{
+  "_comment": "PixelLab（renderdock-glass lab）：RGB／APA／PWM 三個介面＋介面／路線／幀率統計。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "lab",
+    "title": "PixelLab",
+    "icon": "zap",
+    "desc": "RGB · APA · PWM",
+    "order": 3,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "PixelLab",
+        "x": 136,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 266,
+        "y": 6,
+        "w": 46,
+        "h": 15,
+        "style": {
+          "bg": "0xB18CFF",
+          "opa": 20,
+          "radius": 7,
+          "border": 1,
+          "border_color": "0xB18CFF",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "3 介面",
+        "x": 272,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xB18CFF"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 30,
+        "w": 304,
+        "h": 96,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 10,
+            "w": 20,
+            "h": 20,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 26,
+              "radius": 6,
+              "border": 1,
+              "border_color": "0x3DDC97",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "◉",
+            "x": 12,
+            "y": 13,
+            "font": "zh_s",
+            "color": "0x63D8A6"
+          },
+          {
+            "type": "label",
+            "text": "RGB · WS2812",
+            "x": 36,
+            "y": 8,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16 × 600 · 3 路線",
+            "x": 36,
+            "y": 21,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 12,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x3DDC97",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "執行中",
+            "x": 256,
+            "y": 12,
+            "font": "zh_s",
+            "color": "0x3DDC97"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 4,
+            "w": 296,
+            "h": 27,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_rgb",
+            "on_press": {
+              "action": "pixel.lab.select",
+              "arg": "rgb"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 39,
+            "w": 20,
+            "h": 20,
+            "style": {
+              "bg": "0xB18CFF",
+              "opa": 26,
+              "radius": 6,
+              "border": 1,
+              "border_color": "0xB18CFF",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "◉",
+            "x": 12,
+            "y": 42,
+            "font": "zh_s",
+            "color": "0xD3C2FF"
+          },
+          {
+            "type": "label",
+            "text": "APA · APA102",
+            "x": 36,
+            "y": 37,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16 × 300 · 2 路線",
+            "x": 36,
+            "y": 50,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 262,
+            "y": 41,
+            "w": 36,
+            "h": 14,
+            "style": {
+              "bg": "0x8B95A8",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x8B95A8",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "待機",
+            "x": 268,
+            "y": 41,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 33,
+            "w": 296,
+            "h": 27,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_apa",
+            "on_press": {
+              "action": "pixel.lab.select",
+              "arg": "apa"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 8,
+            "y": 68,
+            "w": 20,
+            "h": 20,
+            "style": {
+              "bg": "0xF5A83C",
+              "opa": 26,
+              "radius": 6,
+              "border": 1,
+              "border_color": "0xF5A83C",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "◉",
+            "x": 12,
+            "y": 71,
+            "font": "zh_s",
+            "color": "0xF0B35A"
+          },
+          {
+            "type": "label",
+            "text": "PWM · PCA9685",
+            "x": 36,
+            "y": 66,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16 通道 · I2C",
+            "x": 36,
+            "y": 79,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 70,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0x8B95A8",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x8B95A8",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "未啟用",
+            "x": 256,
+            "y": 70,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 62,
+            "w": 296,
+            "h": 27,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_pwm",
+            "on_press": {
+              "action": "pixel.lab.select",
+              "arg": "pwm"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "介面",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "1 / 3",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 112,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "路線",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "5",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 216,
+        "y": 196,
+        "w": 96,
+        "h": 32,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "幀率",
+            "x": 8,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "50 fps",
+            "x": 8,
+            "y": 15,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_rgb",
+      "kind": "row"
+    },
+    {
+      "id": "row_apa",
+      "kind": "row"
+    },
+    {
+      "id": "row_pwm",
+      "kind": "row"
+    }
+  ]
+}

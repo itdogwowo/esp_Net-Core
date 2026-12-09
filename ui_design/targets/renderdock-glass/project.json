@@ -3,9 +3,9 @@
   "id": "renderdock-glass",
   "name": "RenderDock 玻璃膠囊",
   "home": "home",
-  "updated_at": 1796550459,
+  "updated_at": 1796801471,
   "fw": {
-    "start": "control_panel",
+    "start": "home",
     "bind": {
       "control": "control_panel"
     }

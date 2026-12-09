@@ -1,0 +1,603 @@
+{
+  "_comment": "控制面板列表版（renderdock-glass control-list）：4 個模式行＋計時卡＋亮度條。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "control-list",
+    "title": "控制面板（列表）",
+    "icon": "sliders-horizontal",
+    "desc": "模式 · 亮度",
+    "order": 1,
+    "accent": "success"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "控制面板",
+        "x": 12,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "obj",
+        "x": 249,
+        "y": 6,
+        "w": 63,
+        "h": 15,
+        "style": {
+          "bg": "0x3DDC97",
+          "opa": 20,
+          "radius": 7,
+          "border": 1,
+          "border_color": "0x3DDC97",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "● 運行中",
+        "x": 255,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0x3DDC97"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 28,
+        "w": 304,
+        "h": 104,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "模式",
+            "x": 6,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "1 / 4",
+            "x": 274,
+            "y": 4,
+            "font": "zh_s",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 26,
+            "w": 7,
+            "h": 7,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Sweet Rain",
+            "x": 22,
+            "y": 23,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "16×600 · 50 fps",
+            "x": 104,
+            "y": 23,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 23,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x3DDC97",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "執行中",
+            "x": 256,
+            "y": 23,
+            "font": "zh_s",
+            "color": "0x3DDC97"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 19,
+            "w": 296,
+            "h": 19,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_sweet",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "sweet"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 46,
+            "w": 7,
+            "h": 7,
+            "style": {
+              "bg": "0x3A4450",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Aurora",
+            "x": 22,
+            "y": 43,
+            "font": "zh_s",
+            "color": "0xAEB6C4"
+          },
+          {
+            "type": "label",
+            "text": "16×300 · 排隊",
+            "x": 113,
+            "y": 43,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 262,
+            "y": 43,
+            "w": 36,
+            "h": 14,
+            "style": {
+              "bg": "0x42C2FF",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x42C2FF",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "排隊",
+            "x": 268,
+            "y": 43,
+            "font": "zh_s",
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 39,
+            "w": 296,
+            "h": 19,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_aurora",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "aurora"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 66,
+            "w": 7,
+            "h": 7,
+            "style": {
+              "bg": "0x3A4450",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Ember",
+            "x": 22,
+            "y": 63,
+            "font": "zh_s",
+            "color": "0xAEB6C4"
+          },
+          {
+            "type": "label",
+            "text": "8×600 · 已暫停",
+            "x": 107,
+            "y": 63,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 63,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0xF5A83C",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0xF5A83C",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "已暫停",
+            "x": 256,
+            "y": 63,
+            "font": "zh_s",
+            "color": "0xF5A83C"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 59,
+            "w": 296,
+            "h": 19,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_ember",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "ember"
+            }
+          },
+          {
+            "type": "obj",
+            "x": 10,
+            "y": 86,
+            "w": 7,
+            "h": 7,
+            "style": {
+              "bg": "0x3A4450",
+              "opa": 255,
+              "radius": 99,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "Tide",
+            "x": 22,
+            "y": 83,
+            "font": "zh_s",
+            "color": "0xAEB6C4"
+          },
+          {
+            "type": "label",
+            "text": "16×600 · 待機",
+            "x": 113,
+            "y": 83,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 262,
+            "y": 83,
+            "w": 36,
+            "h": 14,
+            "style": {
+              "bg": "0x8B95A8",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x8B95A8",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "待機",
+            "x": 268,
+            "y": 83,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 79,
+            "w": 296,
+            "h": 19,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_tide",
+            "on_press": {
+              "action": "pixel.mode.select",
+              "arg": "tide"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 136,
+        "w": 304,
+        "h": 42,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "計時",
+            "x": 6,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 250,
+            "y": 3,
+            "w": 48,
+            "h": 14,
+            "style": {
+              "bg": "0x42C2FF",
+              "opa": 20,
+              "radius": 7,
+              "border": 1,
+              "border_color": "0x42C2FF",
+              "border_opa": 60
+            }
+          },
+          {
+            "type": "label",
+            "text": "倒數中",
+            "x": 256,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x42C2FF"
+          },
+          {
+            "type": "label",
+            "text": "00:30",
+            "x": 6,
+            "y": 15,
+            "font": "zh",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "每 20 ms 節拍",
+            "x": 223,
+            "y": 19,
+            "font": "zh_s",
+            "color": "0x7D8798"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 36,
+            "w": 292,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 36,
+            "w": 175,
+            "h": 3,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            },
+            "bg2": "0x42C2FF",
+            "grad": "hor"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 182,
+        "w": 304,
+        "h": 38,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "亮度",
+            "x": 6,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "20 / 31",
+            "x": 261,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 24,
+            "w": 292,
+            "h": 4,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 24,
+            "w": 188,
+            "h": 4,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          }
+        ]
+      },
+      {
+        "type": "label",
+        "text": "旋鈕切換模式 · 確認開始／暫停",
+        "x": 8,
+        "y": 226,
+        "font": "zh_s",
+        "color": "0x5F6B7F"
+      },
+      {
+        "type": "label",
+        "text": "heap 98K",
+        "x": 260,
+        "y": 226,
+        "font": "zh_s",
+        "color": "0x5F6B7F"
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_sweet",
+      "kind": "row"
+    },
+    {
+      "id": "row_aurora",
+      "kind": "row"
+    },
+    {
+      "id": "row_ember",
+      "kind": "row"
+    },
+    {
+      "id": "row_tide",
+      "kind": "row"
+    }
+  ]
+}

@@ -20,6 +20,9 @@
 "use strict";
 
 window.LvglStudio = (function () {
+  // 版本印記：頁面貼 link 去錯頁／renderer 行為同 docs 唔一致時，先用
+  // console 睇 `window.__lvglStudioRev` 對唔對得上（瀏覽器 cache 舊 js 會扮新）。
+  window.__lvglStudioRev = "2026-12-09h";
   const W = 320, H = 240, SCALE = 2;      // 模擬器邏輯尺寸；canvas backing = 2×
   const $ = (s) => document.querySelector(s);
   const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -45,6 +48,7 @@ window.LvglStudio = (function () {
     dirty: false,
     syncing: false,          // setValue 期間唔好標 dirty
     rowOverrides: new Map(), // `${page}:${listId}` → scroll offset
+    scrollY: new Map(),      // `${page}:${objId}` → scroll 容器內容 offset（px）
     switches: new Map(),
     sliders: new Map(),
     tab: "json",
@@ -60,13 +64,16 @@ window.LvglStudio = (function () {
     target: null,            // 目前項目 {slug,name,start,pages:[{id,title,html}],fw}
     targetPageId: null,
     targetDirty: false,
+    // 左邊固定係真 LVGL（wasm）。JS canvas 只保留喺 DOM 做內部 layout／元件樹
+    // 計算，唔再顯示、亦冇切換掣（右邊 HTML 設計本身已經係 JS 版對照）。
+    wasmFocus: null,         // 真 LVGL 回報的焦點 {index,count,id}
     // ── 項目自己的 LVGL 復現：一個項目＝一套 HTML 設計 ＋ 一套復現 ──
     // pages: Map<頁面id, {id,title,meta,doc}>；bind: {HTML分頁id: 復現頁id}
     fw: { start: null, bind: {}, pages: new Map(), summary: null },
     cmHtml: null,            // HTML CodeMirror
     autosaveTimer: null,
   };
-  const F = { zh: null, icon: null };   // 真機 .bin 字型
+  const F = { zh: null, zh_s: null, icon: null };   // 真機 .bin 字型（zh 16／zh_s 12／icon）
   let canvas = null;
   let ctx = null;
 
@@ -86,7 +93,12 @@ window.LvglStudio = (function () {
     return !!ctx;
   }
 
-  function font(role) { return role === "icon" ? F.icon : F.zh; }
+  function font(role) {
+    if (role === "icon") return F.icon;
+    if (role === "zh_s") return F.zh_s || F.zh;      // 12 px 細字（zh_hant_12）
+    if (role === "numS") return F.zh_s || F.zh;      // montserrat 12 ≈ zh_s
+    return F.zh;                                     // zh／numM／numL／numXL
+  }
 
   function color(v, def) {
     const th = LV.design?.themes?.[LV.themeMode] || LV.design?.themes?.light || {};
@@ -240,8 +252,12 @@ window.LvglStudio = (function () {
         y += box.rowH;
       }
     }
+    // scroll 容器（n.scroll=true）：子座標係「內容座標」，畫嘅時候按 offset 捲動；
+    // offset 由 buildNav 跟焦點調整（見下面），所以 focus 行永遠捲到睇得見。
+    const scrollOff = n.scroll
+      ? (LV.scrollY.get(`${LV.pageId}:${n.id}`) || 0) : 0;
     for (const c of n.children || []) {
-      layoutNode(c, box.x, box.y, box, box.children);
+      layoutNode(c, box.x, box.y - scrollOff, box, box.children);
     }
     return box;
   }
@@ -264,28 +280,43 @@ window.LvglStudio = (function () {
     if (!action) return null;
     return { action, arg: a.arg ?? itemId ?? null };
   }
+  // 模擬器頁 id 解析：項目復現（fw）優先；亦收 HTML 分頁 id（經 fw.bind）同
+  // 韌體內建頁 id（項目未復現時後備）。回傳 fw 頁 id；唔識就 null。
+  function resolveSimPage(id) {
+    if (!id) return null;
+    if (LV.fw.pages.has(id)) return id;
+    const bound = fwIdOf(id);
+    if (bound) return bound;
+    if (LV.pages.has(id)) return id;
+    return null;
+  }
+  // 左邊換頁之後，右邊 HTML 設計目標跟去同一頁（有綁定才切）。只做
+  // setTargetPageId＋重畫，唔會再叫 applyProjectPage，避免互相觸發。
+  function syncRightToSim(fwId) {
+    if (!LV.target) return;
+    const html = htmlIdOf(fwId);
+    if (!html || html === LV.targetPageId) return;
+    LV.targetPageId = html;
+    loadTargetPage();
+    setLvglHash();
+  }
   function enterPage(id) {
-    if (!id || !LV.pages.has(id)) { toast(`頁面 ${id} 唔存在`, "err"); return; }
-    if (LV.pageId) LV.history.push(LV.pageId);
-    LV.pageId = id;
-    LV.focus = 0;
-    LV.edit = false;
-    const sel = $("#lvglPageSel");
-    if (sel) sel.value = id;
-    syncEditor();
-    render();
+    const fwId = resolveSimPage(id);
+    if (!fwId) { toast(`頁面 ${id} 唔存在`, "err"); return; }
+    showSimPage(fwId, { pushHistory: true, syncRight: true });
   }
   function goBack() {
     if (LV.edit) { LV.edit = false; render(); return; }
     if (!LV.history.length) return;
-    LV.pageId = LV.history.pop();
-    LV.focus = 0;
-    const sel = $("#lvglPageSel");
-    if (sel) sel.value = LV.pageId;
-    syncEditor();
-    render();
+    const prev = LV.history.pop();
+    showSimPage(prev, { syncRight: true, resetHistory: false });
   }
   function goHome() {
+    const homeFw = fwIdOf(LV.target?.home) || LV.fw.start;
+    if (homeFw && LV.fw.pages.has(homeFw)) {
+      showSimPage(homeFw, { syncRight: true });
+      return;
+    }
     LV.history = [];
     LV.focus = 0;
     LV.pageId = LV.design.start || LV.design.pages[0]?.id;
@@ -495,11 +526,34 @@ window.LvglStudio = (function () {
       case "obj": {
         const st = n.style || {};
         rrect(bx.x, bx.y, bx.w, bx.h, radius(st.radius, 0));
-        ctx.fillStyle = color(st.bg, "surface"); ctx.fill();
-        if (num(st.border, 0) > 0) {
+        // 同真 LVGL 一樣支援「bg ＋ bg2 ＋ grad」同 bg opa：設計稿用半透明玻璃卡
+        // 同兩層漸變做背景，canvas 唔可以只填死色（會蓋成一片實色）。
+        const c1 = color(st.bg, "surface");
+        const c2 = st.bg2 ? color(st.bg2, st.bg) : null;
+        const opa = Number.isFinite(Number(st.opa)) && st.opa != null
+          ? Math.max(0, Math.min(255, Number(st.opa))) / 255 : 1;
+        ctx.save();
+        ctx.globalAlpha = opa;
+        if (c2 && (st.grad === "ver" || st.grad === "hor")) {
+          const g = st.grad === "hor"
+            ? ctx.createLinearGradient(bx.x, 0, bx.x + bx.w, 0)
+            : ctx.createLinearGradient(0, bx.y, 0, bx.y + bx.h);
+          g.addColorStop(0, c1);
+          g.addColorStop(1, c2);
+          ctx.fillStyle = g;
+        } else {
+          ctx.fillStyle = c1;
+        }
+        ctx.fill();
+        ctx.restore();
+        const bw = num(st.border, 0);
+        if (bw > 0) {
+          ctx.save();
+          ctx.globalAlpha = num(st.border_opa, 255) / 255;
           ctx.strokeStyle = color(st.border_color, "border");
-          ctx.lineWidth = num(st.border, 1);
+          ctx.lineWidth = bw;
           ctx.stroke();
+          ctx.restore();
         }
         break;
       }
@@ -517,7 +571,14 @@ window.LvglStudio = (function () {
       case "chart": drawChart(n, bx); break;
       default: break;
     }
+    // scroll 容器：子內容 clip 喺容器內（圓角），捲出界都唔會畫出卡外
+    if (n.scroll) {
+      ctx.save();
+      rrect(bx.x, bx.y, bx.w, bx.h, radius(n.style?.radius, 0));
+      ctx.clip();
+    }
     for (const c of bx.children) drawBox(c);
+    if (n.scroll) ctx.restore();
   }
   function collectCandidates(layout) {
     const byId = new Map();
@@ -582,6 +643,27 @@ window.LvglStudio = (function () {
         }
       }
     }
+    // 通用 scroll 容器（obj + "scroll": true）：focus 行走出可視範圍就捲到睇得見。
+    // 只改 offset；第二輪 layout 會用新 offset 重算，focus 框就自然跟住。
+    if (it?.rect) {
+      let p = it.rect.parent;
+      while (p && !p.node?.scroll) p = p.parent;
+      if (p) {
+        const key = `${LV.pageId}:${p.id}`;
+        const off = LV.scrollY.get(key) || 0;
+        let contentBottom = p.y;
+        for (const c of p.children) contentBottom = Math.max(contentBottom, c.y + c.h);
+        const contentH = contentBottom - p.y + off;      // 唔隨 offset 變
+        const maxOff = Math.max(0, contentH + 6 - p.h);  // 底部留 6px padding
+        const pad = 6;
+        const top = it.rect.y - p.y;
+        let next = Math.min(off, maxOff);
+        if (top < pad) next = off + top - pad;
+        else if (top + it.rect.h > p.h - pad) next = off + top + it.rect.h - (p.h - pad);
+        next = Math.max(0, Math.min(maxOff, next));
+        if (next !== off) LV.scrollY.set(key, next);
+      }
+    }
     LV.focusRect = it?.rect || null;
   }
   function render() {
@@ -597,13 +679,18 @@ window.LvglStudio = (function () {
     const layout2 = layoutPage(doc2);
     drawBox(layout2.root);
     buildNav(layout2);
-    // 焦點框
+    // 焦點框：頁面可以喺 doc 頂層用 focus_color 指定（renderdock 全部用品牌綠
+    // 0x3DDC97，同真 LVGL harness 一致）；唔寫就落 theme primary。
     const fr = LV.focusRect;
     if (fr) {
+      const focusCss = LV.edit
+        ? color("warning", "warning")
+        : color(pageDoc()?.focus_color, "primary");
       ctx.save();
-      ctx.strokeStyle = LV.edit ? color("warning", "warning") : color("primary", "primary");
+      ctx.strokeStyle = focusCss;
       ctx.lineWidth = 2;
-      rrect(fr.x - 2, fr.y - 2, fr.w + 4, fr.h + 4, Math.max(4, radius(doc2.root?.style?.radius, 6)));
+      rrect(fr.x - 2, fr.y - 2, fr.w + 4, fr.h + 4,
+            Math.max(6, radius(fr.node?.style?.radius, 6)));
       ctx.stroke();
       ctx.restore();
     }
@@ -611,16 +698,22 @@ window.LvglStudio = (function () {
     const m = pageDoc()?.meta || pageMeta();
     const metaEl = $("#lvglPageMeta");
     if (metaEl) metaEl.textContent = `${m.title || LV.pageId} · ${W}×${H}`;
-    const it = LV.nav[LV.focus];
-    const focusEl = $("#lvglFocusInfo");
-    if (focusEl) {
-      focusEl.textContent = it
-        ? `焦點 ${LV.focus + 1}/${LV.nav.length}：${it.id}（${it.kind}${LV.edit ? " · 編輯中" : ""}）${it.item?.title ? " · " + it.item.title : ""}`
-        : "焦點：—（此頁冇可聚焦元件）";
-    }
+    // 左 pane 只顯示真 LVGL，焦點由 wasm postMessage 上報（canvas 唔係畫緊嘢）。
+    updateWasmFocusLine();
     const histEl = $("#lvglHistoryInfo");
     if (histEl) histEl.textContent = `history ${LV.history.length}｜theme ${LV.themeMode}`;
     renderTree(layout2);
+  }
+
+  // 真 LVGL 模式下，焦點由 wasm postMessage 上報（canvas 唔係畫緊嘢）。
+  function updateWasmFocusLine() {
+    const el = $("#lvglFocusInfo");
+    if (!el) return;
+    const wf = LV.wasmFocus;
+    if (!wf) { el.textContent = "焦點 —（真 LVGL 載入中）"; return; }
+    el.textContent = wf.count
+      ? `焦點 ${wf.index + 1}/${wf.count}：${wf.id}（真 LVGL）`
+      : "焦點：—（此頁喺真 LVGL 冇可聚焦元件）";
   }
 
   // ── 右側：元件樹／JSON ─────────────────────────────────────
@@ -1186,8 +1279,10 @@ window.LvglStudio = (function () {
     }
   }
 
-  // 左邊模擬器換去某一頁復現（JS canvas 同真 LVGL wasm 跟同一份 JSON）
-  function showSimPage(fwId) {
+  // 左邊模擬器換去某一頁復現（JS canvas 同真 LVGL wasm 跟同一份 JSON）。
+  // opts.pushHistory＝由模擬器內部導覽入頁（保留返回歷史）；預設換頁／換項目
+  // 係 resetHistory。opts.syncRight＝右邊 HTML 設計目標跟去同一頁。
+  function showSimPage(fwId, { pushHistory = false, syncRight = false, resetHistory = true } = {}) {
     const box = $("#lvglNoFw");
     if (!fwId || !LV.fw.pages.has(fwId)) {
       LV.pageId = null;
@@ -1228,18 +1323,34 @@ window.LvglStudio = (function () {
       return;
     }
     if (box) box.classList.add("hidden");
+    // 導覽歷史：入新頁時把「而家嗰頁」推入去；普通換頁就清空。
+    const prev = LV.pageId;
+    if (pushHistory) {
+      if (prev && prev !== fwId) LV.history.push(prev);
+    } else if (resetHistory) {
+      LV.history = [];
+    }
     LV.simPageMissing = false;
     LV.pageId = fwId;
-    LV.history = [];
+    LV.scrollY = new Map();               // 換頁＝新 content，捲動位置重設
+    LV.wasmFocus = null;                  // 新頁等 wasm 報焦點
     LV.focus = 0;
     LV.edit = false;
     refreshPageSelect();                  // 下拉永遠反映「呢個項目」的復現頁
     const sel = $("#lvglPageSel");
     if (sel) sel.value = fwId;
+    // 左 pane 永遠係真 LVGL（wasm）；冇 JS canvas 切換。
+    showWasm();
     try { syncEditor(); render(); } catch (e) { /* canvas 未 ready 時忽略 */ }
     fwLoadIntoSim(fwId);
+    if (syncRight) syncRightToSim(fwId);
+    setLvglHash();
     fwChip();
   }
+
+  // 左 pane 只顯示真 LVGL（WebAssembly）。JS canvas 唔再係用家選項（以前係因為
+  // wasm 只有控制面板 harness 先被迫用 canvas；2026-12-09 重寫 sim_main.c 後
+  // 9 頁都有真 LVGL focus／scroll／四操作，JS 版由右邊 HTML 設計負責對照）。
 
   // 整個項目換過去：左邊跟目前 HTML 分頁綁定的復現頁
   // （呢一頁未復現就老實講，唔會借第喲頁；純 fw 項目冇任何 HTML 綁定才用 start）
@@ -1669,6 +1780,8 @@ window.LvglStudio = (function () {
     const k = Math.max(0.5, Math.min(maxW / W, maxH / H, SCALE));
     canvas.style.width = `${Math.round(W * k)}px`;
     canvas.style.height = `${Math.round(H * k)}px`;
+    // 真 LVGL iframe 跟同一個尺寸放大（fitWasm 讀 canvas.style.width）
+    fitWasm();
   }
 
   // ── tab 切換 ───────────────────────────────────────────────
@@ -1699,6 +1812,33 @@ window.LvglStudio = (function () {
       w.Module.ccall(name, "number", types || [], args || []);
       return true;
     } catch (e) { return false; }
+  }
+
+  // wasm control harness 的內部狀態（sim_debug：bit0＝調整中）。wasm 未 ready → null。
+  function wasmHarnessState() {
+    const f = $("#lvglWasmFrame");
+    const w = f && f.contentWindow;
+    try {
+      if (w && w.__lvready === true && w.Module &&
+          typeof w.Module.ccall === "function") {
+        return Number(w.Module.ccall("sim_debug", "number", [], [])) || 0;
+      }
+    } catch (e) { /* wasm 未 ready */ }
+    return null;
+  }
+
+  // 左邊四個操作（按鈕同鍵盤共用同一個入口）——**全部入真 LVGL wasm**。
+  // 「返回」喺唔係調整中時當成換頁（返 history 上一頁），唔可以俾 sim_back 食咗。
+  function simOp(op) {
+    if (op === "rot-") { wasmCall("sim_rotary", [-1], ["number"]); return; }
+    if (op === "rot+") { wasmCall("sim_rotary", [1], ["number"]); return; }
+    if (op === "confirm") { wasmCall("sim_confirm"); return; }
+    if (op === "back") {
+      const st = wasmHarnessState();
+      if (st !== null && (st & 1)) { wasmCall("sim_back"); return; }
+      goBack();
+      return;
+    }
   }
 
   // ── 項目復現 → wasm ────────────────────────────────────────
@@ -1810,34 +1950,54 @@ window.LvglStudio = (function () {
     if ((tries || 0) < 24) setTimeout(() => fwLoadIntoSim(fwId, (tries || 0) + 1), 250);
   }
 
-  function setWasm(on) {
-    const stage = $("#lvglStage"), f = $("#lvglWasmFrame"), b = $("#lvglWasmToggle");
+  // 真 LVGL wasm build（2026-12-09：通用 interpreter——所有復現頁都有
+  // focus／scroll／四操作；唔再係控制面板專用 harness）。
+  const WASM_SRC = "/static/wasm/lvgl/index_20261209e.html?w=320&h=240";
+
+  // 左 pane 只有真 LVGL：第一次叫就載入 iframe，之後換頁只叫 sim_load_page。
+  function showWasm() {
+    const stage = $("#lvglStage"), f = $("#lvglWasmFrame");
     if (!stage || !f) return;
-    stage.classList.toggle("wasm", !!on);
-    if (b) b.setAttribute("aria-pressed", on ? "true" : "false");
-    if (on && !f.getAttribute("src")) {
-      f.src = "/static/wasm/lvgl/index_20261207e.html?w=320&h=240";
-    }
-    if (on) fwLoadIntoSim(LV.pageId);
+    const first = !f.getAttribute("src");
+    stage.classList.add("wasm");
+    if (first) f.src = WASM_SRC;
+    fitWasm();
+  }
+
+  // 真 LVGL 畫面尺寸跟 fitCanvas() 算出的可用大小（同以前 JS canvas 一樣），
+  // 唔會係 320×240 細細塊；iframe 內嗰塊 SDL canvas 用 CSS 放大＋pixelated。
+  function fitWasm() {
+    const f = $("#lvglWasmFrame");
+    if (!f || !f.contentWindow) return;
+    try {
+      const d = f.contentDocument;
+      if (!d || !d.body) return;
+      const refW = parseFloat((canvas && canvas.style.width) || "0") || 0;
+      const stageW = $("#lvglStage")?.clientWidth || 0;
+      const stageH = $("#lvglStage")?.clientHeight || 0;
+      const k = refW > 0 ? refW / W
+        : Math.max(1, Math.min((stageW - 40) / W, (stageH - 40) / H, SCALE));
+      let st = d.getElementById("dsh-wasm-style");
+      if (!st) {
+        st = d.createElement("style");
+        st.id = "dsh-wasm-style";
+        d.head.appendChild(st);
+      }
+      st.textContent =
+        "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07080C}"
+        + "body{display:flex;align-items:center;justify-content:center}"
+        + `#canvas{width:${Math.round(W * k)}px !important;`
+        + `height:${Math.round(H * k)}px !important;`
+        + "image-rendering:pixelated;display:block}";
+    } catch (e) { /* iframe 未載入／未 ready */ }
   }
 
   function bindUI() {
     ensureEditor();
 
-    // 模擬操作
+    // 模擬操作（按鈕同鍵盤都經 simOp → 真 LVGL wasm）
     $$("[data-lvsim]").forEach((b) => b.addEventListener("click", () => {
-      const op = b.dataset.lvsim;
-      if (isWasm()) {
-        if (op === "rot-") wasmCall("sim_rotary", [-1], ["number"]);
-        else if (op === "rot+") wasmCall("sim_rotary", [1], ["number"]);
-        else if (op === "confirm") wasmCall("sim_confirm");
-        else if (op === "back") wasmCall("sim_back");
-        return;
-      }
-      if (op === "rot-") rotate(-1);
-      else if (op === "rot+") rotate(1);
-      else if (op === "confirm") activateFocused();
-      else if (op === "back") goBack();
+      simOp(b.dataset.lvsim);
     }));
 
     // 真機操作
@@ -1849,16 +2009,39 @@ window.LvglStudio = (function () {
       else if (op === "back") hwVbtn(0);
     }));
 
-    const wasmBtn = $("#lvglWasmToggle");
-    if (wasmBtn) wasmBtn.addEventListener("click", () =>
-      setWasm(!$("#lvglStage").classList.contains("wasm")));
+    // wasm iframe：載入完注入縮放 style（同 canvas 一樣大）＋聽焦點／action
+    const wasmFrame = $("#lvglWasmFrame");
+    if (wasmFrame) wasmFrame.addEventListener("load", () => fitWasm());
+    window.addEventListener("message", (ev) => {
+      const f = $("#lvglWasmFrame");
+      if (!f || !ev.source || ev.source !== f.contentWindow) return;
+      const d = ev.data;
+      if (!d || d.type !== "dsh-lvgl") return;
+      if (d.kind === "focus") {
+        LV.wasmFocus = {
+          index: Number(d.index) || 0,
+          count: Number(d.count) || 0,
+          id: String(d.id || ""),
+        };
+        updateWasmFocusLine();
+        return;
+      }
+      if (d.kind === "action") {
+        const action = String(d.action || "");
+        const arg = d.arg ? String(d.arg) : null;
+        if (!action) return;
+        if (action === "page.enter") { enterPage(arg); return; }
+        if (action === "page.back" || action === "back") { goBack(); return; }
+        if (action === "page.home") { goHome(); return; }
+        // 其他 action（pixel.mode.select／theme.toggle／osd.toggle…）交 JS 處理
+        runAction({ action, arg }, null);
+      }
+    });
     $("#lvglPageSel").addEventListener("change", (e) => {
       const fwId = e.target.value;
       if (!fwId) return;
-      showSimPage(fwId);
       // 左邊換頁 → 右邊跟去對應的 HTML 分頁（有綁定才換）
-      const html = htmlIdOf(fwId);
-      if (html && html !== LV.targetPageId) selectTargetPage(html);
+      showSimPage(fwId, { syncRight: true });
     });
     $("#lvglThemeSel").addEventListener("change", (e) => {
       LV.themeMode = e.target.value;
@@ -1948,10 +2131,10 @@ window.LvglStudio = (function () {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target;
       if (t && (t.closest?.("input, textarea, select, .CodeMirror") || t.isContentEditable)) return;
-      if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); rotate(-1); }
-      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); rotate(1); }
-      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); activateFocused(); }
-      else if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); goBack(); }
+      if (e.key === "ArrowLeft" || e.key === "ArrowUp") { e.preventDefault(); simOp("rot-"); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { e.preventDefault(); simOp("rot+"); }
+      else if (e.key === "Enter" || e.key === " ") { e.preventDefault(); simOp("confirm"); }
+      else if (e.key === "Escape" || e.key === "Backspace") { e.preventDefault(); simOp("back"); }
     });
 
     // 操作只有四個（旋鈕 ◀／▶、確認、返回）：canvas 唔接受滑鼠點擊，
@@ -1979,12 +2162,16 @@ window.LvglStudio = (function () {
   async function loadFonts() {
     if (F.zh && F.icon) return;
     if (!window.LVFontLib) throw new Error("字型庫（78-lvfont.js）未載入");
-    const [zh, icon] = await Promise.all([
+    const [zh, icon, zh_s] = await Promise.all([
       window.LVFontLib.loadBinFont("/api/lvgl/font?role=zh", "zh_hant_16"),
       window.LVFontLib.loadBinFont("/api/lvgl/font?role=icon", "icons_16"),
+      // zh_s 係 12 px 細字（221 字）；舊 server 冇呢個 role 就 fallback 去 zh。
+      window.LVFontLib.loadBinFont("/api/lvgl/font?role=zh_s", "zh_hant_12")
+        .catch(() => null),
     ]);
     F.zh = zh;
     F.icon = icon;
+    F.zh_s = zh_s || zh;
   }
   async function reloadDesign({ quiet = false } = {}) {
     const j = await api("/api/lvgl/design");
@@ -2032,7 +2219,7 @@ window.LvglStudio = (function () {
       ensureCtx();
       if (!canvas || !ctx) throw new Error("找不到 #lvglScreen canvas");
       bindUI();
-      setWasm(true);
+      showWasm();               // 左 pane 永遠真 LVGL（wasm）
       try {
         await loadFonts();
       } catch (e) {
@@ -2064,11 +2251,13 @@ window.LvglStudio = (function () {
     await boot();
     // 入 view 時 layout 先有尺寸：再 fit 一次 + CodeMirror refresh
     fitCanvas();
+    // 網址（#lvgl?t=…&p=…）任何右邊模式都要跟：URL 係「我們而家做邊個項目／
+    // 邊頁」的唯一來源。之前 JSON 模式會跳過，貼 link 入去會去錯頁。
+    await ensureTargets();
+    await applyDeepLink();
     if (LV.mode === "json") {
       if (LV.cm) setTimeout(() => LV.cm.refresh(), 0);
     } else {
-      await ensureTargets();
-      await applyDeepLink();          // 網址寫住邊個項目／邊頁就跟它
       if (LV.mode === "edit" && LV.cmHtml) setTimeout(() => LV.cmHtml.refresh(), 0);
       if (LV.mode === "preview") { renderPreview(); requestAnimationFrame(fitPreview); }
     }

@@ -35,6 +35,15 @@ WebMaster「LVGL」view 的左右兩邊都跟住**同一個設計項目**：
   寫入 `fw/<id>.json` 並叫真 LVGL 重畫。
 - 復現頁**唔會**入 firmware build（`ui_page_pack.py` 只讀 `ui_design/pages/*.json`）。
   要落地去韌體，仍然係「傾好之後照稿轉去 `ui_design/pages/`」。
+- **renderer（2026-12-09 重寫）**：左 pane **只有真 LVGL（wasm）**——通用 interpreter
+  令所有復現頁都有 focus／scroll 容器／四操作；`control_panel` 頁保留輪式模式＋亮度
+  harness。**冇 JS canvas 切換**（JS 版對照＝右邊 HTML 設計）。
+  `fw.nav` 列定 focus 次序；`on_press` 的 action 會 `postMessage` 返 WebMaster
+  （`page.enter`＝換頁／左右一齊切＋寫 URL；其他 action＝JS toast／狀態）。
+  復現頁仍只可以寫 wasm 畫得到的類型（`obj`／`label`／`slider`／`bar`）。
+- **scroll 容器＋focus 色**：`obj` 加 `"scroll": true`＝可捲 viewport（子座標係內容
+  座標；wasm 會 clip＋跟 focus 自動捲）。doc 頂層 `"focus_color": "0x3DDC97"` 指定
+  選定框顏色（唔寫＝theme primary）。
 
 ## 寫復現 JSON 的四個硬限制（用真 LVGL wasm 就要知）
 
@@ -43,12 +52,12 @@ WebMaster「LVGL」view 的左右兩邊都跟住**同一個設計項目**：
 2. **字型只有兩級中文**：`zh`＝`zh_hant_16.bin`（cmap 1213）、`zh_s`＝`zh_hant_12.bin`
    （**只有 221 個字**）；數字用 `numS/numM/numL/numXL`（montserrat）。`zh_s` 冇的字
    （例如「連續競價」「時鐘」「手動順序」）要改用 `zh`，或者會畫空白。
-3. **真 LVGL wasm 只建 `obj`／`label`／`slider`／`bar`**：`list`／`switch`／`chart`／
-   `icon` 只有左邊 **JS canvas**（按「真 LVGL」切換）畫得到。復現要用「兩邊都畫得出」
-   的類型，或者接受 wasm 少畫嗰幾件。
-4. `sim_main.c` 係**控制面板專用** harness（輪式模式／亮度／焦點框）。非控制面板頁面
-   加一個 0×0、擺喺畫面外的 `{"type":"obj","id":"mode_card",…}`，令殘留的焦點框收細
-   到睇唔到（見 `ashare-amoled/fw/home.json`）。
+3. **真 LVGL wasm 只建 `obj`／`label`／`slider`／`bar`**（＋`scroll` 容器）：
+   `list`／`switch`／`chart`／`icon` 唔會出現喺真 LVGL 模擬器（右邊 HTML 設計仍可
+   見到）。復現稿想模擬器完整重現就要用呢四類砌（例如用 obj＋label 砌行）。
+4. `control_panel` 頁係**專用 harness**（輪式模式／亮度／焦點框）；其他頁係通用
+   interpreter（`doc.nav` focus、`on_press` action、scroll）。舊 ashare 稿用 0×0
+   離屏 `mode_card` 收細殘留焦點框嘅做法，喺新 interpreter 已冇需要，但留住無害。
 
 ## 寫稿與版本
 

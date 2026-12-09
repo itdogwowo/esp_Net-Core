@@ -235,6 +235,11 @@ class BinFont:
             at = glyf_off + offsets[gid]
             r = BitReader(self.bytes, at)
             adv = self.default_advance if self.monospace else r.bits(n_bits_adv)
+            # advanceWidthFormat=1 → FP4（1/16 px）。例：zh_hant_12 每字 192 = 12 px；
+            # 本檔對外（measure／draw）全部用 px，所以喺呢度除 16。zh_hant_16 係
+            # format 0（直接 px），唔受影響。
+            if self.advance_width_format == 1:
+                adv /= 16
             x = r.sbits(self.xy_bits)
             y = r.sbits(self.xy_bits)
             w = r.bits(self.wh_bits)

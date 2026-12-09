@@ -613,10 +613,15 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .lvgl-stage { position: relative; }
 .lvgl-stage iframe.lvgl-wasm {
   position: absolute; inset: 0; width: 100%; height: 100%; border: 0;
-  display: none; background: #07080C; z-index: 4;
+  /* 左 pane 永遠係真 LVGL（wasm）；JS canvas 唔再顯示（右邊 HTML 設計本身
+     就係 JS 版對照）。 */
+  display: block; background: #07080C; z-index: 4;
+  /* 純顯示：唔好搶走鍵盤 focus（wasm canvas 自己唔收滑鼠），四操作／快捷鍵
+     永遠屬於 Studio；免得 click 落模擬器之後 ←→／Enter 好似「冇反應」。 */
+  pointer-events: none;
 }
-.lvgl-stage.wasm iframe.lvgl-wasm { display: block; }
-.lvgl-stage.wasm .lvgl-device { display: none; }
+/* JS canvas 只留喺 DOM 做內部 layout／元件樹計算，唔對外顯示。 */
+.lvgl-stage .lvgl-device { display: none; }
 /* 未復現空狀態：蓋住 canvas／wasm，唔好偷偷顯示另一個項目或者韌體內建的舊頁 */
 .lvgl-nofw {
   position: absolute; inset: 0; z-index: 5; display: grid; place-items: center;
@@ -1009,11 +1014,9 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
             <!-- 左：JS 模擬器（真機 .bin 字型） -->
             <section class="card lvgl-stage-card">
               <div class="card-h">
-                <span class="label">LVGL 模擬器</span>
+                <span class="label">真 LVGL 模擬器</span>
                 <span class="chip">320×240</span>
                 <span class="grow"></span>
-                <button id="lvglWasmToggle" class="btn sm" aria-pressed="true"
-                        title="切換：真 LVGL（WebAssembly）⇄ JS canvas">真 LVGL</button>
                 <select id="lvglPageSel" class="sel lvgl-page-sel" aria-label="模擬頁面" title="切換模擬頁面"></select>
                 <button id="lvglEditToggle" class="btn sm" aria-pressed="false"
                         title="右邊切換：HTML 預覽 ⇄ HTML 編輯">編輯</button>
@@ -1025,7 +1028,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <div class="lvgl-device">
                   <canvas id="lvglScreen" width="640" height="480" aria-label="LVGL 模擬畫面"></canvas>
                 </div>
-                <iframe id="lvglWasmFrame" class="lvgl-wasm" title="真 LVGL WebAssembly 模擬畫面"></iframe>
+                <iframe id="lvglWasmFrame" class="lvgl-wasm" title="真 LVGL WebAssembly 模擬畫面" tabindex="-1"></iframe>
                 <div class="lvgl-nofw hidden" id="lvglNoFw" role="status">
                   <div class="nofw-card">
                     <div class="nofw-title">呢個設計項目未有 LVGL 復現</div>
@@ -1680,8 +1683,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>
 <script src="/static/js/75-shell.js?v=20261207n5"></script>
-<script src="/static/js/78-lvfont.js?v=20261206lv1"></script>
-<script src="/static/js/79-lvgl.js?v=20261208q"></script>
+<script src="/static/js/78-lvfont.js?v=20261209b"></script>
+<script src="/static/js/79-lvgl.js?v=20261209h"></script>
 <script src="/static/js/80-ide.js?v=20261208r"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/86-ncbin.js?v=20261208q1"></script>

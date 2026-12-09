@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>真 LVGL 模擬器</title>
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: #07080C; overflow: hidden; }
+  body { display: flex; align-items: center; justify-content: center; }
+  canvas { display: block; background: #07080C; image-rendering: pixelated; }
+</style>
+</head>
+<body>
+<canvas id="canvas" width="320" height="240"></canvas>
+<script>
+  var canvas = document.getElementById('canvas');
+  // 除錯：把 emscripten stderr（例如 binfont 載入結果）留喺 window.__lvglLog，
+  // WebMaster／headless 檢查時可以讀，唔需要開 devtools。
+  var __lvglLog = [];
+  function __dshLog(kind, t) {
+    try {
+      __lvglLog.push(kind + ' ' + String(t));
+      if (__lvglLog.length > 300) __lvglLog.shift();
+    } catch (e) { /* ignore */ }
+  }
+  var Module = {
+    print: function (t) { __dshLog('log', t); console.log(t); },
+    printErr: function (t) { __dshLog('err', t); console.error(t); },
+    canvas: canvas,
+    arguments: []
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

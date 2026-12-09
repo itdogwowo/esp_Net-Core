@@ -8,35 +8,31 @@
   .row{display:flex;align-items:center}
   .grow{flex:1}
   .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
-  .chip{font-size:7.5px;border-radius:999px;padding:0.5px 5px;border:1px solid transparent;white-space:nowrap;flex:0 0 auto}
-  /* 滾動選單：一屏顯示約 3.5 行，其餘 scroll（真機＝旋鈕捲動） */
-  /* overflow 容器會 clip 邊緣：padding 要大過 focus 環（3px outline＋2px offset＋6px 光暈≈11px），
-     否則第一行最頂／左右的淺色邊框會被切走。scroll-margin 令捲動時都保持呢個距離。 */
+  .chip{font-size:9px;border-radius:999px;padding:1px 7px;border:1px solid transparent;white-space:nowrap;flex:0 0 auto}
+  /* 滾動選單：一屏 4 行（44px），其餘 scroll；真機＝旋鈕捲動 */
   .list{overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:2px;
-        padding:8px 7px;scroll-padding:9px 7px}
+        padding:6px;scroll-padding:8px 6px}
   .list::-webkit-scrollbar{width:0;height:0}
-  .item{display:flex;align-items:center;gap:7px;padding:6px 7px;border-radius:9px;background:#ffffff06;
-         border:1px solid #ffffff0a;flex:0 0 auto;scroll-margin:9px 7px}
-  .ico{width:24px;height:24px;border-radius:7px;flex:0 0 auto;display:grid;place-items:center;font-size:10px}
-  .txt{line-height:1.15;min-width:0}
-  .t{font-size:11px;font-weight:600;white-space:nowrap}
-  .d{font-size:7.5px;color:#8b95a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:150px}
-  .ch{color:#5f6b7f;font-size:11px;flex:0 0 auto}
+  .item{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:10px;
+        background:#ffffff07;border:1px solid #ffffff0a;flex:0 0 auto;min-height:42px;
+        scroll-margin:8px 6px}
+  .ico{width:30px;height:30px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;font-size:13px}
+  .txt{line-height:1.16;min-width:0}
+  .t{font-size:13px;font-weight:600;white-space:nowrap}
+  .d{font-size:8.5px;color:#8b95a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:158px}
+  .ch{color:#5f6b7f;font-size:12px;flex:0 0 auto}
 </style></head><body>
-<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:5px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
-  <div class="row" style="gap:6px;flex:0 0 auto">
-    <div class="mono" style="width:22px;height:22px;border-radius:50%;border:1.6px solid #3ddc97;
-      display:grid;place-items:center;font-size:9px;font-weight:700">7</div>
-    <div style="line-height:1.1">
-      <div style="font-size:12.5px;font-weight:700">控制台</div>
-      <div style="font-size:7px;color:#8b95a8">★ 主控畫面 · 7 項</div>
+<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:6px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
+  <div class="row" style="gap:8px;flex:0 0 auto">
+    <div class="mono" style="width:28px;height:28px;border-radius:50%;border:2px solid #3ddc97;
+      display:grid;place-items:center;font-size:12px;font-weight:700">7</div>
+    <div style="line-height:1.15">
+      <div style="font-size:14px;font-weight:700">控制台</div>
+      <div style="font-size:8px;color:#8b95a8">7 個功能頁 · 旋鈕選頁</div>
     </div>
-    <div class="grow"></div>
-    <span class="mono" style="font-size:8px;color:#42c2ff;border:1px solid #42c2ff44;
-      background:#42c2ff12;border-radius:999px;padding:2px 6px">50 fps</span>
   </div>
 
-  <div class="glass" style="flex:1;min-height:0;padding:4px;display:flex">
+  <div class="glass" style="flex:1;min-height:0;padding:0;display:flex">
     <div class="list" style="flex:1;min-height:0">
     <div class="item" data-page="control" data-nav>
       <div class="ico" style="background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⚙</div>
@@ -62,7 +58,7 @@
       <div class="ico" style="background:#6d5bd033;border:1px solid #6d5bd055;color:#d3c2ff">◉</div>
       <div class="txt">
         <div class="t">PixelLab</div>
-        <div class="d">RGB 執行中 · APA 待機 · PWM 停用</div>
+        <div class="d">RGB · APA · PWM</div>
       </div>
       <div class="grow"></div>
 
@@ -72,7 +68,7 @@
       <div class="ico" style="background:#3ddc9726;border:1px solid #3ddc9740;color:#8ff0c6">⌁</div>
       <div class="txt">
         <div class="t">網路</div>
-        <div class="d">Wi-Fi NCSD-9830 · ESP-NOW 3/8</div>
+        <div class="d">Wi-Fi · ESP-NOW</div>
       </div>
       <div class="grow"></div>
       <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">已連</span>
@@ -82,7 +78,7 @@
       <div class="ico" style="background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⇄</div>
       <div class="txt">
         <div class="t">遠端遙控</div>
-        <div class="d">usb0 12.4k · Sync Breath</div>
+        <div class="d">usb0 · Sync Breath</div>
       </div>
       <div class="grow"></div>
       <span class="chip" style="color:#42c2ff;background:#42c2ff18;border-color:#42c2ff40">同步</span>
@@ -92,7 +88,7 @@
       <div class="ico" style="background:#b18cff26;border:1px solid #b18cff40;color:#d3c2ff">▤</div>
       <div class="txt">
         <div class="t">系統狀態</div>
-        <div class="d">管線 · 記憶體 · 最近完成</div>
+        <div class="d">管線 · 記憶體</div>
       </div>
       <div class="grow"></div>
       <span class="chip" style="color:#3ddc97;background:#3ddc9718;border-color:#3ddc9740">正常</span>
@@ -102,20 +98,13 @@
       <div class="ico" style="background:#ffffff10;border:1px solid #ffffff18;color:#aeb6c4">☰</div>
       <div class="txt">
         <div class="t">設定</div>
-        <div class="d">亮度 · 主題 · OSD · Wi-Fi</div>
+        <div class="d">亮度 · 主題 · OSD</div>
       </div>
       <div class="grow"></div>
 
       <span class="ch">›</span>
     </div>
     </div>
-  </div>
-
-  <div class="row" style="gap:5px;flex:0 0 auto">
-    <span class="chip" style="color:#f5a83c;background:#f5a83c14;border-color:#f5a83c40">★ 主控畫面</span>
-    <span class="mono" style="font-size:7px;color:#5f6b7f">旋鈕捲動 · 確認進入 · 返回離開</span>
-    <div class="grow"></div>
-    <span class="mono" style="font-size:7px;color:#5f6b7f">heap 98K</span>
   </div>
 </div>
 </body></html>

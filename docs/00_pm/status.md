@@ -22340,3 +22340,176 @@ scratch 大小／雙 draw unit／D-cache 的影響，供取捨。
 **工具／報告**：`tools/bench/lvgl_bench.py`、`tools/bench/lvgl_matrix.sh`、
 `docs/03_notes/lvgl-perf-20261209.md`、`firmware/.../nc_lvgl_tune.h`（FULL/PARTIAL
 與 scratch 行數開關）。
+
+### 7.735 2026-12-09（LVGL Studio：renderdock-glass 9 頁復現重建；左右一齊切＋四操作可用）
+
+**背景**：`#lvgl?t=renderdock-glass` 得 `control` 一頁綁到舊 `control_panel.json`；
+其餘 8 頁（home／control-list／pixel／lab／network／remote／status／settings）
+一係「未有 LVGL 復現」空狀態，一係被匯入的韌體內建頁（唔係 HTML 設計）。
+
+**復現重建**（`ui_design/targets/renderdock-glass/fw/`，共 9 頁）
+- 每頁照 `pages/<id>.html` 320×240 版面，只用 `obj`／`label`（兩個 renderer 都畫到）、
+  真機 `.bin` 字型、hex 顏色；玻璃卡 `#121722CC`／漸變背景／chip／dot／bar 全部照稿。
+- `home`＝7 行滾動選單（控制面板／Pixel 實驗／PixelLab／網路／遠端遙控／系統狀態／設定），
+  每行 icon＋標題＋描述＋`›`，`nav` 7 項；其餘頁每頁有 3–5 個可聚焦列。
+- 刪走 8 個「由韌體內建匯入」的重複頁（launcher／now_setting／pixel_controller／
+  pixel_lab_apa／pixel_lab_pca／pixel_lab_rgb／ports／system；同 `ui_design/pages/`
+  逐字相同，原稿仍在）。`fw.start` 改 `home`；`bind` 只留 `control → control_panel`。
+
+**Studio 修正**（`79-lvgl.js`／`78-lvfont.js`／`server.py`）
+- **renderer 自動選**：控制面板頁→真 LVGL wasm（harness 有意義）；其他頁→JS canvas；
+  用家手動撳「真 LVGL」後換頁保留（`LV.wasmManual`）。
+- **導覽**：`page.enter` 接受 HTML 分頁 id／fw id／韌體內建 id（`resolveSimPage`）；
+  入頁推 history、返回 pop；左邊換頁同步右邊 HTML 分頁＋網址 `p=`。
+- **四操作／鍵盤同一入口**（`simOp`）：wasm 非調整中按「返回」＝換頁 back（唔再俾
+  `sim_back` 食咗）；鍵盤 ←→／Enter／Esc 同畫面四掣一致。
+- **deep link 任何右邊模式都跟**：之前 JSON 模式會跳過 `applyDeepLink`，貼 link 會去錯頁。
+- **zh_s 字型入 JS canvas**：`/api/lvgl/font?role=zh_s`（zh_hant_12）＋ `font()` 映射；
+  `78-lvfont.js`／`tools/ui_fontbin.py` 修正 FP4 advance（÷16）→ canvas 同真 LVGL 都係 12 px。
+- **canvas 支援 bg2＋grad＋bg opa＋border_opa**：之前兩層全屏漸變會填成一片實色，蓋死設計。
+
+**驗證**（全部本機、唔需要板）
+- `pytest tests/test_lvgl_studio.py`：**12 passed**（新加
+  `test_renderdock_target_fw_covers_every_html_page`：9 頁覆蓋／nav id 存在／hex 顏色）。
+- webmaster 全套：**348 passed, 2 skipped**；6 個 error 全部係 pytest 暫存目錄
+  `WinError 5`（sandbox ACL，同本次改動無關）。
+- `python3 tools/ui_spec.py check`：11 pages、**0 error / 0 warning**；
+  `check-baseline`：18 檔／3 字型一致。
+- headless Chrome（8012 test server）：9 個 `p=` 全部載入正確 meta／focus（1/7、1/4、1/3、
+  1/5），左右分頁同步；home→確認→control（wasm，history 1）→返回→home（canvas）；
+  旋鈕 4 格→remote→Esc 返 home；鍵盤→pixel；頁尾 chip 顯示「復現 9 頁 · 覆蓋 9/9」。
+  wasm 手動模式下 9 頁各自截圖唔同、每頁有內容（bright 300–700 px），`sim_load_page`
+  全部回 0 冇 abort。
+- 未改 firmware；host C 測試本機 WSL 被 sandbox 拒絕（`Bash/E_ACCESSDENIED`），
+  本次冇郁 firmware 所以未跑。
+
+### 7.736 2026-12-09（主頁放大＋滾動選單；選定框品牌綠；移除 50 fps／頁尾）
+
+**用家要求**：主頁排版太細；放大做滾動選單、用顏色主題、選定框跟控制面板用綠色；
+右上 `50 fps` chip 同底部（★ 主控畫面／旋鈕捲動提示／heap 98K）兩個區域唔要。
+
+**設計（HTML＋fw 同步）**
+- 頁頭：圓形頁數 22→**28 px**、標題 12→**16 px**（zh），副題 12 px；刪 50 fps chip。
+- 選單：玻璃卡 172→**190 px**（y42–232）；行高 24→**42 px**、pitch 44、icon tile
+  **30 px**、標題 **16 px**／描述 12 px、狀態 chip 16 px；一屏 4 行＋第 5 行露 8 px
+  提示可捲。刪頁尾整行（★ 主控畫面／旋鈕捲動…／heap 98K）。
+- `fw/home.json` 用新 `scroll: true` viewport（內容高 312 px）；doc 頂層
+  `focus_color: 0x3DDC97`。HTML 版保留 `overflow-y:auto`＋`scroll-margin`（focus 環唔被剪）。
+
+**Studio（`79-lvgl.js`）**
+- 新 canvas 功能：**通用 scroll 容器**（obj `scroll:true`）——layout 按 offset 排、
+  `drawBox` 圓角 clip、`buildNav` 跟 focus 自動捲（底部留 6 px）。
+- **`focus_color`**：焦點框可 per-page 指定；renderdock 9 頁全部綠色（wasm harness
+  本身已綠），edit 模式維持琥珀。
+- 換頁重設 scroll offset。
+
+**驗證**
+- headless Chrome（8011）：首屏 4 行＋第 5 行 sliver；focus 1→7 每步 ring y
+  45→91→137→179/180→（捲到底 180）；最後一項確認入 settings、返回返主控；
+  控制面板（真 LVGL）來回正常；wasm 手動模式下主頁靜態畫 header＋4 行、無爆版。
+- `pytest tests/test_lvgl_studio.py` **12 passed**；layout checker 全頁 0 出界；
+  `ui_spec check` 11 頁 0 err／baseline 一致。
+
+### 7.737 2026-12-09（真 LVGL wasm 重寫：9 頁全部有 focus／scroll／四操作；renderer 預設 wasm）
+
+**問題**：舊 `sim_main.c` 係控制面板專用 harness，wasm 對其他 8 頁只靜態畫
+`obj/label/slider/bar`；Studio 于是自動切去 JS canvas，令「真 LVGL」掣睇落冇用、
+畫面又縮到 320×240 一小塊。
+
+**重寫 wasm（emsdk 7.0.4＋LVGL 9.6）**
+- `sim_main.c` 新通用 interpreter：`doc.nav` 次序做 focus，**scroll 容器**（內容
+  obj＋自動捲）、焦點框喺 `lv_layer_top()`（品牌綠／編輯琥珀）；確認＝把 widget
+  `on_press` action 用 `postMessage({type:'dsh-lvgl',kind:'action'})` 交 WebMaster，
+  focus 用 `kind:'focus'` 上報 footer。`control_panel` 頁保留輪式模式＋亮度 harness。
+- WebMaster：`page.enter`→`enterPage()`（左右一齊切＋URL＋history）；其他 action→
+  `runAction`；返回＝編輯中先 `sim_back`，否則 studio `goBack()`。
+- 左 pane 永遠 **真 LVGL（wasm）**（初版有「真 LVGL ⇄ JS canvas」toggle，同日
+  跟住 §7.738 移除；JS 版對照＝右邊 HTML 設計）。iframe 內 SDL canvas 用注入 CSS
+  放大到左 pane 可用大小（`image-rendering:pixelated`）。
+- 版本化產物 `static/wasm/lvgl/index_20261209e.*`（.js 185K／.wasm 1.1M／.data 180K），
+  舊 `index_20261207e.*` 已刪；同步 `WASM_SRC`＋script version（最終 `?v=20261209h`）。
+- 修正：`lv_obj_get_coords()` 前要 `lv_obj_update_layout()`（否則焦點框 0×0）。
+
+**驗證（真 LVGL，8011 headless Chrome）**
+- 主頁：focus 1/7→7/7 每步 footer 更新；焦點框跟 row（layout 後 y=47/91/135/179…），
+  第 5 行起 scroll 自動捲；確認 row1 →「控制面板」，返回 → 主頁。
+- 遠端頁：確認 → 換頁（history 1）、focus 1/3；返回 → 主頁 history 0。
+- 控制面板：confirm 入 edit（`sim_debug` bit0=1）、rot 改模式、confirm commit、返回離開。
+- 尺寸：iframe canvas 347×260（同右邊預覽比例一致），唔會細細塊。
+- `pytest tests/test_lvgl_studio.py` **13 passed**（新增 wasm 產物／export 測試）。
+
+
+### 7.738 2026-12-09（LVGL Studio：移除「真 LVGL ⇄ JS canvas」切換；左 pane 永遠真 LVGL）
+
+**用家要求**：只需要真 LVGL 模擬器，唔需要 JS 版本——JS 版對照就係右邊的 HTML 設計，
+左 pane 再顯示 JS canvas 只會混淆（之前係因為舊 wasm 只支援控制面板先被迫用 canvas）。
+
+- `static/index.html`：刪 `#lvglWasmToggle` 按鈕；左卡片標題改「真 LVGL 模擬器」；
+  iframe 一律 `display:block`、`.lvgl-device` 一律 `display:none`（唔再靠 `.wasm`
+  class 切換顯示）。
+- `static/js/79-lvgl.js`：刪 `LV.renderer`／`applyRenderer`／`setWasm` toggle／
+  localStorage 選擇；新增 `showWasm()`（第一次載入 iframe、之後換頁只 `sim_load_page`）。
+  `simOp` 四操作全部直接入 wasm（冇 canvas fallback）；footer 焦點永遠用 wasm
+  `postMessage`。JS canvas 只留喺 DOM 做內部 layout／元件樹計算，唔對外顯示。
+- 測試：`test_wasm_sim_build_present` 改為擋「toggle 番發」：`lvglWasmToggle`／
+  `espwm_lvgl_renderer` 唔准再出現，index.html 要有 `#lvglWasmFrame` 同
+  「真 LVGL 模擬器」。`79-lvgl.js` → `?v=20261209h`、rev `2026-12-09h`（其後字型修正見 §7.739、動畫補回見 §7.740）。
+- 驗證（8011 headless Chrome）：toggle 唔存在、`#lvglStage` 無條件 wasm、
+  iframe 347×260；鍵盤 ←→ 1/7→3/7；確認入 PixelLab、返回主頁 history 0↔1。
+  `pytest tests/test_lvgl_studio.py` **13 passed**。
+
+
+### 7.739 2026-12-09（真 LVGL 文字全部變方格：`LV_USE_FS_MEMFS` 未開，binfont 載入失敗）
+
+**症狀**：左 pane 真 LVGL 所有中文變空心方格（數字／英文正常）；控制面板、主頁都中。
+
+**診斷**：新版 lv_conf 由 LVGL 9.6 template 重新生成，`LV_USE_FS_MEMFS` 預設 0。
+`sim_main.c` 沿用舊做法——`fopen` 讀 `.bin` 再 `lv_binfont_create_ex(&dsc)` 餵
+`dsc.buffer`；LVGL 9.6 只有 `LV_USE_FS_MEMFS=1` 才接受 buffer path，否則
+`LV_CHECK_ARG(dsc->path != NULL, return NULL)` → 三個字型全部 return NULL。
+`font_of()` 於是 set 咗 NULL，LVGL 用 fallback（montserrat，冇 CJK）＋
+`LV_USE_FONT_PLACEHOLDER=1` → 中文全部方格。
+（`window.__lvglLog` 見到 `binfont /data/zh_hant_16.bin -> 0 line=-1`。）
+
+**修正**：
+- `lv_conf.h`：`LV_USE_FS_MEMFS 1`、`LV_FS_MEMFS_LETTER 65`（'A'）；`lv_init()` 會
+  自動 `lv_fs_memfs_init()`。
+- 重新 build＋版本化產物（現為 `index_20261209e.*`）；shell 加 `window.__lvglLog` 留 emscripten
+  stderr，方便日後查字型／載入問題。
+- 加 `sim_font_info()` debug export（font 指標／line height／字形 box_w）。
+- 驗證：`__lvglLog` → `zh_hant_16.bin -> ... line=19`、`zh_hant_12.bin -> ... line=14`、
+  `icons_16.bin -> ... line=18`；`sim_font_info` = zh 1／line 19／zh_s line 14／
+  控 box_w 16／台 14／A 12。截圖標題「控制台」由 3 個空心方框變回真實筆畫。
+  `pytest test_lvgl_studio.py` **13 passed**、webmaster 全套 **355 passed, 2 skipped**。
+
+
+### 7.740 2026-12-09（真 LVGL 動畫補回：焦點框呼吸／滑動、模式輪 roll、綠點脈衝）
+
+**用家回報**：「有一些動畫效果丟失了」。
+
+**原因**：重寫 `sim_main.c` 時用通用 focus helper 取代咗舊 harness 的動畫 focus
+frame——`ensure_focus_frame()` 冇再起 140↔255 呼吸動畫、`place_frame_around()`
+即時 `set_pos`／`set_size`、`control_rotary()` 冇再叫 `roll_wheel()`，所以：
+1. 焦點框呼吸光環冇咗；
+2. 控制面板切 mode_card／bright_card 時外框係跳過去（冇 260 ms ease-out-back）；
+3. 模式輪轉嗰陣 label／綠點冇 ±7→0 roll；
+4. 中間綠點冇 256→300 scale 脈衝。
+（其他頁亦只係即時跳焦點，冇過渡。）
+
+**修正**（`sim_main.c`，同舊 harness 一致）：
+- 恢復 `frame_x/y/w/h/opa` callbacks；`ensure_focus_frame()` 起
+  `border_opa 140↔255、700 ms、reverse 700、repeat infinite` 呼吸。
+- `place_frame_around(obj, edit, animate)`：`animate=true` 用 260 ms
+  ease-out-back 動 x／y／w／h；頁面載入／返回用 instant。
+- `control_focus()` 用 animate；`control_setup()` instant＋notify。
+- 恢復 `roll_cb`／`pulse_cb`／`roll_wheel()`（六件 translate_y ±7→0、190 ms；
+  中間綠點 scale 256→300、90 ms＋reverse 140 ms），模式 cursor 改變時觸發。
+- generic 頁 focus 移動都用 animate（載入 instant），焦點框有呼吸＋滑動。
+
+**版本**：`index_20261209e.*`、`?v=20261209h`、rev `2026-12-09h`。
+
+**驗證**（bringToFront 後 60 fps）：
+- 呼吸：`sim_frame_info(9)` border opacity 220→192→170（連續變化）。
+- 切 card：frame y 28→77→114→145（overshoot）→136 settle（260 ms）。
+- 控制面板 confirm→edit `sim_debug` 5121、rot 無 crash；字型仍 line=19/14/18。
+- `pytest test_lvgl_studio.py` 13 passed、webmaster 全套 355 passed, 2 skipped。

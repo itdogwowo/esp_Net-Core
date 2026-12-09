@@ -69,3 +69,7 @@ modules/build/
 
 # WebMaster pytest 的 basetemp（每次跑 pytest 重建；唔係 source）
 web_tools/webmaster/pytest-of-*/
+/.pytest_tmp/
+
+# 真 LVGL wasm 重建用的本機 build 沙盒（emsdk／lv_web／暫存 log；唔係 source）
+/wb/

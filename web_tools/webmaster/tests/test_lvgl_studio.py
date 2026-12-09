@@ -1,4 +1,5 @@
 """LVGL Studio API：讀設計、字型、設計版本儲存、真機 HW_CTL 直送。"""
+import json
 import sys
 from pathlib import Path
 
@@ -35,8 +36,12 @@ def test_lvgl_design(lvgl_client):
 def test_lvgl_fonts(lvgl_client):
     zh = lvgl_client.get("/api/lvgl/font?role=zh")
     icon = lvgl_client.get("/api/lvgl/font?role=icon")
+    zh_s = lvgl_client.get("/api/lvgl/font?role=zh_s")
     assert zh.status_code == 200 and len(zh.content) > 1000
     assert icon.status_code == 200 and len(icon.content) > 1000
+    # zh_s＝12 px 細字（zh_hant_12，221 字）：JS canvas 同真 LVGL 都要用同一份
+    assert zh_s.status_code == 200 and len(zh_s.content) > 1000
+    assert len(zh_s.content) < len(zh.content)      # 細字集，唔可以覆蓋成 16 px 版
     assert lvgl_client.get("/api/lvgl/font?role=bad").status_code == 400
 
 
@@ -252,3 +257,76 @@ def test_lvgl_targets_fw_pages(targets_client):
     assert "page-1" not in r["pages"]
     assert r["start"] != "page-1"
     assert "page-1" not in r["bind"].values()
+
+
+def test_wasm_sim_build_present():
+    """真 LVGL wasm 產物（html/js/wasm/data）要喺 static/，而且 export 齊
+    WebMaster 會用嘅 symbols。版本以 79-lvgl.js 的 WASM_SRC 為準，唔硬編。"""
+    import re
+
+    static = Path(__file__).resolve().parents[1] / "static"
+    studio = (static / "js" / "79-lvgl.js").read_text(encoding="utf-8")
+    m = re.search(r'WASM_SRC\s*=\s*"([^"]+?\.html)', studio)
+    assert m, "79-lvgl.js 冇 WASM_SRC"
+    name = m.group(1).rsplit("/", 1)[-1][:-len(".html")]
+    d = static / "wasm" / "lvgl"
+    for ext, min_size in ((".html", 200), (".js", 1000), (".wasm", 1000), (".data", 1000)):
+        p = d / f"{name}{ext}"
+        assert p.is_file() and p.stat().st_size > min_size, p
+    js = (d / f"{name}.js").read_text(encoding="utf-8", errors="replace")
+    for sym in ("_sim_load_page", "_sim_rotary", "_sim_confirm", "_sim_back",
+                "_sim_debug", "_sim_font_info", "FS_createDataFile", "FS_createPath",
+                "FS_unlink", "ccall", "UTF8ToString"):
+        assert sym in js, f"wasm js 缺少 {sym}"
+    # 左 pane 只有真 LVGL：唔可以再有「真 LVGL ⇄ JS canvas」toggle／記住選擇。
+    assert "lvglWasmToggle" not in studio
+    assert "espwm_lvgl_renderer" not in studio
+    html = (static / "index.html").read_text(encoding="utf-8")
+    assert 'id="lvglWasmToggle"' not in html
+    assert 'id="lvglWasmFrame"' in html
+    assert 'class="lvgl-device"' in html and "真 LVGL 模擬器" in html
+
+
+def test_renderdock_target_fw_covers_every_html_page():
+    """renderdock-glass：左右要一齊切——每個 HTML 分頁都要有同名（或 bind 過）的
+    fw 復現頁；復現頁只可以用兩個 renderer 都畫到的 node／hex 顏色，nav 個 id
+    亦一定要存在（唔係撳確認會冇反應）。呢個 test 就係擋「只有 control 可用」那類
+    回歸。"""
+    root = server.REPO_ROOT / "ui_design" / "targets" / "renderdock-glass"
+    proj = json.loads((root / "project.json").read_text(encoding="utf-8"))
+    fw_dir = root / "fw"
+    fw_ids = {p.stem for p in fw_dir.glob("*.json")}
+    assert fw_ids, "renderdock-glass 冇 fw/ 復現"
+    bind = (proj.get("fw") or {}).get("bind") or {}
+    html_ids = [p["id"] for p in proj.get("pages") or []]
+    missing = [h for h in html_ids if (bind.get(h) or h) not in fw_ids]
+    assert not missing, f"設計分頁未有 LVGL 復現：{missing}"
+    start = (proj.get("fw") or {}).get("start")
+    assert start in fw_ids, f"fw.start={start!r} 唔係復現頁"
+
+    allowed = {"screen", "obj", "label", "slider", "bar"}   # wasm／JS canvas 都畫到
+
+    def walk(n, seen):
+        nid = n.get("id")
+        if nid:
+            assert nid not in seen, f"id 重複：{nid}"
+            seen.add(nid)
+        assert n["type"] in allowed, f"{fname}: 未支援 type {n['type']}"
+        if n["type"] in ("obj", "screen"):
+            st = n.get("style") or {}
+            for key in ("bg", "bg2", "border_color", "shadow_color"):
+                v = st.get(key)
+                if v is not None:
+                    assert isinstance(v, str) and v.startswith("0x"), (fname, key, v)
+        if n["type"] == "label":
+            assert isinstance(n.get("color"), str) and n["color"].startswith("0x"), n
+        for c in n.get("children") or []:
+            walk(c, seen)
+
+    for fid in sorted(fw_ids):
+        fname = f"fw/{fid}.json"
+        doc = json.loads((fw_dir / f"{fid}.json").read_text(encoding="utf-8"))
+        seen: set[str] = set()
+        walk(doc["root"], seen)
+        for spec in doc.get("nav") or []:
+            assert spec.get("id") in seen, f"{fname}: nav 指向唔存在嘅 id {spec.get('id')}"

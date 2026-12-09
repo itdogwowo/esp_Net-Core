@@ -1,0 +1,472 @@
+{
+  "_comment": "設定（renderdock-glass settings）：亮度／主題／OSD／Wi-Fi／幀率上限五行＋DEVICE 卡。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "settings",
+    "title": "設定",
+    "icon": "settings",
+    "desc": "亮度 · 主題 · OSD",
+    "order": 7,
+    "accent": "primary"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "id": "mode_card",
+        "x": -60,
+        "y": -60,
+        "w": 0,
+        "h": 0,
+        "style": {
+          "bg": "0x07080C",
+          "opa": 0,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "設定",
+        "x": 148,
+        "y": 6,
+        "font": "zh_s",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "label",
+        "text": "Wi-Fi",
+        "x": 276,
+        "y": 8,
+        "font": "zh_s",
+        "color": "0x35C98B"
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 30,
+        "w": 304,
+        "h": 106,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "亮度",
+            "x": 6,
+            "y": 9,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "obj",
+            "x": 60,
+            "y": 14,
+            "w": 150,
+            "h": 3,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 60,
+            "y": 14,
+            "w": 97,
+            "h": 3,
+            "style": {
+              "bg": "0x3DDC97",
+              "opa": 255,
+              "radius": 2,
+              "border": 0
+            }
+          },
+          {
+            "type": "label",
+            "text": "65%",
+            "x": 273,
+            "y": 9,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 25,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 4,
+            "w": 296,
+            "h": 20,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_brightness",
+            "on_press": {
+              "action": "settings.brightness"
+            }
+          },
+          {
+            "type": "label",
+            "text": "主題",
+            "x": 6,
+            "y": 29,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "Light",
+            "x": 247,
+            "y": 29,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "›",
+            "x": 288,
+            "y": 27,
+            "font": "zh_s",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 45,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 24,
+            "w": 296,
+            "h": 20,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_theme",
+            "on_press": {
+              "action": "theme.toggle"
+            }
+          },
+          {
+            "type": "label",
+            "text": "OSD",
+            "x": 6,
+            "y": 49,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "關",
+            "x": 264,
+            "y": 49,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "›",
+            "x": 288,
+            "y": 47,
+            "font": "zh_s",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 65,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 44,
+            "w": 296,
+            "h": 20,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_osd",
+            "on_press": {
+              "action": "osd.toggle"
+            }
+          },
+          {
+            "type": "label",
+            "text": "Wi-Fi",
+            "x": 6,
+            "y": 69,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "NCSD-9830",
+            "x": 213,
+            "y": 69,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "›",
+            "x": 288,
+            "y": 67,
+            "font": "zh_s",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 85,
+            "w": 292,
+            "h": 1,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 10,
+              "radius": 0,
+              "border": 0
+            }
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 64,
+            "w": 296,
+            "h": 20,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_wifi",
+            "on_press": {
+              "action": "wifi.toggle"
+            }
+          },
+          {
+            "type": "label",
+            "text": "幀率上限",
+            "x": 6,
+            "y": 89,
+            "font": "zh_s",
+            "color": "0xE9EEF7"
+          },
+          {
+            "type": "label",
+            "text": "50 fps",
+            "x": 243,
+            "y": 89,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "›",
+            "x": 288,
+            "y": 87,
+            "font": "zh_s",
+            "color": "0x5F6B7F"
+          },
+          {
+            "type": "obj",
+            "x": 4,
+            "y": 84,
+            "w": 296,
+            "h": 20,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 0,
+              "radius": 8,
+              "border": 0
+            },
+            "id": "row_fps",
+            "on_press": {
+              "action": "settings.fps"
+            }
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 140,
+        "w": 304,
+        "h": 40,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20,
+          "shadow": 16,
+          "shadow_color": "0x000000",
+          "shadow_opa": 80,
+          "shadow_y": 8
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "DEVICE",
+            "x": 6,
+            "y": 3,
+            "font": "zh_s",
+            "color": "0x8B95A8"
+          },
+          {
+            "type": "label",
+            "text": "ESP32-S3 · fw 060ec88",
+            "x": 6,
+            "y": 18,
+            "font": "zh_s",
+            "color": "0xAEB6C4"
+          },
+          {
+            "type": "label",
+            "text": "rst 3",
+            "x": 273,
+            "y": 18,
+            "font": "zh_s",
+            "color": "0x63D8A6"
+          }
+        ]
+      },
+      {
+        "type": "label",
+        "text": "改完即時生效 · 部分要 reboot",
+        "x": 8,
+        "y": 188,
+        "font": "zh_s",
+        "color": "0x5F6B7F"
+      },
+      {
+        "type": "obj",
+        "x": 276,
+        "y": 186,
+        "w": 36,
+        "h": 15,
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 8,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20
+        }
+      },
+      {
+        "type": "label",
+        "text": "分頁",
+        "x": 282,
+        "y": 187,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "row_brightness",
+      "kind": "row"
+    },
+    {
+      "id": "row_theme",
+      "kind": "row"
+    },
+    {
+      "id": "row_osd",
+      "kind": "row"
+    },
+    {
+      "id": "row_wifi",
+      "kind": "row"
+    },
+    {
+      "id": "row_fps",
+      "kind": "row"
+    }
+  ]
+}

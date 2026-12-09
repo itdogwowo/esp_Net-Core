@@ -2121,9 +2121,12 @@ def create_app(sim_root: str | Path | None = None,
 
     @app.get("/api/lvgl/font")
     def api_lvgl_font(role: str = Query("zh")):
-        name = {"zh": "zh_hant_16.bin", "icon": "icons_16.bin"}.get(role)
+        # zh_s＝12 px 細字（zh_hant_12，221 字）：模擬器同真機一樣要用同一份
+        # .bin 先量得準，唔可以靠瀏覽器系統字型。
+        name = {"zh": "zh_hant_16.bin", "zh_s": "zh_hant_12.bin",
+                "icon": "icons_16.bin"}.get(role)
         if name is None:
-            raise HTTPException(status_code=400, detail="role 要 zh 或 icon")
+            raise HTTPException(status_code=400, detail="role 要 zh、zh_s 或 icon")
         p = LVGL_UI_DIR / "fonts" / name
         if not p.is_file():
             raise HTTPException(status_code=404, detail=f"字型 {name} 唔存在")
