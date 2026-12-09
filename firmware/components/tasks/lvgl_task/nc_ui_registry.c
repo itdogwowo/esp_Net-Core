@@ -14,6 +14,7 @@
 #include "esp_heap_caps.h"
 #endif
 #include "nc_ui_pages_gen.h"
+#include "nc_cache.h"
 
 static const char *TAG = "ui_reg";
 
@@ -21,6 +22,10 @@ static const char *TAG = "ui_reg";
 #define UI_PAGES_DIR  "/data/ui/pages"
 #define UI_REG_SCAN_MS 1000u
 #define UI_PAGE_JSON_MAX (24u * 1024u)
+#define UI_REG_CACHE_PATH "/data/cache/ui_registry.ncr"
+#define UI_REG_CACHE_VER  1u
+#define UI_REG_REC_BYTES  (NC_UI_REG_ID_MAX + NC_UI_REG_STR_MAX * 3 + \
+                           NC_UI_REG_ID_MAX + 2 + 1 + 1 + 4 + 4)
 
 static nc_ui_reg_entry_t s_ent[NC_UI_REG_MAX];
 static int      s_n;
@@ -33,6 +38,8 @@ static uint32_t s_page_cache = 3;
 static uint32_t s_gen = 1;
 static uint32_t s_last_scan;
 static bool     s_inited;
+static uint32_t s_src_hash;
+static uint32_t s_src_count;
 
 static void copy_s(char *dst, size_t cap, const char *src)
 {
@@ -207,6 +214,176 @@ static void load_ui_cfg(void)
              src, s_start[0] ? s_start : "(default)", (unsigned)s_refresh_ms, s_ncat);
     cJSON_Delete(root);
     free(buf);
+}
+
+static uint32_t fnv1a(uint32_t h, const void *data, size_t n)
+{
+    const uint8_t *p = (const uint8_t *)data;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+// fingerprint = 目錄內每個 .json 的 name/mtime/size ＋ ui.json（FAT 或 embedded）。
+static void compute_src_fingerprint(void)
+{
+    uint32_t h = 2166136261u;
+    uint32_t count = 0;
+    DIR *d = opendir(UI_PAGES_DIR);
+    if (d != NULL) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            const char *fn = de->d_name;
+            const size_t fl = strlen(fn);
+            if (fl < 6 || strcmp(fn + fl - 5, ".json") != 0) {
+                continue;
+            }
+            char path[192];
+            snprintf(path, sizeof(path), "%s/%s", UI_PAGES_DIR, fn);
+            struct stat st;
+            if (stat(path, &st) != 0) {
+                continue;
+            }
+            h = fnv1a(h, fn, fl);
+            h = fnv1a(h, &st.st_mtime, sizeof(st.st_mtime));
+            h = fnv1a(h, &st.st_size, sizeof(st.st_size));
+            count++;
+        }
+        closedir(d);
+    }
+    struct stat st;
+    if (stat(UI_CFG_PATH, &st) == 0) {
+        h = fnv1a(h, "ui.json", 7);
+        h = fnv1a(h, &st.st_mtime, sizeof(st.st_mtime));
+        h = fnv1a(h, &st.st_size, sizeof(st.st_size));
+    } else {
+        const char *emb = nc_ui_global_json();
+        h = fnv1a(h, "embed", 5);
+        h = fnv1a(h, emb, strlen(emb));
+    }
+    s_src_hash = h;
+    s_src_count = count;
+}
+
+static void put_fixed(uint8_t *p, const char *s, size_t n)
+{
+    memset(p, 0, n);
+    if (s != NULL) {
+        size_t l = strlen(s);
+        if (l >= n) {
+            l = n - 1;
+        }
+        memcpy(p, s, l);
+    }
+}
+
+static size_t cache_payload_size(void)
+{
+    return 4u + (size_t)s_n * UI_REG_REC_BYTES + 0u;
+}
+
+static bool save_registry_cache(void)
+{
+    if (s_n <= 0) {
+        return false;
+    }
+    const size_t len = cache_payload_size();
+    uint8_t *buf = (uint8_t *)malloc(len);
+    if (buf == NULL) {
+        return false;
+    }
+    size_t off = 0;
+    buf[off++] = (uint8_t)(UI_REG_CACHE_VER & 0xFF);
+    buf[off++] = (uint8_t)(UI_REG_CACHE_VER >> 8);
+    buf[off++] = (uint8_t)(s_n & 0xFF);
+    buf[off++] = (uint8_t)(s_n >> 8);
+    for (int i = 0; i < s_n; i++) {
+        const nc_ui_reg_entry_t *e = &s_ent[i];
+        put_fixed(buf + off, e->id, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
+        put_fixed(buf + off, e->title, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        put_fixed(buf + off, e->desc, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        put_fixed(buf + off, e->icon, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        put_fixed(buf + off, e->category, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
+        buf[off++] = (uint8_t)(e->order & 0xFF);
+        buf[off++] = (uint8_t)(e->order >> 8);
+        buf[off++] = e->fat ? 1 : 0;
+        buf[off++] = e->hidden ? 1 : 0;
+        memcpy(buf + off, &e->mtime, 4); off += 4;
+        const uint32_t sz = (uint32_t)e->size;
+        memcpy(buf + off, &sz, 4); off += 4;
+    }
+    nc_cache_key_t key = {
+        .version = UI_REG_CACHE_VER,
+        .codec = NC_CACHE_CODEC_NONE,
+        .src_size = s_src_hash,
+        .src_mtime = s_src_count,
+    };
+    const esp_err_t err = nc_cache_save(UI_REG_CACHE_PATH, &key, buf, off);
+    free(buf);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "registry cache 儲存失敗：%s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+
+static bool load_registry_cache(void)
+{
+    uint8_t *buf = NULL;
+    size_t len = 0;
+    nc_cache_info_t info;
+    nc_cache_key_t key = {
+        .version = UI_REG_CACHE_VER,
+        .codec = NC_CACHE_CODEC_NONE,
+        .src_size = s_src_hash,
+        .src_mtime = s_src_count,
+    };
+    if (nc_cache_load(UI_REG_CACHE_PATH, &key, false, &buf, &len, &info) != ESP_OK) {
+        return false;
+    }
+    (void)info;
+    if (len < 4) {
+        free(buf);
+        return false;
+    }
+    const uint16_t ver = (uint16_t)(buf[0] | (buf[1] << 8));
+    const uint16_t n = (uint16_t)(buf[2] | (buf[3] << 8));
+    if (ver != UI_REG_CACHE_VER || n > NC_UI_REG_MAX ||
+        len != 4u + (size_t)n * UI_REG_REC_BYTES) {
+        free(buf);
+        return false;
+    }
+    s_n = 0;
+    size_t off = 4;
+    for (uint16_t i = 0; i < n; i++) {
+        nc_ui_reg_entry_t *e = &s_ent[s_n];
+        memset(e, 0, sizeof(*e));
+        memcpy(e->id, buf + off, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
+        memcpy(e->title, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        memcpy(e->desc, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        memcpy(e->icon, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        memcpy(e->category, buf + off, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
+        e->id[sizeof(e->id) - 1] = '\0';
+        e->title[sizeof(e->title) - 1] = '\0';
+        e->desc[sizeof(e->desc) - 1] = '\0';
+        e->icon[sizeof(e->icon) - 1] = '\0';
+        e->category[sizeof(e->category) - 1] = '\0';
+        e->order = (uint16_t)(buf[off] | (buf[off + 1] << 8)); off += 2;
+        e->fat = buf[off++] != 0;
+        e->hidden = buf[off++] != 0;
+        memcpy(&e->mtime, buf + off, 4); off += 4;
+        uint32_t sz = 0;
+        memcpy(&sz, buf + off, 4); off += 4;
+        e->size = (long)sz;
+        e->valid = (e->id[0] != '\0');
+        if (e->valid) {
+            s_n++;
+        }
+    }
+    free(buf);
+    return s_n > 0;
 }
 
 static nc_ui_reg_entry_t *find_mut(const char *id)
@@ -400,6 +577,15 @@ void nc_ui_registry_init(void)
     s_ncat = 0;
     s_gen = 1;
     load_ui_cfg();
+    compute_src_fingerprint();
+    if (load_registry_cache()) {
+        rebuild_categories();
+        s_last_scan = 0;
+        s_inited = true;
+        ESP_LOGI(TAG, "registry cache hit：%d page(s)、%d category（src %08x/%u）",
+                 s_n, s_ncat, (unsigned)s_src_hash, (unsigned)s_src_count);
+        return;
+    }
     // embedded 先入表（hidden 頁照入，provider 會過濾）。
     size_t emn = 0;
     const nc_ui_page_meta_t *em = nc_ui_pages_meta(&emn);
@@ -418,6 +604,7 @@ void nc_ui_registry_init(void)
     }
     scan_fat();
     rebuild_categories();
+    (void)save_registry_cache();
     s_last_scan = 0;
     s_inited = true;
     ESP_LOGI(TAG, "registry：%d page(s)、%d category、gen=%u（FAT %s）",
@@ -437,6 +624,8 @@ void nc_ui_registry_tick(uint32_t now_ms)
     scan_fat();
     rebuild_categories();
     if (s_gen != gen0) {
+        compute_src_fingerprint();
+        (void)save_registry_cache();
         ESP_LOGI(TAG, "registry 更新：%d page(s)、%d category、gen=%u",
                  s_n, s_ncat, (unsigned)s_gen);
     }

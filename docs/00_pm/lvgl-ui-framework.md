@@ -73,13 +73,18 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
 
 舊式具名 action（`"on_press":"brightness.set"`）仍然支援。
 
-## 6. Cache（下一批，定案方向）
+## 6. Cache（已落地第一批）
 
-- 你講的「遮罩壓縮」= **representation compression**（`names.ncc` 字串池＋ID、`modes.ncst` 欄位表），不是 zlib。
-- Cache header 應有：magic／version／codec（none／representation）／source size+mtime（或 hash）／payload CRC／payload len。
-- 語義：source 有變→rebuild；冇變→read cache；source 不見→用 cache（stale）；cache 壞→刪＋rebuild；build 失敗→last-known-good。
-- 現況：schedule／pixel layout／names／modes 有各自 cache；UI／config 未有。
-- 下一步：共用 `nc_cache` helper（新 artifact 先用），UI 先做 RAM page cache；不要即刻重寫 schedule/pixel。
+- 「遮罩壓縮」= **representation compression**（`names.ncc` 字串池＋ID、`modes.ncst` 欄位表），不是 zlib。
+- 新 `nc_cache` 通用 library：32 B header（magic／ver／codec／src_size／src_mtime／payload_len／payload_crc／hdr_crc）；
+  `nc_cache_load/save/drop`；atomic tmp→rename＋.bak；CRC 壞自動刪。
+- 已接入 **page registry metadata cache** `/data/cache/ui_registry.ncr`：
+  - fingerprint = 目錄內每個 page JSON 的 name/mtime/size ＋ ui.json（FAT 或 embedded）；
+  - hit → 直接 decode meta（12 頁 2.5 KB，vs JSON ~100 KB）；miss → scan＋重建；
+  - 加／刪 page／ui.json 改 → 自動重建；corrupt → 刪＋scan；
+  - 只 cache meta，不 cache 頁面 LVGL widgets。
+- 現有 schedule／pixel layout／names／modes 保留自己格式；未重寫。
+- 下一步：UI compiled page representation（widget/command table）＋RAM page cache。
 
 ## 7. Clock／timer（下一批，定案方向）
 

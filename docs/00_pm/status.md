@@ -22900,3 +22900,23 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   仍 errors=0；command 日誌 `cmd 0x3101 → nctx`。
 - 限制：未有 target/route 欄位、未有 cmd 白名單／payload schema；複雜邏輯仍用
   behavior C 或具名 action。
+
+
+### 7.751 2026-12-10（representation cache：nc_cache＋UI registry metadata）
+
+- 新 component `sys/nc_cache`：32 B header（magic/ver/codec/src_size/src_mtime/
+  payload_len/payload_crc/hdr_crc）＋atomic save（tmp→rename、.bak）＋CRC 壞自動刪；
+  codec=none（payload 係 caller 的 representation，唔係 zlib）。
+- UI registry 接入 `/data/cache/ui_registry.ncr`：
+  - fingerprint = 每個 page JSON 的 name/mtime/size（stat，不讀 JSON）＋ ui.json
+    FAT/embedded hash；
+  - hit → 直接 decode meta；miss → 現有 scan/parse，之後寫 cache；
+  - 加／刪 page、改 ui.json → fingerprint 變 → 自動重建；
+  - corrupt cache → header CRC 擋、刪檔、scan 重建；cache 只係 advisory。
+- 真機（CP-F 0x9830）：
+  - 12 頁 cache 2,484 B（vs page JSON ~100 KB，>97% 細）；
+  - 加 `cachepage` → 2,688 B、pages=13；reboot log `registry cache hit：13`；
+  - 上傳 100 B 亂碼覆蓋 cache → log `header／CRC 壞 → 刪`，自動 scan 重建；
+  - 刪 cachepage → 2,484 B、pages=12。
+- 現有 schedule／pixel layout／names／modes 保留自己 cache；未重寫。
+- host tool `tools/cache_admin.py` 檢查 header／CRC（下載後用）。
