@@ -22963,3 +22963,31 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   刪測試頁後 pages=12、errors=0。
 - 限制：固定 interval；動態時間仍用 provider／behavior；timer 事件 consumer
   只在 UI（其他 subsystem 可自己 take）。
+
+
+### 7.755 2026-12-10（UI 框架本輪收貨：四項指定全部落地）
+
+**用家指定四項**
+1. 兩種 JSON：`ui.json` 全域（start／refresh／cache／categories）＋`pages/*.json` 每頁。
+2. 導航頁自動登記：packer glob＋FAT registry（1 s）＋Home／Category 自動。
+3. 緩存系統：`nc_cache` representation cache＋UI registry metadata cache
+   （12 頁 2,484 B；corrupt 自動刪／重建；加減頁自動更新）。
+4. 指令控制動態參數綁定：JSON `{cmd,data}`／1–4 steps；literal／self.value／
+   item.id／state:<key>；nctx local send。
+
+**另加（討論落地）**
+- 開機頁 `/ui/start` → `ui.json.start` → `project.start`。
+- `nc_clock`：hardware time＋render beat seqlock（tick 50 Hz、age ≤20 ms）。
+- render timer 表：absolute due＋event ring；page JSON timers（after／every→action）。
+- dev tools：`page_sizes.py`、`cache_admin.py`、`cpu_tasks.py`。
+
+**驗證**
+- host 41/41；production／bare 建置 OK；`ui_spec check-baseline` OK。
+- 真機 CP-F：launcher／12 頁／4 categories／errors 0；cache 2,484 B hit；
+  clock tick 6,854（50 Hz）；timer events=1；FAT page 自動登記／刪除已測。
+
+**未包含（下一階段，不是本 objective）**
+- Page cache／behavior 分層（切頁仍 rebuild、control_panel 行為仍在
+  `nc_ui_spec.c`）。
+- UI compiled page representation cache。
+- Command `to` target／cmd 白名單／payload schema。
