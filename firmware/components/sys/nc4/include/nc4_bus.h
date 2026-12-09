@@ -112,6 +112,10 @@ esp_err_t nc4_bus_push_abort(nc4_bus_handle_t bus);
 // 因為那些是上一條連線的資料，接在新 parser 後面只會讓它更難同步）
 esp_err_t nc4_bus_reset(nc4_bus_handle_t bus);
 
+// 本機來源 bus（nctx）：main 建好之後登記；UI／action 用 local_send 送指令。
+void      nc4_bus_set_local(nc4_bus_handle_t bus);
+esp_err_t nc4_bus_local_send(uint16_t cmd, const uint8_t *payload, size_t len);
+
 // ── 零複製（frame_aligned=1 時給 consumer 用）──
 // 取下一格整幀（不複製）；解析完呼叫 end 歸還。沒有資料回 NULL。
 uint8_t *nc4_bus_frame_begin(nc4_bus_handle_t bus, size_t *len);

@@ -4834,6 +4834,7 @@ static esp_err_t ph_channels(void)
         s_nctx_bus = nctx_bus_setup();
         if (s_nctx_bus != NULL) {
             (void)nc_schedule_bind_bus(s_nctx_bus);
+            nc4_bus_set_local(s_nctx_bus);
         }
 
         // 任務已經由各模組在 start 時登記（decode0/1、ncm、log）；

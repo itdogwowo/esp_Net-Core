@@ -58,6 +58,7 @@ static const char *cp_mode_name(int idx);
 #include "lvgl.h"
 #include "nc_ui_data.h"
 #include "nc_ui_registry.h"
+#include "nc4_bus.h"
 #include "nc_display_settings.h"
 #include "nc_state.h"
 #include "nc_ui_pages_gen.h"
@@ -273,6 +274,39 @@ typedef struct {
 } ui_action_bind_t;
 static ui_action_bind_t s_action_binds[UI_MAX_ACTION_BINDS];
 static int s_n_action_binds;
+
+// ── 直接 command descriptor（唔經具名 action）──
+// JSON：
+//   "on_press": { "cmd":"0x3105", "data":[3, {"from":"self.value"}] }
+//   "on_press": [ {"cmd":"0x3105","data":[3]}, {"cmd":"0x1501","data":[100]} ]
+// data item：byte literal／self.value／item.id／state:<key>／{"from":...}
+#define UI_MAX_CMD_BINDS 16
+#define UI_MAX_CMD_STEPS 4
+#define UI_MAX_CMD_ARGS  8
+typedef enum {
+    CMD_ARG_LIT = 0,
+    CMD_ARG_SELF,
+    CMD_ARG_ITEM,
+    CMD_ARG_STATE,
+} ui_cmd_arg_kind_t;
+typedef struct {
+    uint8_t kind;
+    uint8_t lit;
+    char    key[UI_KEY_MAX];
+} ui_cmd_arg_t;
+typedef struct {
+    uint16_t cmd;
+    uint8_t  nargs;
+    ui_cmd_arg_t args[UI_MAX_CMD_ARGS];
+} ui_cmd_step_t;
+typedef struct {
+    bool     pass_value;
+    char     item_arg[UI_ID_MAX];
+    uint8_t  nsteps;
+    ui_cmd_step_t steps[UI_MAX_CMD_STEPS];
+} ui_cmd_bind_t;
+static ui_cmd_bind_t s_cmd_binds[UI_MAX_CMD_BINDS];
+static int s_n_cmd_binds;
 
 // ───────────────────────── 工具 ─────────────────────────
 
@@ -969,6 +1003,121 @@ static void add_bind(lv_obj_t *obj, ui_bind_kind_t kind, const cJSON *spec,
 
 // ───────────────────────── 事件 ─────────────────────────
 
+static bool cmd_parse_u16(const cJSON *v, uint16_t *out)
+{
+    if (cJSON_IsNumber(v)) {
+        *out = (uint16_t)v->valueint;
+        return true;
+    }
+    if (cJSON_IsString(v) && v->valuestring != NULL) {
+        char *end = NULL;
+        const unsigned long n = strtoul(v->valuestring, &end, 0);
+        if (end != v->valuestring && *end == '\0') {
+            *out = (uint16_t)n;
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool cmd_arg_parse(const cJSON *v, ui_cmd_arg_t *out)
+{
+    const char *from = NULL;
+    if (cJSON_IsObject(v)) {
+        from = jstr(v, "from");
+        if (from == NULL) {
+            return false;
+        }
+    } else if (cJSON_IsString(v)) {
+        from = v->valuestring;
+    } else if (cJSON_IsNumber(v)) {
+        out->kind = CMD_ARG_LIT;
+        out->lit = (uint8_t)(v->valueint & 0xFF);
+        return true;
+    } else {
+        return false;
+    }
+    if (strcmp(from, "self.value") == 0) {
+        out->kind = CMD_ARG_SELF;
+        return true;
+    }
+    if (strcmp(from, "item.id") == 0) {
+        out->kind = CMD_ARG_ITEM;
+        return true;
+    }
+    if (strncmp(from, "state:", 6) == 0 && from[6] != '\0') {
+        out->kind = CMD_ARG_STATE;
+        snprintf(out->key, sizeof(out->key), "%s", from + 6);
+        return true;
+    }
+    char *end = NULL;
+    const unsigned long n = strtoul(from, &end, 0);
+    if (end != from && *end == '\0') {
+        out->kind = CMD_ARG_LIT;
+        out->lit = (uint8_t)(n & 0xFF);
+        return true;
+    }
+    return false;
+}
+
+static bool cmd_step_parse(const cJSON *o, ui_cmd_step_t *st)
+{
+    const cJSON *cv = cJSON_GetObjectItemCaseSensitive(o, "cmd");
+    if (!cmd_parse_u16(cv, &st->cmd)) {
+        return false;
+    }
+    st->nargs = 0;
+    const cJSON *data = cJSON_GetObjectItemCaseSensitive(o, "data");
+    const cJSON *d = NULL;
+    cJSON_ArrayForEach(d, data) {
+        if (st->nargs >= UI_MAX_CMD_ARGS) {
+            return false;
+        }
+        if (!cmd_arg_parse(d, &st->args[st->nargs])) {
+            return false;
+        }
+        st->nargs++;
+    }
+    return true;
+}
+
+static void cmd_event_cb(lv_event_t *e)
+{
+    if (s_apply_guard) {
+        return;
+    }
+    const ui_cmd_bind_t *b = (const ui_cmd_bind_t *)lv_event_get_user_data(e);
+    if (b == NULL) {
+        return;
+    }
+    lv_obj_t *obj = lv_event_get_target(e);
+    int self_val = b->pass_value ? (int)lv_slider_get_value(obj) : 0;
+    unsigned long item_val = strtoul(b->item_arg, NULL, 0);
+    for (int si = 0; si < b->nsteps; si++) {
+        const ui_cmd_step_t *st = &b->steps[si];
+        uint8_t payload[UI_MAX_CMD_ARGS];
+        for (int ai = 0; ai < st->nargs; ai++) {
+            const ui_cmd_arg_t *a = &st->args[ai];
+            uint32_t v = 0;
+            switch (a->kind) {
+            case CMD_ARG_SELF: v = (uint32_t)self_val; break;
+            case CMD_ARG_ITEM: v = (uint32_t)item_val; break;
+            case CMD_ARG_STATE: (void)nc_ui_key_u32(a->key, &v); break;
+            default: v = a->lit; break;
+            }
+            payload[ai] = (uint8_t)(v & 0xFF);
+        }
+        const esp_err_t err = nc4_bus_local_send(st->cmd, payload, st->nargs);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "cmd 0x%04X 送出失敗：%s",
+                     (unsigned)st->cmd, esp_err_to_name(err));
+        } else {
+            ESP_LOGI(TAG, "cmd 0x%04X → nctx（%u B）", (unsigned)st->cmd,
+                     (unsigned)st->nargs);
+        }
+    }
+}
+
 static void action_event_cb(lv_event_t *e)
 {
     if (s_apply_guard) {
@@ -995,6 +1144,48 @@ static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code
                           const char *where, bool pass_value, const char *item_arg)
 {
     if (spec == NULL) {
+        return;
+    }
+    // 直接 command descriptor（object 有 cmd，或 array of steps）。
+    if ((cJSON_IsObject(spec) && cJSON_GetObjectItemCaseSensitive(spec, "cmd") != NULL) ||
+        cJSON_IsArray(spec)) {
+        if (s_n_cmd_binds >= UI_MAX_CMD_BINDS) {
+            ESP_LOGE(TAG, "%s：command 綁定超過 %d 個", where, UI_MAX_CMD_BINDS);
+            s_errors++;
+            return;
+        }
+        ui_cmd_bind_t *cb = &s_cmd_binds[s_n_cmd_binds];
+        memset(cb, 0, sizeof(*cb));
+        cb->pass_value = pass_value;
+        if (item_arg != NULL) {
+            snprintf(cb->item_arg, sizeof(cb->item_arg), "%s", item_arg);
+        }
+        if (cJSON_IsArray(spec)) {
+            const cJSON *st = NULL;
+            cJSON_ArrayForEach(st, spec) {
+                if (cb->nsteps >= UI_MAX_CMD_STEPS ||
+                    !cJSON_IsObject(st) ||
+                    !cmd_step_parse(st, &cb->steps[cb->nsteps])) {
+                    ESP_LOGE(TAG, "%s：command step 唔合法", where);
+                    s_errors++;
+                    return;
+                }
+                cb->nsteps++;
+            }
+        } else if (!cmd_step_parse(spec, &cb->steps[0])) {
+            ESP_LOGE(TAG, "%s：command descriptor 唔合法", where);
+            s_errors++;
+            return;
+        } else {
+            cb->nsteps = 1;
+        }
+        if (cb->nsteps == 0) {
+            ESP_LOGE(TAG, "%s：command 冇 step", where);
+            s_errors++;
+            return;
+        }
+        s_n_cmd_binds++;
+        lv_obj_add_event_cb(obj, cmd_event_cb, code, cb);
         return;
     }
     const char *name = NULL;
@@ -1542,6 +1733,7 @@ static void page_reset(void)
     s_nav_focus = 0;
     s_edit_obj = NULL;
     s_n_action_binds = 0;   // 舊 widget 已刪；action 綁定表可以重用（唔清會累積爆 24 條）
+    s_n_cmd_binds = 0;
 }
 
 static bool build_page(const char *json, size_t len, const char *src, bool from_fat)

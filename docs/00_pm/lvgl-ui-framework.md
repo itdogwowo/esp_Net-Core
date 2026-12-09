@@ -49,15 +49,29 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
 - 每次 page 切換仍然 `lv_obj_clean()` rebuild（state 唔保留）；這是下一批「page cache」要處理的。
 - 現階段 page JSON 要有 `nav`（可空 array）同 `update`（可 `{"every":20}`）；否則 runtime 可能只載入到部分頁。
 
-## 5. Command（下一批，定案方向）
+## 5. Command（已落地第一批）
 
 - JSON 直接寫指令 descriptor，不是先包 action 名：
   ```jsonc
-  "on_press": { "to": "decode0", "cmd": "0x3105", "data": [3, 0] }
+  "on_press": { "cmd": "0x3105", "data": [0, 3, 0, 0, 255] }
+  "on_press": [
+    { "cmd": "0x3105", "data": [0, 3] },
+    { "cmd": "0x3106", "data": [1] }
+  ]
   ```
-- `data` 可含動態引用（`self.value`／`state:<key>`／`item.id`），由 UI runtime 在事件發生時解析。
-- runtime 經現有 action／schedule 系統送；需要 target／cmd 白名單與 payload 長度檢查。
-- 未有通用送 command API 前，先用現有具名 action。
+- `data` 可含動態引用（事件當下解析）：
+  - 數字 = byte literal
+  - `"self.value"` = slider 當前值
+  - `"item.id"` = list row 的 item id（數字字串）
+  - `"state:<key>"` = 已註冊 data key
+  - `{"from":"..."}` 同義
+- 上限：1–4 steps／8 args；值夾成 byte（0–255）。
+- Runtime：`nc4_bus_local_send(cmd,payload,len)` → pack NC4 幀 → `nctx` PUSH bus；
+  main 建好 nctx 後 `nc4_bus_set_local()`。
+- 現時未用 `to` 欄位；所有 UI 指令都入 nctx，由 config 的 route 決定出口。
+- 白名單／payload schema 仲係 TODO（現時只驗 cmd 型別／args 型別）。
+
+舊式具名 action（`"on_press":"brightness.set"`）仍然支援。
 
 ## 6. Cache（下一批，定案方向）
 

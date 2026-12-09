@@ -42,7 +42,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"
     REQUIRES task hw config log mode
-    PRIV_REQUIRES tft drv_enc state esp_timer esp_app_format
+    PRIV_REQUIRES tft drv_enc state esp_timer esp_app_format nc4
                   lvgl__lvgl espressif__cjson
     # 任務用 constructor 自我登記（NC_TASK_AUTO_REG）；唔用 WHOLE_ARCHIVE 會被
     # linker 當冇人引用而丟掉 —— 開機就冇 display 任務（而且 size 一樣，好易漏）。

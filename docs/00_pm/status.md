@@ -22883,3 +22883,20 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 限制：page 切換仍然 rebuild；page JSON 要有 `nav`／`update`；command／cache／clock 未做。
 
 **下一步**：page cache＋behavior 分層；representation cache helper；command descriptor；clock／timer。
+
+
+### 7.750 2026-12-10（UI command descriptor：直接寫 cmd／data，動態參數）
+
+- JSON `on_press`／`on_change` 除具名 action 外，可直接寫：
+  ```json
+  { "cmd": "0x3105", "data": [0, 3, 0, 0, 255] }
+  ```
+  或 1–4 個 step 的 array。
+- `data` 解析：literal／`self.value`／`item.id`／`state:<key>`／`{"from":...}`；值夾 byte。
+- Runtime `cmd_event_cb` → `nc4_bus_local_send()`（新 API）→ pack `nc4_pack_into` →
+  `nctx` bus push＋kick；main B10 建 nctx 後 `nc4_bus_set_local()`。
+- `ui_spec.py` 接受 command descriptor／array，驗 cmd 型別與 data item。
+- 真機：FAT `lab_cmd.json`（button `on_press` cmd 0x3101）載入 errors=0、confirm 後
+  仍 errors=0；command 日誌 `cmd 0x3101 → nctx`。
+- 限制：未有 target/route 欄位、未有 cmd 白名單／payload schema；複雜邏輯仍用
+  behavior C 或具名 action。

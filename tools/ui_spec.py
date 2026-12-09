@@ -276,6 +276,36 @@ class UiDesign:
 
     # ── page ──
 
+    def _check_cmd_spec(self, spec, path: str, key: str) -> None:
+        steps = spec if isinstance(spec, list) else [spec]
+        if not steps or len(steps) > 4:
+            self.rep.err(path, f"{key} command 要 1–4 step")
+            return
+        for st in steps:
+            if not isinstance(st, dict):
+                self.rep.err(path, f"{key} command step 要 object")
+                return
+            cmd = st.get("cmd")
+            ok = isinstance(cmd, int) or (
+                isinstance(cmd, str) and (cmd.lower().startswith("0x") or cmd.isdigit()))
+            if not ok:
+                self.rep.err(path, f"{key}.cmd={cmd!r} 要整數／0x 字串")
+            data = st.get("data", [])
+            if not isinstance(data, list) or len(data) > 8:
+                self.rep.err(path, f"{key}.data 要 array（≤8）")
+                continue
+            for d in data:
+                if isinstance(d, (int, float)):
+                    continue
+                if isinstance(d, str):
+                    if d.startswith("state:") or d in ("self.value", "item.id"):
+                        continue
+                    if d.startswith("0x") or d.isdigit():
+                        continue
+                if isinstance(d, dict) and isinstance(d.get("from"), str):
+                    continue
+                self.rep.err(path, f"{key}.data item={d!r} 唔識解析")
+
     def _check_page(self, page: dict) -> None:
         rep = self.rep
         where = page.get("_path", "page")
@@ -401,6 +431,9 @@ class UiDesign:
                 if ak not in node:
                     continue
                 spec = node[ak]
+                if isinstance(spec, list) or (isinstance(spec, dict) and "cmd" in spec):
+                    self._check_cmd_spec(spec, path, ak)
+                    continue
                 if isinstance(spec, str):
                     if spec not in self.actions:
                         rep.err(path, f"{ak}={spec!r} 不在 actions.json")
