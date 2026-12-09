@@ -101,4 +101,14 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
   - repeat 用 `due += period`，落後太多就重設 `now+period`（不爆追）；
   - 上限 24 timers／32 events；event ring 滿會記 drops；
   - `status clock.timer`：active／events／drops。
-  - 仍未做：JSON `timers`、page-scoped timer、consumer action dispatch。
+  - **JSON `timers` 已接**（page-scoped）：
+    ```jsonc
+    "timers": [
+      { "after": 1000, "action": "page.home" },
+      { "every": 1000, "action": "ui.refresh" }
+    ]
+    ```
+    載入 page 時註冊；page reset 自動 cancel；render 到期後由 UI tick
+    `nc_timer_take_due()` → `nc_ui_action_call()`；上限 8／頁、最小 50 ms。
+  - 仍未做：動態 interval（JSON 只做固定 housekeeping）、per-page timer 的
+    dynamic arg／條件。

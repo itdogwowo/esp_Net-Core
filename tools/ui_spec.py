@@ -455,6 +455,27 @@ class UiDesign:
                 else:
                     rep.err(path, f"{ak} 要係字串或 {{action,arg}}")
 
+            # page timers（靜態 housekeeping；動態時間交 provider／behavior）
+            timers = page.get("timers")
+            if timers is not None:
+                if not isinstance(timers, list) or len(timers) > 8:
+                    rep.err(path, "timers 要係 array（≤8）")
+                else:
+                    for ti, tm in enumerate(timers):
+                        if not isinstance(tm, dict):
+                            rep.err(path, f"timers[{ti}] 要 object")
+                            continue
+                        every = tm.get("every")
+                        after = tm.get("after")
+                        ms = every if isinstance(every, int) else after
+                        if not isinstance(ms, int) or ms < 50:
+                            rep.err(path, f"timers[{ti}] every/after 要整數 ≥50 ms")
+                        act = tm.get("action")
+                        if not isinstance(act, str) or act not in self.actions:
+                            rep.err(path, f"timers[{ti}].action={act!r} 不在 actions.json")
+                        if "arg" in tm and not isinstance(tm["arg"], str):
+                            rep.err(path, f"timers[{ti}].arg 要字串")
+
             # 幾何越界 + label 爆框
             w = node.get("w")
             h = node.get("h")

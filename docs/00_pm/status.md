@@ -22946,3 +22946,20 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 真機 CP-F：`timer.test 500` → 2 秒後 `events=1, active=0, drops=0`；
   clock tick 377→557 / 3.6 s ≈50 Hz。
 - 未做：JSON timers、page-scoped timer、event consumer／action dispatch。
+
+
+### 7.754 2026-12-10（page JSON timers：page-scoped＋action dispatch）
+
+- page JSON 新增 `timers`（≤8）：
+  ```json
+  "timers":[{"after":1000,"action":"page.home"},{"every":1000,"action":"ui.refresh"}]
+  ```
+- load page 時 `page_timers_start()`：`nc_timer_add(absolute due, period, repeat)`；
+  page_reset 自動 cancel；render 只負責 due，UI `nc_ui_tick` drain event →
+  `nc_ui_action_call()`。
+- 最小 50 ms；未知 action／缺 every-after → errors＋大聲 log。
+- `ui_spec.py` 驗 timers（array≤8、ms≥50、action 存在、arg 字串）。
+- 真機：FAT `lab_timer`（after 1000 → page.home）進入後約 1 s 自動回 launcher；
+  刪測試頁後 pages=12、errors=0。
+- 限制：固定 interval；動態時間仍用 provider／behavior；timer 事件 consumer
+  只在 UI（其他 subsystem 可自己 take）。

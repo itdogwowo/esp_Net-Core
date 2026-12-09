@@ -59,6 +59,7 @@ static const char *cp_mode_name(int idx);
 #include "nc_ui_data.h"
 #include "nc_ui_registry.h"
 #include "nc4_bus.h"
+#include "nc_clock.h"
 #include "nc_display_settings.h"
 #include "nc_state.h"
 #include "nc_ui_pages_gen.h"
@@ -307,6 +308,113 @@ typedef struct {
 } ui_cmd_bind_t;
 static ui_cmd_bind_t s_cmd_binds[UI_MAX_CMD_BINDS];
 static int s_n_cmd_binds;
+
+static const char *jstr(const cJSON *o, const char *k);
+
+// ── page-scoped timers（JSON timers；render 只負責 due，UI 負責 dispatch）──
+#define UI_MAX_PAGE_TIMERS 8
+typedef struct {
+    uint32_t timer_id;
+    int      action_idx;
+    bool     one_shot;
+    char     arg[UI_ID_MAX];
+} ui_page_timer_t;
+static ui_page_timer_t s_page_timers[UI_MAX_PAGE_TIMERS];
+static int s_n_page_timers;
+
+static void page_timers_stop(void)
+{
+    for (int i = 0; i < s_n_page_timers; i++) {
+        if (s_page_timers[i].timer_id != 0) {
+            (void)nc_timer_cancel(s_page_timers[i].timer_id);
+            s_page_timers[i].timer_id = 0;
+        }
+    }
+    s_n_page_timers = 0;
+}
+
+static void page_timers_poll(void)
+{
+    if (s_n_page_timers <= 0) {
+        return;
+    }
+    nc_timer_due_t due[UI_MAX_PAGE_TIMERS];
+    const int n = nc_timer_take_due(due, UI_MAX_PAGE_TIMERS);
+    for (int i = 0; i < n; i++) {
+        for (int j = 0; j < s_n_page_timers; j++) {
+            ui_page_timer_t *t = &s_page_timers[j];
+            if (t->timer_id != due[i].id) {
+                continue;
+            }
+            const int action_idx = t->action_idx;
+            char arg[UI_ID_MAX];
+            snprintf(arg, sizeof(arg), "%s", t->arg);
+            if (t->one_shot) {
+                t->timer_id = 0;      // timer 已 inactive；清 record
+            }
+            if (action_idx >= 0) {
+                nc_ui_action_call(action_idx, arg[0] ? arg : NULL);
+            }
+            break;
+        }
+    }
+    // compact records（page timers 少，直接重建）
+    int w = 0;
+    for (int i = 0; i < s_n_page_timers; i++) {
+        if (s_page_timers[i].timer_id != 0) {
+            if (w != i) {
+                s_page_timers[w] = s_page_timers[i];
+            }
+            w++;
+        }
+    }
+    s_n_page_timers = w;
+}
+
+static void page_timers_start(const cJSON *page)
+{
+    page_timers_stop();
+    const cJSON *timers = cJSON_GetObjectItemCaseSensitive(page, "timers");
+    const cJSON *it = NULL;
+    cJSON_ArrayForEach(it, timers) {
+        if (s_n_page_timers >= UI_MAX_PAGE_TIMERS || !cJSON_IsObject(it)) {
+            break;
+        }
+        const cJSON *every = cJSON_GetObjectItemCaseSensitive(it, "every");
+        const cJSON *after = cJSON_GetObjectItemCaseSensitive(it, "after");
+        const bool repeat = cJSON_IsNumber(every);
+        const int ms = cJSON_IsNumber(every) ? every->valueint
+                     : (cJSON_IsNumber(after) ? after->valueint : 0);
+        const char *action = jstr(it, "action");
+        if (ms < 50 || action == NULL || action[0] == '\0') {
+            ESP_LOGE(TAG, "timers[%d]：every/after（≥50 ms）或 action 缺失", s_n_page_timers);
+            s_errors++;
+            continue;
+        }
+        const int aidx = nc_ui_action_find(action);
+        if (aidx < 0) {
+            ESP_LOGE(TAG, "timers[%d]：未知 action %s", s_n_page_timers, action);
+            s_errors++;
+            continue;
+        }
+        const uint64_t due = nc_clock_now_us() + (uint64_t)ms * 1000u;
+        const int id = nc_timer_add(due, (uint32_t)ms * 1000u, repeat, 0);
+        if (id < 0) {
+            ESP_LOGE(TAG, "timers[%d]：timer 表滿", s_n_page_timers);
+            s_errors++;
+            continue;
+        }
+        ui_page_timer_t *t = &s_page_timers[s_n_page_timers++];
+        memset(t, 0, sizeof(*t));
+        t->timer_id = (uint32_t)id;
+        t->action_idx = aidx;
+        t->one_shot = !repeat;
+        const char *arg = jstr(it, "arg");
+        if (arg != NULL) {
+            snprintf(t->arg, sizeof(t->arg), "%s", arg);
+        }
+    }
+}
 
 // ───────────────────────── 工具 ─────────────────────────
 
@@ -1725,6 +1833,7 @@ static void load_nav(const cJSON *page)
 
 static void page_reset(void)
 {
+    page_timers_stop();
     lv_obj_t *scr = lv_screen_active();
     lv_obj_clean(scr);
     s_nwidgets = 0;
@@ -1785,6 +1894,7 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     }
     s_page = page;
     snprintf(s_page_id, sizeof(s_page_id), "%s", pid);
+    page_timers_start(page);
     nc_cp_on_page_loaded(pid);
     s_loaded = true;
     s_from_fat = from_fat;
@@ -2487,6 +2597,7 @@ void nc_ui_tick(uint32_t now_ms)
         return;
     }
     nc_ui_registry_tick(now_ms);
+    page_timers_poll();
     static uint32_t s_reg_gen_seen;
     static bool s_reg_gen_init;
     const uint32_t reg_gen = nc_ui_registry_gen();

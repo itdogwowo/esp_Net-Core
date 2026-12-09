@@ -84,8 +84,8 @@ int nc_timer_add(uint64_t due_us, uint32_t period_us, bool repeat, uint8_t tag)
     if (due_us == 0 || due_us < now) {
         due_us = now;
     }
-    if (repeat && period_us < 1000u) {
-        period_us = 1000u;
+    if (repeat && period_us < 50000u) {
+        period_us = 50000u;      // UI timer 最小 50 ms
     }
     portENTER_CRITICAL(&s_timer_mux);
     int slot = -1;
