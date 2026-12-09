@@ -99,6 +99,12 @@
       "args": [
         "category"
       ]
+    },
+    "timer.test": {
+      "desc": "dev：加一個 one-shot timer（arg=ms）",
+      "args": [
+        "ms"
+      ]
     }
   }
 }

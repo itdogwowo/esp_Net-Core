@@ -22932,3 +22932,17 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 真機 CP-F：`status clock` tick 378→521 / 2.87 s ≈50 Hz；beat_age 0–10 ms；
   interval 20,000 us。
 - 未做：timer 表／absolute due event queue（下一批）。
+
+
+### 7.753 2026-12-10（render timer 表：absolute due＋event ring）
+
+- `nc_clock` 加 timer 表：
+  - `nc_timer_add(due_us, period_us, repeat, tag)`／`nc_timer_cancel(id)`；
+  - render `render_tick` 每 beat `nc_timer_tick(nc_clock_now_us())`；
+  - 只比較 absolute due，到期寫 event ring（`nc_timer_take_due`），不執行；
+  - repeat：`due += period`；落後太多重設 `now + period`（避免爆追）；
+  - 24 timers／32 events；滿了計 drops；`status clock.timer{active,events,drops}`。
+- dev action `timer.test <ms>`：加一個 one-shot（tag=0xA5）做驗證。
+- 真機 CP-F：`timer.test 500` → 2 秒後 `events=1, active=0, drops=0`；
+  clock tick 377→557 / 3.6 s ≈50 Hz。
+- 未做：JSON timers、page-scoped timer、event consumer／action dispatch。

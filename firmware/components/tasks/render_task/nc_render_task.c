@@ -700,6 +700,7 @@ static void render_tick(void *arg)
 {
     (void)arg;
     nc_clock_publish_beat((uint32_t)s_px.period_us);
+    nc_timer_tick(nc_clock_now_us());
     if (s_px.tick != NULL) {
         xSemaphoreGive(s_px.tick);
     }

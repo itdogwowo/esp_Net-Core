@@ -22,6 +22,7 @@
 #include "nc_cfg.h"
 #include "nc_ui_pages_gen.h"
 #include "nc_ui_registry.h"
+#include "nc_clock.h"
 #include "nc_display_settings.h"
 #include "nc_tft.h"
 #include "nc_ui_spec.h"
@@ -432,6 +433,16 @@ static void act_category_enter(const char *arg)
     ESP_LOGI(TAG, "action category.enter → %s", arg);
 }
 
+static void act_timer_test(const char *arg)
+{
+    const long ms = (arg != NULL && arg[0] != '\0') ? strtol(arg, NULL, 10) : 1000;
+    const uint64_t due = nc_clock_now_us() + (uint64_t)(ms > 0 ? ms : 1000) * 1000u;
+    const int id = nc_timer_add(due, 0, false, 0xA5);
+    s_events++;
+    ESP_LOGI(TAG, "action timer.test：id=%d、due=+%ld ms、now=%llu us",
+             id, ms, (unsigned long long)nc_clock_now_us());
+}
+
 static void act_page_enter(const char *arg)
 {
     s_events++;
@@ -599,6 +610,7 @@ static const ui_action_t k_actions[] = {
     { "wifi.toggle", act_wifi_toggle },
     { "ui.reload",   act_ui_reload },
     { "category.enter", act_category_enter },
+    { "timer.test", act_timer_test },
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },

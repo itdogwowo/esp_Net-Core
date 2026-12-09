@@ -94,4 +94,11 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
   seqlock：單 writer、多 reader、無 mutex。
 - `status clock`：`now_us／tick／beat_ms／beat_age_ms／interval_us`。
 - 真機：tick 378→521 / 2.87 s ≈50 Hz、beat_age 0–10 ms、interval 20,000 us。
-- **未做**：timer 表（任務提交 absolute due、render 掃描＋event queue）。
+- **Timer 表（已落地第一批）**：
+  - `nc_timer_add(due_us, period_us, repeat, tag)`／`nc_timer_cancel(id)`；
+  - render `render_tick` 每個 beat 呼叫 `nc_timer_tick(now_us)`：只比較 absolute due，
+    到期寫入 event ring（`nc_timer_take_due`），不執行；
+  - repeat 用 `due += period`，落後太多就重設 `now+period`（不爆追）；
+  - 上限 24 timers／32 events；event ring 滿會記 drops；
+  - `status clock.timer`：active／events／drops。
+  - 仍未做：JSON `timers`、page-scoped timer、consumer action dispatch。
