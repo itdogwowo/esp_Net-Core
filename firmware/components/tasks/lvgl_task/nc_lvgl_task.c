@@ -105,6 +105,11 @@ static volatile uint32_t s_page_cons;      // 實際送出頁數（render 回報
 static volatile uint32_t s_page_drops;     // 冇空 slot／queue 滿（背壓，唔算錯）
 static volatile uint32_t s_page_stage_us;
 static volatile uint32_t s_page_out_us;
+// 累計（所有完成頁；status 的 stage_avg_us／out_avg_us／avg_bytes 用）。
+static volatile uint64_t s_stage_us_sum;
+static volatile uint64_t s_out_us_sum;
+static volatile uint64_t s_bytes_sum;
+static volatile uint32_t s_pages_done;
 static uint32_t      s_out_frames;    // 這一秒輸出頁數（計 fps）
 static uint32_t      s_fps_mark_ms;
 static char          s_stage_desc[96];     // 由 render backend 回報（status／log）
@@ -792,6 +797,8 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     memset(&s_job_last, 0, sizeof(s_job_last));
     s_page_puts = s_page_cons = s_page_drops = 0;
     s_page_stage_us = s_page_out_us = 0;
+    s_stage_us_sum = s_out_us_sum = s_bytes_sum = 0;
+    s_pages_done = 0;
     s_out_frames = 0;
     s_fps_mark_ms = tick_ms();
 
@@ -1033,6 +1040,10 @@ void nc_display_page_done(const nc_disp_job_t *job, bool ok,
     }
     s_page_stage_us = stage_us;
     s_page_out_us = out_us;
+    s_stage_us_sum += stage_us;
+    s_out_us_sum += out_us;
+    s_bytes_sum += job->bytes;
+    s_pages_done++;
     s_job_last = *job;
     if (ok) {
         s_page_cons++;
@@ -1142,6 +1153,13 @@ size_t nc_display_status_json(char *buf, size_t cap)
     uint32_t m_elapsed_ms = 0, m_total_ms = 0, m_remaining_ms = 0;
     uint32_t m_on_end = 0;
     uint32_t m_state = 0;
+    const uint32_t pages_done = s_pages_done;
+    const uint32_t stage_avg_us = pages_done
+        ? (uint32_t)(s_stage_us_sum / pages_done) : 0u;
+    const uint32_t out_avg_us = pages_done
+        ? (uint32_t)(s_out_us_sum / pages_done) : 0u;
+    const uint32_t avg_bytes = pages_done
+        ? (uint32_t)(s_bytes_sum / pages_done) : 0u;
     if (nc_px_paint_steps_played != NULL) {
         m_steps = nc_px_paint_steps_played();
         m_total = (nc_px_paint_steps_total != NULL) ? nc_px_paint_steps_total() : 0;
@@ -1165,8 +1183,9 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
         "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"remaining_ms\":%u,\"on_end\":%u,\"state\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
-        "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,\"wait_us\":%u,"
-        "\"fail\":%u,"
+        "\"pages_done\":%u,\"drops\":%u,\"waits\":%u,\"fill\":%u,"
+        "\"stage_us\":%u,\"out_us\":%u,\"stage_avg_us\":%u,\"out_avg_us\":%u,\"avg_bytes\":%u,"
+        "\"wait_us\":%u,\"fail\":%u,"
         "\"job\":{\"seq\":%u,\"x\":%u,\"y\":%u,\"w\":%u,\"h\":%u,\"bytes\":%u,\"ready\":%u}},"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
         "\"theme_mode\":\"%s\",\"font\":\"%s/%s\",\"pages\":%d,\"nav\":%d,"
@@ -1198,9 +1217,11 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)m_on_end, (unsigned)m_state,
         1, (unsigned)NC_DISP_PAGE_SLOTS, (unsigned)nc_tft_view_height(), s_stage_desc,
         (unsigned)(nc_tft_view_width() * nc_tft_view_height() * 2u),
-        (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)s_page_drops,
-        0u, (unsigned)s_in_flight, (unsigned)s_page_stage_us,
-        (unsigned)s_page_out_us, 0u,
+        (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)pages_done,
+        (unsigned)s_page_drops, 0u, (unsigned)s_in_flight,
+        (unsigned)s_page_stage_us, (unsigned)s_page_out_us,
+        (unsigned)stage_avg_us, (unsigned)out_avg_us, (unsigned)avg_bytes,
+        0u,
         (unsigned)s_flush_fail,
         (unsigned)s_job_last.seq, (unsigned)s_job_last.x, (unsigned)s_job_last.y,
         (unsigned)s_job_last.w, (unsigned)s_job_last.h, (unsigned)s_job_last.bytes,

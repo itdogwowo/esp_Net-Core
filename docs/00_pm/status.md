@@ -22670,5 +22670,20 @@ continuous window（`begin/present`）；chunk 32 KB 統一。
 - 想減 CPU：優先減 control panel 閒置 invalidate（呼吸頻率／計時條更新率／細 dirty
   合併）；S2b async 只重疊 stage／SPI，唔會減每頁固定成本。
 
+
+**每頁拆帳（同日再加 `pipe.stage_avg_us／out_avg_us／avg_bytes／pages_done`）**
+- 10.21 s 窗口：**241 頁（23.6 頁/s）**、平均 **107,336 B**、平均 stage **15.73 ms**、
+  平均 out **13.78 ms**；`lcd_out` CPU 5,991 ms → **24.86 ms CPU/頁**。
+- **SPI 80 MHz 原始下限 = 107 KB×8/80 MHz ≈ 10.73 ms/頁**；`nc_spi_dev_frame()` 用
+  `spi_device_polling_transmit()`（busy-wait），所以傳輸時間**直接計入 CPU**，唔係
+  免費等 DMA。
+- 其餘係 PSRAM→internal **bounce copy**、CASET／RASET／RAMWR 命令、stage 鏈
+  （fmt LE→BE＋brightness）同每頁固定開銷。
+- 頁咁大係因為**一個 union 矩形**：呼吸焦點框（卡邊）＋計時條的 union 幾乎是整張卡
+  （107 KB），實際變更像素少；同 `nc_ui_spec.c` 註解記錄的「union 296×170（100,640 B）」
+  一致。這是 `lcd_out` 高的主因。
+- 對照：細頁狀態（36.6 頁/s、最後一頁 48.5 KB／750 B）`lcd_out` 40.1% core；
+  大頁狀態（23.6 頁/s、平均 107 KB）58.7% core → **成本跟 bytes 走**。
+
 **未上板／限制**：只在 ModeTest（有 runtime stats）量；production 冇開。`swdraw` 係
 unpinned，只可報總量。數值包含 run-time counter 的少量 context-switch overhead。

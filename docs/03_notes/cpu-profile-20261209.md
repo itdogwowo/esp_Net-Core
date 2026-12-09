@@ -83,13 +83,37 @@
 - 兩核合計 **0.072 核（3.6% 容量）**；顯示任務 0.023 核（1.15%）。
 - 即係：**管線本身幾乎唔食 CPU；control panel 的持續 invalidation 才是成本**。
 
+### 2.4 每頁成本拆帳（`lcd_out` 為什麼高）
+
+`status display.pipe` 新加 `pages_done／stage_avg_us／out_avg_us／avg_bytes`（累計平均）。
+10.21 s 窗口（control panel）：
+
+| 項目 | 數值 |
+|---|---:|
+| 頁數 | 241（23.6 頁/s） |
+| 平均 bytes/頁 | 107,336 B |
+| 平均 `stage_us`（wall） | 15.73 ms |
+| 平均 `out_us`（wall） | 13.78 ms |
+| `lcd_out` CPU | 5,991 ms → **24.86 ms CPU/頁** |
+| SPI 80 MHz 原始下限 | 107 KB × 8 / 80 MHz = **10.73 ms/頁** |
+
+- `nc_spi_dev_frame()` 用 `spi_device_polling_transmit()`（busy-wait／polling）：
+  **傳輸 10.7 ms 期間 CPU 係被佔住**，唔係 task block。這是「傳遞為什麼貴」的主因。
+- 另外要付：PSRAM→internal bounce copy（防 underflow）、CASET／RASET／RAMWR
+  命令、stage 鏈（fmt LE→BE＋brightness LUT）、每頁 queue／wakeup 固定成本。
+- **頁大＝union 矩形**：呼吸焦點框（卡邊）＋計時條是分開的細區，但 producer 交的是
+  一個 union 矩形（~296×190），幾乎整張卡；實際變更像素少。`nc_ui_spec.c` 的註解
+  已記錄同一個現象（union 296×170＝100,640 B）。
+- 同一 UI 細頁狀態（36.6 頁/s、最後一頁 750 B–48 KB）`lcd_out` 40.1% core；
+  大頁狀態（23.6 頁/s、平均 107 KB）58.7% core → **成本跟 bytes 走**。
+
 ## 3. 觀察
 
 1. **顯示路徑係最大單一成本**（control panel 靜止已佔 1.45 核）；pixel 四任務合計
    只 ~7.7% 核（`paint` 5.2、`effect` 0.8–2.7、`encode` 1.0、`push` 0.7）。
-2. **成本跟「頁數 × 面積」走**：同一頁閒置時量到 20 頁/s（每頁 112 KB）同 36.6 頁/s
-   （每頁細）兩種狀態，兩核合計都係 ~1.6–1.7 核。細頁多亦唔平——`lcd_out` 固定成本
-   （stage 鏈、tft window、submit、bounce）每頁都要付。
+2. **成本跟「頁數 × 面積」走**：大頁狀態 23.6 頁/s、平均 107 KB → `lcd_out` 58.7% core
+   （24.9 ms CPU/頁，SPI 下限已佔 10.7 ms，因為 polling）；細頁狀態 36.6 頁/s
+   → `lcd_out` 40.1% core。細頁多亦唔平——每頁固定成本照付。
 3. **呼吸焦點框**（`nc_ui_spec.c` 的 `cp_frame_pulse_start()`：border_opa 每 ~16 ms 變）
    係已知設計取捨：code 註解記錄「閒置頁率 4.3→~23 頁/s」。今次量到 36.6 頁/s 係
    另一頁面狀態（dirty rect 更細）；無論如何，靜態頁可以做到 0 頁。
