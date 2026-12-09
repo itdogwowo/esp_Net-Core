@@ -32,3 +32,9 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 # LVGL 用 FreeRTOS OS 層＋2 個 draw unit（S3 雙核）→ 一幀可以兩核分擔。
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1
+
+# ── 量測：每任務 CPU 時間（status rt 的 `rt_us`＋每任務 `run`）──
+# 2026-12-09：FreeRTOS 用 esp_timer 1 MHz 做 run-time counter（u32，約 4290 s 溢出；
+# 兩次取樣的差值仍然正確，只要量測窗 < 71 分鐘）。量測用 ModeTest 才開，
+# production project 不開，避免長期 overhead。改完要 build … --fresh 才會寫入 sdkconfig。
+CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y

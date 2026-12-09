@@ -22631,3 +22631,44 @@ frame——`ensure_focus_frame()` 冇再起 140↔255 呼吸動畫、`place_fram
 continuous window（`begin/present`）；chunk 32 KB 統一。
 **下一步**：S2b → S3（RGB／TE）。
 （量測之後板已刷返 ModeTest 影像；production 的 display-only 路徑已另外 OTA 驗過。）
+
+
+### 7.744 2026-12-09（每任務 CPU 時間量測：`status rt` 加 run counter＋`tools/bench/cpu_tasks.py`）
+
+**目的**：唔靠估，量每個 FreeRTOS 任務佔用 CPU；睇清楚 S2a 之後顯示管線同 pixel 的比重。
+詳細場景／原始表：[`docs/03_notes/cpu-profile-20261209.md`](../03_notes/cpu-profile-20261209.md)。
+
+**做法**
+- `main.c` 的 `status rt`：`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y` 時多
+  `rt_us`（FreeRTOS 原始 counter）＋每個任務 `run`（累計 µs）；冇開就維持舊格式。
+- 只喺 **ModeTest project** 開（`ports/project/S3/.../sdkconfig.defaults`）；
+  production 唔開，避免長期 overhead。counter＝esp_timer 1 MHz、u32（~71 分鐘溢出，
+  區間內差值仍正確）。
+- 新工具 [`tools/bench/cpu_tasks.py`](../../tools/bench/cpu_tasks.py)：兩次取樣
+  `status rt`，`delta_run / wall`＝%core；分母用**所有任務 delta 的總和**（含兩個 IDLE，
+  ＝兩核總容量）。`rt_us` 差值＝wall，唔係兩核總和。
+
+**結果（同一塊 CP-F 0x9830、10 s 窗口、各 1–2 次）**
+
+| 場景 | 兩核合計 | core0／core1 忙 | 顯示三任務（`lvgl_loop`＋`swdraw`＋`lcd_out`） | 頁率 |
+|---|---:|---:|---:|---:|
+| Control panel 靜止（呼吸框＋計時條＋pixel 播放） | **1.585 核（79.3%）** | 88.6%／69.9% | **1.455 核（72.7% 容量）** | 36.6 頁/s |
+| 同頁＋旋鈕注入（+2／30 ms） | **1.71 核（85.4%）** | 94.7%／76.2% | 1.52 核 | 顯示已飽和 |
+| 靜態 `settings` 頁（冇 invalidation） | **0.072 核（3.6%）** | 3.8%／3.4% | 0.023 核（1.15%） | **0 頁** |
+
+- Control panel 靜止逐項（%core）：`lvgl_loop` 53.1、`swdraw` 52.3、`lcd_out` 40.1、
+  `IDLE1` 30.1、`IDLE0` 11.4、`paint` 5.2、`enc_poll` 1.8、`decode0` 1.3、
+  `encode` 1.0、`effect` 0.8、`hw_gpio` 0.8、`ipc1` 0.7、`push` 0.7、`esp_timer` 0.4。
+- 旋鈕注入令 `decode0` 1.3→**5.4%**、`nc_log` 0.1→0.9%；顯示任務已飽和。
+- **pixel 四任務合計只 ~7.7% 核**（paint 5.2、effect 0.8–2.7、encode 1.0、push 0.7）。
+
+**結論**
+- 靜態頁只 3.6% 容量 → 管線本身好平；control panel 的成本來自**持續 invalidation**
+  （呼吸焦點框＋計時條，code 註解已記錄呼吸令閒置頁率 4.3→~23 頁/s）。
+- 成本跟「頁數 × 面積」：20 頁/s×112 KB 同 36.6 頁/s（細頁）兩核都係 ~1.6–1.7 核；
+  細頁多唔平——`lcd_out` 每頁固定成本（stage／window／submit／bounce）照付。
+- 想減 CPU：優先減 control panel 閒置 invalidate（呼吸頻率／計時條更新率／細 dirty
+  合併）；S2b async 只重疊 stage／SPI，唔會減每頁固定成本。
+
+**未上板／限制**：只在 ModeTest（有 runtime stats）量；production 冇開。`swdraw` 係
+unpinned，只可報總量。數值包含 run-time counter 的少量 context-switch overhead。

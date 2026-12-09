@@ -1455,13 +1455,25 @@ static size_t status_put_log(char *buf, size_t cap)
 
 // 執行期任務表（名稱 / 核 / 優先序 / stack 剩餘）。需要 CONFIG_FREERTOS_USE_TRACE_FACILITY。
 // 用途：判斷每個 task 的 stack 到底用幾多，唔好靠估。
+// CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y 時多兩個欄位：
+//   · `rt_us`：兩核累計執行時間（µs，esp_timer 1 MHz）——主機取兩次樣本差額做分母；
+//   · 每任務 `run`：累計執行時間（µs）。兩個都係累計值，唔係百分比。
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
 static size_t status_put_rt(char *buf, size_t cap)
 {
     static TaskStatus_t st[24];
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    configRUN_TIME_COUNTER_TYPE total = 0;
+    const UBaseType_t n = uxTaskGetSystemState(st, 24, &total);
+#else
     const UBaseType_t n = uxTaskGetSystemState(st, 24, NULL);
+#endif
     size_t off = 0;
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+    jappend(buf, cap, &off, "\"rt_us\":%lu,\"rt\":[", (unsigned long)total);
+#else
     jappend(buf, cap, &off, "\"rt\":[");
+#endif
     for (UBaseType_t i = 0; i < n && off < cap; i++) {
         // xCoreID = affinity（tskNO_AFFINITY = 可遷移；0/1 = 固定）。
         // 需要 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y（本板已開）。
@@ -1471,16 +1483,22 @@ static size_t status_put_rt(char *buf, size_t cap)
         if (core == (int)tskNO_AFFINITY) {
             core = -1;
         }
-        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"core\":%d,\"hwm\":%u}",
+        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"core\":%d,\"hwm\":%u",
                 (i != 0) ? "," : "", st[i].pcTaskName,
                 (unsigned)st[i].uxCurrentPriority,
                 core,
                 (unsigned)st[i].usStackHighWaterMark);
 #else
-        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"hwm\":%u}",
+        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"hwm\":%u",
                 (i != 0) ? "," : "", st[i].pcTaskName,
                 (unsigned)st[i].uxCurrentPriority,
                 (unsigned)st[i].usStackHighWaterMark);
+#endif
+#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
+        jappend(buf, cap, &off, ",\"run\":%lu}",
+                (unsigned long)st[i].ulRunTimeCounter);
+#else
+        jappend(buf, cap, &off, "}");
 #endif
     }
     jappend(buf, cap, &off, "]");

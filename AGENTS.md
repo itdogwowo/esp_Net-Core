@@ -518,6 +518,9 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 
 - `status sys`：`app`（image hash）、`up_s`、`rst`、`heap`、`h_int`、`h_dma`、`h_ps`。
 - `status tasks`：每任務的 `level`／`cfg_level`／`started`／`running`／`b`。
+- `status rt`：每任務 `prio`／`core`／`hwm`（stack 剩餘）。**量測映像**（ModeTest，
+  開 `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`）另有 `rt_us`＋每任務 `run`（累計 µs）；
+  用 `python3 tools/bench/cpu_tasks.py --port … --seconds 10` 取兩次差額算每任務 CPU%。
 - `rst` 代碼：1=power-on、3=software、4=panic、5=int WDT、6=task WDT、11=USB。
 - `status cfg`：parse 錯／預設數；`status storage`：FAT／MSC 狀態；
   `status display`（`display:true` 的 project）：panel／src（embed/fat）／w·h／rotation／MADCTL／fmt／draws／fail／ui。
@@ -932,8 +935,11 @@ python3 tools/nc4.py --port <PORT> status mem
 - 取 min／median；reps 要寫出來。
 - 用物理上限做參考線（例如 16×600 線路 18 ms），唔好只看 relative。
 - Host x86 數字只代表相對成本，唔可以外推 S3。
-- 量測腳本：`tools/layout_bench.py`（通用）、`tools/effect_bench.py`、`tools/bench/`；
+- 量測腳本：`tools/layout_bench.py`（通用）、`tools/effect_bench.py`、
+  `tools/bench/cpu_tasks.py`（每任務 CPU%）、`tools/bench/`；
   一次性 lab：`modules/lab/i80_pack_lab/run_ab.py`。
+- 每任務 CPU：要量測映像（`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y`，ModeTest 已開）；
+  分母用所有任務 delta 的總和（含 IDLE0／IDLE1＝兩核容量），唔好用 `rt_us`。
 
 ### 12.4 已驗證基準（2026-11-24）
 
@@ -1087,6 +1093,9 @@ python3 tools/preset_check.py --write-status    # 改 preset／schema 後重跑�
 # 量測（EffectPerf 映像）
 python3 modules/lab/i80_pack_lab/run_ab.py --port /dev/cu.usbmodemXXXX --px 9600 --variant 17 --reps 8
 python3 tools/layout_bench.py --port /dev/cu.usbmodemXXXX --px 9600 --all
+
+# 每任務 CPU（量測映像；10 s 窗口；加 --enc-delta 2 --enc-every-ms 30 模擬滾動）
+python3 tools/bench/cpu_tasks.py --port /dev/cu.usbmodemXXXX --addr 0x9830 --seconds 10
 
 # Recovery（OTA 都做唔到才用）
 # 拔 USB → 按住 BOOT → 插 USB → 2–3 s 後放開 → 用 ROM port
@@ -1434,3 +1443,4 @@ c_px_paint_play_state()＋status display.mode.state；0x3103 pause/stop 後仍�
 | 2026-12-09 | **TFT 通用化 S1（契約 v2＋控制腳抽象）**：`nc_render_bus_ops_t` 加 caps（WINDOW_CMD／FRAMEBUF／ASYNC／TE）、`set_window`／`present`／`wait_idle`、`nc_render_window_t`；SPI／I80 backend 實作，renderer 唔再砌 CASET/RASET（舊 mock fallback）；`nc_panel_ctrl_ops_t`＋`panel_ctrl_gpio.c` 把 RST／背光／LEDC 抽出，board 可換 expander／PMIC。計劃 `docs/00_pm/tft-generic-architecture.md`：render_task 係最終 buffer 交付者（display backend 下一步搬入）。verification：renderer_test 78/78、host 全綠、firmware build 0x18a1f0（+352 B）。未上板。status §7.741 | lead（AI） |
 | 2026-12-09 | **TFT 改名＋型號 class**：`sw/display_renderer`→`sw/tft`；`nc_renderer_*`→`nc_tft_*`、`nc_render_bus_*`→`nc_tft_bus_*`；`st7789.c`／`st7796.c` 實作 `nc_tft_class_t`（同舊 `TFT.py` class 名），generic descriptor 留低；bus kind 避開 config 用 `NC_TFT_LINK_*`、cfg 用 `nc_tft_install_cfg_t`。host test 改名 `tft_test`（78/78）、run_all 全綠；firmware build 0x18a3a0（+432 B）。status §7.742 | lead（AI） |
 | 2026-12-09 | **TFT S2a：display backend 搬入 render_task＋雙頁 ring（上板）**：`lvgl_task` 只生產頁面 job（2 個整頁 PSRAM slot＋queue，唔等完成）；`render_task/nc_display_backend.c` 接管 panel boot／stage 鏈（`nc_disp_stage` 搬入 `sw/tft`）／OSD overlay／背光／`nc_tft_submit`；新 `nc_display_out.h` 契約（`nc_display_page_take/done/note_stages/take_brightness`）。`drv_spi` 對 PSRAM 來源加 **16 KB internal DMA bounce**——真機雙頁並行時 `spi_master DMA TX underflow` 令 294/704 頁（42%）報廢，修後 fail=0。A/B（同板同 UI、各 3 次）：滾動 **13.4→18.5 頁/s（+38%）**、靜止 **14.1→20.6（+46%）**；`h_int` 48.5→31.6 KB（最終 lazy bounce 30.9）；host 41/41、build 0x18a5f0；S2 之下 OTA `END ok`。同時補回 display-only build（production CP-F，pixel=n）的 **LCD-only render task**（之前冇人 boot 面板）——production OTA 驗 `en=1/fail=0`。status §7.743 | lead（AI） |
+| 2026-12-09 | **每任務 CPU 量測**：`status rt` 在 `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y` 時加 `rt_us`＋每任務 `run`（累計 µs；u32／esp_timer 1 MHz）；ModeTest project 開（production 唔開）；新 `tools/bench/cpu_tasks.py` 兩次取樣算 `%core`／`%total`（分母＝所有任務 delta 總和＝兩核容量）。實測 CP-F（10 s）：control panel 靜止兩核 79.3% 忙（`lvgl_loop` 53.1%／`swdraw` 52.3%／`lcd_out` 40.1% of one core）、旋鈕注入 85.4%（`decode0` 1.3→5.4%）、靜態 settings 頁只 3.6%（0 頁）→ 成本來自持續 invalidation，唔係管線本身。報告 docs/03_notes/cpu-profile-20261209.md、status §7.744 | lead（AI） |

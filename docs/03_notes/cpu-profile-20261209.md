@@ -1,0 +1,107 @@
+# 每任務 CPU 時間量測（2026-12-09；S2a 之後）
+
+> **目的**：唔靠估，直接量每個 FreeRTOS 任務佔用幾多 CPU；用嚟判斷顯示管線
+> （`lvgl_loop`／`swdraw`／`lcd_out`）同 pixel 任務的實際比重。
+> **板**：ESP32-S3-Control-Panel-F（cid `0x9830`）、`idf=v6.1.1`、
+> ModeTest 映像（`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y`）。
+> **工具**：[`tools/bench/cpu_tasks.py`](../../tools/bench/cpu_tasks.py)。
+
+## 1. 方法
+
+- `status rt`（0x1101 `"rt"`）每個任務回報 `run`（累計執行 µs）＋ `rt_us`
+  （FreeRTOS 原始 counter 讀數）。`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y` 時才有。
+- 取樣兩次（相隔 ~10 s）；`delta_run / wall` = **%core**（100% = 一個核完全忙）。
+- 分母用「所有任務 delta 的總和」（含 IDLE0／IDLE1）；它等於兩核總容量
+  （量測到的 `2.00/2 核`）。
+- `rt_us` 的差值 = wall（esp_timer 原始讀數），**唔係**兩核總和，唔好做分母。
+- 兩個 IDLE 的差額 = 空閒；`100 − IDLE%` = 該核忙。
+- 限制：runtime counter 用 esp_timer 1 MHz、u32（約 71 分鐘溢出；區間內差值仍正確）；
+  量測本身有少量 context-switch overhead。`swdraw` 係 `tskNO_AFFINITY`，只能報總量，
+  唔可以分核。
+
+## 2. 場景同結果
+
+### 2.1 Control panel 靜止（呼吸焦點框＋計時條＋pixel 自動播放）
+
+10.21 s；`pipe.cons` 增加 374（36.6 頁/s）；最後一頁 48,544 B、stage 6.82 ms、out 6.61 ms。
+另一個 10 s 樣本：36.6 頁/s、最後一頁 750 B、stage 0.17 ms、out 0.45 ms（細頁為主）。
+
+| 任務 | 核 | prio | run(ms) | %core | %total |
+|---|---:|---:|---:|---:|---:|
+| `lvgl_loop`（LVGL 生產者） | 0 | 5 | 5,424.8 | 53.1 | 26.6 |
+| `swdraw`（LVGL 繪製 thread） | -1 | 3 | 5,341.3 | 52.3 | 26.2 |
+| `lcd_out`（stage＋SPI＋bounce） | 1 | 6 | 4,096.6 | 40.1 | 20.1 |
+| `IDLE1` | 1 | 0 | 3,069.9 | 30.1 | 15.0 |
+| `IDLE0` | 0 | 0 | 1,167.6 | 11.4 | 5.7 |
+| `paint`（pixel 配對／抖動） | 1 | 5 | 534.8 | 5.2 | 2.6 |
+| `enc_poll` | -1 | 10 | 185.1 | 1.8 | 0.9 |
+| `decode0`（NC4 解碼） | 0 | 8 | 130.3 | 1.3 | 0.6 |
+| `encode`（pixel 編碼） | 1 | 6 | 102.2 | 1.0 | 0.5 |
+| `effect`（pixel 效果） | 0 | 5 | 83.4 | 0.8 | 0.4 |
+| `hw_gpio` | -1 | 6 | 78.9 | 0.8 | 0.4 |
+| `ipc1` | 1 | 24 | 72.9 | 0.7 | 0.4 |
+| `push`（pixel 推送） | 1 | 6 | 72.3 | 0.7 | 0.4 |
+| `esp_timer` | 0 | 22 | 37.1 | 0.4 | 0.2 |
+| `nc_log` | 0 | 2 | 20.3 | 0.2 | 0.1 |
+| 其他（ipc0／main） | — | — | ~5 | 0.0 | 0.0 |
+
+- 兩核合計：**1.585 核忙（79.3% 容量）**；core0 88.6% 忙、core1 69.9% 忙。
+- 顯示三條任務合計 = **1.455 核（72.7% 容量）**。
+- 重跑數值一致（`lcd_out` 39.7%、`lvgl_loop` 52.8%、`swdraw` 52.0%）。
+
+### 2.2 同一頁＋旋鈕注入（0x1401 `enc_delta=+2`，每 30 ms，10.53 s）
+
+| 任務 | %core（兩次） | %total |
+|---|---:|---:|
+| `lcd_out` | 57.4／57.4 | 28.7 |
+| `swdraw` | 51.9／51.9 | 25.9 |
+| `lvgl_loop` | 43.0／43.1 | 21.5 |
+| `IDLE1` | 23.8／23.8 | 11.9 |
+| `decode0` | **5.4／5.4**（靜止 1.3） | 2.7 |
+| `IDLE0` | 5.3／5.2 | 2.6 |
+| `paint` | 4.0／4.0 | 2.0 |
+| `nc_log` | 0.9／0.9 | 0.4 |
+
+- 兩核合計 **1.71 核（85.4%）**；core0 94.7% 忙、core1 76.2% 忙。
+- 注入令 `decode0`（NC4 解碼）由 1.3%→5.4%，同 `nc_log` 0.1→0.9%；
+  顯示任務已經飽和，注入本身唔會再推高頁率。
+
+### 2.3 靜態頁（`settings`）— 冇任何 invalidation
+
+10.21 s；`pipe.cons` 完全冇變（0 頁）。
+
+| 任務 | %core | %total |
+|---|---:|---:|
+| `IDLE0`／`IDLE1` | 96.2／96.6 | 48.1／48.3 |
+| `paint` | 2.0 | 1.0 |
+| `lvgl_loop` | 2.0 | 1.0 |
+| `enc_poll` | 0.9 | 0.5 |
+| `ipc1` | 0.7 | 0.4 |
+| `lcd_out` | 0.3 | 0.1 |
+| 其他 | ≤0.3 | ≤0.2 |
+
+- 兩核合計 **0.072 核（3.6% 容量）**；顯示任務 0.023 核（1.15%）。
+- 即係：**管線本身幾乎唔食 CPU；control panel 的持續 invalidation 才是成本**。
+
+## 3. 觀察
+
+1. **顯示路徑係最大單一成本**（control panel 靜止已佔 1.45 核）；pixel 四任務合計
+   只 ~7.7% 核（`paint` 5.2、`effect` 0.8–2.7、`encode` 1.0、`push` 0.7）。
+2. **成本跟「頁數 × 面積」走**：同一頁閒置時量到 20 頁/s（每頁 112 KB）同 36.6 頁/s
+   （每頁細）兩種狀態，兩核合計都係 ~1.6–1.7 核。細頁多亦唔平——`lcd_out` 固定成本
+   （stage 鏈、tft window、submit、bounce）每頁都要付。
+3. **呼吸焦點框**（`nc_ui_spec.c` 的 `cp_frame_pulse_start()`：border_opa 每 ~16 ms 變）
+   係已知設計取捨：code 註解記錄「閒置頁率 4.3→~23 頁/s」。今次量到 36.6 頁/s 係
+   另一頁面狀態（dirty rect 更細）；無論如何，靜態頁可以做到 0 頁。
+4. **旋鈕注入**：`decode0` 由 1.3%→5.4%，但顯示任務已飽和；頁率唔會因注入再升。
+5. `rt_us` 唔係「兩核總執行時間」，係 FreeRTOS 原始 counter；用工具的分母（任務總和）
+   才正確。
+
+## 4. 可考慮的下一步（未做）
+
+- 降低 control panel 閒置 invalidation：呼吸框更新頻率（例如 16→100 ms）、計時條
+  只在整數百分比變才設 width（或每 100 ms 一次）、細 dirty 區合併策略。
+- `lcd_out` 的每頁固定成本：S2b async 只重疊 stage／SPI，唔會減少固定成本；
+  要減就要 batch（多個小 dirty 合一次）或 continuous window。
+- stage 鏈：OSD off 時 overlay 已係 no-op；brightness=100 可否 fast-path skip LUT
+  可以再量（今次冇單獨隔離）。
