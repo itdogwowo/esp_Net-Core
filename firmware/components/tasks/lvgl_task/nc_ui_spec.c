@@ -57,6 +57,7 @@ static const char *cp_mode_name(int idx);
 #include "esp_log.h"
 #include "lvgl.h"
 #include "nc_ui_data.h"
+#include "nc_ui_registry.h"
 #include "nc_display_settings.h"
 #include "nc_state.h"
 #include "nc_ui_pages_gen.h"
@@ -1978,6 +1979,7 @@ bool nc_ui_init(void)
         return true;
     }
     nc_ui_data_init();
+    nc_ui_registry_init();
     if (!load_fonts()) {
         return false;
     }
@@ -2028,7 +2030,11 @@ int nc_ui_load(void)
     }
     char id[UI_ID_MAX];
     if (!read_start_file(id, sizeof(id))) {
-        snprintf(id, sizeof(id), "%s", nc_ui_start_page());
+        snprintf(id, sizeof(id), "%s", nc_ui_registry_start_page());
+        if (nc_ui_registry_find(id) == NULL) {
+            ESP_LOGW(TAG, "start page %s 唔在 registry → fallback launcher", id);
+            snprintf(id, sizeof(id), "launcher");
+        }
     }
     start_watch_snapshot();
     action_watch_snapshot();
@@ -2150,9 +2156,7 @@ const char *nc_ui_page_current(void)
 
 int nc_ui_page_count(void)
 {
-    size_t n = 0;
-    (void)nc_ui_pages_all(&n);
-    return (int)n;
+    return nc_ui_registry_count();
 }
 
 void nc_ui_request_reload(void)
@@ -2289,6 +2293,26 @@ void nc_ui_tick(uint32_t now_ms)
 {
     if (!s_loaded) {
         return;
+    }
+    nc_ui_registry_tick(now_ms);
+    static uint32_t s_reg_gen_seen;
+    static bool s_reg_gen_init;
+    const uint32_t reg_gen = nc_ui_registry_gen();
+    if (!s_reg_gen_init) {
+        s_reg_gen_init = true;
+        s_reg_gen_seen = reg_gen;
+    } else if (reg_gen != s_reg_gen_seen) {
+        s_reg_gen_seen = reg_gen;
+        // 新頁／刪頁／meta 變：launcher／category 清單要即時重建；
+        // 如果 current page 係 FAT-only 而且被刪，fallback 開機頁。
+        if (nc_ui_registry_find(s_page_id) == NULL) {
+            ESP_LOGW(TAG, "目前頁 %s 已被移除 → fallback start", s_page_id);
+            (void)load_page_any(nc_ui_registry_start_page());
+        } else if (strcmp(s_page_id, "launcher") == 0 ||
+                   strcmp(s_page_id, "category") == 0) {
+            ESP_LOGI(TAG, "registry gen=%u → 重建 %s", (unsigned)reg_gen, s_page_id);
+            (void)load_page_any(s_page_id);
+        }
     }
     // 模式卡：目錄被 local 掃描／remote 查詢更新、或者播放中的 mode 變了 → 重畫。
     if (s_cp_active) {

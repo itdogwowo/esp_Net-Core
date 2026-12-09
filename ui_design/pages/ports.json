@@ -5,7 +5,8 @@
     "desc": "NC4 連線 · 通道",
     "icon": "activity",
     "accent": "primary",
-    "order": 8
+    "order": 8,
+    "category": "network"
   },
   "root": {
     "type": "screen",

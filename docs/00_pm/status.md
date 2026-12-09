@@ -22859,3 +22859,27 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   30 fps 全屏可行，60 fps 只餘 8% SPI 餘裕。
 - **細頁合併**係第二大槓桿：10 張 1 KB 細頁 ≈ 5.1 ms 固定成本；合併成一張 10 KB
   ≈ 0.6 ms。目前 UI 大頁為主，所以未係主要問題。
+
+
+### 7.749 2026-12-10（UI 框架第一批：ui.json／auto registry／category／boot）
+
+**用家方向**：UI 要係框架，頁面自動登記；兩種 JSON（LV 全域 vs page）；導航頁自動；之後 cache／command／clock。
+
+**落地**
+- `ui_design/ui.json`：全域 `start`／`refresh_ms`／`page_cache`／`categories[]`；runtime `/data/ui/ui.json` 覆蓋。
+- `tools/ui_page_pack.py`：改 **glob `pages/*.json`**（`project.pages[]` 廢除）；meta 加 `category`；內嵌 ui.json。
+- `ui_spec.py`：自動掃 pages、驗 category／start；baseline 加 ui.json。
+- 新 `nc_ui_registry.c/h`：embedded meta ＋ FAT `/data/ui/pages/*.json` scan（1 s、只讀有變檔）、FAT 覆蓋／刪除回復、category 統計、gen。
+- `nc_ui_data.c`：`ui.pages`／`ui.categories` provider 改由 registry；`ui.pages.count`／`ui.categories.count`／`ui.category.title`；`category.enter` action。
+- `launcher.json` 改 items `ui.categories`、`category.enter`；新 `category.json` 模板（items `ui.pages`、title bind）。
+- 開機頁：`/data/ui/start`（dev）→ `ui.json.start` → `project.start`；`nc_ui_load` 驗 registry，缺頁 fallback launcher。
+- registry gen 變：launcher／category 自動 rebuild；current FAT page 被刪 fallback start。
+
+**真機（CP-F 0x9830）**
+- `ui.json.start=launcher` → 開機 launcher、5 categories（含 FAT 的 Lab）。
+- `ui.json.start=control_panel` → 開機 control_panel、nav 4。
+- FAT 上傳 `lab_test.json`／`lab2.json`（category lab）→ 1 秒內 Home 多 Lab；`category.enter lab` → category 頁 nav 2；`ui.confirm` → lab_test widgets 2。
+- status `pages` 改 registry count（14＝12 embedded＋2 FAT）。
+- 限制：page 切換仍然 rebuild；page JSON 要有 `nav`／`update`；command／cache／clock 未做。
+
+**下一步**：page cache＋behavior 分層；representation cache helper；command descriptor；clock／timer。

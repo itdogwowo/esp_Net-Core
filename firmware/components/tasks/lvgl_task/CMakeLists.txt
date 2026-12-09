@@ -5,7 +5,7 @@
 #
 # UI 設計層（ui_design/）以 binary 內嵌：FAT /data/ui/* 有就用 FAT（熱載入），
 # 否則用內嵌版（開機一定有畫面）。頁面由 tools/ui_page_pack.py 打包成 C 表
-# （加頁＝改 project.json＋加檔案，唔使改 C／CMake）。
+# （加頁＝加 pages/*.json，packer 自動 glob；唔使改 C／CMake）。
 
 set(_nc_ui_dir "${CMAKE_CURRENT_LIST_DIR}/../../../../ui_design")
 set(_nc_ui_root "${CMAKE_CURRENT_LIST_DIR}/../../../..")
@@ -23,7 +23,7 @@ execute_process(
             --ui "${_nc_ui_dir}" --out "${_nc_ui_page_gen}"
     RESULT_VARIABLE _nc_ui_pack_rc)
 if(NOT _nc_ui_pack_rc EQUAL 0)
-    message(FATAL_ERROR "ui_page_pack 失敗（ui_design/project.json pages[]）")
+    message(FATAL_ERROR "ui_page_pack 失敗（ui_design/pages/*.json＋ui.json）")
 endif()
 if(NOT CMAKE_SCRIPT_MODE_FILE)
     add_custom_command(
@@ -31,13 +31,13 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
                "${_nc_ui_page_gen}/nc_ui_pages_gen.h"
         COMMAND ${Python3_EXECUTABLE} "${_nc_ui_root}/tools/ui_page_pack.py"
                 --ui "${_nc_ui_dir}" --out "${_nc_ui_page_gen}"
-        DEPENDS ${_nc_ui_pages} "${_nc_ui_dir}/project.json"
+        DEPENDS ${_nc_ui_pages} "${_nc_ui_dir}/project.json" "${_nc_ui_dir}/ui.json"
                 "${_nc_ui_root}/tools/ui_page_pack.py"
         VERBATIM)
 endif()
 
 idf_component_register(
-    SRCS "nc_lvgl_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
+    SRCS "nc_lvgl_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c" "nc_ui_registry.c"
          "${_nc_ui_page_gen}/nc_ui_pages_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"

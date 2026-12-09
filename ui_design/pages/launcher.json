@@ -5,8 +5,9 @@
     "id": "launcher",
     "title": "控制台",
     "icon": "layout-dashboard",
-    "desc": "主控 · 選頁",
+    "desc": "主控 · 分類",
     "order": 0,
+    "category": "main",
     "accent": "primary"
   },
   "root": {
@@ -65,7 +66,7 @@
         "font": "zh_s",
         "color": "0x3DDC97",
         "bind": {
-          "text": "state:ui.pages.count"
+          "text": "state:ui.categories.count"
         }
       },
       {
@@ -78,7 +79,7 @@
       },
       {
         "type": "label",
-        "text": "★ 主控畫面 · 旋鈕",
+        "text": "★ 主控 · 選項",
         "x": 36,
         "y": 23,
         "font": "zh_s",
@@ -107,7 +108,7 @@
         "font": "zh_s",
         "color": "0x9FDCFF",
         "bind": {
-          "text": "state:ui.pages.count"
+          "text": "state:ui.categories.count"
         }
       },
       {
@@ -126,7 +127,7 @@
         "w": 304,
         "h": 184,
         "row_h": 34,
-        "items": "ui.pages",
+        "items": "ui.categories",
         "show_desc": true,
         "flat": true,
         "scroll": true,
@@ -135,7 +136,7 @@
         "row_icon": "0x9FDCFF",
         "row_chev": "0x5F6B7F",
         "on_press": {
-          "action": "page.enter"
+          "action": "category.enter"
         },
         "style": {
           "bg": "0x121722",

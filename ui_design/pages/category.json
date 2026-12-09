@@ -1,0 +1,66 @@
+{
+  "_comment": "分類頁模板：items 由 ui.pages provider 依目前分類過濾；標題由 ui.category.title 綁定。",
+  "version": 1,
+  "meta": {
+    "id": "category",
+    "title": "分類",
+    "icon": "layout-dashboard",
+    "desc": "分類內的頁面",
+    "order": 1,
+    "category": "main"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "分類",
+        "x": 12,
+        "y": 8,
+        "font": "zh",
+        "color": "0xE9EEF7",
+        "bind": {
+          "text": "state:ui.category.title"
+        }
+      },
+      {
+        "type": "label",
+        "text": "0 項",
+        "x": 264,
+        "y": 10,
+        "font": "zh_s",
+        "color": "0x9FDCFF",
+        "bind": {
+          "text": "state:ui.pages.count"
+        }
+      },
+      {
+        "type": "list",
+        "id": "menu",
+        "x": 8,
+        "y": 36,
+        "w": 304,
+        "h": 196,
+        "row_h": 34,
+        "items": "ui.pages",
+        "show_desc": true,
+        "flat": true,
+        "scroll": true,
+        "row_text": "0xE9EEF7",
+        "row_desc": "0x8B95A8",
+        "row_icon": "0x9FDCFF",
+        "row_chev": "0x5F6B7F",
+        "on_press": {
+          "action": "page.enter"
+        }
+      }
+    ]
+  },
+  "nav": [],
+  "update": {
+    "every": 20
+  }
+}

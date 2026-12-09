@@ -1,0 +1,75 @@
+# LVGL UI 框架（page registry／category／boot／cache／command）
+
+> 狀態：2026-12-10 第一批落地（auto registry＋category＋ui.json boot）；cache／command／clock 係下一批。
+
+## 1. 兩個 JSON
+
+| 檔案 | 角色 | 內容 |
+|---|---|---|
+| `ui_design/ui.json`（runtime `/data/ui/ui.json`） | **全域 LV 設定** | `start`（開機頁）、`refresh_ms`、`page_cache`、`categories[]` |
+| `ui_design/pages/<id>.json`（runtime `/data/ui/pages/<id>.json`） | **每頁設定** | `meta`（id/title/icon/desc/order/category）、`root` 版面、`nav`、`update` |
+| `actions.json`／`bindings.json` | 全域契約 | 具名 action／data key；page 只引用名 |
+
+- 開機頁優先次序：`/data/ui/start`（dev 熱切頁，最高）→ `ui.json.start` → `project.start` → 第一個 page。
+- `ui.json` 只開機讀一次；`/data/ui/start` 仍然係 dev 即時切頁。
+- 加頁**唔使**改 `project.json.pages[]`：packer 自動 glob `pages/*.json`。
+
+## 2. 自動登記（舊 `@register` 的等價物）
+
+```text
+build-time：ui_design/pages/*.json  → packer glob  → embedded meta
+runtime：  /data/ui/pages/*.json     → registry scan（1 s）
+                    │
+                    ├─ FAT 同名覆蓋 embedded；刪 FAT 回復 embedded
+                    ├─ page meta 只存 id/title/icon/desc/order/category
+                    └─ gen++ → Home／Category 自動重建
+```
+
+- 一個 page 檔案本身就是註冊；冇 import 清單、冇中央 page 表。
+- 無效 JSON／`meta.id` 與檔名不符／缺 meta → 該頁被跳過，其他頁照常。
+- 目前 registry 上限 `NC_UI_REG_MAX=32`、category 上限 8。
+
+## 3. Home／Category
+
+```text
+Home（launcher）──items: ui.categories──► Category 頁（category）
+                                             └─ items: ui.pages（filter=目前 category）
+                                                  └─ page.enter → 獨立頁
+```
+
+- `launcher` 用 `ui.categories` provider；每項 id = category id，按 `ui.json.categories[].order` 排。
+- `category.enter <id>` action 設 filter，再載入 `category` 模板頁；category 頁 title 綁 `ui.category.title`。
+- `category`／`launcher` 係 hidden，不會出現在清單。
+- 新 category 由 page meta 自動出現（title 預設 = id）；`ui.json.categories` 可給 title/icon/order。
+- registry gen 變時，如果 current page 係 launcher／category，會自動 rebuild 清單。
+
+## 4. Page loader／state（現況）
+
+- `load_page_any(id)`：FAT `pages/<id>.json` → 舊 `page.json`（settings）→ embedded pack。
+- 每次 page 切換仍然 `lv_obj_clean()` rebuild（state 唔保留）；這是下一批「page cache」要處理的。
+- 現階段 page JSON 要有 `nav`（可空 array）同 `update`（可 `{"every":20}`）；否則 runtime 可能只載入到部分頁。
+
+## 5. Command（下一批，定案方向）
+
+- JSON 直接寫指令 descriptor，不是先包 action 名：
+  ```jsonc
+  "on_press": { "to": "decode0", "cmd": "0x3105", "data": [3, 0] }
+  ```
+- `data` 可含動態引用（`self.value`／`state:<key>`／`item.id`），由 UI runtime 在事件發生時解析。
+- runtime 經現有 action／schedule 系統送；需要 target／cmd 白名單與 payload 長度檢查。
+- 未有通用送 command API 前，先用現有具名 action。
+
+## 6. Cache（下一批，定案方向）
+
+- 你講的「遮罩壓縮」= **representation compression**（`names.ncc` 字串池＋ID、`modes.ncst` 欄位表），不是 zlib。
+- Cache header 應有：magic／version／codec（none／representation）／source size+mtime（或 hash）／payload CRC／payload len。
+- 語義：source 有變→rebuild；冇變→read cache；source 不見→用 cache（stale）；cache 壞→刪＋rebuild；build 失敗→last-known-good。
+- 現況：schedule／pixel layout／names／modes 有各自 cache；UI／config 未有。
+- 下一步：共用 `nc_cache` helper（新 artifact 先用），UI 先做 RAM page cache；不要即刻重寫 schedule/pixel。
+
+## 7. Clock／timer（下一批，定案方向）
+
+- `nc_clock_now_us()`：read-only hardware counter（`esp_timer_get_time()`）；用於精確 elapsed，不經 task。
+- render 每個 beat 寫 `beat snapshot`（seqlock：seq／beat_us／tick）；需要跟節拍的任務讀它。
+- timer 表由 render 擁有；任務只經 queue 提交 absolute `due_us`；到期 event 經 queue 派發。
+- 不建立 clock task、不建立 per-task timer；計算留在各自任務。

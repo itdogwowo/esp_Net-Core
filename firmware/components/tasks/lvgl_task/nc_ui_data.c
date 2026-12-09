@@ -21,6 +21,7 @@
 #include "esp_timer.h"
 #include "nc_cfg.h"
 #include "nc_ui_pages_gen.h"
+#include "nc_ui_registry.h"
 #include "nc_display_settings.h"
 #include "nc_tft.h"
 #include "nc_ui_spec.h"
@@ -143,12 +144,17 @@ static bool key_str(const char *key, char *out, size_t cap)
         return true;
     }
     if (strcmp(key, "ui.pages.count") == 0) {
-        // launcher 只列「唔係 launcher 自己」嘅頁（同 items provider 同一個算法），
-        // 所以主頁嘅圓形編號／「N 項」唔會因為加頁而講錯。
-        if (s_page_order_n < 0) {
-            page_order_build();
-        }
+        page_order_build();
         snprintf(out, cap, "%d", s_page_order_n);
+        return true;
+    }
+    if (strcmp(key, "ui.categories.count") == 0) {
+        nc_ui_reg_cat_t cats[NC_UI_CAT_MAX];
+        snprintf(out, cap, "%d", nc_ui_registry_categories(cats, NC_UI_CAT_MAX));
+        return true;
+    }
+    if (strcmp(key, "ui.category.title") == 0) {
+        snprintf(out, cap, "%s", nc_ui_registry_category_title(nc_ui_registry_get_category()));
         return true;
     }
     if (strcmp(key, "disp.brightness") == 0) {
@@ -203,7 +209,7 @@ static const char *const k_keys[] = {
     "sys.fw", "sys.idf", "sys.heap", "sys.uptime", "sys.frame_ms",
     "dev.id", "dev.mac",
     "net.wifi.enable", "net.wifi.ssid", "net.hostname", "net.links",
-    "ui.page", "ui.pages.count", "disp.brightness",
+    "ui.page", "ui.pages.count", "ui.categories.count", "ui.category.title", "disp.brightness",
     "pixel.available", "now.available", "pca.available", "remote.available",
 };
 
@@ -218,27 +224,46 @@ bool nc_ui_key_known(const char *key)
 }
 
 // ───────────────────────── items providers ─────────────────────────
-// ui.pages：由 build-time page meta 生成（加頁自動入 launcher；跳過 launcher 自己），
-// 按 meta.order 排序（同舊 launcher 一樣）。
-#define NC_UI_MAX_ITEMS 24
+// ui.pages／ui.categories：由 runtime registry（embedded＋FAT）生成。
+// filter = category 頁目前 category；empty = 全部。
+#define NC_UI_MAX_ITEMS NC_UI_REG_MAX
 static int s_page_order[NC_UI_MAX_ITEMS];
 static int s_page_order_n = -1;
+static uint32_t s_page_gen_seen = UINT32_MAX;
+static char s_page_filter_seen[NC_UI_REG_ID_MAX];
 
 static void page_order_build(void)
 {
-    size_t n = 0;
-    const nc_ui_page_meta_t *meta = nc_ui_pages_meta(&n);
-    int cnt = 0;
-    for (size_t i = 0; i < n; i++) {
-        if (meta[i].id != NULL && strcmp(meta[i].id, "launcher") != 0) {
-            s_page_order[cnt++] = (int)i;
-        }
+    nc_ui_registry_init();
+    const char *filter = nc_ui_registry_get_category();
+    const uint32_t gen = nc_ui_registry_gen();
+    if (s_page_order_n >= 0 && gen == s_page_gen_seen &&
+        strcmp(filter, s_page_filter_seen) == 0) {
+        return;
     }
-    // 按 order（同 order 保持 build 次序）
+    snprintf(s_page_filter_seen, sizeof(s_page_filter_seen), "%s", filter);
+    s_page_gen_seen = gen;
+    int cnt = 0;
+    const int rn = nc_ui_registry_count();
+    for (int i = 0; i < rn; i++) {
+        const nc_ui_reg_entry_t *e = nc_ui_registry_at(i);
+        if (!nc_ui_registry_visible(e)) {
+            continue;
+        }
+        if (filter[0] != '\0' && strcmp(e->category, filter) != 0) {
+            continue;
+        }
+        s_page_order[cnt++] = i;
+    }
     for (int i = 1; i < cnt; i++) {
         const int key = s_page_order[i];
+        const nc_ui_reg_entry_t *ke = nc_ui_registry_at(key);
         int j = i - 1;
-        while (j >= 0 && meta[s_page_order[j]].order > meta[key].order) {
+        while (j >= 0) {
+            const nc_ui_reg_entry_t *je = nc_ui_registry_at(s_page_order[j]);
+            if (je == NULL || ke == NULL || je->order <= ke->order) {
+                break;
+            }
             s_page_order[j + 1] = s_page_order[j];
             j--;
         }
@@ -252,7 +277,8 @@ static void page_order_build(void)
 
 static bool items_known(const char *key)
 {
-    return key != NULL && (strcmp(key, "ui.pages") == 0 || strcmp(key, "pixel.modes") == 0 ||
+    return key != NULL && (strcmp(key, "ui.pages") == 0 ||
+                           strcmp(key, "ui.categories") == 0 || strcmp(key, "pixel.modes") == 0 ||
                            strcmp(key, "nc4.links") == 0 || strcmp(key, "nc4.routes") == 0);
 }
 
@@ -267,10 +293,12 @@ int nc_ui_items_count(const char *key)
         return -1;
     }
     if (strcmp(key, "ui.pages") == 0) {
-        if (s_page_order_n < 0) {
-            page_order_build();
-        }
+        page_order_build();
         return s_page_order_n;
+    }
+    if (strcmp(key, "ui.categories") == 0) {
+        nc_ui_reg_cat_t cats[NC_UI_CAT_MAX];
+        return nc_ui_registry_categories(cats, NC_UI_CAT_MAX);
     }
     if (strcmp(key, "nc4.links") == 0) {
         const nc_system_cfg_t *sys = nc_cfg_system();
@@ -290,19 +318,30 @@ bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
     }
     memset(out, 0, sizeof(*out));
     if (strcmp(key, "ui.pages") == 0) {
-        if (s_page_order_n < 0) {
-            page_order_build();
-        }
+        page_order_build();
         if (idx >= s_page_order_n) {
             return false;
         }
-        size_t n = 0;
-        const nc_ui_page_meta_t *meta = nc_ui_pages_meta(&n);
-        const nc_ui_page_meta_t *m = &meta[s_page_order[idx]];
-        snprintf(out->id, sizeof(out->id), "%s", m->id ? m->id : "");
-        snprintf(out->title, sizeof(out->title), "%s", m->title ? m->title : m->id);
-        snprintf(out->desc, sizeof(out->desc), "%s", m->desc ? m->desc : "");
-        snprintf(out->icon, sizeof(out->icon), "%s", m->icon ? m->icon : "layout-dashboard");
+        const nc_ui_reg_entry_t *e = nc_ui_registry_at(s_page_order[idx]);
+        if (e == NULL) {
+            return false;
+        }
+        snprintf(out->id, sizeof(out->id), "%.*s", (int)sizeof(out->id) - 1, e->id);
+        snprintf(out->title, sizeof(out->title), "%.*s", (int)sizeof(out->title) - 1, e->title);
+        snprintf(out->desc, sizeof(out->desc), "%.*s", (int)sizeof(out->desc) - 1, e->desc);
+        snprintf(out->icon, sizeof(out->icon), "%.*s", (int)sizeof(out->icon) - 1, e->icon);
+        return true;
+    }
+    if (strcmp(key, "ui.categories") == 0) {
+        nc_ui_reg_cat_t cats[NC_UI_CAT_MAX];
+        const int n = nc_ui_registry_categories(cats, NC_UI_CAT_MAX);
+        if (idx >= n) {
+            return false;
+        }
+        snprintf(out->id, sizeof(out->id), "%.*s", (int)sizeof(out->id) - 1, cats[idx].id);
+        snprintf(out->title, sizeof(out->title), "%.*s", (int)sizeof(out->title) - 1, cats[idx].title);
+        snprintf(out->desc, sizeof(out->desc), "%d 頁", cats[idx].count);
+        snprintf(out->icon, sizeof(out->icon), "%.*s", (int)sizeof(out->icon) - 1, cats[idx].icon);
         return true;
     }
     if (strcmp(key, "nc4.links") == 0) {
@@ -375,6 +414,22 @@ static void act_ui_reload(const char *arg)
     nc_ui_request_reload();
     s_events++;
     ESP_LOGI(TAG, "action ui.reload：下一個 tick 重載當前 page");
+}
+
+static void act_category_enter(const char *arg)
+{
+    if (arg == NULL || arg[0] == '\0') {
+        ESP_LOGW(TAG, "category.enter：冇 category id");
+        return;
+    }
+    nc_ui_registry_set_category(arg);
+    if (!nc_ui_page_enter("category")) {
+        ESP_LOGE(TAG, "category.enter：載入 category 頁失敗（%s）", arg);
+        nc_ui_registry_set_category("");
+        return;
+    }
+    s_events++;
+    ESP_LOGI(TAG, "action category.enter → %s", arg);
 }
 
 static void act_page_enter(const char *arg)
@@ -543,6 +598,7 @@ static void act_page_back(const char *arg)
 static const ui_action_t k_actions[] = {
     { "wifi.toggle", act_wifi_toggle },
     { "ui.reload",   act_ui_reload },
+    { "category.enter", act_category_enter },
     { "page.enter",  act_page_enter },
     { "page.back",   act_page_back },
     { "page.home",   act_page_home },

@@ -7,6 +7,7 @@
     "icon": "settings",
     "desc": "網路 · 設定",
     "order": 7,
+    "category": "system",
     "accent": "primary"
   },
   "root": {

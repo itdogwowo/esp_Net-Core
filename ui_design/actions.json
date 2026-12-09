@@ -93,6 +93,12 @@
       "args": [
         "cycles"
       ]
+    },
+    "category.enter": {
+      "desc": "進入分類頁（arg = category id）",
+      "args": [
+        "category"
+      ]
     }
   }
 }

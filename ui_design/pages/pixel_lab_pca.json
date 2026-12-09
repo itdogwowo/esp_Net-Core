@@ -7,6 +7,7 @@
     "icon": "gauge",
     "desc": "PCA9685 16 通道",
     "order": 2,
+    "category": "pixel",
     "accent": "warning"
   },
   "root": {

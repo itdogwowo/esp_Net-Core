@@ -60,18 +60,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ui_page_pack: 冇 {proj_path}", file=sys.stderr)
         return 2
     proj = json.loads(proj_path.read_text(encoding="utf-8"))
-    rel_pages = proj.get("pages") or []
-    if not rel_pages:
-        print("ui_page_pack: project.json 冇 pages[]", file=sys.stderr)
+    # pages 自動發現：pages/*.json 就係註冊；project.pages[] 只作 legacy fallback。
+    page_paths = sorted((ui / "pages").glob("*.json"))
+    if not page_paths:
+        print("ui_page_pack: pages/*.json 冇檔案", file=sys.stderr)
         return 2
+    ui_path = ui / "ui.json"
+    if not ui_path.is_file():
+        print(f"ui_page_pack: 冇 {ui_path}", file=sys.stderr)
+        return 2
+    ui_doc = json.loads(ui_path.read_text(encoding="utf-8"))
+    ui_text = json.dumps(ui_doc, ensure_ascii=False, separators=(",", ":"))
 
     pages: list[tuple[str, str, dict]] = []
     seen: set[str] = set()
-    for rel in rel_pages:
-        p = ui / rel
-        if not p.is_file():
-            print(f"ui_page_pack: {rel} 唔存在", file=sys.stderr)
-            return 1
+    for p in page_paths:
+        rel = str(p.relative_to(ui))
         try:
             doc = json.loads(p.read_text(encoding="utf-8"))
         except json.JSONDecodeError as e:
@@ -89,11 +93,11 @@ def main(argv: list[str] | None = None) -> int:
         text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
         pages.append((pid, text, meta))
 
-    start = proj.get("start")
+    start = ui_doc.get("start") or proj.get("start")
     if isinstance(start, str) and start:
         start_id = Path(start).stem
         if start_id not in seen:
-            print(f"ui_page_pack: project.start={start!r} 唔喺 pages[]", file=sys.stderr)
+            print(f"ui_page_pack: ui.json.start={start!r} 唔喺 pages/*.json", file=sys.stderr)
             return 1
     else:
         start_id = pages[0][0]
@@ -115,13 +119,16 @@ def main(argv: list[str] | None = None) -> int:
         "// 內嵌 page 表；n 非 NULL 回數量。\n"
         "const nc_ui_page_src_t *nc_ui_pages_all(size_t *n);\n"
         "// project.json 指定的開機頁 id（缺省 = pages[0]）。\n"
-        "const char *nc_ui_start_page(void);\n\n"
+        "const char *nc_ui_start_page(void);\n"
+        "// 內嵌 ui.json（全域 LV 設定；FAT /data/ui/ui.json 可覆蓋）。\n"
+        "const char *nc_ui_global_json(void);\n\n"
         "typedef struct {\n"
         "    const char *id;\n"
         "    const char *title;\n"
         "    const char *desc;\n"
         "    const char *icon;\n"
         "    const char *accent;\n"
+        "    const char *category;\n"
         "    unsigned    order;\n"
         "} nc_ui_page_meta_t;\n\n"
         "// 所有頁面 meta（items provider `ui.pages` 用）。\n"
@@ -153,6 +160,12 @@ def main(argv: list[str] | None = None) -> int:
     lines.append("{")
     lines.append(f'    return "{start_id}";')
     lines.append("}")
+    lines.append("")
+    lines.append(f"static const char s_ui_json[] = {c_string(ui_text)};")
+    lines.append("const char *nc_ui_global_json(void)")
+    lines.append("{")
+    lines.append("    return s_ui_json;")
+    lines.append("}")
     lines.append("static const nc_ui_page_meta_t s_meta[] = {")
     for pid, _text, meta in pages:
         title = str(meta.get("title") or pid)
@@ -160,8 +173,9 @@ def main(argv: list[str] | None = None) -> int:
         icon = str(meta.get("icon") or "")
         accent = str(meta.get("accent") or "")
         order = int(meta.get("order") or 0)
+        category = str(meta.get("category") or "system")
         lines.append(f'    {{ "{pid}", {c_string(title)}, {c_string(desc)}, '
-                     f'{c_string(icon)}, {c_string(accent)}, {order}u }},')
+                     f'{c_string(icon)}, {c_string(accent)}, {c_string(category)}, {order}u }},')
     lines.append("};")
     lines.append("")
     lines.append("const nc_ui_page_meta_t *nc_ui_pages_meta(size_t *n)")

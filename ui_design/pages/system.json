@@ -5,7 +5,8 @@
     "desc": "heap · 節拍",
     "icon": "activity",
     "accent": "success",
-    "order": 9
+    "order": 9,
+    "category": "system"
   },
   "root": {
     "type": "screen",

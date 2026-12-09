@@ -146,6 +146,17 @@ class UiDesign:
         if project is None:
             return
         self.project = project
+        self.ui_cfg = load_json(self.ui_dir / "ui.json", rep) or {}
+        self.categories = {}
+        for c in (self.ui_cfg.get("categories") or []):
+            cid = c.get("id") if isinstance(c, dict) else None
+            if not cid:
+                rep.err("ui.json:categories", "每個 category 要有 id")
+                continue
+            if cid in self.categories:
+                rep.err("ui.json:categories", f"category id 重複：{cid}")
+                continue
+            self.categories[cid] = c
 
         theme = load_json(self.ui_dir / "theme.json", rep)
         if theme is None:
@@ -195,9 +206,8 @@ class UiDesign:
                 f"ascent={f.ascent} descent={f.descent} bpp={f.bpp} cmap={len(f._code_to_gid)}"
             )
 
-        # 頁面
-        for rel in project.get("pages") or []:
-            path = self.ui_dir / rel
+        # 頁面：pages/*.json 自動發現（project.pages[] 已廢除）
+        for path in sorted((self.ui_dir / "pages").glob("*.json")):
             page = load_json(path, rep)
             if page is None:
                 continue
@@ -208,9 +218,20 @@ class UiDesign:
             if pid in self.pages:
                 rep.err(self._rel(path), f"page id 重複：{pid}")
                 continue
+            meta = page.get("meta") or {}
+            cat = meta.get("category") or "system"
+            if cat != "main" and cat not in self.categories:
+                rep.err(self._rel(path), f"meta.category={cat!r} 不在 ui.json categories")
             page["_path"] = self._rel(path)
             self.pages[pid] = page
             self._check_page(page)
+
+        # start page 要存在（ui.json.start → project.start fallback）
+        start = self.ui_cfg.get("start") or project.get("start")
+        if isinstance(start, str) and start:
+            sid = Path(start).stem
+            if sid not in self.pages:
+                rep.err("ui.json:start", f"start page {sid!r} 不在 pages/*.json")
 
         # page.enter 的 arg 要係已存在 page（延後到全部 page 載入完）
         for path, ak, arg in self._pending_page_args:
@@ -568,7 +589,7 @@ class UiDesign:
             self.rep.err(path, f"{key}={v!r} 唔在 theme colors")
 
     def baseline(self) -> dict:
-        files = ["project.json", "theme.json", "icons.json", "actions.json", "bindings.json", "osd.json"]
+        files = ["project.json", "ui.json", "theme.json", "icons.json", "actions.json", "bindings.json", "osd.json"]
         files += [f for f in ("theme_dark.json",) if (self.ui_dir / f).exists()]
         # 用 posix 分隔符：baseline.json 係跨機共用的，Windows 的 "pages\\x.json" 同
         # mac／Linux 的 "pages/x.json" 會被當成兩個唔同 key → 每頁都「漂移」（2026-12-07 實測）。

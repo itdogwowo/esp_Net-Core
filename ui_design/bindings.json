@@ -133,6 +133,21 @@
       "source": "system.json nc4.routes[]（in → out）",
       "sample": "3",
       "desc": "NC4 路由表（list provider）"
+    },
+    "ui.category.title": {
+      "type": "str",
+      "desc": "目前分類標題",
+      "sample": "控制"
+    },
+    "ui.categories.count": {
+      "type": "u32",
+      "desc": "分類數量",
+      "sample": 4
+    },
+    "ui.categories": {
+      "type": "items",
+      "desc": "分類清單",
+      "sample": []
     }
   }
 }
