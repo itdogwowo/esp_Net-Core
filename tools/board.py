@@ -851,7 +851,7 @@ def _check_enc(wiring: dict, r: Report) -> None:
 
 
 def _check_tft_pipeline(d: dict, r: Report) -> None:
-    """driver.json:TFT.pipeline：stage 鏈／slots／tile 行數（display_task 會照住建）。"""
+    """driver.json:TFT.pipeline：stage 鏈／slots／tile 行數（lvgl_task 會照住建）。"""
     pl = d.get("pipeline")
     if pl is None:
         return

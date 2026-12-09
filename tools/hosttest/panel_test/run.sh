@@ -18,10 +18,10 @@ cc -std=c11 -w -I"$CJSON" -c "$CJSON/cJSON.c" -o "$OUT/cJSON.o"
 # 3) parser＋pack 表＋測試
 cc -std=c11 -Wall -Wextra -Werror \
    -D_POSIX_C_SOURCE=200809L \
-   -I"$ROOT/firmware/components/display/display_renderer" \
+   -I"$ROOT/firmware/components/sw/display_renderer" \
    -I"$GEN" -I"$CJSON" \
    "$ROOT/tools/hosttest/panel_test/main.c" \
-   "$ROOT/firmware/components/display/display_renderer/nc_renderer_panel.c" \
+   "$ROOT/firmware/components/sw/display_renderer/nc_renderer_panel.c" \
    "$GEN/nc_panels_gen.c" \
    "$OUT/cJSON.o" \
    -o "$OUT/panel_test"

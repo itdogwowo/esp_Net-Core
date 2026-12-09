@@ -192,3 +192,39 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
      （冪等），由 render 的 `lcd_out` loop 或 display_start 先到先做；teardown 對稱
      （status §7.731）。**邊界重構完成**。
 3. 文件：`AGENTS §10.1`／`status`／`ui-feature-matrix` 對齊。
+
+---
+
+## 6. 2026-12-09 完成＋改名（最終狀態）
+
+### 6.1 名字（避免同 LVGL／renderer 專用詞撞）
+
+| 之前 | 之後 | 備註 |
+|---|---|---|
+| 任務 `display`／component `display_task` | **`lvgl_task`**（任務＋component＋目錄＋`nc_lvgl_task.c`） | 住 `components/tasks/lvgl_task/` |
+| 任務 `render` | **`render_task`**（component 同名） | push ＋ `lcd_out` ＋ 緩衝流水線 |
+| `components/display/display_renderer` | **`components/sw/display_renderer`** | panel init／rotation／亮度／rect submit ＝**軟件**，唔屬驅動 |
+| `components/display/display_pipeline` | **刪除** | queue／pipeline 零外部使用者；`nc_disp_stage.c` 併入 `lvgl_task` |
+
+### 6.2 硬件擁有權：只有 `render_task` 掂硬件
+
+- `render_task` 的 `px_start()`：面板／bus／renderer **boot**（`nc_display_panel_boot`）；唯一硬件入口。
+- `render_task` 的 `lcd_out` loop：每頁 `nc_renderer_submit({x,y,w,h})`。
+- 亮度：`lvgl_task` 只記 `s_bright_pending`，由 `lcd_out`（render 上下文）套用。
+- `px_stop()`：`nc_display_panel_teardown()`（對稱收機）。
+- `lvgl_task` 只做唯讀查詢（view 尺寸／color format／panel id）＋排請求。
+
+### 6.3 提交模型：純局部（PARTIAL）
+
+- LVGL `RENDER_MODE_PARTIAL` 只畫 dirty 區到 scratch → blit 入持久整頁 frame。
+- `flush_cb` 記 dirty 矩形 union；`lvgl_task` 由 frame **pack 出該矩形**（連續緩衝），
+  只 stage 該矩形，交 job。
+- **job 結構**（`nc_disp_job_t`）：`px/x/y/w/h/bytes/fmt/seq/ready`——
+  `ready=true` 代表完整、可讀；`x/y/w/h` 就是區域；`bytes` 驗證長度；
+  render 接手後 copy 整份 job、清 ready，送完給 semaphore 回執。
+- SPI 只送該矩形；**冇整頁傳送**（除亮度／OSD／切頁等 force-full）。
+
+### 6.4 效能（詳見 docs/03_notes/lvgl-perf-20261209.md）
+
+- PARTIAL 23.1 頁/s vs FULL 12.4；量產定案 PARTIAL＋scratch24＋**1 draw unit**＋cache32。
+- 上板：22.7 頁/s、stage 6.5 ms、SPI 6.9 ms、`h_int 47.5 KB`、drops/fail 0。

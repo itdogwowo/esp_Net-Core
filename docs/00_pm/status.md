@@ -20491,7 +20491,7 @@ UI loop idle hang 根因。
   照樣叫但畫面冇更新，所以睇落似「按鈕冇反應／畫面唔變」。
 
 **修正**
-- `nc_display_task.c`：pipeline `max_h = lines + 8`（預設 28），
+- `nc_lvgl_task.c`：pipeline `max_h = lines + 8`（預設 28），
   `s_pipe_max_h` 同步；buffer 仍 20 行（省 RAM）。
 - 重燒後 `pipe.fail=0`、`puts` 持續上升；UI `page=control_panel src=fat errors=0`。
 
@@ -21871,7 +21871,7 @@ LED 係「最後一格畫面」——pause／stop 之後狀態變 stopped 但燈
 **改**
 - `nc_ui_spec.c`：計時卡剩餘秒改 **floor**（`(total-pos)×fms/1000`）→
   `00:05→00:04→…→00:00`（最後約 1 秒顯示 0）；暫停／停喺圈尾照顯示 0。
-- `nc_display_task.c`：`display.mode` 加 **`remaining_ms`**＝`(total-steps)×interval`
+- `nc_lvgl_task.c`：`display.mode` 加 **`remaining_ms`**＝`(total-steps)×interval`
   （圈內遞減；steps 到頂 = 0，唔會 wrap 返滿圈）。
 - 文件：status §7.718、AGENTS。
 
@@ -22271,3 +22271,72 @@ SPI list item 因為有 `GPIO` 巢狀 object 就唔摺，仍然一員一行。�
 **邊界收尾狀態**：P1a／P1b／P2a／P2b／P2c 全部落地——模式生命週期＋指令喺效果層；
 paint 只配對＋抖動；render 擁有 pixel push＋LCD 通道（boot＋每頁提交）；display 只
 生產整頁緩衝（LVGL FULL＋等回執）。
+
+### 7.732 2026-12-09（LVGL 顯示效能矩陣測試；報告 docs/03_notes/lvgl-perf-20261209.md）
+
+**目的**：為 FULL（整頁）vs PARTIAL（dirty 區）兩方案做全面量測，並測
+scratch 大小／雙 draw unit／D-cache 的影響，供取捨。
+
+**方法**：同一塊 CP-F、同一 UI、每 30 ms 注入 `0x1401 enc_delta=+2` 滾動 3 秒；
+`tools/bench/lvgl_bench.py` 直連序列埠量 `pipe.cons`／`stage_us`／`out_us`／`lv_us`；
+`tools/bench/lvgl_matrix.sh` 自動改 `nc_lvgl_tune.h`／sdkconfig → build → OTA → 量測。
+
+**結果（滾動頁率）**：
+- PARTIAL scratch24＋2 units：**23.1 頁/s**（stage 6.88、SPI 6.84）
+- PARTIAL scratch60／240：23.0／22.4（**加大冇幫助**）
+- FULL 整頁＋2 units／1 unit：**12.4／11.2**（雙核 +11%）
+- PARTIAL＋1 unit：23.3（雙核對 PARTIAL 冇影響）
+- PARTIAL＋D-cache 64KB：22.2（慢 4%，internal 水位風險）
+- 靜止全部 ≈4.1 頁/s
+
+**結論**：量產維持 PARTIAL、scratch 24、2 draw units、cache 32KB＋64B line；
+下一步優先減 stage（skip overlay／LUT、fmt）同雙 job ring 重疊。
+
+**未決**：benchmark 映像 `h_int` 只有 8.5 KB（早前 ~40 KB），已還原 32KB cache
+並 clean rebuild 仍一樣；疑 cache size 喺 bootloader（OTA 改唔到），待完整 flash 確認。
+
+### 7.733 2026-12-09（LVGL 量產設定定案：1 draw unit；順手記 OTA 低記憶體事故）
+
+**定案**：PARTIAL＋scratch 24＋**1 draw unit**＋cache 32KB＋64B line。
+實測 22.7 頁/s（同 2 units 的 23.1 一樣，噪音內）、stage 6.5 ms、SPI 6.9 ms、
+`h_int 47.5 KB`、`h_dma 39.7 KB`、drops/fail 0。雙 draw unit 只對 FULL 有 +11%，
+但 FULL 唔係方向；關掉佢可以省 internal、避免記憶體壓力。
+
+**事故記錄**：benchmark 期間（2 units build）internal 只剩 8.5 KB，OTA 會
+`err_end_validate_fail`（`esp_ota_end` 唔夠 RAM 驗證）。處理方法：暫時喺
+`/config/tasks.json` 將 `lvgl_task` level 設 −1 → reboot（UI 唔起、h_int 144 KB）
+→ OTA 成功 → 還原 level 4 → reboot。已驗證 app `2a55aacc` 正常、`en=1`、draws 上升。
+
+**另**：移除 `nc_ui_tick` 內兩個 `lv_refr_now()` 後，`lv_last_max` 由 17–48 ms 降到
+0.1–0.5 ms（尖峰消失），但頁率冇變（22.5 vs 23.1，噪音內）——尖峰唔係樽頸。
+
+### 7.734 2026-12-09（LVGL 任務改名／歸位＋純局部提交＋硬件擁有權收尾）
+
+**改名／歸位**
+- 任務＋component＋目錄＋源檔：`display`／`display_task`／`nc_display_task.c`
+  → **`lvgl_task`**（`components/tasks/lvgl_task/`）；`render` 任務名 → **`render_task`**。
+- `display_renderer`（panel init／rotation／亮度／rect submit）＝軟件 →
+  **`components/sw/display_renderer`**；驅動層維持純硬件（`drv_spi`／`drv_i80`）。
+- `display_pipeline` 的 queue／pipeline（零外部使用者）刪除；`nc_disp_stage.c`
+  併入 `lvgl_task`；`components/display` 目錄消失。
+
+**硬件擁有權**
+- 只有 `render_task` 掂硬件：`px_start()` boot 面板；`lcd_out` 提交；
+  `px_stop()` teardown；亮度由 `lvgl_task` 排 pending、render 上下文套用。
+- `lvgl_task` 只做唯讀查詢＋排請求。
+
+**提交模型（純局部）**
+- LVGL PARTIAL 繪 dirty 區 → 持久 frame → pack dirty 矩形 → 只 stage 矩形 →
+  `nc_disp_job_t{px,x,y,w,h,bytes,fmt,seq,ready}` → `render_task` 只送該矩形。
+- SPI 每次只送 dirty rect（量測 ~61 KB／頁），亮度／OSD／切頁才 force-full。
+
+**一併修正**
+- `nc_ui_tick` 內 `lv_refr_now()` 移除（尖峰 17–48 ms → 0.1–0.5 ms）。
+- 16 個 project preset `tasks.json` 改名；device `/config/tasks.json` 同步
+  （`lvgl_task` level 4／core0、`render_task` level 4／core1）。
+- 效能量產設定：PARTIAL＋scratch24＋1 draw unit＋cache32＋64B line；
+  上板 22.7 頁/s、`h_int 47.5 KB`、drops/fail 0。
+
+**工具／報告**：`tools/bench/lvgl_bench.py`、`tools/bench/lvgl_matrix.sh`、
+`docs/03_notes/lvgl-perf-20261209.md`、`firmware/.../nc_lvgl_tune.h`（FULL/PARTIAL
+與 scratch 行數開關）。

@@ -5,7 +5,7 @@
   ],
   "tasks": [
     {
-      "name": "display",
+      "name": "lvgl_task",
       "level": 4,
       "affinity": [
         0,
@@ -14,7 +14,7 @@
       "prio": 5
     },
     {
-      "name": "render",
+      "name": "render_task",
       "level": 4,
       "affinity": [
         0,

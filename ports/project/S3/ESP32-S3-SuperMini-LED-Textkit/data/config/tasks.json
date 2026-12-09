@@ -13,7 +13,7 @@
   ],
   "tasks": [
     {
-      "name": "render",
+      "name": "render_task",
       "level": 4,
       "affinity": [
         0,

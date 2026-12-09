@@ -1,4 +1,4 @@
-// nc_display_task.c — 顯示任務：display_renderer（面板）＋ LVGL（UI 引擎）。
+// nc_lvgl_task.c — LVGL 任務：display_renderer（面板）＋ LVGL（UI 引擎）。
 //
 // 這一層係「顯示輸出」的 owner：
 //   · on_start：由 config（hardware.tft＋devices.tft）組 renderer cfg → install／init 面板；
@@ -32,11 +32,11 @@
 #include "nc_cfg.h"
 #include "nc_prio.h"
 #include "nc_task.h"
-#include "nc_disp_pipeline.h"
 #include "nc_display_out.h"
 #include "nc_display_settings.h"
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
+#include "nc_lvgl_tune.h"
 #include "nc_render_i80.h"
 #include "nc_render_spi.h"
 #include "nc_renderer.h"
@@ -60,13 +60,41 @@ static const char *TAG = "display";
 #define DISP_LINES_MAX 24u
 #define DISP_PIPE_SLOTS 3           // tile 環格數
 #define DISP_PIPE_TIMEOUT_MS 200u   // 生產者等空格的 deadline（ms）
+#define DISP_PAGE_TIMEOUT_MS 200u   // display 交整頁等 lcd_out 回執的 deadline（ms）
 #define DISP_PERIOD_MS  5           // LVGL timer handler 節拍
 
 static lv_display_t *s_disp;
-static uint8_t      *s_page_buf[2];
+// 2026-12-09：PARTIAL 繪 + 整頁傳輸。
+//   s_page_frame = 持久整頁（PSRAM）；LVGL 用 PARTIAL 只畫髒區到 s_scratch，
+//   flush_cb 逐條 blit 入 frame；每次 handler 完結只**整頁**送出（SPI 側簡單不變）。
+static uint8_t      *s_page_frame;   // LVGL 持久整頁（raw LE，stage 唔准掂）
+static uint8_t      *s_page_tx;      // 送出副本（保留舊名，= s_out）
+static uint8_t      *s_out;          // 已 stage 的持久整頁（靜態區域直接重用）
+static int32_t       s_dirty_x1, s_dirty_y1, s_dirty_x2, s_dirty_y2;  // dirty 矩形（screen）
+static uint16_t      s_page_x, s_page_y;   // 今次送出的矩形左上角
+static bool          s_force_full_band;
+static portMUX_TYPE  s_band_mux = portMUX_INITIALIZER_UNLOCKED;
+static uint8_t      *s_scratch;
+static uint32_t      s_scratch_bytes;
+static volatile bool s_page_dirty;
 static uint32_t      s_flush_fail;
 static uint32_t      s_flush_calls;
 static uint32_t      s_fps;
+// 真實量測（唔再靠推算）：LVGL handler 每次時間、flush 等回執時間。
+static uint32_t      s_lv_us_last;      // 上一次 lv_timer_handler() 用幾多 µs
+static uint64_t      s_lv_us_sum;
+static uint32_t      s_lv_us_n;
+static uint32_t      s_lv_start_us;     // 今次 lv_timer_handler 開始時間
+static uint32_t      s_draw_us_last;    // 由 handler 開始到 flush_cb 被叫（= 真繪製時間）
+static uint32_t      s_it_us_last;      // display loop 一次迭代總時間（µs）
+static uint64_t      s_it_us_sum; static uint32_t s_it_n;
+static uint32_t      s_adj_us_last;     // 旋鈕處理（含 nc_ui_adjust）時間
+static uint64_t      s_adj_us_sum; static uint32_t s_adj_n;
+static uint32_t      s_tick_us_last;    // nc_ui_tick 時間
+static uint64_t      s_tick_us_sum; static uint32_t s_tick_n;
+static uint32_t      s_wait_us_last;    // 上一次 flush_cb 等 lcd_out 回執幾多 µs
+static uint64_t      s_wait_us_sum;
+static uint32_t      s_wait_us_n;
 static bool          s_started;
 static bool          s_ui_spec;
 static void         *s_bus_ctx;
@@ -79,9 +107,21 @@ static uint8_t       s_bus_kind;   // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
 static uint8_t      *s_page_buf[2];
 static SemaphoreHandle_t s_page_done;      // 輸出完成回執（flush 等它）
 static TaskHandle_t  s_out_task;
-static uint8_t      *volatile s_page_px;   // 待送出的整頁（LVGL 緩衝指標）
-static volatile uint16_t s_page_w;
-static volatile uint16_t s_page_h;
+// 交給 render 的「工作描述」：區域＋完整長度＋序號，全部喺 notify 之前填好。
+//   ready=false → 生產者擁有（可以改）；true → render 擁有（可以讀／送）。
+//   回執（s_page_done）代表 render 已經送完，生產者可以重用緩衝。
+typedef struct {
+    uint8_t  *px;        // pack 好的連續緩衝（rect 左上角開始）
+    uint16_t  x, y;      // panel 座標
+    uint16_t  w, h;      // 更新區域
+    uint32_t  bytes;     // 必須等於 w*h*2（完整性檢查用）
+    uint8_t   fmt;       // stage 之後的輸出格式
+    uint32_t  seq;       // 單調序號（log／驗證配對）
+    volatile bool ready;
+} nc_disp_job_t;
+static nc_disp_job_t s_job;
+static uint32_t      s_job_seq;
+static uint32_t      s_page_w, s_page_h;   // 全頁尺寸（status 用）
 static volatile uint32_t s_page_puts;      // flush 交頁次數
 static volatile uint32_t s_page_cons;      // 實際送出頁數
 static volatile uint32_t s_page_drops;     // 等唔到回執（timeout）
@@ -97,6 +137,7 @@ static uint8_t          s_n_stages;
 static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
 static bool             s_enc_on;          // 旋鈕 driver 起咗
 
+static volatile int s_bright_pending = -1;   // >=0：等 render_task 套用
 static bool        s_bright_nvs_ready;
 static uint8_t     s_bright_saved = 100;
 static nc_state_t *s_bright_nvs;
@@ -158,10 +199,8 @@ esp_err_t nc_display_brightness_apply(uint8_t percent, bool persist)
     if (percent > 100u) {
         percent = 100u;
     }
-    const esp_err_t e = nc_renderer_set_brightness(percent);
-    if (e != ESP_OK) {
-        return e;
-    }
+    s_force_full_band = true;
+    s_bright_pending = (int)percent;     // 硬件由 render_task 套用
     if (s_bright_nvs_ready) {
         s_bright_saved = percent;
         (void)nc_state_set(s_bright_nvs, &s_bright_saved, NC_ST_BY_USER);
@@ -178,7 +217,7 @@ esp_err_t nc_display_brightness_apply(uint8_t percent, bool persist)
 
 uint8_t nc_display_brightness_get(void)
 {
-    return nc_renderer_brightness();
+    return s_bright_saved;              // 快取；實際 PWM 由 render_task 更新
 }
 
 static uint32_t tick_ms(void)
@@ -187,29 +226,62 @@ static uint32_t tick_ms(void)
 }
 
 // LVGL partial mode：draw buf 已按 area 重排（stride = area 寬），所以可以線性 copy。
-// FULL 模式：LVGL 每幀 call 一次，area = 全屏、px_map = 其中一塊頁緩衝。
-// 交頁 → notify 輸出 loop → 等回執（有緩衝才更新）→ flush_ready。
-#define DISP_PAGE_TIMEOUT_MS 200u
+// PARTIAL 模式：LVGL 只畫 invalidated 區域到 s_scratch，flush 逐段 blit 入
+// 持久整頁 frame；真正送頁由 display loop 喺 handler 完之後做（整頁 SPI）。
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    (void)area;
-    s_flush_calls++;
-    if (s_out_task == NULL) {
+#if NC_LVGL_FULL_MODE
+    // FULL：LVGL 已經畫好整頁（px_map = 整頁 buffer）→ 直接交 job；
+    // stage／送出由 render_task 做（每幀整頁覆寫，所以原地 stage 安全）。
+    if (s_page_frame == NULL) {
         lv_display_flush_ready(disp);
         return;
     }
-    s_page_w = (uint16_t)nc_renderer_view_width();
-    s_page_h = (uint16_t)nc_renderer_view_height();
-    s_page_px = px_map;
-    s_page_puts++;
-    xTaskNotifyGive(s_out_task);
-    if (xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS)) != pdTRUE) {
-        s_page_drops++;
-        if (s_page_drops == 1u || (s_page_drops % 100u) == 0u) {
-            ESP_LOGE(TAG, "整頁輸出等唔到回執（drops=%u）", (unsigned)s_page_drops);
-        }
+    s_flush_calls++;
+    if (s_out_task != NULL) {
+        s_job.px = px_map;
+        s_job.x = 0;
+        s_job.y = 0;
+        s_job.w = nc_renderer_view_width();
+        s_job.h = nc_renderer_view_height();
+        s_job.bytes = (uint32_t)s_job.w * (uint32_t)s_job.h * 2u;
+        s_job.fmt = NC_DISP_FMT_RGB565_LE;
+        s_job.seq = ++s_job_seq;
+        s_job.ready = true;
+        s_page_puts++;
+        xTaskNotifyGive(s_out_task);
+        (void)xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS));
     }
     lv_display_flush_ready(disp);
+    return;
+#else
+    const int32_t w = lv_area_get_width(area);
+    const int32_t h = lv_area_get_height(area);
+    if (w <= 0 || h <= 0 || s_page_frame == NULL) {
+        lv_display_flush_ready(disp);
+        return;
+    }
+    s_flush_calls++;
+    const int32_t fw = (int32_t)nc_renderer_view_width();
+    // blit：scratch（stride = w*2）→ frame（stride = fw*2）
+    for (int32_t row = 0; row < h; row++) {
+        const int32_t y = area->y1 + row;
+        if (y < 0 || y >= (int32_t)nc_renderer_view_height()) {
+            continue;
+        }
+        uint8_t *dst = s_page_frame + ((size_t)y * (size_t)fw + (size_t)area->x1) * 2u;
+        const uint8_t *src = px_map + (size_t)row * (size_t)w * 2u;
+        memcpy(dst, src, (size_t)w * 2u);
+    }
+    portENTER_CRITICAL(&s_band_mux);
+    if (area->x1 < s_dirty_x1) s_dirty_x1 = area->x1;
+    if (area->y1 < s_dirty_y1) s_dirty_y1 = area->y1;
+    if (area->x2 > s_dirty_x2) s_dirty_x2 = area->x2;
+    if (area->y2 > s_dirty_y2) s_dirty_y2 = area->y2;
+    s_page_dirty = true;
+    portEXIT_CRITICAL(&s_band_mux);
+    lv_display_flush_ready(disp);       // 唔喺度等：送頁喺 loop 尾統一一次
+#endif  // NC_LVGL_FULL_MODE
 }
 
 typedef struct {
@@ -575,6 +647,7 @@ static void osd_redraw(void)
 
 static bool osd_set(bool on, bool persist)
 {
+    s_force_full_band = true;           // OSD 有變：整頁重 stage（overlay 幾何基於全頁）
     if (on == s_osd_on) {
         return on;
     }
@@ -821,9 +894,10 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     (void)res;
     (void)nres;
 
-    const esp_err_t e = nc_display_panel_boot();
-    if (e != ESP_OK) {
-        return e;
+    // 硬件（面板／匯流排／renderer）由 render_task boot；lvgl_task 只查詢狀態。
+    if (nc_renderer_view_width() == 0 || nc_renderer_view_height() == 0) {
+        ESP_LOGE(TAG, "面板未由 render_task 啟動（view 0×0）→ lvgl_task 唔自己掂硬件");
+        return ESP_ERR_INVALID_STATE;
     }
 
     // ── 旋鈕輸入（ENC；hardware.enc[0]）──
@@ -856,7 +930,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
                      (unsigned)dv->tft.pipeline.tile_lines, (unsigned)DISP_LINES_MIN,
                      (unsigned)DISP_LINES_MAX, (unsigned)DISP_LINES_DEFAULT);
         }
-        if (dv->tft.pipeline.slots >= 2 && dv->tft.pipeline.slots <= NC_DISP_Q_MAX_SLOTS) {
+        if (dv->tft.pipeline.slots >= 2 && dv->tft.pipeline.slots <= 6) {
             slots = dv->tft.pipeline.slots;
         }
         if (dv->tft.pipeline.errors > 0) {
@@ -876,24 +950,49 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_disp = lv_display_create(w, h);
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
-        nc_display_panel_teardown();
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    // 一頁緩衝 = w×h×2（320×240 → 153,600 B）；兩頁放 PSRAM（internal 冇咁大）。
+    // 持久整頁 frame（PSRAM，153,600 B）＋ LVGL PARTIAL scratch（internal，較快）。
     const size_t page_bytes = (size_t)w * (size_t)h * 2u;
-    s_page_buf[0] = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_page_buf[1] = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (s_page_buf[0] == NULL || s_page_buf[1] == NULL) {
-        ESP_LOGE(TAG, "全頁 draw buffer（2×%u B PSRAM）配置失敗", (unsigned)page_bytes);
-        heap_caps_free(s_page_buf[0]);
-        heap_caps_free(s_page_buf[1]);
-        s_page_buf[0] = s_page_buf[1] = NULL;
-        nc_display_panel_teardown();
+    s_page_frame = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_page_tx = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_out = s_page_tx;                  // 同一塊：送出＝已 stage 的整頁
+#if NC_LVGL_FULL_MODE
+    s_scratch_bytes = 0;                // FULL 唔使 scratch（LVGL 直接畫整頁）
+    s_scratch = NULL;
+#else
+    const size_t scratch_lines = NC_LVGL_SCRATCH_LINES;
+    s_scratch_bytes = (size_t)w * scratch_lines * 2u;
+    // 大條帶（> 40 KB）放 PSRAM；細條帶放 internal DMA（LVGL 寫得快）。
+    s_scratch = heap_caps_malloc(s_scratch_bytes,
+                                 (s_scratch_bytes > 40960u)
+                                     ? (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
+                                     : (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
+#endif
+    if (s_page_frame == NULL || s_page_tx == NULL ||
+        (NC_LVGL_FULL_MODE ? false : (s_scratch == NULL))) {
+        ESP_LOGE(TAG, "繪製緩衝配置失敗（frame %u B／tx %u B／scratch %u B）",
+                 (unsigned)page_bytes, (unsigned)page_bytes, (unsigned)s_scratch_bytes);
+        heap_caps_free(s_page_frame);
+        heap_caps_free(s_page_tx);
+        heap_caps_free(s_scratch);
+        s_page_frame = s_page_tx = s_scratch = NULL;
         return ESP_ERR_NO_MEM;
     }
-    lv_display_set_buffers(s_disp, s_page_buf[0], s_page_buf[1], page_bytes,
+    memset(s_page_frame, 0, page_bytes);
+    memset(s_page_tx, 0, page_bytes);
+    s_page_dirty = false;
+    s_dirty_x1 = (int32_t)w; s_dirty_y1 = (int32_t)h;
+    s_dirty_x2 = -1;         s_dirty_y2 = -1;
+    s_force_full_band = true;
+#if NC_LVGL_FULL_MODE
+    lv_display_set_buffers(s_disp, s_page_frame, NULL, page_bytes,
                            LV_DISPLAY_RENDER_MODE_FULL);
+#else
+    lv_display_set_buffers(s_disp, s_scratch, NULL, s_scratch_bytes,
+                           LV_DISPLAY_RENDER_MODE_PARTIAL);
+#endif
     lv_display_set_flush_cb(s_disp, flush_cb);
 
     // ── stage 鏈（fmt／brightness／gamma…＋overlay；而家跑喺整頁上）──
@@ -980,17 +1079,95 @@ static void display_loop(void *arg)
             nc_task_beat();
             continue;
         }
+        const int64_t it_t0 = esp_timer_get_time();
         const uint32_t now = (uint32_t)esp_timer_get_time() / 1000u;
         // 唔再因為 pipeline 未 drain 而 skip lv_timer_handler()：
         // LVGL 的動畫 timer 同 render 同一個 call，skip 會令動畫計時停頓、
         // 之後一次過跳幾步（用家見到「跳過餘下渲染」）。幼邊框已經大幅減少
         // invalidated 面積，交由 pipeline 背壓吸收。
+        const int64_t lv_t0 = esp_timer_get_time();
+        s_lv_start_us = (uint32_t)lv_t0;
         lv_timer_handler();
+        {
+            const uint32_t dt = (uint32_t)(esp_timer_get_time() - lv_t0);
+            s_lv_us_last = dt;
+            s_lv_us_sum += dt;
+            s_lv_us_n++;
+        }
+        const int64_t tk0 = esp_timer_get_time();
+        // PARTIAL 繪完：一頁只送一次（整頁）；有緩衝才更新。
+#if !NC_LVGL_FULL_MODE
+        if (s_page_dirty && s_out_task != NULL) {
+            const int32_t vw = (int32_t)nc_renderer_view_width();
+            const int32_t vh = (int32_t)nc_renderer_view_height();
+            portENTER_CRITICAL(&s_band_mux);
+            s_page_dirty = false;
+            const bool force = s_force_full_band;
+            s_force_full_band = false;
+            int32_t x1 = force ? 0 : s_dirty_x1;
+            int32_t y1 = force ? 0 : s_dirty_y1;
+            int32_t x2 = force ? (vw - 1) : s_dirty_x2;
+            int32_t y2 = force ? (vh - 1) : s_dirty_y2;
+            s_dirty_x1 = vw; s_dirty_y1 = vh;
+            s_dirty_x2 = -1; s_dirty_y2 = -1;
+            portEXIT_CRITICAL(&s_band_mux);
+            if (x1 < 0) x1 = 0;
+            if (y1 < 0) y1 = 0;
+            if (x2 >= vw) x2 = vw - 1;
+            if (y2 >= vh) y2 = vh - 1;
+            if (x1 > x2 || y1 > y2) { x1 = 0; y1 = 0; x2 = vw - 1; y2 = vh - 1; }
+            const int32_t rw = x2 - x1 + 1;
+            const int32_t rh = y2 - y1 + 1;
+            const size_t src_stride = (size_t)vw * 2u;
+            const size_t dst_stride = (size_t)rw * 2u;
+            // 簡易預處理：由持久整頁 frame pack 出連續的 dirty 矩形
+            for (int32_t row = 0; row < rh; row++) {
+                memcpy(s_page_tx + (size_t)row * dst_stride,
+                       s_page_frame + (size_t)(y1 + row) * src_stride + (size_t)x1 * 2u,
+                       dst_stride);
+            }
+            const int64_t st0 = esp_timer_get_time();
+            nc_disp_frame_t bf = {
+                .x = (int16_t)x1, .y = (int16_t)y1, .w = (uint16_t)rw, .h = (uint16_t)rh,
+                .stride = (uint16_t)dst_stride, .fmt = NC_DISP_FMT_RGB565_LE,
+                .bytes = (uint32_t)(dst_stride * (size_t)rh),
+            };
+            bool sok = true;
+            for (uint8_t i = 0; i < s_n_stages; i++) {
+                if (!nc_disp_stage_run(s_stages[i], &bf, s_page_tx)) { sok = false; break; }
+            }
+            s_page_stage_us = (uint32_t)(esp_timer_get_time() - st0);
+            s_job.px = s_page_tx;
+            s_job.x = (uint16_t)x1;
+            s_job.y = (uint16_t)y1;
+            s_job.w = (uint16_t)rw;
+            s_job.h = (uint16_t)rh;
+            s_job.bytes = (uint32_t)(dst_stride * (size_t)rh);
+            s_job.fmt = (uint8_t)nc_renderer_color_format();
+            s_job.seq = ++s_job_seq;
+            s_job.ready = true;          // 完整：之後嘅內容都唔會再改
+            s_page_puts++;
+            xTaskNotifyGive(s_out_task);
+            const int64_t wt0 = esp_timer_get_time();
+            if (xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS)) != pdTRUE) {
+                s_page_drops++;
+            }
+            s_wait_us_last = (uint32_t)(esp_timer_get_time() - wt0);
+            s_wait_us_sum += s_wait_us_last;
+            s_wait_us_n++;
+            if (!sok) { s_flush_fail++; }
+        }
+#endif  // !NC_LVGL_FULL_MODE
         if (s_ui_spec) {
             nc_ui_tick(now);
         } else {
             nc_ui_demo_tick();
         }
+        {
+            const uint32_t dt = (uint32_t)(esp_timer_get_time() - tk0);
+            s_tick_us_last = dt; s_tick_us_sum += dt; s_tick_n++;
+        }
+        const int64_t ad0 = esp_timer_get_time();
         if (s_enc_on) {
             int d = nc_enc_drv_take_delta();
             if (d != 0) {
@@ -1016,6 +1193,10 @@ static void display_loop(void *arg)
             if ((lng & NC_ENC_LONG_BACK) != 0) {
                 (void)nc_ui_home();       // 長按返回鍵 = 回 Home
             }
+        }
+        {
+            const uint32_t dt = (uint32_t)(esp_timer_get_time() - ad0);
+            s_adj_us_last = dt; s_adj_us_sum += dt; s_adj_n++;
         }
         if (s_osd_soak_left > 0) {
             s_osd_soak_left--;
@@ -1049,6 +1230,10 @@ static void display_loop(void *arg)
             next = now;
             vTaskDelay(1);
         }
+        {
+            const uint32_t dt = (uint32_t)(esp_timer_get_time() - it_t0);
+            s_it_us_last = dt; s_it_us_sum += dt; s_it_n++;
+        }
         nc_task_beat();
     }
 }
@@ -1068,49 +1253,49 @@ bool nc_display_out_step(uint32_t wait_ms)
         return false;
     }
     (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
-    uint8_t *px = s_page_px;
-    if (px == NULL) {
+    if (s_bright_pending >= 0) {
+        const int b = s_bright_pending;
+        s_bright_pending = -1;
+        (void)nc_renderer_set_brightness((uint8_t)b);   // render_task 上下文 → 硬件
+        s_force_full_band = true;                       // 亮度變 → 整頁重 stage
+    }
+    nc_disp_job_t job = s_job;       // 接手：ready 之前已填好，讀取係一致嘅
+    if (job.px == NULL || !job.ready) {
         return false;
     }
-    const int64_t t0 = esp_timer_get_time();
-    nc_disp_frame_t f = {
-        .x = 0,
-        .y = 0,
-        .w = s_page_w,
-        .h = s_page_h,
-        .stride = (uint16_t)(s_page_w * 2u),
-        .fmt = NC_DISP_FMT_RGB565_LE,
-        .bytes = (uint32_t)s_page_w * (uint32_t)s_page_h * 2u,
-    };
-    bool ok = true;
-    for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], &f, px)) {
-            static bool s_once;
-            if (!s_once) {
-                s_once = true;
-                ESP_LOGE(TAG, "stage[%u] 失敗：w=%u h=%u stride=%u fmt=%u",
-                         (unsigned)i, (unsigned)f.w, (unsigned)f.h,
-                         (unsigned)f.stride, (unsigned)f.fmt);
-            }
-            ok = false;
-            break;
+    s_job.ready = false;             // 所有權交回生產者（佢會等回執先重用緩衝）
+    uint8_t *px = job.px;
+#if NC_LVGL_FULL_MODE
+    {
+        const int64_t st0 = esp_timer_get_time();
+        nc_disp_frame_t bf = {
+            .x = 0, .y = 0, .w = job.w, .h = job.h,
+            .stride = (uint16_t)(job.w * 2u), .fmt = NC_DISP_FMT_RGB565_LE,
+            .bytes = job.bytes,
+        };
+        for (uint8_t i = 0; i < s_n_stages; i++) {
+            if (!nc_disp_stage_run(s_stages[i], &bf, px)) { break; }
         }
+        job.fmt = bf.fmt;
+        s_page_stage_us = (uint32_t)(esp_timer_get_time() - st0);
     }
-    s_page_stage_us = (uint32_t)(esp_timer_get_time() - t0);
+#endif
+    // stage 鏈已經喺 display loop 對 dirty 帶做完（資料係 panel fmt）→ 呢度只送。
+    bool ok = true;
     if (ok) {
         const int64_t t1 = esp_timer_get_time();
         nc_renderer_frame_t rf = {
-            .pixels = px, .x = 0, .y = 0, .w = f.w, .h = f.h, .format = f.fmt,
+            .pixels = px, .x = job.x, .y = job.y, .w = job.w, .h = job.h,
+            .format = (nc_disp_fmt_t)job.fmt,
         };
         const esp_err_t se = nc_renderer_submit(&rf);
         if (se != ESP_OK) {
             static bool s_once;
             if (!s_once) {
                 s_once = true;
-                ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u stride=%u fmt=%u（panel fmt=%u）",
-                         esp_err_to_name(se), (unsigned)f.w, (unsigned)f.h,
-                         (unsigned)f.stride, (unsigned)rf.format,
-                         (unsigned)nc_renderer_color_format());
+                ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u fmt=%u（panel fmt=%u）",
+                         esp_err_to_name(se), (unsigned)rf.w, (unsigned)rf.h,
+                         (unsigned)rf.format, (unsigned)nc_renderer_color_format());
             }
             ok = false;
         }
@@ -1125,7 +1310,6 @@ bool nc_display_out_step(uint32_t wait_ms)
         s_page_cons++;
         s_out_frames++;
     }
-    s_page_px = NULL;
     xSemaphoreGive(s_page_done);        // 放返呢頁俾 LVGL（有緩衝才更新）
 
     const uint32_t now = tick_ms();
@@ -1139,7 +1323,7 @@ bool nc_display_out_step(uint32_t wait_ms)
 
 static const nc_task_loop_t s_loops[] = {
     {
-        .name = "display",
+        .name = "lvgl_loop",
         .fn = display_loop,
         .stack = 6144,
         .prio = 5,             // 唔搶解碼（8）／生產者（7）；反應夠快
@@ -1154,7 +1338,7 @@ static const nc_task_claim_t s_claims[] = {
 };
 
 static const nc_task_t s_task = {
-    .name = "display",
+    .name = "lvgl_task",
     .kind = NC_TASK_NORMAL,
     .level = 4,
     .order = 20,
@@ -1226,8 +1410,9 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"input\":{\"en\":%d,\"edges\":%u,\"presses\":%u,\"longs\":%u,\"virt\":%u,\"raw\":%d,\"pos\":%d},"
         "\"mode\":{\"steps\":%u,\"total\":%u,\"ms\":%u,\"elapsed_ms\":%u,\"total_ms\":%u,\"remaining_ms\":%u,\"on_end\":%u,\"state\":%u},"
         "\"pipe\":{\"en\":%d,\"slots\":%u,\"lines\":%u,\"stages\":\"%s\",\"payload\":%u,\"puts\":%u,\"cons\":%u,"
-        "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,"
-        "\"fail\":%u},"
+        "\"drops\":%u,\"waits\":%u,\"fill\":%u,\"stage_us\":%u,\"out_us\":%u,\"wait_us\":%u,"
+        "\"fail\":%u,"
+        "\"job\":{\"seq\":%u,\"x\":%u,\"y\":%u,\"w\":%u,\"h\":%u,\"bytes\":%u,\"ready\":%u}},"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
         "\"theme_mode\":\"%s\",\"font\":\"%s/%s\",\"pages\":%d,\"nav\":%d,"
         "\"history\":%d,\"widgets\":%d,"
@@ -1235,6 +1420,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"selftest_pages\":%u,\"selftest_fails\":%u,\"selftest_left\":%u,"
         "\"selftest_themes\":%u,\"selftest_fonts\":%u,"
         "\"selftest_theme_left\":%u,\"selftest_font_left\":%u,"
+        "\"lv_us\":%u,\"lv_avg_us\":%u,\"draw_us\":%u,\"lv_n\":%u,\"flush_n\":%u,\"it_us\":%u,\"adj_us\":%u,\"tick_us\":%u,\"it_avg_us\":%u,\"adj_avg_us\":%u,\"tick_avg_us\":%u,"
         "\"selftest_inputs\":%u,\"selftest_input_fails\":%u,\"selftest_input_left\":%u,"
         "\"selftest_sliders\":%u,\"selftest_slider_fails\":%u,\"selftest_slider_left\":%u}}",
         nc_renderer_panel_id(), nc_renderer_panel_src(),
@@ -1259,7 +1445,11 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)(nc_renderer_view_width() * nc_renderer_view_height() * 2u),
         (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)s_page_drops,
         0u, 0u, (unsigned)s_page_stage_us,
-        (unsigned)s_page_out_us, (unsigned)s_flush_fail,
+        (unsigned)s_page_out_us, (unsigned)s_wait_us_last,
+        (unsigned)s_flush_fail,
+        (unsigned)s_job.seq, (unsigned)s_job.x, (unsigned)s_job.y,
+        (unsigned)s_job.w, (unsigned)s_job.h, (unsigned)s_job.bytes,
+        (unsigned)(s_job.ready ? 1 : 0),
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-", s_ui_spec ? ust.theme : "-",
         s_ui_spec ? ust.theme_mode : "-",
@@ -1270,6 +1460,14 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)ust.selftest_fails, (unsigned)ust.selftest_left,
         (unsigned)ust.selftest_themes, (unsigned)ust.selftest_fonts,
         (unsigned)ust.selftest_theme_left, (unsigned)ust.selftest_font_left,
+        (unsigned)s_lv_us_last,
+        (unsigned)((s_lv_us_n != 0) ? (uint32_t)(s_lv_us_sum / s_lv_us_n) : 0u),
+        (unsigned)s_draw_us_last,
+        (unsigned)s_lv_us_n, (unsigned)s_flush_calls,
+        (unsigned)s_it_us_last, (unsigned)s_adj_us_last, (unsigned)s_tick_us_last,
+        (unsigned)((s_it_n != 0) ? (uint32_t)(s_it_us_sum / s_it_n) : 0u),
+        (unsigned)((s_adj_n != 0) ? (uint32_t)(s_adj_us_sum / s_adj_n) : 0u),
+        (unsigned)((s_tick_n != 0) ? (uint32_t)(s_tick_us_sum / s_tick_n) : 0u),
         (unsigned)ust.selftest_inputs, (unsigned)ust.selftest_input_fails,
         (unsigned)ust.selftest_input_left,
         (unsigned)ust.selftest_sliders, (unsigned)ust.selftest_slider_fails,

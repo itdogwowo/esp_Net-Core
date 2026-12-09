@@ -86,7 +86,7 @@ typedef struct {
     char     prefix[16];
 } nc_ui_osd_cfg_t;
 
-// 現時 OSD 配置；gen 每次 reload +1（display_task 用嚟 rebuild 幾何）。
+// 現時 OSD 配置；gen 每次 reload +1（lvgl_task 用嚟 rebuild 幾何）。
 const nc_ui_osd_cfg_t *nc_ui_osd_cfg(void);
 uint32_t nc_ui_osd_gen(void);
 
@@ -113,7 +113,7 @@ void nc_ui_tick(uint32_t now_ms);
 // 要求下一個 tick 重載（例如來自 action／開發指令）。
 void nc_ui_request_reload(void);
 
-// 輸入介面（display_task 由 ENC 事件呼叫）：
+// 輸入介面（lvgl_task 由 ENC 事件呼叫）：
 //   轉 → nc_ui_adjust()（焦點移動；edit 模式改 slider 值）
 //   按 → nc_ui_confirm()（slider 進入/退出 edit；switch 切換；卡／button 觸發）
 //   返回 → nc_ui_exit()（edit 退出；否則 page.back）

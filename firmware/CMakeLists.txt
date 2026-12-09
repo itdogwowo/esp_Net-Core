@@ -169,11 +169,15 @@ endif()
 # 為什麼用 CMake option 而唔用 Kconfig：
 #   top-level 喺 project() 之前讀唔到 CONFIG_*；而且 LVGL 係 managed component，
 #   component manager 喺 project() 內 resolve 依賴，所以要喺加入 EXTRA_COMPONENT_DIRS
-#   之前就決定「呢個 build 要唔要 display_task」。project.json 有 "display": true →
+#   之前就決定「呢個 build 要唔要 lvgl_task」。project.json 有 "display": true →
 #   tools/ncbuild 每次明確傳 -DNC_DISPLAY=ON（同 NC_ENABLE_TESTS 一樣要傳，cache 會記舊值）。
 option(NC_DISPLAY "顯示（TFT 面板＋LVGL；project.json display=true）" OFF)
 if(NC_DISPLAY)
-    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/display")
+    # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
+    # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
+    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/display_renderer")
+    # 任務層（同 pixel_*_task 一樣住 components/tasks）。
+    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
     message(STATUS "顯示：TFT＋LVGL 已加入建置")
 endif()
 set(EXTRA_COMPONENT_DIRS ${_nc_extra_dirs})

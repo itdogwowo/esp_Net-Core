@@ -22,3 +22,13 @@ CONFIG_LV_FS_MEMFS_LETTER=77
 # 記憶體政策（SPIRAM_MALLOC_*）係硬體事實，已搬去
 # ports/hardware/S3/ESP32-S3-Control-Panel-F/sdkconfig.defaults；
 # project 層只准放外接裝置／此 project 專屬的 build 覆寫。
+
+# ── 2026-12-09 效能實驗（Espressif esp_lvgl_adapter 建議的 S3 設定）──
+# cache 加大：LVGL 繪製碼在 flash／PSRAM，I-cache 16→32KB、D-cache 32→64KB、
+# cache line 64B 減少 PSRAM 隨機寫的 miss。全頁/帶狀繪製實測有幫助就留。
+CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_32KB=y
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# LVGL 用 FreeRTOS OS 層＋2 個 draw unit（S3 雙核）→ 一幀可以兩核分擔。
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=1

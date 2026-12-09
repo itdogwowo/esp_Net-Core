@@ -22,7 +22,20 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#include "nc_disp_q.h"
+// 之前住 nc_disp_q.h（tile 環已退役 2026-12-09）；stage 只認 frame 描述。
+typedef enum {
+    NC_DISP_FMT_RGB565_LE = 0,       // ESP32 native（LVGL buffer）
+    NC_DISP_FMT_RGB565_BE = 1,       // SPI 面板（ST7789 等）
+} nc_disp_fmt_t;
+
+typedef struct {
+    uint16_t x, y;       // 畫面座標（view space；overlay 用）
+    uint16_t w, h;       // 區域尺寸
+    uint16_t stride;     // bytes per row（= w*2；保留給非緊湊 buffer）
+    uint8_t  fmt;        // nc_disp_fmt_t（stage 可以改）
+    uint32_t bytes;      // payload 實際 bytes（= w*h*2）
+    uint32_t seq;        // 生產者序號（除錯用；0 = 未設）
+} nc_disp_frame_t;
 
 #ifdef __cplusplus
 extern "C" {

@@ -101,7 +101,7 @@ python3 tools/ui_spec.py check-baseline
 
 ## 7. Runtime／多頁（2026-12-06）
 
-- `firmware/components/display/display_task/nc_ui_spec.c` 係解釋器：pages 由
+- `firmware/components/tasks/display_task/nc_ui_spec.c` 係解釋器：pages 由
   `ui_design/project.json` 的 `pages[]` 列出，`tools/ui_page_pack.py` build 時打包成
   `nc_ui_pages_gen.c`（加頁＝加 JSON＋project.json 一行，唔使改 CMake／C）。
 - 開機頁：FAT `/data/ui/start`（純文字 page id，dev）→ `project.start` → pages[0]。

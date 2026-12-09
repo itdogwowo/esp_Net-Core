@@ -18,7 +18,7 @@ _同一套設定的「冇 PSRAM」版本——所有 buffer 只可以放 interna
 | `hardware.json` | ✅ | ✅ | 1 | 1815 |
 | `system.json` | ✅ | ✅ | 1 | 950 |
 | `network.json` | ✅ | ✅ | 1 | 446 |
-| `tasks.json` | ✅ | ✅ | 1 | 966 |
+| `tasks.json` | ✅ | ✅ | 1 | 971 |
 | `resources.json` | ✅ | ✅ | 1 | 332 |
 | `driver.json` | ✅ | ✅ | 1 | 748 |
 
@@ -53,7 +53,7 @@ _同一套設定的「冇 PSRAM」版本——所有 buffer 只可以放 interna
 
 | 任務 | level | affinity |
 |---|---:|---|
-| `render` | 4 | [0, 1] |
+| `render_task` | 4 | [0, 1] |
 | `pixel_encode_task` | 4 | [0, 1] |
 | `pixel_paint_task` | 4 | [0, 1] |
 | `pixel_effect_task` | 4 | [1, 0] |
@@ -80,7 +80,7 @@ _一份「齊全、跟得過」的 S3 示範設定，唔綁任何一塊板。_
 | `hardware.json` | ✅ | ✅ | 1 | 1627 |
 | `system.json` | ✅ | ✅ | 1 | 815 |
 | `network.json` | ✅ | ✅ | 1 | 446 |
-| `tasks.json` | ✅ | ✅ | 1 | 791 |
+| `tasks.json` | ✅ | ✅ | 1 | 796 |
 | `resources.json` | ✅ | ✅ | 1 | 332 |
 | `driver.json` | ✅ | ✅ | 1 | 903 |
 
@@ -115,7 +115,7 @@ _一份「齊全、跟得過」的 S3 示範設定，唔綁任何一塊板。_
 
 | 任務 | level | affinity |
 |---|---:|---|
-| `render` | 4 | [0, 1] |
+| `render_task` | 4 | [0, 1] |
 | `pixel_encode_task` | 4 | [0, 1] |
 | `pixel_paint_task` | 4 | [0, 1] |
 | `pixel_effect_task` | 4 | [1, 0] |

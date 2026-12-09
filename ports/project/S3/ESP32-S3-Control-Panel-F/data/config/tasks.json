@@ -7,7 +7,7 @@
   ],
   "tasks": [
     {
-      "name": "display",
+      "name": "lvgl_task",
       "level": 4,
       "affinity": [
         0,

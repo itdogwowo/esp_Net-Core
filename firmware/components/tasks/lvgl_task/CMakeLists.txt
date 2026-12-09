@@ -1,4 +1,4 @@
-# display_task：顯示輸出（display_renderer ＋ display_pipeline ＋ LVGL ＋ JSON UI runtime）。
+# lvgl_task：LVGL 任務（display_renderer ＋ stage 鏈 ＋ LVGL ＋ JSON UI runtime）。
 #
 # 只有 NC_DISPLAY=ON 的建置才會被加入 EXTRA_COMPONENT_DIRS（見 firmware/CMakeLists.txt）；
 # LVGL 依賴寫在本 component 的 idf_component.yml → 其他 project 完全唔 fetch／唔編。
@@ -37,12 +37,12 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "nc_display_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
+    SRCS "nc_lvgl_task.c" "nc_disp_stage.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
          "${_nc_ui_page_gen}/nc_ui_pages_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"
     REQUIRES task hw config log mode
-    PRIV_REQUIRES display_renderer display_pipeline drv_enc state esp_timer esp_app_format
+    PRIV_REQUIRES display_renderer drv_enc state esp_timer esp_app_format
                   lvgl__lvgl espressif__cjson
     # 任務用 constructor 自我登記（NC_TASK_AUTO_REG）；唔用 WHOLE_ARCHIVE 會被
     # linker 當冇人引用而丟掉 —— 開機就冇 display 任務（而且 size 一樣，好易漏）。

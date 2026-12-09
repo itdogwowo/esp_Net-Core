@@ -4,7 +4,7 @@
 # 節拍；pixel 的編碼由另一個 component（pixel_encode_task）經 nc_render_encode_* 呼叫，
 # 中間只傳「格索引」隊列，唔 copy 像素。
 # 硬體在 components/driver/drv_i80、drv_spi、drv_rmt；環／編碼在 components/sw/pixel。
-# LCD 通道（P2b）：只有 display build（NC_DISPLAY=ON）先加 display_task 依賴，
+# LCD 通道（P2b）：只有 display build（NC_DISPLAY=ON）先加 lvgl_task 依賴，
 # 純 pixel／LED 的 project 完全唔會見到呢段（保持零依賴）。
 
 idf_component_register(
@@ -16,11 +16,11 @@ idf_component_register(
     WHOLE_ARCHIVE
 )
 
-# 用 explicit include＋link，而唔係 REQUIRES：display_task 只喺 NC_DISPLAY 時加入
+# 用 explicit include＋link，而唔係 REQUIRES：lvgl_task 只喺 NC_DISPLAY 時加入
 # EXTRA_COMPONENT_DIRS，動態 REQUIRES 喺 component discovery 階段攞唔到。
 if(NC_DISPLAY)
     target_include_directories(${COMPONENT_LIB} PRIVATE
-        "${CMAKE_CURRENT_LIST_DIR}/../../display/display_task/include")
-    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::display_task)
+        "${CMAKE_CURRENT_LIST_DIR}/../lvgl_task/include")
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::lvgl_task)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_HAS_LCD=1)
 endif()

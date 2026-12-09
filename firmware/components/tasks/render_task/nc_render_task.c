@@ -40,6 +40,10 @@
 #include "nc_state_api.h"
 #include "nc_state_schema.h"
 #include "nc_prio.h"
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+#include "nc_display_out.h"     // lvgl_task 提供的「一頁一步」；硬件只由 render_task 掂
+#endif
+
 #include "nc_task.h"
 #include "sdkconfig.h"
 
@@ -1076,6 +1080,16 @@ static int px_declare(nc_task_res_t *out, int max)
 
 static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
 {
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+    // 硬件只准 render_task 掂：面板／匯流排／renderer 喺呢度 boot（lvgl_task 只查詢）。
+    {
+        const esp_err_t lcd_e = nc_display_panel_boot();
+        if (lcd_e != ESP_OK) {
+            ESP_LOGE("render_task", "LCD 通道 boot 失敗：%s", esp_err_to_name(lcd_e));
+            return lcd_e;
+        }
+    }
+#endif
     const int n = plan_lanes();
     if (n == 0) {
         ESP_LOGE(TAG, "沒有可用後端 → 渲染器不啟動");
@@ -1163,6 +1177,9 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
 
 static void px_stop(void)
 {
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+    nc_display_panel_teardown();   // 硬件只由 render_task 收（同 boot 對稱）
+#endif
     s_px.started = false;
     // 唔 delete tick／ready：pixel_encode_task 係另一個 component 的任務，可能仍然等緊；
     // destroy 會 use-after-free。停止時只停 timer，物件留到重開機（一次性小 leak）。
@@ -1174,17 +1191,10 @@ static void px_stop(void)
 }
 
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
-#include "nc_display_out.h"     // display 提供的「一頁一步」（P2b：LCD 通道歸 render）
-
 // LCD 專用通道：等 display 交整頁 → stage 鏈 → renderer submit → 回執。
 static void lcd_out_loop(void *arg)
 {
     (void)arg;
-    // P2c：面板／匯流排／renderer 由 render 任務發起（冪等；display 自己都會叫）。
-    const esp_err_t lcd_e = nc_display_panel_boot();
-    if (lcd_e != ESP_OK) {
-        ESP_LOGE("render", "LCD 通道 boot 失敗：%s（display 會再試）", esp_err_to_name(lcd_e));
-    }
     nc_display_out_bind();      // flush_cb 用呢個 handle notify／等回執
     while (!nc_task_exit_requested()) {
         (void)nc_display_out_step(5);
@@ -1222,7 +1232,7 @@ static const nc_task_loop_t s_push_loops[] = {
 // 環、lane、後端、節拍都係它擁有（order 10 先 on_start，pixel_encode_task 同
 // pixel_paint_task 之後才找得到環）。真正的 submit 在 push loop。
 static const nc_task_t s_task = {
-    .name = "render",
+    .name = "render_task",
     .kind = NC_TASK_NORMAL,
     .level = 4,
     .order = 10,

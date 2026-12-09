@@ -43,12 +43,12 @@
 |---|---|---|
 | `firmware/components/driver/drv_spi/nc_spi_bus.c` `.h` | host install（1/2/4/8 data 自動）＋device（CS／DC）＋`cmd`／`frame` 多相位 transaction | 唔識面板／像素／LVGL |
 | `drv_spi/nc_spi_drv.c` `.h` | 舊「同步送位元流」介面（LED 後端）＝新 bus 的相容層 | 唔好再加新功能（新代碼用 `nc_spi_bus.h`） |
-| `firmware/components/display/display_renderer/nc_renderer.c` | `nc_renderer_*`（install／init／window／draw／backlight／stats）；**所有總線共用** | 唔識 LVGL／UI／任務／具體總線 |
+| `firmware/components/sw/display_renderer/nc_renderer.c` | `nc_renderer_*`（install／init／window／draw／backlight／stats）；**所有總線共用** | 唔識 LVGL／UI／任務／具體總線 |
 | `display_renderer/nc_renderer_panel.c` | descriptor JSON → struct（純 cJSON，host test 可編） | 唔識硬件 |
 | `display_renderer/bus_spi.c` | SPI／QSPI backend（`nc_spi_bus`） | 唔識面板語義 |
 | `display_renderer/bus_i80.c` | I80 backend（`nc_i80_drv`；分 chunk＋同步等 DMA） | 唔識面板語義 |
 | `ports/_panels/<ID>.json` | 型號真值：init sequence／display regs／模式設定／variants | 唔准有腳位 |
-| `firmware/components/display/display_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
+| `firmware/components/tasks/lvgl_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
 | `firmware/main/main.c` | B04 claim TFT 四支腳；status `cfg.act` 的 `tft` unit；status `display` weak block | 唔直接碰面板 |
 
 **腳位 claim**：TFT 四支腳由 `wiring.json` 的 `TFT.GPIO` 提供，B04 用 owner `display` claim；

@@ -1843,7 +1843,7 @@ static int disp_stage_kind(const char *name)
 
 // driver.json:TFT.pipeline：
 //   { "slots":3, "tile_lines":20, "stages":[{"stage":"fmt"},{"stage":"brightness","percent":80}] }
-// 缺段 = 預設（fmt＋brightness 100%）。stage 種類／參數範圍喺呢度擋，display_task 只負責建 LUT。
+// 缺段 = 預設（fmt＋brightness 100%）。stage 種類／參數範圍喺呢度擋，lvgl_task 只負責建 LUT。
 static void apply_dev_tft_pipeline(const cJSON *o, nc_tft_dev_cfg_t *t, nc_cfg_stat_t *st)
 {
     nc_cfg_disp_pipeline_t *p = &t->pipeline;

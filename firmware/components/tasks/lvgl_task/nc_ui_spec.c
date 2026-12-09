@@ -120,7 +120,7 @@ static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
 static bool     s_cp_timer_full_logged;   // 滿寬來源只 log 一次（版面／id 打錯要睇得出）
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 
-// firmware 內嵌設計（display_task/CMakeLists.txt 的 target_add_binary_data）
+// firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
 extern const uint8_t _binary_ui_theme_json_end[];
 extern const uint8_t _binary_ui_theme_dark_json_start[];
@@ -2331,8 +2331,7 @@ void nc_ui_tick(uint32_t now_ms)
     }
     if (s_cp_need_final_refr) {
         s_cp_need_final_refr = false;
-        lv_obj_invalidate(lv_layer_top());
-        lv_refr_now(NULL);   // 確保動畫最後一格真係 push 出去
+        lv_obj_invalidate(lv_layer_top());   // 交 display loop 下一個 refresh 送（唔喺 tick 內同步等）
     }
     s_tick++;
     selftest_step();
@@ -2621,7 +2620,6 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
         if (!s_cp_frame_shown) {
             s_cp_frame_shown = true;
             lv_obj_invalidate(lv_screen_active());
-            lv_refr_now(NULL);
         }
         return;
     }

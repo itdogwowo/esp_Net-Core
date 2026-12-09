@@ -1,6 +1,6 @@
 // nc_enc_drv.h — 旋轉編碼器（A/B 正交）＋兩粒按鈕（confirm／back）。
 //
-// 只識 GPIO 同「轉了幾格／按了邊粒掣」；唔知 LVGL、唔知 UI。UI 由 display_task 消費：
+// 只識 GPIO 同「轉了幾格／按了邊粒掣」；唔知 LVGL、唔知 UI。UI 由 lvgl_task 消費：
 //   轉 → nc_ui_focus_next(±1)；confirm → nc_ui_confirm()；back → nc_ui_exit()。
 //
 // 解碼：A/B 兩線任一 edge 入 ISR，用 4-state 表計 ±1（標準 x4 → 每格靠 UI 再累積）；

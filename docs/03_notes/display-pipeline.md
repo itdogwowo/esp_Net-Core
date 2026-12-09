@@ -27,7 +27,7 @@ ST7789
 
 | 層 | 檔案 | 知咩 | 唔知咩 |
 |---|---|---|---|
-| UI 生產 | `display_task/nc_display_task.c`（`display` loop） | LVGL、UI spec | panel／總線／stage 實作 |
+| UI 生產 | `lvgl_task/nc_lvgl_task.c`（`display` loop） | LVGL、UI spec | panel／總線／stage 實作 |
 | 緩衝／效果 | `display_pipeline/`（`nc_disp_q.c`、`nc_disp_stage.c`、`nc_disp_pipeline.c`） | tile buffer、seq、stage 鏈 | LVGL、panel descriptor、總線 |
 | 輸出 | `display_renderer/nc_renderer.c`（`display_out` loop） | buffer＋rect＋format；descriptor regs／window／背光 | LVGL、stage、UI |
 

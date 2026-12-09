@@ -15,13 +15,13 @@ cc -std=c11 -w -I"$CJSON" -c "$CJSON/cJSON.c" -o "$OUT/cJSON.o"
 cc -std=c11 -Wall -Wextra -Werror \
    -D_POSIX_C_SOURCE=200809L \
    -I"$ROOT/tools/hosttest/renderer_test/stubs" \
-   -I"$ROOT/firmware/components/display/display_renderer" \
-   -I"$ROOT/firmware/components/display/display_renderer/include" \
+   -I"$ROOT/firmware/components/sw/display_renderer" \
+   -I"$ROOT/firmware/components/sw/display_renderer/include" \
    -I"$GEN" -I"$CJSON" \
    "$ROOT/tools/hosttest/renderer_test/main.c" \
    "$ROOT/tools/hosttest/renderer_test/stubs/hals.c" \
-   "$ROOT/firmware/components/display/display_renderer/nc_renderer.c" \
-   "$ROOT/firmware/components/display/display_renderer/nc_renderer_panel.c" \
+   "$ROOT/firmware/components/sw/display_renderer/nc_renderer.c" \
+   "$ROOT/firmware/components/sw/display_renderer/nc_renderer_panel.c" \
    "$GEN/nc_panels_gen.c" \
    "$OUT/cJSON.o" \
    -o "$OUT/renderer_test"

@@ -391,7 +391,7 @@ typedef struct {
 } nc_unimpl_dev_t;
 
 // ── 顯示緩衝管線（2026-12-06）：stage 鏈由 driver.json:TFT.pipeline 揀 ──
-// 呢度只存「要邊個效果＋參數」；實際 LUT／buffer 由 display_task 建。
+// 呢度只存「要邊個效果＋參數」；實際 LUT／buffer 由 lvgl_task 建。
 #define NC_CFG_DISP_STAGES_MAX 8
 
 typedef enum {
@@ -416,10 +416,10 @@ typedef struct {
 
 typedef struct {
     bool     present;           // driver.json 有冇 pipeline 段
-    uint8_t  slots;             // 0 = 預設（display_task 用 3）
+    uint8_t  slots;             // 0 = 預設（lvgl_task 用 3）
     uint8_t  tile_lines;        // 0 = 預設（20；8..24）
     uint8_t  n_stages;
-    uint8_t  errors;            // parse 期間遇到嘅錯誤數（display_task 會大聲 log）
+    uint8_t  errors;            // parse 期間遇到嘅錯誤數（lvgl_task 會大聲 log）
     nc_cfg_disp_stage_t stages[NC_CFG_DISP_STAGES_MAX];
 } nc_cfg_disp_pipeline_t;
 

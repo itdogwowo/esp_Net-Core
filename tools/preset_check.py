@@ -32,7 +32,7 @@ PRESETS = ROOT / "ports/presets"
 STATUS_PATH = PRESETS / "STATUS.md"
 SCHEMA = ROOT / "schema/state-keys.json"
 CONFIG_FILES = ["hardware", "system", "network", "tasks", "resources", "driver"]
-PIXEL_TASKS = ["render", "pixel_encode_task", "pixel_paint_task", "pixel_effect_task"]
+PIXEL_TASKS = ["render_task", "pixel_encode_task", "pixel_paint_task", "pixel_effect_task"]
 # STATUS.md 想列出的 sdkconfig 開關（冇寫 = 唔顯示）
 SDKCONFIG_KEYS = [
     "CONFIG_SPIRAM",

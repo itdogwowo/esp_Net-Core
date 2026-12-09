@@ -52,7 +52,7 @@ firmware/components/display/display_pipeline/
   src/nc_disp_q.c
   src/nc_disp_stage.c
   src/nc_disp_pipeline.c
-display_task/nc_display_task.c   flush copy＋output loop＋status
+lvgl_task/nc_lvgl_task.c   flush copy＋output loop＋status
 display_renderer/nc_renderer.c   `nc_renderer_submit()`（取代 draw_bitmap）
 ```
 

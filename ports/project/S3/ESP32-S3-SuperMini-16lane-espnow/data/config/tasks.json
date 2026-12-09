@@ -12,7 +12,7 @@
   ],
   "version": 1,
   "tasks": [
-    { "name": "render", "level": 4, "affinity": [0, 1] },
+    { "name": "render_task", "level": 4, "affinity": [0, 1] },
     { "name": "pixel_encode_task", "level": 4, "affinity": [0, 1] },
     { "name": "pixel_paint_task", "level": 4, "affinity": [0, 1] },
     { "name": "pixel_effect_task", "level": 4, "affinity": [1, 0] }

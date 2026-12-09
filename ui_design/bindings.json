@@ -1,5 +1,5 @@
 {
-  "_comment": "UI 資料契約：JSON spec 的 bind 只可以引用呢啲 data key。C 側 runtime（M2：components/display/display_task/nc_ui_data.c）負責提供；缺 key 開機大聲報錯。呢份係設計↔C 的 interface，唔係 firmware config。sample 只係預覽用假值。",
+  "_comment": "UI 資料契約：JSON spec 的 bind 只可以引用呢啲 data key。C 側 runtime（M2：components/tasks/display_task/nc_ui_data.c）負責提供；缺 key 開機大聲報錯。呢份係設計↔C 的 interface，唔係 firmware config。sample 只係預覽用假值。",
   "version": 1,
   "keys": {
     "sys.fw": {
