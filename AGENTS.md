@@ -518,6 +518,8 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 
 - `status sys`：`app`（image hash）、`up_s`、`rst`、`heap`、`h_int`、`h_dma`、`h_ps`。
 - `status tasks`：每任務的 `level`／`cfg_level`／`started`／`running`／`b`。
+- `status pages`：顯示頁大小直方圖（7 bucket：pages／bytes／stage／out，累計）；
+  配 `tools/bench/page_sizes.py` 取兩次差額＝每種大小的成本。
 - `status rt`：每任務 `prio`／`core`／`hwm`（stack 剩餘）。**量測映像**（ModeTest，
   開 `CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS`）另有 `rt_us`＋每任務 `run`（累計 µs）；
   用 `python3 tools/bench/cpu_tasks.py --port … --seconds 10` 取兩次差額算每任務 CPU%。
@@ -936,7 +938,7 @@ python3 tools/nc4.py --port <PORT> status mem
 - 用物理上限做參考線（例如 16×600 線路 18 ms），唔好只看 relative。
 - Host x86 數字只代表相對成本，唔可以外推 S3。
 - 量測腳本：`tools/layout_bench.py`（通用）、`tools/effect_bench.py`、
-  `tools/bench/cpu_tasks.py`（每任務 CPU%）、`tools/bench/`；
+  `tools/bench/cpu_tasks.py`（每任務 CPU%）、`tools/bench/page_sizes.py`（頁大小成本）、`tools/bench/`；
   一次性 lab：`modules/lab/i80_pack_lab/run_ab.py`。
 - 每任務 CPU：要量測映像（`CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y`，ModeTest 已開）；
   分母用所有任務 delta 的總和（含 IDLE0／IDLE1＝兩核容量），唔好用 `rt_us`。
@@ -1096,6 +1098,8 @@ python3 tools/layout_bench.py --port /dev/cu.usbmodemXXXX --px 9600 --all
 
 # 每任務 CPU（量測映像；10 s 窗口；加 --enc-delta 2 --enc-every-ms 30 模擬滾動）
 python3 tools/bench/cpu_tasks.py --port /dev/cu.usbmodemXXXX --addr 0x9830 --seconds 10
+# 頁大小分佈／每種大小的 stage/out（status pages）
+python3 tools/bench/page_sizes.py --port /dev/cu.usbmodemXXXX --addr 0x9830 --seconds 20
 
 # Recovery（OTA 都做唔到才用）
 # 拔 USB → 按住 BOOT → 插 USB → 2–3 s 後放開 → 用 ROM port
@@ -1447,3 +1451,4 @@ c_px_paint_play_state()＋status display.mode.state；0x3103 pause/stop 後仍�
 | 2026-12-09 | **stage 鏈修正：brightness 100% no-op**：量 CPU 時發現 `lcd_out` 24.86 ms/頁，拆帳 stage 15.73（fmt swap＋brightness identity LUT 兩個 full pass）＋out 13.78（SPI polling 10.73＋bounce）。`nc_disp_stage_brightness(100)` 改 `process_noop`（identity 唔使做）。真機（253 頁、107 KB）：stage **15.73→4.24 ms/頁**、`lcd_out` CPU **24.86→15.72 ms/頁**、佔核 **58.7→38.9%**；頁率 23.6→24.8（總 CPU 仍飽和）。剩 out 13.9 ms 主要係 SPI busy-wait，下一步 S2b async。host 41/41、production 0x1720e0／ModeTest 0x18a7f0。status §7.745、cpu-profile §2.5 | lead（AI） |
 | 2026-12-09 | **SPI data 改 interrupt queue（線路時間唔再計 CPU）**：`nc_spi_dev_frame()` 的 data chunk 由 `spi_device_polling_transmit()`（IDF 內部 `while(!usr_is_done)` busy-wait）改成 `spi_device_queue_trans()`＋`spi_device_get_trans_result()`（block 等完成、CPU 0）；command phase 仍 polling。真機（10.2 s、兩次）：`lcd_out` CPU/頁 **15.72→3.63 ms**、佔核 **38.9→13.7%**、頁率 **24.8→38.2 頁/s**、兩核忙 **78.9→71.5%**；`out_avg` wall 仍 8.49 ms（線路時間存在但唔計 CPU）；fail／underflow 0。host 41/41、production 0x1723c0、bare 0x136200、ModeTest 0x18aaf0。status §7.746、cpu-profile §2.6 | lead（AI） |
 | 2026-12-09 | **實驗：lcd_encode／lcd_out 分層＋SPI chunk streaming**：新 `lcd_encode` OS task（`NC_TASK_LOOPS_MAX` 2→3）將 PSRAM 頁逐 8 KB band copy 入 internal＋stage；`lcd_out` 只 `nc_tft_frames_begin/chunk/end`（窗口＋DMA＋reclaim）。`drv_spi` 加 streaming（acquire＋RAMWR、chunk queue→block、CS 保持），tft 加 frames API；I80 未實作 streaming 會退回逐 band submit。真機（10.22 s、244 頁、107 KB）：`lcd_out` **3.8% core／1.60 ms/頁**（S2a 58.7%／24.86、async 13.7%／3.63）；`lcd_encode` 10.4%／4.37 ms；合計 14.2%；fail=0、underflow 0；`h_int 21.2 KB`。限制：未抽 generic source（LVGL job 仍專用）、display-only 未搬、未接節拍。status §7.747、cpu-profile §2.7 | lead（AI） |
+| 2026-12-09 | **頁大小分佈＋剩餘資源**：`status pages` 加 7 bucket 直方圖（pages／bytes／stage／out，cumulative）＋`tools/bench/page_sizes.py`。真機（20 s）：idle 442 頁／21.9 頁/s／2.32 MB/s，93% 係 112.5 KB 大頁，細頁（<4 KB）只 4.5% 頁數但每 KB 貴 3–10 倍（固定 ~0.45 ms/頁）；scroll 399 頁全 112.5 KB；全屏 153.6 KB out 17.81 ms（wire floor 15.36）、render CPU 2.27 ms/頁、encode 6.54 ms/頁。剩餘：兩核 25.9% idle（core0 15%／core1 49.5%）、h_int 17.2 KB（production ~98 KB）、PSRAM 7.73 MB、SPI 80 MHz 上限 10 MB/s（全屏 30 fps 46%、50 fps 77%、60 fps 92%）。status §7.748 | lead（AI） |

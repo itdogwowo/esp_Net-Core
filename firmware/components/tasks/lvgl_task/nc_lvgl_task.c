@@ -110,6 +110,26 @@ static volatile uint64_t s_stage_us_sum;
 static volatile uint64_t s_out_us_sum;
 static volatile uint64_t s_bytes_sum;
 static volatile uint32_t s_pages_done;
+
+// 頁大小直方圖（cumulative；status pages 回報；host 取兩次差額）。
+// bucket：0 <1 KB、1 <4 KB、2 <16 KB、3 <48 KB、4 <96 KB、5 96–128 KB、6 >=128 KB。
+#define NC_DISP_HIST_BUCKETS 7
+static uint32_t s_hist_n[NC_DISP_HIST_BUCKETS];
+static uint64_t s_hist_bytes[NC_DISP_HIST_BUCKETS];
+static uint64_t s_hist_stage_us[NC_DISP_HIST_BUCKETS];
+static uint64_t s_hist_out_us[NC_DISP_HIST_BUCKETS];
+static portMUX_TYPE s_hist_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static int hist_bucket(uint32_t bytes)
+{
+    if (bytes < 1024u) return 0;
+    if (bytes < 4096u) return 1;
+    if (bytes < 16384u) return 2;
+    if (bytes < 49152u) return 3;
+    if (bytes < 98304u) return 4;
+    if (bytes < 131072u) return 5;
+    return 6;
+}
 static uint32_t      s_out_frames;    // 這一秒輸出頁數（計 fps）
 static uint32_t      s_fps_mark_ms;
 static char          s_stage_desc[96];     // 由 render backend 回報（status／log）
@@ -799,6 +819,12 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_page_stage_us = s_page_out_us = 0;
     s_stage_us_sum = s_out_us_sum = s_bytes_sum = 0;
     s_pages_done = 0;
+    portENTER_CRITICAL(&s_hist_mux);
+    memset(s_hist_n, 0, sizeof(s_hist_n));
+    memset(s_hist_bytes, 0, sizeof(s_hist_bytes));
+    memset(s_hist_stage_us, 0, sizeof(s_hist_stage_us));
+    memset(s_hist_out_us, 0, sizeof(s_hist_out_us));
+    portEXIT_CRITICAL(&s_hist_mux);
     s_out_frames = 0;
     s_fps_mark_ms = tick_ms();
 
@@ -1044,6 +1070,15 @@ void nc_display_page_done(const nc_disp_job_t *job, bool ok,
     s_out_us_sum += out_us;
     s_bytes_sum += job->bytes;
     s_pages_done++;
+    {
+        const int b = hist_bucket(job->bytes);
+        portENTER_CRITICAL(&s_hist_mux);
+        s_hist_n[b]++;
+        s_hist_bytes[b] += job->bytes;
+        s_hist_stage_us[b] += stage_us;
+        s_hist_out_us[b] += out_us;
+        portEXIT_CRITICAL(&s_hist_mux);
+    }
     s_job_last = *job;
     if (ok) {
         s_page_cons++;
@@ -1136,6 +1171,50 @@ uint32_t nc_display_pixels(void)
 
 // status 區塊（main.c 以 weak symbol 呼叫；OFF 的建置冇呢個 component）。
 // 回傳完整 `"display":{...}` 字串（每個 status_put_* 自己寫 key）。
+// `status pages`：頁大小直方圖（cumulative）。host 取兩次差額＝該窗口的
+// 每種大小的頁數／bytes／stage／out 平均值。
+size_t nc_display_pages_json(char *buf, size_t cap)
+{
+    if (buf == NULL || cap == 0) {
+        return 0;
+    }
+    static const char *const names[NC_DISP_HIST_BUCKETS] = {
+        "lt1k", "lt4k", "lt16k", "lt48k", "lt96k", "lt128k", "ge128k",
+    };
+    uint32_t n[NC_DISP_HIST_BUCKETS];
+    uint64_t bytes[NC_DISP_HIST_BUCKETS];
+    uint64_t stage[NC_DISP_HIST_BUCKETS];
+    uint64_t out[NC_DISP_HIST_BUCKETS];
+    portENTER_CRITICAL(&s_hist_mux);
+    memcpy(n, s_hist_n, sizeof(n));
+    memcpy(bytes, s_hist_bytes, sizeof(bytes));
+    memcpy(stage, s_hist_stage_us, sizeof(stage));
+    memcpy(out, s_hist_out_us, sizeof(out));
+    portEXIT_CRITICAL(&s_hist_mux);
+    int w = snprintf(buf, cap, "\"pages\":{");
+    for (int i = 0; i < NC_DISP_HIST_BUCKETS; i++) {
+        if (w < 0 || (size_t)w >= cap) {
+            return 0;
+        }
+        const int k = snprintf(buf + w, cap - (size_t)w,
+                               "%s\"%s\":[%lu,%llu,%llu,%llu]",
+                               (i > 0) ? "," : "", names[i],
+                               (unsigned long)n[i],
+                               (unsigned long long)bytes[i],
+                               (unsigned long long)stage[i],
+                               (unsigned long long)out[i]);
+        if (k < 0 || (size_t)k >= cap - (size_t)w) {
+            return 0;
+        }
+        w += k;
+    }
+    if (w < 0 || (size_t)w >= cap) {
+        return 0;
+    }
+    const int k = snprintf(buf + w, cap - (size_t)w, "}");
+    return (k > 0 && (size_t)k < cap - (size_t)w) ? (size_t)(w + k) : 0;
+}
+
 size_t nc_display_status_json(char *buf, size_t cap)
 {
     if (buf == NULL || cap == 0) {

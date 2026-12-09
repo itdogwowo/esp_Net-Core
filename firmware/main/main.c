@@ -2045,6 +2045,16 @@ static const char *status_hint(const char *key)
 // 顯示（TFT＋LVGL）：NC_DISPLAY 建置才有；main.c 唔 include UI/driver 標頭，
 // 用 weak symbol 由 component 自己填 JSON（冇就回 en=0）。
 __attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
+__attribute__((weak)) size_t nc_display_pages_json(char *buf, size_t cap);
+
+static size_t status_put_pages(char *buf, size_t cap)
+{
+    if (nc_display_pages_json != NULL) {
+        return nc_display_pages_json(buf, cap);
+    }
+    const int n = snprintf(buf, cap, "\"pages\":{\"en\":0}");
+    return (n > 0) ? (size_t)n : 0;
+}
 
 static size_t status_put_display(char *buf, size_t cap)
 {
@@ -2070,6 +2080,7 @@ static const status_block_t k_status_blocks[] = {
     { "cmds", status_put_cmds, 5000 },
     { "net", status_put_net, 0 },
     { "display", status_put_display, 0 },
+    { "pages", status_put_pages, 0 },
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
     { "nce", status_put_nce, 0 },      // .nce 值流信箱：pub 次數＋bytes
 #endif

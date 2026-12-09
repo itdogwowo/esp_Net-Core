@@ -22811,3 +22811,51 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 
 **下一步**：generic `nc_disp_frame_t`＋source queue＋LVGL port；獨立 `lcd_encode_task`；
 顯示-only build 搬同一條路；然後 JPEG／video source。
+
+
+### 7.748 2026-12-09（頁大小分佈＋每種大小成本；剩餘 CPU／RAM／SPI 統計）
+
+**新工具**：`status pages`（7 個 cumulative bucket：<1K／1–4K／4–16K／16–48K／
+48–96K／96–128K／≥128K；每 bucket 記 pages／bytes／stage_us／out_us）＋
+[`tools/bench/page_sizes.py`](../../tools/bench/page_sizes.py)（兩次取樣差額）。
+
+**細頁係咩**：一「頁」＝LVGL 交出的**一個 dirty rectangle**（一個 job），bytes＝w×h×2。
+細頁＝例如計時文字 361 B、slider／bar 1.3 KB；中頁＝一張卡 20–61 KB；
+大頁＝呼吸框＋計時條的 union 112.5 KB；全屏＝153.6 KB。
+
+**實測（CP-F 0x9830、20 s 窗口）**
+
+| 場景 | 頁數 | 頁率 | 平均 bytes | stage | out（wall） | 合計/頁 | per KB |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Idle（<1 KB bucket） | 13 | — | 361 | 0.06 ms | 0.45 ms | 0.51 ms | 1.41 ms/KB |
+| Idle（1–4 KB） | 7 | — | 1,296 | 0.04 | 0.47 | 0.51 | 0.39 |
+| Idle（16–48 KB） | 2 | — | 19,915 | 0.32 | 3.38 | 3.70 | 0.19 |
+| Idle（48–96 KB） | 7 | — | 61,568 | 0.80 | 7.00 | 7.80 | 0.127 |
+| Idle（96–128 KB） | 413 | — | 112,480 | 1.59 | 12.88 | 14.47 | 0.129 |
+| **Idle 合計** | 442 | 21.9/s | — | — | — | — | 2.32 MB/s |
+| **Scroll** | 399 | 19.5/s | 112,480 | 1.60 | 13.06 | 14.66 | 2.19 MB/s |
+| **全屏 selftest** | 229 | 11.3/s | 153,600 | 2.26 | 17.81 | 20.07 | 0.131 |
+
+- 頁率的分母係 **union 面積**：idle／scroll 93–100% 都係 112.5 KB 大頁；
+  細頁只佔 idle 的 ~4.5% 頁數、0.1% bytes。
+- **細頁每 KB 貴 3–10 倍**：固定成本（窗口／RAMWR／chunk handoff／wakeup）約
+  0.45 ms/頁；out ≈ 0.4–2.5 ms + bytes/9.3 MB/s；每 8 KB band 約 0.12 ms overhead。
+- 全屏：wire floor 15.36 ms，out 17.81 ms（+2.45）；render CPU 2.27 ms/頁、
+  encode 6.54 ms/頁（合計 8.81 ms/頁，11.3% core @12.8 頁/s）。
+
+**剩餘資源（同一塊 CP-F、ModeTest、idle）**
+
+| 資源 | 剩餘 | 說明 |
+|---|---:|---|
+| CPU core0 | ~15% idle | `lvgl_loop` 46.5%＋`swdraw` 57.2%＋其他；producer 係瓶頸 |
+| CPU core1 | ~49% idle | `lcd_encode` 10.7%＋`lcd_out` 3.7%＋pixel 任務 |
+| 兩核合計 | 74.1% busy／**25.9% idle** | core0 幾近滿、core1 仍有空間 |
+| internal heap | **17.2 KB**（h_dma 9.5 KB） | ModeTest（pixel＋runtime stats）；production display-only 約 98 KB |
+| PSRAM | **7.73 MB** | 足夠 2–3 個 153.6 KB video frame |
+| SPI 80 MHz 1-lane | ~10 MB/s 上限 | 現在 idle 2.3 MB/s；全屏 30 fps＝4.6（46%）、50 fps＝7.68（77%）、60 fps＝9.2（92%，貼上限） |
+| 全屏頁率上限 | ~56 fps（wall 17.8 ms） | wire floor ~65 fps；實際受 producer／UI 限制 |
+
+- **新 source（JPEG／video）**：CPU 應放 core1（core0 唔夠）；buffer 用 PSRAM；
+  30 fps 全屏可行，60 fps 只餘 8% SPI 餘裕。
+- **細頁合併**係第二大槓桿：10 張 1 KB 細頁 ≈ 5.1 ms 固定成本；合併成一張 10 KB
+  ≈ 0.6 ms。目前 UI 大頁為主，所以未係主要問題。
