@@ -14,9 +14,13 @@
 > **`tft`＋文件化 panel descriptor**（`ports/_panels/*.json`）；
 > **SPI／QSPI／I80 已走同一個 renderer**（I80 未實機驗，見 §5），RGB／DSI 只加 bus backend。
 > 舊 `drv_tft` 已移除；新契約見 §2.2、§3.4 同 [`panel-descriptor-plan.md`](../00_pm/panel-descriptor-plan.md)。
+>
+> **2026-12-09 更新（S2a）**：`lvgl_task` 只做 LVGL＋頁面生產；**stage 鏈、panel submit、
+> 背光全部搬入 `render_task` 的 display backend**（`nc_display_backend.c`）。兩個整頁
+> job slot（PSRAM）令 stage／SPI 同 LVGL 下一頁重疊。真機頁率 +38%（status §7.743）。
 
-- **四層（現況）**：`drv_spi`（匯流排）→ **`tft`**（panel descriptor＋init/window/draw）→
-  `display_task`（LVGL／任務）→ `ui_app`（M2）。
+- **四層（現況）**：`drv_spi`（匯流排）→ **`tft`**（panel descriptor＋init/window/draw＋
+  stage 鏈）→ `lvgl_task`（LVGL／UI／頁面生產者）→ `render_task`（display backend：stage＋submit）。
 - **線寬／協議自動**：由「bus 有幾條 data 線＋device 有冇 DC」決定；config 唔使揀 mode：
   | bus data 線 | DC | 行為 |
   |---|---|---|
@@ -50,7 +54,9 @@
 | `tft/tft_bus_spi.c` | SPI／QSPI backend（`nc_spi_bus`） | 唔識面板語義 |
 | `tft/tft_bus_i80.c` | I80 backend（`nc_i80_drv`；分 chunk＋同步等 DMA） | 唔識面板語義 |
 | `ports/_panels/<ID>.json` | 型號真值：init sequence／display regs／模式設定／variants | 唔准有腳位 |
-| `firmware/components/tasks/lvgl_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
+| `tft/nc_disp_stage.c` `.h` | 顯示 stage 鏈（fmt／brightness／γ／overlay…；純 C） | 唔識面板／硬件 |
+| `firmware/components/tasks/lvgl_task/` | LVGL init、UI、flush cb、頁 ring（2 個整頁 slot）＋queue、5 ms 節拍、status JSON | 唔直接改 pixel／NC4；**唔碰 panel／spi／i80／stage** |
+| `firmware/components/tasks/render_task/nc_display_backend.c` | display backend：panel boot、stage 鏈、OSD overlay、背光、`nc_tft_submit`、亮度請求 | 唔識 LVGL／UI |
 | `firmware/main/main.c` | B04 claim TFT 四支腳；status `cfg.act` 的 `tft` unit；status `display` weak block | 唔直接碰面板 |
 
 **腳位 claim**：TFT 四支腳由 `wiring.json` 的 `TFT.GPIO` 提供，B04 用 owner `display` claim；
@@ -192,8 +198,14 @@ CONFIG_LV_DEF_REFR_PERIOD=16
 
 ## 6. 未做／下一步
 
-- **M1b**：非同步 DMA flush（`lv_display_flush_ready` 等 DMA 完成，render 同 SPI 重疊），
-  量 flush／render 重疊前後的 FPS 與 CPU。
+- **S2b（下一步）**：`write_pixels` async token＋backend 內 double buffer（stage 同 SPI
+  互相重疊）、continuous window（`begin/present`）、32 KB chunk 統一。
+  已做 S2a：display backend 搬入 render、兩頁 ring、PSRAM DMA bounce（真機 +38%）。
+- **PSRAM→SPI DMA 陷阱（2026-12-09 上板實測）**：S3 由 PSRAM 直 DMA，CPU 同時大量
+  讀寫 PSRAM（LVGL 繪頁／pack job／stage）時會出 `spi_master: DMA TX underflow`；
+  `spi_device_polling_transmit` 回 `ESP_ERR_INVALID_STATE`，整頁報廢（實測 42%）。
+  `drv_spi` 現在對 PSRAM 來源先 copy 入 16 KB internal bounce 再送（lazy：第一次 PSRAM frame 才配）；代價 `h_int` −16 KB。
+- **M1b**：非同步 DMA flush（`lv_display_flush_ready` 等 DMA 完成），量重疊前後 FPS。
 - **輸入**：旋轉編碼器（ENC 段未型別化）＋兩鍵未接；M2 的 UI 要能操作就要補 `drv_enc`／
   GPIO 輪詢 decoder ＋ LVGL indev。
 - **M2 ✔（2026-12-06）**：`ui_design/` JSON spec runtime＋FAT `/data/ui/page.json` 熱載入＋真機

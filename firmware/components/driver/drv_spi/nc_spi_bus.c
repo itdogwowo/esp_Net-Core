@@ -25,6 +25,12 @@
 static const char *TAG = "nc_spi_bus";
 
 #define NC_SPI_MAX_XFER 32768u   // IDF 單筆上限：SPI_LL_DMA_MAX_BIT_LEN = 1<<18 bits
+// PSRAM → SPI 的 DMA bounce 大小（2026-12-09 S2 實測）：
+//   S3 由 PSRAM 直 DMA 時，只要 CPU 同時大量讀寫 PSRAM（LVGL 繪頁／pack job），
+//   spi_master 會報 `DMA TX underflow`（trans 回 ESP_ERR_INVALID_STATE，整頁報廢）。
+//   所以 PSRAM 來源一律先 copy 入呢個 internal DMA buffer 再送；SPI DMA 只讀 internal，
+//   唔會同 CPU 爭 PSRAM。16 KB 係 h_dma（~40 KB）之下夠安全的大小（一次一筆）。
+#define NC_SPI_BOUNCE_BYTES 16384u
 
 typedef struct nc_spi_bus_s {
     bool               ready;
@@ -48,6 +54,9 @@ typedef struct nc_spi_dev_s {
     uint32_t           max_transfer;
     uint32_t           submitted;
     uint32_t           fail;
+    uint8_t           *bounce;      // PSRAM→internal DMA bounce（lazy；NULL = 未要／失敗）
+    uint32_t           bounce_bytes;
+    bool               bounce_tried;
 } nc_spi_dev_t;
 
 static nc_spi_bus_t s_bus[NC_SPI_BUS_MAX];
@@ -349,6 +358,8 @@ esp_err_t nc_spi_dev_add(nc_spi_bus_t *bus, const nc_spi_dev_cfg_t *cfg,
         ESP_LOGE(TAG, "spi_bus_add_device 失敗：%s", esp_err_to_name(e));
         return e;
     }
+    // PSRAM→internal DMA bounce **lazy**：第一次送 PSRAM frame 才配（16 KB internal）。
+    // 非顯示 device（sensor／燈鏈）唔會白白食 16 KB。
     dev->ready = true;
     ESP_LOGI(TAG, "SPI device 就緒：CS %d、DC %d、%u Hz、mode %u、%s",
              dev->cs, dev->dc, (unsigned)dev->clock_hz, (unsigned)cfg->mode,
@@ -365,6 +376,8 @@ void nc_spi_dev_remove(nc_spi_dev_t *dev)
         return;
     }
     (void)spi_bus_remove_device(dev->handle);
+    heap_caps_free(dev->bounce);
+    dev->bounce = NULL;
     memset(dev, 0, sizeof(*dev));
 }
 
@@ -433,13 +446,37 @@ esp_err_t nc_spi_dev_frame(nc_spi_dev_t *dev, uint32_t ramwr_cmd,
     }
 
     // 資料：逐 chunk（IDF 單筆上限 32 KB；CS 保持到最後一塊）。
+    // PSRAM 來源先 copy 入 internal bounce（見 NC_SPI_BOUNCE_BYTES 的註解）。
     const uint8_t *p = (const uint8_t *)data;
+    const bool src_ext = esp_ptr_external_ram(p);
+    if (src_ext && !dev->bounce_tried) {
+        // 一次性配置（失敗都只試一次；之後行 PSRAM 直 DMA 並已 warn）。
+        dev->bounce_tried = true;
+        const uint32_t bs = (dev->max_transfer < NC_SPI_BOUNCE_BYTES)
+                                ? dev->max_transfer
+                                : NC_SPI_BOUNCE_BYTES;
+        dev->bounce = heap_caps_malloc(bs, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+        if (dev->bounce != NULL) {
+            dev->bounce_bytes = bs;
+        } else {
+            ESP_LOGW(TAG, "DMA bounce buffer（%u B internal）配唔到 → PSRAM 直 DMA，"
+                          "有 underflow 風險", (unsigned)bs);
+        }
+    }
+    const size_t chunk_max = (src_ext && dev->bounce != NULL)
+                                 ? dev->bounce_bytes
+                                 : dev->max_transfer;
     size_t remaining = len;
     int chunk = 0;
     while (remaining > 0) {
         size_t n = remaining;
-        if (n > dev->max_transfer) {
-            n = dev->max_transfer;
+        if (n > chunk_max) {
+            n = chunk_max;
+        }
+        const void *src = p;
+        if (src_ext && dev->bounce != NULL) {
+            memcpy(dev->bounce, p, n);
+            src = dev->bounce;
         }
         const bool last = (n == remaining);
         uint32_t flags = 0;
@@ -449,7 +486,7 @@ esp_err_t nc_spi_dev_frame(nc_spi_dev_t *dev, uint32_t ramwr_cmd,
         if (dev->qspi) {
             flags |= SPI_TRANS_MODE_QIO;
         }
-        e = tx_raw(dev, flags, 0, 0, 0, 0, p, n);
+        e = tx_raw(dev, flags, 0, 0, 0, 0, src, n);
         if (e != ESP_OK) {
             break;
         }

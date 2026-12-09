@@ -41,7 +41,7 @@
 #include "nc_state_schema.h"
 #include "nc_prio.h"
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
-#include "nc_display_out.h"     // lvgl_task 提供的「一頁一步」；硬件只由 render_task 掂
+#include "nc_display_backend.h"   // display backend（S2）：面板／stage／submit 都歸 render
 #endif
 
 #include "nc_task.h"
@@ -1083,7 +1083,7 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
     // 硬件只准 render_task 掂：面板／匯流排／renderer 喺呢度 boot（lvgl_task 只查詢）。
     {
-        const esp_err_t lcd_e = nc_display_panel_boot();
+        const esp_err_t lcd_e = nc_display_backend_boot();
         if (lcd_e != ESP_OK) {
             ESP_LOGE("render_task", "LCD 通道 boot 失敗：%s", esp_err_to_name(lcd_e));
             return lcd_e;
@@ -1178,7 +1178,7 @@ static esp_err_t px_start(const nc_task_res_view_t *res, int nres)
 static void px_stop(void)
 {
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
-    nc_display_panel_teardown();   // 硬件只由 render_task 收（同 boot 對稱）
+    nc_display_backend_teardown();   // 硬件只由 render_task 收（同 boot 對稱）
 #endif
     s_px.started = false;
     // 唔 delete tick／ready：pixel_encode_task 係另一個 component 的任務，可能仍然等緊；
@@ -1195,9 +1195,8 @@ static void px_stop(void)
 static void lcd_out_loop(void *arg)
 {
     (void)arg;
-    nc_display_out_bind();      // flush_cb 用呢個 handle notify／等回執
     while (!nc_task_exit_requested()) {
-        (void)nc_display_out_step(5);
+        (void)nc_display_backend_step(5);
         nc_task_beat();
     }
 }
@@ -1252,11 +1251,67 @@ const nc_task_t *nc_render_task(void)
 
 #else   // !CONFIG_NETCORE_PIXEL
 
-// 這塊板沒開 pixel：main.c 不會登記，呼叫端只會拿到 NULL。
+#if defined(NC_HAS_LCD) && NC_HAS_LCD
+// pixel 冇開、但呢塊板有 LCD（display-only project，例如 Control-Panel-F）：
+// render_task 仍然係輸出層，只跑 lcd_out 通道。面板／stage／submit 全部由
+// display backend 負責——同 pixel 版共用同一份，唔會出現「冇 pixel 就冇人 boot 面板」。
+static void lcd_only_loop(void *arg)
+{
+    (void)arg;
+    while (!nc_task_exit_requested()) {
+        (void)nc_display_backend_step(5);
+        nc_task_beat();
+    }
+}
+
+static esp_err_t lcd_only_start(const nc_task_res_view_t *res, int nres)
+{
+    (void)res;
+    (void)nres;
+    return nc_display_backend_boot();
+}
+
+static void lcd_only_stop(void)
+{
+    nc_display_backend_teardown();
+}
+
+static const nc_task_loop_t s_lcd_loops[] = {
+    {
+        .name = "lcd_out",
+        .fn = lcd_only_loop,
+        .stack = 3072,
+        .prio = NC_PRIO_OTHERS_MAX,
+        .core = NC_TASK_CORE_ANY,
+        .layer = 6,
+        .period_ms = 0,
+    },
+};
+
+static const nc_task_t s_lcd_task = {
+    .name = "render_task",
+    .kind = NC_TASK_NORMAL,
+    .level = 4,
+    .order = 10,
+    .on_start = lcd_only_start,
+    .on_stop = lcd_only_stop,
+    .loops = s_lcd_loops,
+    .nloops = 1,
+};
+
+NC_TASK_AUTO_REG(render, &s_lcd_task);
+
+const nc_task_t *nc_render_task(void)
+{
+    return &s_lcd_task;
+}
+#else
+// 這塊板沒開 pixel、亦冇 LCD：冇輸出層，呼叫端只會拿到 NULL。
 const nc_task_t *nc_render_task(void)
 {
     return NULL;
 }
+#endif  // NC_HAS_LCD
 
 void nc_render_get_stats(nc_px_stat_t *out)
 {

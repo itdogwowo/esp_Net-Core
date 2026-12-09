@@ -33,6 +33,9 @@ endif()
 idf_component_register(
     SRCS "tft.c" "tft_panel.c" "tft_ctrl_gpio.c" "tft_bus_spi.c" "tft_bus_i80.c"
          "tft_class.c" "st7789.c" "st7796.c"
+         # stage 鏈（純 C、只食 buffer）由 render 的 display backend 執行；
+         # 放喺 tft 係因為佢同 panel／frame 格式係同一層軟件（唔碰硬件）。
+         "nc_disp_stage.c"
          "${_nc_panel_gen}/nc_panels_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "${_nc_panel_gen}"

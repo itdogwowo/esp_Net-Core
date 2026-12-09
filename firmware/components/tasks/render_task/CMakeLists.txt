@@ -7,9 +7,11 @@
 # LCD 通道（P2b）：只有 display build（NC_DISPLAY=ON）先加 lvgl_task 依賴，
 # 純 pixel／LED 的 project 完全唔會見到呢段（保持零依賴）。
 
+# display backend（S2）：面板／stage 鏈／submit；NC_HAS_LCD 未開時 .c 內容為空。
 idf_component_register(
     SRCS "nc_render_task.c" "nc_pixel_backend_mock.c" "nc_pixel_backend_direct.c"
          "nc_i80_out.c" "nc_pixel_backend_spi.c" "nc_pixel_backend_rmt.c" "nc_render_clock.c"
+         "nc_display_backend.c"
     INCLUDE_DIRS "include"
     REQUIRES task mem hw core log config pixel state
     PRIV_REQUIRES freertos esp_timer esp_driver_gpio drv_i80 drv_spi drv_rmt
@@ -21,6 +23,6 @@ idf_component_register(
 if(NC_DISPLAY)
     target_include_directories(${COMPONENT_LIB} PRIVATE
         "${CMAKE_CURRENT_LIST_DIR}/../lvgl_task/include")
-    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::lvgl_task)
+    target_link_libraries(${COMPONENT_LIB} PRIVATE idf::lvgl_task idf::tft)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_HAS_LCD=1)
 endif()

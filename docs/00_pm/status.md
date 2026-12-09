@@ -22578,3 +22578,56 @@ frame——`ensure_focus_frame()` 冇再起 140↔255 呼吸動畫、`place_fram
 - **未上板**（改名＋class 薄層，行為不變）。
 
 **下一步**：S2（display backend 搬入 render_task＋async／TE）。
+
+
+### 7.743 2026-12-09（TFT 通用化 S2a：display backend 搬入 render_task＋雙頁 ring；上板 A/B +38%）
+
+**用家定案**：`render_task` 最終由佢交出所有緩衝；S2 把 display backend 搬入 render。
+今次做 **S2a**（邊界＋雙頁 ring 重疊）；S2b（async token／continuous window／chunk 統一）留下一步。
+
+**邊界**
+- `sw/tft` 收 `nc_disp_stage.c/h`（stage 鏈＝純 C，同 panel／frame 格式同一層）；
+  `lvgl_task` 唔再擁有 stage 鏈／submit。
+- `lvgl_task`：LVGL＋UI＋頁生產者。2 個整頁 slot（PSRAM）＋FreeRTOS queue；
+  PARTIAL pack dirty rect→job；**唔等完成**，冇空 slot 就保留 dirty（背壓，唔掉頁）；
+  OSD bars 以 job overlay 傳；換 OSD buffer 前 `page_drain()`。
+- `render_task`：新 `nc_display_backend.c`——panel cfg／bus install／`nc_tft_install`＋
+  `init`／stage 鏈（`driver.json:TFT.pipeline`）／亮度硬件／overlay／`nc_tft_submit`；
+  `lcd_out` loop 叫 `nc_display_backend_step()`；`px_start`／`px_stop` 對稱 boot／teardown。
+- `nc_display_out.h` 新契約：`nc_disp_job_t{slot,px,x,y,w,h,bytes,fmt,seq,OS overlay}`；
+  `nc_display_page_take()`／`done()`／`note_stages()`／`take_brightness()`。
+- `drv_spi`：PSRAM 來源加 **16 KB internal DMA bounce**。原因（真機實測）：雙頁之後
+  CPU（LVGL／pack／stage）同 SPI DMA 同時讀寫 PSRAM → `spi_master: DMA TX underflow`，
+  `spi_device_polling_transmit` 回 `ESP_ERR_INVALID_STATE`；704 頁有 **294 頁報廢（42%）**。
+  Bounce 後 underflow 0、fail 0。
+
+**驗證**（同一塊 CP-F `68:EE:8F:41:98:30`／cid 0x9830；`idf=v6.1.1`；OTA 後量）
+- host：`bash tools/hosttest/run_all.sh` **41/41**；firmware build **0x18a5f0 B**
+  （+288 B vs 前一顆）、新改動 0 warning。
+- 頁率（同一 UI，3 秒注入 `0x1401 enc_delta=+2`／30 ms；`pipe.cons` delta ÷ 3 s；各 3 次）：
+  - baseline（HEAD `0e2b241`）：靜止 **14.88／14.05／14.08**、滾動 **13.38／13.25／13.56** 頁/s；
+    stage 11.95–13.05 ms、out 12.04–12.12 ms；`h_int 49,823`、`h_dma 42,035`。
+  - S2a：靜止 **20.60／20.73／19.02**、滾動 **18.48／18.26／18.74** 頁/s；
+    stage 16.68–16.86、out 13.88–15.10 ms；`h_int 31,587`、`h_dma 23,799`。
+  - **滾動 +38%**（13.38→18.48 中位）、**靜止 +46%**（14.08→20.60）；
+    `fail=0`／`drops=0`／underflow log 0。
+- 代價：多 1 個整頁 slot（PSRAM +153,600 B；`h_ps` 7,883,636→7,727,984）＋bounce 16 KB
+  （`h_int` 48.5→31.6 KB、`h_dma` 42.0→24.0 KB（最終 lazy bounce build：`h_int 30.9`／`h_dma 23.1 KB`））。S2 之下 OTA 仍成功
+  （1,615,344 B／59.0 KB/s、`END ok`），冇再現低 heap 驗證失敗。
+- stage 時間 12→16.8 ms 係 CPU／PSRAM 爭用（bounce copy＋雙頁並行）；整體頁率仍升，
+  因為 stage／SPI 同 LVGL 下一頁重疊。
+
+**順手修好嘅真缺口：display-only build**
+- 之前 `render_task` 整份 `.c` 都 gate 喺 `CONFIG_NETCORE_PIXEL`；但生產 project
+  `ESP32-S3-Control-Panel-F` **冇開 pixel**（只有 `lvgl_task`）→ 冇人 boot 面板，
+  `display_start` 會回 `INVALID_STATE`。S2a 喺 `nc_render_task.c` 的 `#else` 分支
+  加 **LCD-only render task**（`NC_HAS_LCD` 時 `NC_TASK_AUTO_REG(render)`，只跑
+  `lcd_out`；`px_start/stop` → backend boot/teardown）。
+- 驗證：production project build **0x171f70 B**（1.4 MB，pixel=n）；
+  OTA 後 `status display`：`en=1、draws=187、fail=0、flush_fail=0`、
+  `pipe.puts=cons=187`、`stage 12.3 / out 10.1 ms`、`ui.errors=0`、`h_int 98.5 KB`。
+
+**未做（S2b）**：`write_pixels` async token；backend 內 double buffer（stage 同 SPI 互相重疊）；
+continuous window（`begin/present`）；chunk 32 KB 統一。
+**下一步**：S2b → S3（RGB／TE）。
+（量測之後板已刷返 ModeTest 影像；production 的 display-only 路徑已另外 OTA 驗過。）

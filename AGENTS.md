@@ -4,7 +4,7 @@
 > 這個專案，**先由頭讀到落尾**，再開始改任何東西。細節文件在 `docs/`，但方向、鐵律、
 > 工作流程、最常踩的坑全部在這一份。
 >
-> **最後更新**：2026-12-09（**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **38 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合；**2026-12-09：renderdock-glass 9 頁復現由 HTML 稿重畫（`fw/`）、左右一齊切＋四操作導覽、zh_s 字型入 JS canvas；主頁放大成 42 px 滾動選單＋品牌綠選定框（scroll 容器／focus_color）；晚上真 LVGL wasm 重寫（通用 interpreter：9 頁全部 focus／scroll／四操作、左 pane 永遠真 LVGL（冇 JS canvas 切換）、iframe 放大到可用尺寸、控制面板輪式 harness 保留；同日修正字型（LV_USE_FS_MEMFS））**）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.704）
+> **最後更新**：2026-12-09（**TFT S2a**：display backend（stage／submit／背光）搬入 `render_task`＋2 頁 ring；上板滾動頁率 +38%、`fail=0`；`drv_spi` PSRAM→internal DMA bounce；host 41 支；見 §7.743）；**儲存**：NCSTATE ver 2（`file_fp` 快路徑）＋NCSTORE 權威 DB（WiFi 憑證、`.bak` 復原、同值唔寫）；host test **41 支**（disp_pipeline 56 項；hw_action 16/16）；WebMaster **LVGL Studio（設計＋模擬器工具）**（rail view＝`#lvgl`；頂部「設計項目（風格）」下拉選單，切換時左右一齊切；左右都顯示同一份 HTML 設計：左邊 **設計模擬器**（可操作、四操作）、右邊 **HTML 設計目標**（預覽／編輯），大小對齊；JSON 模式保留 ui_design JSON／樹／版本；共用連線狀態／終端 log；未負責 firmware 整合；**2026-12-09：renderdock-glass 9 頁復現由 HTML 稿重畫（`fw/`）、左右一齊切＋四操作導覽、zh_s 字型入 JS canvas；主頁放大成 42 px 滾動選單＋品牌綠選定框（scroll 容器／focus_color）；晚上真 LVGL wasm 重寫（通用 interpreter：9 頁全部 focus／scroll／四操作、左 pane 永遠真 LVGL（冇 JS canvas 切換）、iframe 放大到可用尺寸、控制面板輪式 harness 保留；同日修正字型（LV_USE_FS_MEMFS））**）；UI：11 頁＋items/list／chart＋旋鈕／slider edit＋theme light/dark＋icons／fonts／OSD 熱載入＋亮度／OSD NVS＋六種非阻塞 soak＋NC4 0x1401 HW_CTL（舊 hw_actions 遷移）；總覽見 docs/00_pm/ui-feature-matrix.md、§7.595–§7.704）
 > **維護規則**：每次架構／流程／工具改變，先改這份；過期內容直接覆蓋，唔好累積兩套講法。
 
 ---
@@ -119,7 +119,7 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
 ### 做測試
 
 ```bash
-# 主機測試（唔需要板；33 支，全部 -Werror）
+# 主機測試（唔需要板；41 支，全部 -Werror）
 bash tools/hosttest/run_all.sh
 
 # 上板 smoke
@@ -249,7 +249,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 bash tools/hosttest/run_all.sh
 ```
 
-- 33 支測試（`cfg_test` … `sched_test`；最新加入 `panel_test`），全部 `-Wall -Wextra -Werror`。
+- 41 支測試（`cfg_test` … `hw_action_test`；權威清單＝`run_all.sh` 的 `TESTS`），全部 `-Wall -Wextra -Werror`。
 - 每次跑之前會 `rm -rf <test>/build`，所以 header 改動唔會被舊 binary 遮住。
 - **唔好只跑你改的那一支**；共用 header／codec／config 的影響經常在別處爆。
 - 測試失敗先修，唔好「先 commit 再算」。
@@ -406,10 +406,12 @@ esp_Net-Core/
 │  ├─ components/action/     file／ota／test 指令表
 │  ├─ components/sw/pixel/   環、codec、layout、engine（純 C）
 │  ├─ components/sw/plugin/  插件工具：解碼 .nct／.nce ＋ 實例化 ＋ tick（唯一識 WAMR）
-│  ├─ components/tasks/      pixel_effect_task、pixel_paint_task、pixel_encode_task、render_task（公用輸出層）
+│  ├─ components/tasks/      pixel_*_task、lvgl_task（LVGL／UI／頁面生產者）、
+│  │                         render_task（公用輸出層：pixel backend＋display backend）
 │  ├─ components/effects/    內建效果
 │  ├─ components/driver/     drv_i80、drv_spi、drv_rmt、drv_uart、drv_usb、drv_sd
-│  ├─ components/display/    display_renderer（panel descriptor＋init/window/draw＋bus backend）＋display_pipeline（tile 環＋stage 效果器）＋display_task（LVGL 生產／輸出 loop）
+│  ├─ components/sw/tft/     tft（panel descriptor＋init/window/draw＋bus backend）
+│  │                         ＋ nc_disp_stage（stage 鏈：fmt／brightness／γ／overlay）
 │  └─ components/bench/      0xF065／0xF077 量測
 ├─ ports/
 │  ├─ hardware/<chip>/<board>/   board.json／wiring.json／driver.json／sdkconfig
@@ -718,6 +720,7 @@ pixel_encode_task（core 由 tasks.json；order 11）
         │
 render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／節拍的主人）
   └─ DMA 完成還格 → submit → I80／SPI／RMT／PARLIO → 燈
+     lcd_out loop：lvgl_task 交頁面 job → stage 鏈 → nc_tft_submit → TFT 面板
 ```
 
 - **核心唔係 C 寫死，係 `tasks.json` 決定**（2026-11-30 用家定案；之前圖中的
@@ -729,7 +732,11 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
   （建立環／後端／節拍），其餘按 order 跟。少一條就唔點燈。
 - `pixel_effect_task`／`pixel_paint_task` 只在 `CONFIG_NETCORE_CONTENT=y` 存在；
   `pixel_encode_task`／`render_task` 屬 `CONFIG_NETCORE_PIXEL`，release 都有；
-  `render_task` 係公用輸出層（LCD 將來共用），唔屬 pixel 系列。
+  `render_task` 係公用輸出層（LCD 共用），唔屬 pixel 系列。
+- **LCD／TFT 通道（S2a，2026-12-09）**：`lvgl_task` 只生產頁面 job（2 個整頁 slot、
+  PSRAM）；`render_task` 的 display backend 擁有 panel boot、stage 鏈、OSD overlay、
+  背光、`nc_tft_submit`。詳細邊界見 [`task-boundaries.md`](docs/03_notes/task-boundaries.md)
+  §1.1、[`tft-generic-architecture.md`](docs/00_pm/tft-generic-architecture.md)。
 - 後端支援矩陣：`i80`／`spi`／`rmt`（2026-12-03 起，S3／P4／C6）已實作；
   `parlio`（P4）嘅 adapter／pins 仍然待做，見
   [`pixel-output-backends.md`](docs/03_notes/pixel-output-backends.md)。
@@ -900,15 +907,11 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 bash tools/hosttest/run_all.sh
 ```
 
-- 33 支：`cfg_test`、`cfgstruct_test`、`panel_test`、`ncd_test`、`task_test`、`router_test`、
-  `link_test`、`mod_test`、`pluginTask_test`、`pluginEffect_test`、`nce_test`、`status_test`、`hub_test`、`plan_test`、`buf_test`、`portgen_test`、
-  `ncm_test`、`pluginUnified_test`、`pixel_test`、`pxEngine_test`、`pxAsset_test`、`pxProgram_test`、
-  `pxLayer_test`、`pxShow_test`、`pxScan_test`、`pxLayout_test`、`stateBlob_test`、
-  `stateFile_test`、`stateSchema_test`、`stateStore_test`、`fpsclock_test`、`sched_test`。
-- 全部 `-Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **42 支**，`run_all.sh` 跑 **38 支**；
+- **41 支**（權威清單＝`tools/hosttest/run_all.sh` 的 `TESTS` 變數；改測試請改那裡，
+  唔好在此重抄一份）。全部 `-Wall -Wextra -Werror`；失敗先修，唔好選擇性跑。
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **45 支**，`run_all.sh` 跑 **41 支**；
   其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、`pxMap_bench`、`sin_bench`），
-  唔係正確性測試，所以唔入 run_all。講「38/38」係指 run_all；總數係 42 支，兩者唔好混。
+  唔係正確性測試，所以唔入 run_all。講「41/41」係指 run_all；總數係 45 支，兩者唔好混。
 
 ### 12.2 上板 smoke test
 
@@ -1003,7 +1006,7 @@ python3 tools/nc4.py --port <PORT> status mem
 > 先 `python3 tools/tenv.py brief`；plan 說 `blocked`／`unknown` 的 lane **唔可以當驗證過**。
 > 回報時貼 `python3 tools/tenv.py stamp`。
 
-1. `bash tools/hosttest/run_all.sh` → 33/33。
+1. `bash tools/hosttest/run_all.sh` → 41/41。
 2. `make.py build ...` → rc=0。
 3. `tools/ota.py` → 推上板（唔使 BOOT）。
 4. `status sys`／`status tasks`／相關 0xF0xx → 數字＋正確性閘門。
@@ -1022,7 +1025,7 @@ python3 tools/nc4.py --port <PORT> status mem
 ### 14.5 Definition of Done
 
 - [ ] 功能／修正符合原 Task 的驗收條件。
-- [ ] Host tests 全綠（33/33）。
+- [ ] Host tests 全綠（41/41）。
 - [ ] 目標 board／project 建置成功。
 - [ ] 有上板驗證（或明确標示未上板）。
 - [ ] 逐 byte／checksum 類正確性閘門有過。
@@ -1430,3 +1433,4 @@ c_px_paint_play_state()＋status display.mode.state；0x3103 pause/stop 後仍�
 | 2026-12-09 | **真 LVGL 動畫補回**：重寫 sim_main.c 時通用 focus helper 蓋走咗舊 harness 動畫——恢復焦點框呼吸（border opa 140↔255、700ms）＋260ms ease-out-back 滑動；control_panel 模式輪 190ms roll（label＋綠點 translate_y ±7→0）＋中間綠點 scale 256→300 脈衝；generic 頁 focus 都用 animate。版本 `index_20261209e`／`?v=20261209h`／rev h。驗證：opacity 220→192→170、frame y 28→77→114→145→136 overshoot settle、字型照舊；pytest 355 passed。status §7.740 | lead（AI） |
 | 2026-12-09 | **TFT 通用化 S1（契約 v2＋控制腳抽象）**：`nc_render_bus_ops_t` 加 caps（WINDOW_CMD／FRAMEBUF／ASYNC／TE）、`set_window`／`present`／`wait_idle`、`nc_render_window_t`；SPI／I80 backend 實作，renderer 唔再砌 CASET/RASET（舊 mock fallback）；`nc_panel_ctrl_ops_t`＋`panel_ctrl_gpio.c` 把 RST／背光／LEDC 抽出，board 可換 expander／PMIC。計劃 `docs/00_pm/tft-generic-architecture.md`：render_task 係最終 buffer 交付者（display backend 下一步搬入）。verification：renderer_test 78/78、host 全綠、firmware build 0x18a1f0（+352 B）。未上板。status §7.741 | lead（AI） |
 | 2026-12-09 | **TFT 改名＋型號 class**：`sw/display_renderer`→`sw/tft`；`nc_renderer_*`→`nc_tft_*`、`nc_render_bus_*`→`nc_tft_bus_*`；`st7789.c`／`st7796.c` 實作 `nc_tft_class_t`（同舊 `TFT.py` class 名），generic descriptor 留低；bus kind 避開 config 用 `NC_TFT_LINK_*`、cfg 用 `nc_tft_install_cfg_t`。host test 改名 `tft_test`（78/78）、run_all 全綠；firmware build 0x18a3a0（+432 B）。status §7.742 | lead（AI） |
+| 2026-12-09 | **TFT S2a：display backend 搬入 render_task＋雙頁 ring（上板）**：`lvgl_task` 只生產頁面 job（2 個整頁 PSRAM slot＋queue，唔等完成）；`render_task/nc_display_backend.c` 接管 panel boot／stage 鏈（`nc_disp_stage` 搬入 `sw/tft`）／OSD overlay／背光／`nc_tft_submit`；新 `nc_display_out.h` 契約（`nc_display_page_take/done/note_stages/take_brightness`）。`drv_spi` 對 PSRAM 來源加 **16 KB internal DMA bounce**——真機雙頁並行時 `spi_master DMA TX underflow` 令 294/704 頁（42%）報廢，修後 fail=0。A/B（同板同 UI、各 3 次）：滾動 **13.4→18.5 頁/s（+38%）**、靜止 **14.1→20.6（+46%）**；`h_int` 48.5→31.6 KB（最終 lazy bounce 30.9）；host 41/41、build 0x18a5f0；S2 之下 OTA `END ok`。同時補回 display-only build（production CP-F，pixel=n）的 **LCD-only render task**（之前冇人 boot 面板）——production OTA 驗 `en=1/fail=0`。status §7.743 | lead（AI） |

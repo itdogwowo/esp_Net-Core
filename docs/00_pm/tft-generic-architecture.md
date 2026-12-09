@@ -3,8 +3,9 @@
 > **用家指示**：「TFT 的架構問題。`mp_Net-Core`、`mp_lcd_bus` 這些是參考資料，
 > 我想把大多數東西保持通用。」
 >
-> **狀態（2026-12-09）**：**S1（契約 v2＋控制腳抽象）已落地**（build＋host test 通過，
-> 詳見 status §7.741）；S2 起（render_task display backend／async／RGB）逐期做。
+> **狀態（2026-12-09）**：**S1（契約 v2＋控制腳抽象）＋ S1.5（改名 sw/tft＋型號 class）＋
+> S2a（display backend 搬入 render_task＋雙頁 ring）已落地並上板驗證**（status §7.741–§7.743）；
+> S2b（async token／continuous window／32 KB chunk 統一）起逐期做。
 > 呢份文件係現況審計＋目標架構＋分期；每期都要 build＋host test＋上板回歸。
 >
 > **參考**：
@@ -18,15 +19,27 @@
 
 ---
 
-## 1. 現況（2026-12-09）
+## 1. 現況（2026-12-09，S2a 之後）
 
 ```
-LVGL（lvgl_task） → display_pipeline（tile／stage） → tft
-                                                       ├─ panel descriptor JSON（ports/_panels）
-                                                       ├─ cmd／write_pixels（nc_tft_bus_ops_t）
-                                                       └─ RST／背光 GPIO＋LEDC（renderer 直接做）
-                                                       ↓
-                                             bus_spi（nc_spi_bus）／bus_i80（nc_i80_drv）
+lvgl_task（只生產）── job／2 頁 ring（PSRAM slot）──► render_task
+  · LVGL＋UI                                · display backend（nc_display_backend.c）
+  · 持久整頁 frame／dirty rect                 · 面板 boot／背光／stage 鏈／OSD overlay
+  · OSD 內容（文字／bars）                     · tft submit → bus_spi／bus_i80
+                                                     ├─ panel descriptor JSON（ports/_panels）
+                                                     ├─ cmd／write_pixels（nc_tft_bus_ops_t）
+                                                     └─ RST／背光 GPIO＋LEDC（tft ctrl）
+```
+
+- **輸出層只有一個**：`render_task` 的 `lcd_out` loop；`lvgl_task` 唔再摸 panel／總線／
+  stage 鏈，只交 `{slot,px,rect,fmt,seq,OSD overlay}` job（`include/nc_display_out.h`）。
+- **雙頁 ring**：2 個整頁 slot（PSRAM，各 153,600 B）＋queue；render stage／submit
+  上一頁時，LVGL 可以畫下一頁。冇空 slot 就保留 dirty（背壓，唔掉頁）。
+- **stage 鏈**（`nc_disp_stage`，純 C）搬入 `sw/tft`，由 render 的 display backend
+  按 `driver.json:TFT.pipeline` 建鏈；overlay 每頁由 job 帶入。
+- **PSRAM DMA 陷阱（上板實測）**：雙頁 ring 之後 CPU（LVGL／pack／stage）同 SPI DMA
+  同時讀寫 PSRAM，`spi_master` 報 `DMA TX underflow`；`drv_spi` 加 16 KB internal
+  bounce（PSRAM 來源先 copy 再 DMA）後 fail=0。代價 `h_int` 48.5→31.6 KB。
 ```
 
 - **面板型號＝資料**：`ports/_panels/<ID>.json` 的 init／regs／MADCTL／COLMOD／variants；
@@ -126,7 +139,8 @@ bus_spi / bus_i80 / bus_rgb / bus_dsi（司機層；esp_lcd 或自研）
 |---|---|---|
 | **S1 ✅** | 契約 v2：`caps`／`set_window`／`present`／`wait`（optional）；SPI／I80 backend 實作；renderer 唔再砌 CASET／RASET；`nc_tft_ctrl` 抽象＋GPIO/LEDC 預設實作 | S3 ST7789 行為不變（`status display` 同一組數字、上板目視）；renderer_test／panel_test／i80_backend_test 全綠；build 0 warning |
 | **S1.5 ✅** | 型號 class 改名／落地：component `display_renderer`→`sw/tft`；`nc_renderer_*`→`nc_tft_*`；`st7789.c`／`st7796.c` class＋`nc_tft_class_t` registry；bus adapter→`tft_bus_spi.c`／`tft_bus_i80.c`；控制腳→`tft_ctrl_gpio.c` |
-| **S2** | 把 display backend 搬入 `render_task`（buffer/job 交付；lvgl_task 只生產）；async 輸出：`write_pixels` 回 token；pipeline 用 double buffer／等待上一筆完成；continuous window（`begin/present`）；chunk 32 KB 統一 | S3 動畫 FPS／drops 改善；`fail=0`；host test＋上板 soak |
+| **S2a ✅** | display backend 搬入 `render_task`（面板／stage 鏈／overlay／submit／亮度）；`lvgl_task` 只生產頁面 job；2 頁 ring（PSRAM double buffer）＋背壓；PSRAM→SPI internal bounce | 已達：host 41/41、build 0x18a5f0；上板 `fail=0`／`drops=0`、underflow 0；滾動頁率 13.4→18.5 頁/s（+38%）、靜止 14.1→20.6（+46%）；`h_int` 48.5→31.6 KB（最終 lazy 30.9）；display-only（pixel=n）補 LCD-only render task，production OTA `en=1/fail=0` |
+| **S2b** | async 輸出：`write_pixels` 回 token；backend 用 double buffer／等待上一筆完成；continuous window（`begin/present`）；chunk 32 KB 統一 | stage 同 SPI 真重疊；`fail=0`；host test＋上板 soak |
 | **S3** | RGB framebuffer backend（P4 用 esp_lcd／IDF 6.1）＋ TE 同步；descriptor schema 加 framebuffer 段 | P4 RGB 面板上板（有硬件才做）；模擬／host 測試 |
 | **S4** | 面板型號庫（由舊專案搬 9 個 controller）＋ read-ID probe＋自動選 profile | panel_check／host 測試；有面板就上板 |
 | **S5** | 多 display／mirror／rotation 組合（如需要） | 按需求 |

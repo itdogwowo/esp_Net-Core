@@ -1,23 +1,23 @@
-// nc_lvgl_task.c — LVGL 任務：tft（純軟件 TFT 層）＋ LVGL（UI 引擎）。
+// nc_lvgl_task.c — LVGL 任務：UI 引擎 ＋ 頁面生產者（唔碰顯示硬件）。
 //
-// 這一層係「顯示輸出」的 owner：
-//   · on_start：由 config（hardware.tft＋devices.tft）組 tft cfg → install／init 面板；
-//               LVGL init；建 UI（M1 測試頁）。
+// 任務邊界（2026-12-09 S2）：
+//   · on_start：查詢 panel（由 render_task 的 display backend boot）→ LVGL init →
+//               建 UI（ui_design/ JSON spec）＋頁 ring。
 //   · loop：lv_timer_handler＋UI tick（5 ms 節拍）。
-//   · flush：LVGL dirty area → **copy 入 tile 環**（唔直接出 panel）。
-//   · 兩個 loop：`display`（LVGL／UI 生產者）＋ `display_out`（環消費者：stage→renderer）。
+//   · flush：LVGL dirty area → 持久整頁 frame；loop 尾 pack 成 job（整頁或 dirty 矩形）
+//            → 放上 s_job_q，交 render_task 的 lcd_out loop。
+//   · 本檔**唔會** call nc_tft_submit／spi／i80；硬件全部歸 render。
 //
-// 緩衝層（同 LED 的 nc_pixel_q／效果器同一精神）：
-//   tile ring（nc_disp_q）→ stage 鏈（fmt／brightness…）→ nc_tft_submit(buffer)。
-//   LVGL 只負責畫入 draw buffer；tft 只認 buffer＋rect＋format。
+// 緩衝：2 個整頁 job slot（PSRAM，double buffer）。生產者填好、放上 queue 之後
+// 所有權歸 render；`nc_display_page_done()` 回報完成才還格。
+// stage 鏈（fmt／brightness／γ／overlay…）喺 render 的 display backend（S2）。
 //
 // 唔知 pixel／燈／協議：那些係 render／NC4 的事。
-// 唔知配置細節：腳位在 hardware.json，面板參數在 driver.json（本檔只係組裝）。
 //
 // 重要邊界：
 //   · LVGL **只可以由呢條 task 郁**（LVGL 唔係 thread-safe）；其他 task 要改 UI 就
 //     經 action／queue（M2）。所以呢個 component 唔 export LVGL 物件。
-//   · 面板 init 失敗／config 未 enable → on_start 回 NOT_FOUND，任務唔會開 loop
+//   · 面板未 boot／config 未 enable → on_start 回 INVALID_STATE，任務唔會開 loop
 //     （明示，唔會靜默用半死狀態跑）。
 #include <stdio.h>
 #include <string.h>
@@ -27,6 +27,8 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "nc_cfg.h"
@@ -37,8 +39,6 @@
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
 #include "nc_lvgl_tune.h"
-#include "nc_tft_bus_i80.h"
-#include "nc_tft_bus_spi.h"
 #include "nc_tft.h"
 #include "nc_ui_demo.h"
 #include "nc_ui_data.h"
@@ -55,23 +55,15 @@ __attribute__((weak)) uint8_t  nc_px_paint_play_state(void);
 
 static const char *TAG = "display";
 
-#define DISP_LINES_DEFAULT 20u      // partial buffer 行數（320×20×2 = 12.8 KB；config 可 8..24）
-#define DISP_LINES_MIN 8u
-#define DISP_LINES_MAX 24u
-#define DISP_PIPE_SLOTS 3           // tile 環格數
-#define DISP_PIPE_TIMEOUT_MS 200u   // 生產者等空格的 deadline（ms）
-#define DISP_PAGE_TIMEOUT_MS 200u   // display 交整頁等 lcd_out 回執的 deadline（ms）
+#define DISP_PAGE_TIMEOUT_MS 200u   // 等 render 回執／等空 slot 的 deadline（ms）
 #define DISP_PERIOD_MS  5           // LVGL timer handler 節拍
 
 static lv_display_t *s_disp;
-// 2026-12-09：PARTIAL 繪 + 整頁傳輸。
+// 2026-12-09（S2a）：PARTIAL 繪 + dirty rect 交頁。
 //   s_page_frame = 持久整頁（PSRAM）；LVGL 用 PARTIAL 只畫髒區到 s_scratch，
-//   flush_cb 逐條 blit 入 frame；每次 handler 完結只**整頁**送出（SPI 側簡單不變）。
-static uint8_t      *s_page_frame;   // LVGL 持久整頁（raw LE，stage 唔准掂）
-static uint8_t      *s_page_tx;      // 送出副本（保留舊名，= s_out）
-static uint8_t      *s_out;          // 已 stage 的持久整頁（靜態區域直接重用）
+//   flush_cb 逐條 blit 入 frame；loop 尾把 dirty 矩形 pack 入 job slot 交 render。
+static uint8_t      *s_page_frame;   // LVGL PARTIAL 的持久整頁（raw LE）
 static int32_t       s_dirty_x1, s_dirty_y1, s_dirty_x2, s_dirty_y2;  // dirty 矩形（screen）
-static uint16_t      s_page_x, s_page_y;   // 今次送出的矩形左上角
 static bool          s_force_full_band;
 static portMUX_TYPE  s_band_mux = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t      *s_scratch;
@@ -92,49 +84,30 @@ static uint32_t      s_adj_us_last;     // 旋鈕處理（含 nc_ui_adjust）時
 static uint64_t      s_adj_us_sum; static uint32_t s_adj_n;
 static uint32_t      s_tick_us_last;    // nc_ui_tick 時間
 static uint64_t      s_tick_us_sum; static uint32_t s_tick_n;
-static uint32_t      s_wait_us_last;    // 上一次 flush_cb 等 lcd_out 回執幾多 µs
-static uint64_t      s_wait_us_sum;
-static uint32_t      s_wait_us_n;
 static bool          s_started;
 static bool          s_ui_spec;
-static void         *s_bus_ctx;
-static uint8_t       s_bus_kind;   // NC_TFT_LINK_SPI／NC_TFT_LINK_I80
-
-// 全頁緩衝（2026-12-08 用家定案「一頁一頁更新」）：
-//   LVGL 用 LV_DISPLAY_RENDER_MODE_FULL 直接畫入 s_page_buf[0/1]（每頁 w×h×2 B，PSRAM）。
-//   flush_cb 把整頁交出去、等輸出 loop 回執（有緩衝才更新）；輸出 loop 跑 stage 鏈
-//   → nc_tft_submit()。tile 環（nc_disp_q）退役，唔再逐小塊更新。
-static uint8_t      *s_page_buf[2];
-static SemaphoreHandle_t s_page_done;      // 輸出完成回執（flush 等它）
-static TaskHandle_t  s_out_task;
-// 交給 render 的「工作描述」：區域＋完整長度＋序號，全部喺 notify 之前填好。
-//   ready=false → 生產者擁有（可以改）；true → render 擁有（可以讀／送）。
-//   回執（s_page_done）代表 render 已經送完，生產者可以重用緩衝。
-typedef struct {
-    uint8_t  *px;        // pack 好的連續緩衝（rect 左上角開始）
-    uint16_t  x, y;      // panel 座標
-    uint16_t  w, h;      // 更新區域
-    uint32_t  bytes;     // 必須等於 w*h*2（完整性檢查用）
-    uint8_t   fmt;       // stage 之後的輸出格式
-    uint32_t  seq;       // 單調序號（log／驗證配對）
-    volatile bool ready;
-} nc_disp_job_t;
-static nc_disp_job_t s_job;
+// ── 頁 ring（S2，2026-12-09）：lvgl_task 只生產頁面 buffer，render 的 display
+//    backend 負責 stage 鏈＋面板 submit。兩個整頁 slot（PSRAM）= double buffer：
+//    LVGL 畫下一頁時，render 仍然可以 stage／送上一頁（stage 同 SPI 重疊）。
+//
+//    所有權：slot 填好、放上 s_job_q 之後歸 render；`nc_display_page_done()`
+//    回報完成才還格。生產者永遠唔會改 in-flight job（唔會撕裂）。
+static uint8_t      *s_slot_buf[NC_DISP_PAGE_SLOTS];
+static nc_disp_job_t s_job[NC_DISP_PAGE_SLOTS];
+static volatile bool s_slot_busy[NC_DISP_PAGE_SLOTS];
+static volatile uint32_t s_in_flight;
+static QueueHandle_t      s_job_q;         // 傳 nc_disp_job_t*（slot descriptor）
+static SemaphoreHandle_t  s_job_done;      // 完成通知（drain／FULL 等格用）
+static nc_disp_job_t s_job_last;           // 最近一次完成（status 用）
 static uint32_t      s_job_seq;
-static uint32_t      s_page_w, s_page_h;   // 全頁尺寸（status 用）
-static volatile uint32_t s_page_puts;      // flush 交頁次數
-static volatile uint32_t s_page_cons;      // 實際送出頁數
-static volatile uint32_t s_page_drops;     // 等唔到回執（timeout）
+static volatile uint32_t s_page_puts;      // 交頁次數（生產者）
+static volatile uint32_t s_page_cons;      // 實際送出頁數（render 回報）
+static volatile uint32_t s_page_drops;     // 冇空 slot／queue 滿（背壓，唔算錯）
 static volatile uint32_t s_page_stage_us;
 static volatile uint32_t s_page_out_us;
 static uint32_t      s_out_frames;    // 這一秒輸出頁數（計 fps）
 static uint32_t      s_fps_mark_ms;
-#define DISP_STAGES_MAX (NC_CFG_DISP_STAGES_MAX + 1)   // + overlay/OSD
-static nc_disp_stage_t  s_stage_pool[DISP_STAGES_MAX];
-static nc_disp_stage_t *s_stages[DISP_STAGES_MAX];
-static nc_disp_stage_t  s_stage_osd;
-static uint8_t          s_n_stages;
-static char             s_stage_desc[96];   // "fmt,brightness,..."（status／log）
+static char          s_stage_desc[96];     // 由 render backend 回報（status／log）
 static bool             s_enc_on;          // 旋鈕 driver 起咗
 
 static volatile int s_bright_pending = -1;   // >=0：等 render_task 套用
@@ -225,32 +198,36 @@ static uint32_t tick_ms(void)
     return (uint32_t)(esp_timer_get_time() / 1000);
 }
 
+// 頁 ring 的小工具（定義喺 OSD globals 之後；呢度先宣告）。
+static int  page_claim_slot(void);
+#if NC_LVGL_FULL_MODE
+static int  page_claim_slot_wait(uint32_t timeout_ms);
+#endif
+static bool page_send(nc_disp_job_t *j);
+static void page_fill_job(nc_disp_job_t *j, int slot,
+                          uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+
 // LVGL partial mode：draw buf 已按 area 重排（stride = area 寬），所以可以線性 copy。
 // PARTIAL 模式：LVGL 只畫 invalidated 區域到 s_scratch，flush 逐段 blit 入
-// 持久整頁 frame；真正送頁由 display loop 喺 handler 完之後做（整頁 SPI）。
+// 持久整頁 frame；真正 pack／stage／送頁由 loop（生產）＋render backend（輸出）做。
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
 #if NC_LVGL_FULL_MODE
-    // FULL：LVGL 已經畫好整頁（px_map = 整頁 buffer）→ 直接交 job；
-    // stage／送出由 render_task 做（每幀整頁覆寫，所以原地 stage 安全）。
-    if (s_page_frame == NULL) {
-        lv_display_flush_ready(disp);
-        return;
-    }
+    // FULL：LVGL 已經畫好整頁（px_map = LVGL 的單一 draw buffer）。
+    // 交出去前一定要 copy 入 job slot：render 讀上一頁時，LVGL 可能已經畫下一頁。
+    const int32_t vw = (int32_t)nc_tft_view_width();
+    const int32_t vh = (int32_t)nc_tft_view_height();
     s_flush_calls++;
-    if (s_out_task != NULL) {
-        s_job.px = px_map;
-        s_job.x = 0;
-        s_job.y = 0;
-        s_job.w = nc_tft_view_width();
-        s_job.h = nc_tft_view_height();
-        s_job.bytes = (uint32_t)s_job.w * (uint32_t)s_job.h * 2u;
-        s_job.fmt = NC_DISP_FMT_RGB565_LE;
-        s_job.seq = ++s_job_seq;
-        s_job.ready = true;
-        s_page_puts++;
-        xTaskNotifyGive(s_out_task);
-        (void)xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS));
+    if (px_map != NULL && vw > 0 && vh > 0 && s_slot_buf[0] != NULL) {
+        const size_t bytes = (size_t)vw * (size_t)vh * 2u;
+        const int si = page_claim_slot_wait(DISP_PAGE_TIMEOUT_MS);
+        if (si >= 0) {
+            memcpy(s_slot_buf[si], px_map, bytes);
+            page_fill_job(&s_job[si], si, 0, 0, (uint16_t)vw, (uint16_t)vh);
+            (void)page_send(&s_job[si]);
+        } else {
+            s_page_drops++;
+        }
     }
     lv_display_flush_ready(disp);
     return;
@@ -284,146 +261,6 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 #endif  // NC_LVGL_FULL_MODE
 }
 
-typedef struct {
-    uint8_t             kind;    // NC_TFT_LINK_SPI／NC_TFT_LINK_I80
-    nc_tft_bus_spi_cfg_t spi;
-    nc_tft_bus_i80_cfg_t i80;
-    nc_tft_install_cfg_t   rc;
-} panel_cfg_t;
-
-static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
-{
-    const nc_hardware_cfg_t *hw = nc_cfg_hardware();
-    const nc_devices_cfg_t *dv = nc_cfg_devices();
-
-    if (hw == NULL || !hw->tft.enable) {
-        ESP_LOGW(TAG, "hardware.json 的 TFT 段未 enable → 唔開顯示");
-        return ESP_ERR_NOT_FOUND;
-    }
-    if (dv == NULL || !dv->tft.present || !dv->tft.enable) {
-        ESP_LOGW(TAG, "driver.json 的 TFT 段未 enable → 唔開顯示");
-        return ESP_ERR_NOT_FOUND;
-    }
-    memset(out, 0, sizeof(*out));
-    out->kind = hw->tft.bus_kind;
-
-    if (out->kind == NC_TFT_LINK_I80) {
-        if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_i80) {
-            ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（I80 只有 %u 條）",
-                     hw->tft.bus, (unsigned)hw->n_i80);
-            return ESP_ERR_INVALID_STATE;
-        }
-        const nc_i80_cfg_t *i80 = &hw->i80[hw->tft.bus];
-        if (!i80->enable || i80->n_data < 8 || i80->wr < 0 || i80->dc < 0) {
-            ESP_LOGE(TAG, "I80[%d] 未齊（enable／data>=8／wr／dc）", hw->tft.bus);
-            return ESP_ERR_INVALID_STATE;
-        }
-        out->i80.data = i80->data;
-        out->i80.bus_width = i80->bus_width;
-        out->i80.wr = i80->wr;
-        out->i80.dc = i80->dc;
-        out->i80.cs = hw->tft.cs;
-        out->i80.pclk_hz = i80->freq_hz ? i80->freq_hz : 20000000u;
-        out->i80.slot_bytes = 0;   // backend 預設 4096
-        out->i80.slots = 0;        // backend 預設 3
-    } else {
-        if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_spi) {
-            ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（SPI 只有 %u 條）",
-                     hw->tft.bus, (unsigned)hw->n_spi);
-            return ESP_ERR_INVALID_STATE;
-        }
-        const nc_spi_cfg_t *sp = &hw->spi[hw->tft.bus];
-        if (sp->sck < 0 || (sp->n_data == 0 && sp->mosi < 0)) {
-            ESP_LOGE(TAG, "SPI[%d] 未填 sck／data", hw->tft.bus);
-            return ESP_ERR_INVALID_STATE;
-        }
-        out->spi.bus.host = sp->host;
-        out->spi.bus.sck = sp->sck;
-        for (int i = 0; i < NC_SPI_LANES_MAX; i++) {
-            out->spi.bus.data[i] = -1;
-        }
-        const uint8_t n = sp->n_data ? sp->n_data : 1;
-        for (uint8_t i = 0; i < n && i < NC_SPI_LANES_MAX; i++) {
-            out->spi.bus.data[i] = sp->data[i];
-        }
-        out->spi.bus.n_data = n;
-        out->spi.bus.miso = sp->miso;
-        out->spi.bus.quadwp = -1;
-        out->spi.bus.quadhd = -1;
-        out->spi.bus.clock_hz = sp->baud;
-        out->spi.bus.mode = (uint8_t)((sp->polarity << 1) | sp->phase);
-        out->spi.bus.max_transfer = 32768;
-        out->spi.dev.cs = hw->tft.cs;
-        out->spi.dev.dc = hw->tft.dc;
-        out->spi.dev.clock_hz = out->spi.bus.clock_hz;
-        out->spi.dev.mode = out->spi.bus.mode;
-        out->spi.dev.queue_depth = 2;
-    }
-
-    out->rc.panel_id = dv->tft.profile;
-    out->rc.pin_rst = hw->tft.rst;
-    out->rc.pin_bl = hw->tft.bl;
-    out->rc.rotation = (int8_t)dv->tft.rotation;
-    out->rc.color_order = (int8_t)dv->tft.color_order;
-    out->rc.invert = (int8_t)dv->tft.invert;
-    out->rc.init_variant = (int8_t)dv->tft.init_variant;
-    return ESP_OK;
-}
-
-static esp_err_t bus_install(const panel_cfg_t *cfg,
-                             const nc_tft_bus_ops_t **ops, void **ctx)
-{
-    if (cfg->kind == NC_TFT_LINK_I80) {
-        return nc_tft_bus_i80_install(&cfg->i80, ops, ctx);
-    }
-    return nc_tft_bus_spi_install(&cfg->spi, ops, ctx);
-}
-
-static void bus_uninstall(uint8_t kind, void *ctx)
-{
-    if (ctx == NULL) {
-        return;
-    }
-    if (kind == NC_TFT_LINK_I80) {
-        nc_tft_bus_i80_uninstall(ctx);
-    } else {
-        nc_tft_bus_spi_uninstall(ctx);
-    }
-}
-
-static const char *stage_kind_name(uint8_t kind)
-{
-    switch (kind) {
-    case NC_DISP_STAGE_FMT: return "fmt";
-    case NC_DISP_STAGE_BRIGHTNESS: return "brightness";
-    case NC_DISP_STAGE_GAMMA: return "gamma";
-    case NC_DISP_STAGE_CONTRAST: return "contrast";
-    case NC_DISP_STAGE_GAIN: return "gain";
-    case NC_DISP_STAGE_POSTERIZE: return "posterize";
-    case NC_DISP_STAGE_INVERT: return "invert";
-    case NC_DISP_STAGE_FILL: return "fill";
-    case NC_DISP_STAGE_BORDER: return "border";
-    case NC_DISP_STAGE_CHECKSUM: return "checksum";
-    default: return "?";
-    }
-}
-
-static void stage_desc_add(uint8_t kind)
-{
-    size_t used = strlen(s_stage_desc);
-    if (used > 0 && used + 1 < sizeof(s_stage_desc)) {
-        s_stage_desc[used++] = ',';
-        s_stage_desc[used] = '\0';
-    }
-    const char *nm = stage_kind_name(kind);
-    const size_t room = sizeof(s_stage_desc) - used - 1;
-    if (room > 0) {
-        strncat(s_stage_desc, nm, room);
-    }
-}
-
-// 由 driver.json:TFT.pipeline 建 stage 鏈；缺段＝預設 fmt＋brightness(100%)。
-// fmt 的 target 由 panel descriptor 決定（唔准 config 寫錯格式）；border 用 view 尺寸。
 // ── OSD（設計資料 ui_design/osd.json）：top layer 文字＋pipeline overlay bars ──
 static uint8_t  *s_osd_buf[2];
 static int       s_osd_active;
@@ -445,6 +282,97 @@ static int       s_osd_soak_left;
 static uint32_t  s_osd_soak_done;
 static lv_obj_t *s_osd_tl;          // top layer 狀態列（文字）
 static lv_obj_t *s_osd_tl_lbl;
+
+// ── 頁 ring（生產者）：claim／fill／send／drain ────────────────────────────
+static int page_claim_slot(void)
+{
+    for (int i = 0; i < (int)NC_DISP_PAGE_SLOTS; i++) {
+        if (!s_slot_busy[i]) {
+            s_slot_busy[i] = true;
+            s_in_flight++;
+            return i;
+        }
+    }
+    return -1;
+}
+
+#if NC_LVGL_FULL_MODE
+static int page_claim_slot_wait(uint32_t timeout_ms)
+{
+    const uint32_t t0 = tick_ms();
+    for (;;) {
+        const int si = page_claim_slot();
+        if (si >= 0) {
+            return si;
+        }
+        const uint32_t el = tick_ms() - t0;
+        if (el >= timeout_ms || s_job_done == NULL) {
+            return -1;
+        }
+        (void)xSemaphoreTake(s_job_done, pdMS_TO_TICKS(timeout_ms - el));
+    }
+}
+#endif  // NC_LVGL_FULL_MODE
+
+// 等所有 in-flight 頁完成（OSD buffer 要換／釋放之前一定要叫）。
+static bool page_drain(uint32_t timeout_ms)
+{
+    const uint32_t t0 = tick_ms();
+    while (s_in_flight > 0) {
+        const uint32_t el = tick_ms() - t0;
+        if (el >= timeout_ms || s_job_done == NULL) {
+            return false;
+        }
+        (void)xSemaphoreTake(s_job_done, pdMS_TO_TICKS(timeout_ms - el));
+    }
+    return true;
+}
+
+static void page_fill_job(nc_disp_job_t *j, int slot,
+                          uint16_t x, uint16_t y, uint16_t w, uint16_t h)
+{
+    memset(j, 0, sizeof(*j));
+    j->slot = (uint8_t)slot;
+    j->px = s_slot_buf[slot];
+    j->x = x;
+    j->y = y;
+    j->w = w;
+    j->h = h;
+    j->bytes = (uint32_t)w * (uint32_t)h * 2u;
+    j->fmt = NC_DISP_FMT_RGB565_LE;
+    j->seq = ++s_job_seq;
+    if (s_osd_on && s_osd_buf[0] != NULL && s_osd_nbars > 0) {
+        j->ov_src = s_osd_buf[s_osd_active];
+        j->ov_w = s_osd_w;
+        j->ov_h = s_osd_h;
+        j->ov_x = s_osd_x;
+        j->ov_y = s_osd_y;
+        j->ov_fmt = NC_DISP_FMT_RGB565_LE;
+        j->ov_alpha = 200;              // 同舊 overlay stage 一樣
+    }
+}
+
+static bool page_send(nc_disp_job_t *j)
+{
+    if (!s_started || s_job_q == NULL) {
+        s_slot_busy[j->slot] = false;
+        if (s_in_flight > 0) {
+            s_in_flight--;
+        }
+        return false;
+    }
+    if (xQueueSend(s_job_q, &j, 0) != pdTRUE) {
+        // queue 深度 = slot 數，正常唔會滿；滿 = 生產者／render 同步出錯，明示。
+        s_slot_busy[j->slot] = false;
+        if (s_in_flight > 0) {
+            s_in_flight--;
+        }
+        s_page_drops++;
+        return false;
+    }
+    s_page_puts++;
+    return true;
+}
 
 static lv_color_t osd_lv_color(uint16_t c565)
 {
@@ -485,6 +413,8 @@ static void osd_apply_cfg(void)
         s_osd_bar_col[i] = (i < (int)c->n_bars) ? c->bar565[i] : c->bar565[0];
     }
     if (size_changed) {
+        // OSD buffer 可能仍被 in-flight 頁引用（render 正喺 stage）→ 等完成先郁。
+        (void)page_drain(DISP_PAGE_TIMEOUT_MS);
         if (s_osd_buf[0] != NULL) {
             heap_caps_free(s_osd_buf[0]);
             heap_caps_free(s_osd_buf[1]);
@@ -614,6 +544,8 @@ static void osd_redraw(void)
         return;
     }
     osd_apply_cfg();
+    // 換 OSD buffer 之前等 render 交返引用（每秒最多一次；唔會阻住動畫）。
+    (void)page_drain(DISP_PAGE_TIMEOUT_MS);
     if (s_osd_nbars > 0 && osd_ensure_buffers()) {
         const int w = (int)s_osd_w;
         const int h = (int)s_osd_h;
@@ -637,10 +569,7 @@ static void osd_redraw(void)
         }
         s_osd_active = 1 - s_osd_active;
         s_osd_updates++;
-        nc_disp_stage_overlay(&s_stage_osd, s_osd_buf[s_osd_active], (uint16_t)w, (uint16_t)h,
-                              s_osd_x, s_osd_y, NC_DISP_FMT_RGB565_LE, 200);
-    } else {
-        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
+        // overlay 由 render backend 每頁自 job 讀（ov_src／ov_x／ov_alpha）。
     }
     osd_text_update();
 }
@@ -670,7 +599,7 @@ static bool osd_set(bool on, bool persist)
                  persist ? "" : "、volatile");
     } else {
         s_osd_on = false;
-        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
+        (void)page_drain(DISP_PAGE_TIMEOUT_MS);   // 唔好 free 一個仲喺 render 手上嘅 buffer
         osd_text_show(false);
         // OFF = 釋放 buffer＋top layer（default off 就唔食 23 KB heap；再開會重新配置）
         if (s_osd_tl != NULL) {
@@ -741,154 +670,6 @@ uint32_t nc_display_osd_generation(void)
     return s_osd_gen_applied;
 }
 
-static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t sh)
-{
-    s_n_stages = 0;
-    s_stage_desc[0] = '\0';
-    s_view_w = sw;
-    s_view_h = sh;
-    const nc_disp_fmt_t panel_fmt = (nc_disp_fmt_t)nc_tft_color_format();
-
-    const bool have_cfg = (dv != NULL && dv->tft.pipeline.present &&
-                           dv->tft.pipeline.n_stages > 0);
-    if (!have_cfg) {
-        if (dv != NULL && dv->tft.pipeline.present) {
-            ESP_LOGW(TAG, "TFT.pipeline 冇有效 stage → 用預設 fmt＋brightness(100%%)");
-        }
-        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
-        s_stages[0] = &s_stage_pool[0];
-        nc_disp_stage_brightness(&s_stage_pool[1], 100);
-        s_stages[1] = &s_stage_pool[1];
-        s_n_stages = 2;
-        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
-        nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
-        s_stages[s_n_stages++] = &s_stage_osd;
-        snprintf(s_stage_desc + strlen(s_stage_desc),
-                 sizeof(s_stage_desc) - strlen(s_stage_desc), ",overlay");
-        return;
-    }
-
-    const uint8_t want = dv->tft.pipeline.n_stages;
-    for (uint8_t i = 0; i < want && s_n_stages < NC_CFG_DISP_STAGES_MAX; i++) {
-        const nc_cfg_disp_stage_t *c = &dv->tft.pipeline.stages[i];
-        nc_disp_stage_t *st = &s_stage_pool[s_n_stages];
-        switch (c->kind) {
-        case NC_DISP_STAGE_FMT:
-            nc_disp_stage_fmt(st, panel_fmt);
-            break;
-        case NC_DISP_STAGE_BRIGHTNESS:
-            nc_disp_stage_brightness(st, c->a);
-            break;
-        case NC_DISP_STAGE_GAMMA:
-            nc_disp_stage_gamma(st, c->a, c->b);
-            break;
-        case NC_DISP_STAGE_CONTRAST:
-            nc_disp_stage_contrast(st, c->a);
-            break;
-        case NC_DISP_STAGE_GAIN:
-            nc_disp_stage_gain(st, c->a, c->b, c->c);
-            break;
-        case NC_DISP_STAGE_POSTERIZE:
-            nc_disp_stage_posterize(st, c->a);
-            break;
-        case NC_DISP_STAGE_INVERT:
-            nc_disp_stage_invert(st);
-            break;
-        case NC_DISP_STAGE_FILL:
-            nc_disp_stage_fill(st, c->color);
-            break;
-        case NC_DISP_STAGE_BORDER:
-            nc_disp_stage_border(st, c->color, c->a, sw, sh);
-            break;
-        case NC_DISP_STAGE_CHECKSUM:
-            nc_disp_stage_checksum(st);
-            break;
-        default:
-            continue;
-        }
-        stage_desc_add(c->kind);
-        s_stages[s_n_stages] = st;
-        s_n_stages++;
-    }
-    if (s_n_stages == 0) {
-        ESP_LOGE(TAG, "TFT.pipeline stage 全部無效 → 用預設");
-        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
-        s_stages[0] = &s_stage_pool[0];
-        nc_disp_stage_brightness(&s_stage_pool[1], 100);
-        s_stages[1] = &s_stage_pool[1];
-        s_n_stages = 2;
-        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
-    }
-    // overlay 永遠喺鏈尾（alpha 0 = no-op）；OSD toggle 只改 stage params。
-    nc_disp_stage_overlay(&s_stage_osd, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
-    s_stages[s_n_stages++] = &s_stage_osd;
-    snprintf(s_stage_desc + strlen(s_stage_desc),
-             sizeof(s_stage_desc) - strlen(s_stage_desc), ",overlay");
-}
-
-// ── 面板／匯流排／renderer 開機（P2c：由 render 任務發起；冪等）──────
-// 用家定案：大部份硬件歸 render。boot 入口由 render 的 lcd_out loop 叫一次；
-// display 自己嘅 display_start 亦會叫（邊個先都只會做一次）。
-static bool s_panel_booted;
-
-esp_err_t nc_display_panel_boot(void)
-{
-    if (s_panel_booted) {
-        return ESP_OK;
-    }
-    panel_cfg_t pcfg;
-    esp_err_t e = panel_cfg_from_config(&pcfg);
-    if (e != ESP_OK) {
-        return e;
-    }
-    const nc_tft_bus_ops_t *bus = NULL;
-    void *bus_ctx = NULL;
-    e = bus_install(&pcfg, &bus, &bus_ctx);
-    if (e != ESP_OK) {
-        ESP_LOGE(TAG, "%s backend install 失敗：%s",
-                 pcfg.kind == NC_TFT_LINK_I80 ? "I80" : "SPI", esp_err_to_name(e));
-        return e;
-    }
-    pcfg.rc.bus = bus;
-    e = nc_tft_install(&pcfg.rc);
-    if (e != ESP_OK) {
-        ESP_LOGE(TAG, "渲染器 install 失敗：%s", esp_err_to_name(e));
-        bus_uninstall(pcfg.kind, bus_ctx);
-        return e;
-    }
-    // 背光亮度：config 預設 → NVS 持久值（有就覆蓋）；要喺 init 前套。
-    {
-        const nc_devices_cfg_t *dev = nc_cfg_devices();
-        const uint8_t dflt = (dev != NULL && dev->tft.present) ? dev->tft.brightness : 100;
-        (void)nc_display_settings_init(dflt);
-    }
-    e = nc_tft_init();
-    if (e != ESP_OK) {
-        ESP_LOGE(TAG, "面板 init 失敗：%s（%s）", esp_err_to_name(e),
-                 nc_tft_last_err());
-        nc_tft_uninstall();
-        bus_uninstall(pcfg.kind, bus_ctx);
-        return e;
-    }
-    s_bus_ctx = bus_ctx;
-    s_bus_kind = pcfg.kind;
-    s_panel_booted = true;
-    ESP_LOGI(TAG, "面板通道就緒（%s；boot 由 render／display 任一方發起，冪等）",
-             (pcfg.kind == NC_TFT_LINK_I80) ? "I80" : "SPI");
-    return ESP_OK;
-}
-
-void nc_display_panel_teardown(void)
-{
-    if (!s_panel_booted) {
-        return;
-    }
-    nc_tft_uninstall();
-    bus_uninstall(s_bus_kind, s_bus_ctx);
-    s_bus_ctx = NULL;
-    s_panel_booted = false;
-}
-
 static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
 {
     (void)res;
@@ -917,47 +698,30 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
         ESP_LOGW(TAG, "hardware.json 冇 ENC 段 → UI 冇旋鈕輸入");
     }
 
-    // ── 顯示管線設定（driver.json:TFT.pipeline；缺＝預設）──
+    // stage 鏈／pipeline 由 render 的 display backend 建；呢度只大聲報 config 解析錯誤。
     const nc_devices_cfg_t *dv = nc_cfg_devices();
-    uint16_t lines = DISP_LINES_DEFAULT;
-    uint8_t slots = DISP_PIPE_SLOTS;
-    if (dv != NULL && dv->tft.pipeline.present) {
-        if (dv->tft.pipeline.tile_lines >= DISP_LINES_MIN &&
-            dv->tft.pipeline.tile_lines <= DISP_LINES_MAX) {
-            lines = dv->tft.pipeline.tile_lines;
-        } else if (dv->tft.pipeline.tile_lines != 0) {
-            ESP_LOGW(TAG, "TFT.pipeline.tile_lines=%u 無效（%u..%u）→ 用 %u",
-                     (unsigned)dv->tft.pipeline.tile_lines, (unsigned)DISP_LINES_MIN,
-                     (unsigned)DISP_LINES_MAX, (unsigned)DISP_LINES_DEFAULT);
-        }
-        if (dv->tft.pipeline.slots >= 2 && dv->tft.pipeline.slots <= 6) {
-            slots = dv->tft.pipeline.slots;
-        }
-        if (dv->tft.pipeline.errors > 0) {
-            ESP_LOGE(TAG, "TFT.pipeline 有 %u 個解析錯誤（用已解析嘅 stage／預設值）",
-                     (unsigned)dv->tft.pipeline.errors);
-        }
+    if (dv != NULL && dv->tft.pipeline.present && dv->tft.pipeline.errors > 0) {
+        ESP_LOGE(TAG, "TFT.pipeline 有 %u 個解析錯誤（backend 用已解析 stage／預設值）",
+                 (unsigned)dv->tft.pipeline.errors);
     }
-    // 全頁模式：tile_lines／slots 已經冇作用（保留解析＋錯誤提示，唔再傳落管線）。
-    (void)lines;
-    (void)slots;
 
     // ── LVGL ──
     lv_init();
     lv_tick_set_cb(tick_ms);
     const uint16_t w = nc_tft_view_width();
     const uint16_t h = nc_tft_view_height();
+    s_view_w = w;
+    s_view_h = h;
     s_disp = lv_display_create(w, h);
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
         return ESP_ERR_NO_MEM;
     }
     lv_display_set_color_format(s_disp, LV_COLOR_FORMAT_RGB565);
-    // 持久整頁 frame（PSRAM，153,600 B）＋ LVGL PARTIAL scratch（internal，較快）。
+    // 持久整頁 frame（PARTIAL 的合成底，PSRAM）＋ LVGL PARTIAL scratch（internal）＋
+    // 2 個 job slot（整頁 PSRAM）：stage／送去 render 時，LVGL 可以畫下一頁。
     const size_t page_bytes = (size_t)w * (size_t)h * 2u;
     s_page_frame = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_page_tx = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    s_out = s_page_tx;                  // 同一塊：送出＝已 stage 的整頁
 #if NC_LVGL_FULL_MODE
     s_scratch_bytes = 0;                // FULL 唔使 scratch（LVGL 直接畫整頁）
     s_scratch = NULL;
@@ -970,18 +734,30 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
                                      ? (MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)
                                      : (MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL));
 #endif
-    if (s_page_frame == NULL || s_page_tx == NULL ||
-        (NC_LVGL_FULL_MODE ? false : (s_scratch == NULL))) {
-        ESP_LOGE(TAG, "繪製緩衝配置失敗（frame %u B／tx %u B／scratch %u B）",
-                 (unsigned)page_bytes, (unsigned)page_bytes, (unsigned)s_scratch_bytes);
+    bool alloc_ok = (s_page_frame != NULL) &&
+                    (NC_LVGL_FULL_MODE ? true : (s_scratch != NULL));
+    for (int i = 0; alloc_ok && i < (int)NC_DISP_PAGE_SLOTS; i++) {
+        if (s_slot_buf[i] == NULL) {
+            s_slot_buf[i] = heap_caps_malloc(page_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        }
+        if (s_slot_buf[i] == NULL) {
+            alloc_ok = false;
+        }
+    }
+    if (!alloc_ok) {
+        ESP_LOGE(TAG, "繪製緩衝配置失敗（frame %u B／%u×slot %u B／scratch %u B）",
+                 (unsigned)page_bytes, (unsigned)NC_DISP_PAGE_SLOTS,
+                 (unsigned)page_bytes, (unsigned)s_scratch_bytes);
         heap_caps_free(s_page_frame);
-        heap_caps_free(s_page_tx);
+        s_page_frame = NULL;
         heap_caps_free(s_scratch);
-        s_page_frame = s_page_tx = s_scratch = NULL;
+        s_scratch = NULL;
         return ESP_ERR_NO_MEM;
     }
     memset(s_page_frame, 0, page_bytes);
-    memset(s_page_tx, 0, page_bytes);
+    for (int i = 0; i < (int)NC_DISP_PAGE_SLOTS; i++) {
+        memset(s_slot_buf[i], 0, page_bytes);
+    }
     s_page_dirty = false;
     s_dirty_x1 = (int32_t)w; s_dirty_y1 = (int32_t)h;
     s_dirty_x2 = -1;         s_dirty_y2 = -1;
@@ -995,15 +771,25 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
 #endif
     lv_display_set_flush_cb(s_disp, flush_cb);
 
-    // ── stage 鏈（fmt／brightness／gamma…＋overlay；而家跑喺整頁上）──
-    build_stage_chain(dv, w, h);
-    if (s_page_done == NULL) {
-        s_page_done = xSemaphoreCreateBinary();
-        if (s_page_done == NULL) {
-            ESP_LOGE(TAG, "頁回執 semaphore 建立失敗");
-            return ESP_ERR_NO_MEM;
-        }
+    // 頁 ring（第一次開機建立；重啟時重用，避免同 render 的 lcd_out 搶所有權）。
+    if (s_job_q == NULL) {
+        s_job_q = xQueueCreate(NC_DISP_PAGE_SLOTS, sizeof(nc_disp_job_t *));
     }
+    if (s_job_done == NULL) {
+        s_job_done = xSemaphoreCreateBinary();
+    }
+    if (s_job_q == NULL || s_job_done == NULL) {
+        ESP_LOGE(TAG, "頁 queue／回執 semaphore 建立失敗");
+        return ESP_ERR_NO_MEM;
+    }
+    (void)page_drain(DISP_PAGE_TIMEOUT_MS);
+    xQueueReset(s_job_q);
+    for (int i = 0; i < (int)NC_DISP_PAGE_SLOTS; i++) {
+        s_slot_busy[i] = false;
+        memset(&s_job[i], 0, sizeof(s_job[i]));
+    }
+    s_in_flight = 0;
+    memset(&s_job_last, 0, sizeof(s_job_last));
     s_page_puts = s_page_cons = s_page_drops = 0;
     s_page_stage_us = s_page_out_us = 0;
     s_out_frames = 0;
@@ -1026,10 +812,11 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     }
     s_started = true;
     ESP_LOGI(TAG,
-             "顯示就緒：panel %s（%s）%ux%u、LVGL FULL 整頁 2×%u B（PSRAM）、"
-             "stage %u：%s（一頁一頁交、等回執）",
+             "顯示就緒：panel %s（%s）%ux%u、%u 個整頁 job slot（各 %u B，PSRAM）、"
+             "%s、stage：%s（一頁一頁交、render 負責輸出）",
              nc_tft_panel_id(), nc_tft_panel_src(), (unsigned)w, (unsigned)h,
-             (unsigned)page_bytes, (unsigned)s_n_stages, s_stage_desc);
+             (unsigned)NC_DISP_PAGE_SLOTS, (unsigned)page_bytes,
+             (NC_LVGL_FULL_MODE ? "LVGL FULL" : "LVGL PARTIAL"), s_stage_desc);
     return ESP_OK;
 }
 
@@ -1040,12 +827,6 @@ static void display_stop(void)
         lv_deinit();
         s_disp = NULL;
     }
-    for (int i = 0; i < 2; i++) {
-        if (s_page_buf[i] != NULL) {
-            heap_caps_free(s_page_buf[i]);
-            s_page_buf[i] = NULL;
-        }
-    }
     if (s_enc_on) {
         nc_enc_drv_uninstall();
         s_enc_on = false;
@@ -1055,20 +836,32 @@ static void display_stop(void)
         s_osd_tl = NULL;
         s_osd_tl_lbl = NULL;
     }
-    if (s_osd_buf[0] != NULL) {
-        heap_caps_free(s_osd_buf[0]);
-        heap_caps_free(s_osd_buf[1]);
-        s_osd_buf[0] = s_osd_buf[1] = NULL;
+    // 唔好 free 一個仲喺 render 手上嘅 buffer（page ring 有 in-flight job）。
+    const bool drained = page_drain(DISP_PAGE_TIMEOUT_MS);
+    if (!drained) {
+        ESP_LOGW(TAG, "停止時仲有 %u 頁喺 render（唔 free job slot／OSD，重啟會重用）",
+                 (unsigned)s_in_flight);
+    } else {
+        for (int i = 0; i < (int)NC_DISP_PAGE_SLOTS; i++) {
+            if (s_slot_buf[i] != NULL) {
+                heap_caps_free(s_slot_buf[i]);
+                s_slot_buf[i] = NULL;
+            }
+        }
+        if (s_osd_buf[0] != NULL) {
+            heap_caps_free(s_osd_buf[0]);
+            heap_caps_free(s_osd_buf[1]);
+            s_osd_buf[0] = s_osd_buf[1] = NULL;
+        }
     }
     s_osd_on = false;
-    if (s_page_done != NULL) {
-        vSemaphoreDelete(s_page_done);
-        s_page_done = NULL;
-    }
-    s_out_task = NULL;
-    nc_display_panel_teardown();
+    heap_caps_free(s_page_frame);
+    s_page_frame = NULL;
+    heap_caps_free(s_scratch);
+    s_scratch = NULL;
+    // 唔 delete s_job_q／s_job_done：render 的 lcd_out loop 可能仍然等緊（UAF）。
+    // 佢們只係一次性數百 B，重啟會重用。
 }
-
 static void display_loop(void *arg)
 {
     (void)arg;
@@ -1095,67 +888,44 @@ static void display_loop(void *arg)
             s_lv_us_n++;
         }
         const int64_t tk0 = esp_timer_get_time();
-        // PARTIAL 繪完：一頁只送一次（整頁）；有緩衝才更新。
+        // PARTIAL 繪完：pack dirty 矩形入 slot，交 render；唔等完成（double buffer）。
+        // 兩個 slot 都喺 render 手 → 保留 dirty，下圈併入更大矩形（背壓，唔掉頁）。
 #if !NC_LVGL_FULL_MODE
-        if (s_page_dirty && s_out_task != NULL) {
+        if (s_page_dirty && s_started) {
             const int32_t vw = (int32_t)nc_tft_view_width();
             const int32_t vh = (int32_t)nc_tft_view_height();
-            portENTER_CRITICAL(&s_band_mux);
-            s_page_dirty = false;
-            const bool force = s_force_full_band;
-            s_force_full_band = false;
-            int32_t x1 = force ? 0 : s_dirty_x1;
-            int32_t y1 = force ? 0 : s_dirty_y1;
-            int32_t x2 = force ? (vw - 1) : s_dirty_x2;
-            int32_t y2 = force ? (vh - 1) : s_dirty_y2;
-            s_dirty_x1 = vw; s_dirty_y1 = vh;
-            s_dirty_x2 = -1; s_dirty_y2 = -1;
-            portEXIT_CRITICAL(&s_band_mux);
-            if (x1 < 0) x1 = 0;
-            if (y1 < 0) y1 = 0;
-            if (x2 >= vw) x2 = vw - 1;
-            if (y2 >= vh) y2 = vh - 1;
-            if (x1 > x2 || y1 > y2) { x1 = 0; y1 = 0; x2 = vw - 1; y2 = vh - 1; }
-            const int32_t rw = x2 - x1 + 1;
-            const int32_t rh = y2 - y1 + 1;
-            const size_t src_stride = (size_t)vw * 2u;
-            const size_t dst_stride = (size_t)rw * 2u;
-            // 簡易預處理：由持久整頁 frame pack 出連續的 dirty 矩形
-            for (int32_t row = 0; row < rh; row++) {
-                memcpy(s_page_tx + (size_t)row * dst_stride,
-                       s_page_frame + (size_t)(y1 + row) * src_stride + (size_t)x1 * 2u,
-                       dst_stride);
+            const int si = page_claim_slot();
+            if (si >= 0) {
+                portENTER_CRITICAL(&s_band_mux);
+                s_page_dirty = false;
+                const bool force = s_force_full_band;
+                s_force_full_band = false;
+                int32_t x1 = force ? 0 : s_dirty_x1;
+                int32_t y1 = force ? 0 : s_dirty_y1;
+                int32_t x2 = force ? (vw - 1) : s_dirty_x2;
+                int32_t y2 = force ? (vh - 1) : s_dirty_y2;
+                s_dirty_x1 = vw; s_dirty_y1 = vh;
+                s_dirty_x2 = -1; s_dirty_y2 = -1;
+                portEXIT_CRITICAL(&s_band_mux);
+                if (x1 < 0) x1 = 0;
+                if (y1 < 0) y1 = 0;
+                if (x2 >= vw) x2 = vw - 1;
+                if (y2 >= vh) y2 = vh - 1;
+                if (x1 > x2 || y1 > y2) { x1 = 0; y1 = 0; x2 = vw - 1; y2 = vh - 1; }
+                const int32_t rw = x2 - x1 + 1;
+                const int32_t rh = y2 - y1 + 1;
+                const size_t src_stride = (size_t)vw * 2u;
+                const size_t dst_stride = (size_t)rw * 2u;
+                uint8_t *dst = s_slot_buf[si];
+                for (int32_t row = 0; row < rh; row++) {
+                    memcpy(dst + (size_t)row * dst_stride,
+                           s_page_frame + (size_t)(y1 + row) * src_stride + (size_t)x1 * 2u,
+                           dst_stride);
+                }
+                page_fill_job(&s_job[si], si, (uint16_t)x1, (uint16_t)y1,
+                              (uint16_t)rw, (uint16_t)rh);
+                (void)page_send(&s_job[si]);
             }
-            const int64_t st0 = esp_timer_get_time();
-            nc_disp_frame_t bf = {
-                .x = (int16_t)x1, .y = (int16_t)y1, .w = (uint16_t)rw, .h = (uint16_t)rh,
-                .stride = (uint16_t)dst_stride, .fmt = NC_DISP_FMT_RGB565_LE,
-                .bytes = (uint32_t)(dst_stride * (size_t)rh),
-            };
-            bool sok = true;
-            for (uint8_t i = 0; i < s_n_stages; i++) {
-                if (!nc_disp_stage_run(s_stages[i], &bf, s_page_tx)) { sok = false; break; }
-            }
-            s_page_stage_us = (uint32_t)(esp_timer_get_time() - st0);
-            s_job.px = s_page_tx;
-            s_job.x = (uint16_t)x1;
-            s_job.y = (uint16_t)y1;
-            s_job.w = (uint16_t)rw;
-            s_job.h = (uint16_t)rh;
-            s_job.bytes = (uint32_t)(dst_stride * (size_t)rh);
-            s_job.fmt = (uint8_t)nc_tft_color_format();
-            s_job.seq = ++s_job_seq;
-            s_job.ready = true;          // 完整：之後嘅內容都唔會再改
-            s_page_puts++;
-            xTaskNotifyGive(s_out_task);
-            const int64_t wt0 = esp_timer_get_time();
-            if (xSemaphoreTake(s_page_done, pdMS_TO_TICKS(DISP_PAGE_TIMEOUT_MS)) != pdTRUE) {
-                s_page_drops++;
-            }
-            s_wait_us_last = (uint32_t)(esp_timer_get_time() - wt0);
-            s_wait_us_sum += s_wait_us_last;
-            s_wait_us_n++;
-            if (!sok) { s_flush_fail++; }
         }
 #endif  // !NC_LVGL_FULL_MODE
         if (s_ui_spec) {
@@ -1238,87 +1008,72 @@ static void display_loop(void *arg)
     }
 }
 
-// 輸出 loop：消費 tile 環 → stage 鏈 → renderer submit（tft 只認 buffer）。
-// ── 輸出步（由 render 任務的 lcd_out loop 叫；2026-12-08 P2b）──────────
-// 顯示硬體提交搬去 render：display 只生產整頁緩衝；render 每圈叫呢個 step。
-// bind() 記住呼叫者做 notify／回執目標（flush_cb 用）。
-void nc_display_out_bind(void)
+// ── 生產者 ↔ render 的頁交接（S2）────────────────────────────────────────
+// queue 傳 slot descriptor 指標；完成回執由 nc_display_page_done() 還格。
+bool nc_display_page_take(nc_disp_job_t *out, uint32_t wait_ms)
 {
-    s_out_task = xTaskGetCurrentTaskHandle();
+    if (out == NULL || !s_started || s_job_q == NULL) {
+        // 未開／已停：唔好令 render 的 lcd_out loop 空轉（佢每圈就叫一次）。
+        vTaskDelay(pdMS_TO_TICKS(wait_ms > 0 ? wait_ms : 1));
+        return false;
+    }
+    nc_disp_job_t *p = NULL;
+    if (xQueueReceive(s_job_q, &p, pdMS_TO_TICKS(wait_ms)) != pdTRUE || p == NULL) {
+        return false;
+    }
+    *out = *p;
+    return true;
 }
 
-bool nc_display_out_step(uint32_t wait_ms)
+void nc_display_page_done(const nc_disp_job_t *job, bool ok,
+                          uint32_t stage_us, uint32_t out_us)
 {
-    if (!s_started) {
-        return false;
+    if (job == NULL || job->slot >= NC_DISP_PAGE_SLOTS) {
+        return;
     }
-    (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
-    if (s_bright_pending >= 0) {
-        const int b = s_bright_pending;
-        s_bright_pending = -1;
-        (void)nc_tft_set_brightness((uint8_t)b);   // render_task 上下文 → 硬件
-        s_force_full_band = true;                       // 亮度變 → 整頁重 stage
-    }
-    nc_disp_job_t job = s_job;       // 接手：ready 之前已填好，讀取係一致嘅
-    if (job.px == NULL || !job.ready) {
-        return false;
-    }
-    s_job.ready = false;             // 所有權交回生產者（佢會等回執先重用緩衝）
-    uint8_t *px = job.px;
-#if NC_LVGL_FULL_MODE
-    {
-        const int64_t st0 = esp_timer_get_time();
-        nc_disp_frame_t bf = {
-            .x = 0, .y = 0, .w = job.w, .h = job.h,
-            .stride = (uint16_t)(job.w * 2u), .fmt = NC_DISP_FMT_RGB565_LE,
-            .bytes = job.bytes,
-        };
-        for (uint8_t i = 0; i < s_n_stages; i++) {
-            if (!nc_disp_stage_run(s_stages[i], &bf, px)) { break; }
-        }
-        job.fmt = bf.fmt;
-        s_page_stage_us = (uint32_t)(esp_timer_get_time() - st0);
-    }
-#endif
-    // stage 鏈已經喺 display loop 對 dirty 帶做完（資料係 panel fmt）→ 呢度只送。
-    bool ok = true;
+    s_page_stage_us = stage_us;
+    s_page_out_us = out_us;
+    s_job_last = *job;
     if (ok) {
-        const int64_t t1 = esp_timer_get_time();
-        nc_tft_frame_t rf = {
-            .pixels = px, .x = job.x, .y = job.y, .w = job.w, .h = job.h,
-            .format = (nc_disp_fmt_t)job.fmt,
-        };
-        const esp_err_t se = nc_tft_submit(&rf);
-        if (se != ESP_OK) {
-            static bool s_once;
-            if (!s_once) {
-                s_once = true;
-                ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u fmt=%u（panel fmt=%u）",
-                         esp_err_to_name(se), (unsigned)rf.w, (unsigned)rf.h,
-                         (unsigned)rf.format, (unsigned)nc_tft_color_format());
-            }
-            ok = false;
-        }
-        s_page_out_us = (uint32_t)(esp_timer_get_time() - t1);
-    }
-    if (!ok) {
-        s_flush_fail++;
-        if (s_flush_fail == 1u || (s_flush_fail % 100u) == 0u) {
-            ESP_LOGE(TAG, "整頁輸出失敗（fail=%u）", (unsigned)s_flush_fail);
-        }
-    } else {
         s_page_cons++;
         s_out_frames++;
+    } else {
+        s_flush_fail++;
+        if (s_flush_fail == 1u || (s_flush_fail % 100u) == 0u) {
+            ESP_LOGE(TAG, "頁輸出失敗（fail=%u、seq=%u）", (unsigned)s_flush_fail,
+                     (unsigned)job->seq);
+        }
     }
-    xSemaphoreGive(s_page_done);        // 放返呢頁俾 LVGL（有緩衝才更新）
-
+    s_slot_busy[job->slot] = false;
+    if (s_in_flight > 0) {
+        s_in_flight--;
+    }
     const uint32_t now = tick_ms();
     if ((now - s_fps_mark_ms) >= 1000u) {
         s_fps = (s_out_frames * 1000u) / (now - s_fps_mark_ms);
         s_out_frames = 0;
         s_fps_mark_ms = now;
     }
-    return true;
+    if (s_job_done != NULL) {
+        xSemaphoreGive(s_job_done);
+    }
+}
+
+void nc_display_note_stages(const char *desc)
+{
+    if (desc == NULL) {
+        desc = "";
+    }
+    snprintf(s_stage_desc, sizeof(s_stage_desc), "%s", desc);
+}
+
+int nc_display_take_brightness(void)
+{
+    const int b = s_bright_pending;
+    if (b >= 0) {
+        s_bright_pending = -1;
+    }
+    return b;
 }
 
 static const nc_task_loop_t s_loops[] = {
@@ -1441,15 +1196,15 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
         (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_remaining_ms,
         (unsigned)m_on_end, (unsigned)m_state,
-        1, 2u, (unsigned)nc_tft_view_height(), s_stage_desc,
+        1, (unsigned)NC_DISP_PAGE_SLOTS, (unsigned)nc_tft_view_height(), s_stage_desc,
         (unsigned)(nc_tft_view_width() * nc_tft_view_height() * 2u),
         (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)s_page_drops,
-        0u, 0u, (unsigned)s_page_stage_us,
-        (unsigned)s_page_out_us, (unsigned)s_wait_us_last,
+        0u, (unsigned)s_in_flight, (unsigned)s_page_stage_us,
+        (unsigned)s_page_out_us, 0u,
         (unsigned)s_flush_fail,
-        (unsigned)s_job.seq, (unsigned)s_job.x, (unsigned)s_job.y,
-        (unsigned)s_job.w, (unsigned)s_job.h, (unsigned)s_job.bytes,
-        (unsigned)(s_job.ready ? 1 : 0),
+        (unsigned)s_job_last.seq, (unsigned)s_job_last.x, (unsigned)s_job_last.y,
+        (unsigned)s_job_last.w, (unsigned)s_job_last.h, (unsigned)s_job_last.bytes,
+        (unsigned)(s_in_flight > 0 ? 1u : 0u),
         s_ui_spec ? 1 : 0, s_ui_spec ? ust.src : "none",
         s_ui_spec ? ust.page_id : "-", s_ui_spec ? ust.theme : "-",
         s_ui_spec ? ust.theme_mode : "-",

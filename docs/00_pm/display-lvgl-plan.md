@@ -13,7 +13,9 @@
 > FAT `/data/ui/page.json` 熱載入（實測 `src=fat reloads=1 errors=0`）；見 [status §7.588](status.md)。
 > **R1（2026-12-06）**：面板層由 `drv_tft` C 表改成**文件化 panel descriptor** + `display_renderer`
 > （status §7.589、panel-descriptor-plan.md）；之後 I80／RGB 等只加 bus backend。
-> 下一步：M3 多頁＋旋鈕輸入／7 頁移植；M1b async flush（可選效能）。
+> **S2a（2026-12-09）✔ 已上板**：display backend（stage／panel submit／背光）搬入
+> `render_task`，`lvgl_task` 只交頁面 job；雙頁 ring 重疊 LVGL／輸出。滾動頁率 +38%
+> （status §7.743）。下一步：S2b async token／continuous window；M3 多頁＋旋鈕輸入已做。
 > **目標板**：`ports/hardware/S3/ESP32-S3-Control-Panel-F`（ESP32-S3、16 MB flash、8 MB octal PSRAM、ST7789 240×320 SPI、旋轉編碼器、microSD、USB-Serial-JTAG）
 > **目標 project**：`ports/project/S3/ESP32-S3-Control-Panel-F`（由「舊測試 port」升級成正式項目）
 

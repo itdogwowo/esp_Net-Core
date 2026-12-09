@@ -1,6 +1,9 @@
 # 任務邊界重構（2026-12-08 用家定案）
 
 > 2026-12-09：component `display_renderer` 改名 `sw/tft`；`nc_renderer_*` → `nc_tft_*`（下文歷史名稱保留）。
+> **2026-12-09（S2a）**：`lvgl_task` 已經變成純生產者（LVGL 頁面 job），stage 鏈／panel
+> submit／亮度全部搬入 `render_task` 的 display backend；兩個整頁 slot（PSRAM）重疊。
+> 下面 §1 係 `ab4088a` 的歷史快照；**現況**見 §1.1、`docs/00_pm/status.md` §7.743。
 
 
 > **一句話**：模式生命週期搬去**效果層**（`pixel_effect_task`）；`display` 只做「一頁一頁
@@ -32,6 +35,22 @@
 | `render` | 只有 pixel 環／lane／backend（I80/SPI/RMT/mock）；LCD 只係註解「將來」 | L1235 行、`s_push_loops[]` 只有 `push` |
 
 **結論**：三個問題全部成立（用家所指）。
+
+### 1.1 現況（2026-12-09 S2a 之後）
+
+| 任務 | 現在真正做什麼 | 證據 |
+|---|---|---|
+| `lvgl_task` | LVGL／UI＋**頁面生產者**：flush → 持久整頁 frame → pack dirty rect 入 2 個 job slot → queue；唔碰硬件 | `s_loops[]` 只有 `lvgl_loop`；`nc_display_page_take/done` 實作在此 |
+| `render_task` | pixel 環／lane／backend＋**display backend**：面板 boot／stage 鏈／OSD overlay／背光／`nc_tft_submit`；`lcd_out` loop | `nc_display_backend.c`、`s_push_loops[]`：`push`＋`lcd_out` |
+| `pixel_paint_task` | 配對＋抖動＋環；模式生命週期已搬去 `pixel_effect_task`（P1） | 同 §3 |
+
+- **所有權**：job 填好放上 queue 之後歸 render；`nc_display_page_done()` 回報完成才還格。
+- **重疊**：2 個 slot；render stage／SPI 上一頁時，LVGL 可以畫下一頁。冇空 slot 就保留
+  dirty（背壓，唔掉頁）。
+- **PSRAM DMA**：`drv_spi` 對 PSRAM 來源先 copy 入 16 KB internal bounce；否則雙頁並行時
+  `spi_master` TX underflow（上板實測 42% 頁報廢）。
+- **量測**：滾動頁率 13.4→18.5 頁/s（+38%）、靜止 14.1→20.6（+46%）；host 41/41、
+  `fail=0`（status §7.743）。
 
 ---
 

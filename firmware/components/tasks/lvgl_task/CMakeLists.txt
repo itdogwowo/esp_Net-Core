@@ -37,7 +37,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "nc_lvgl_task.c" "nc_disp_stage.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
+    SRCS "nc_lvgl_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c"
          "${_nc_ui_page_gen}/nc_ui_pages_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"
