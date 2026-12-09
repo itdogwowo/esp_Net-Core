@@ -1,15 +1,15 @@
-// nc_lvgl_task.c — LVGL 任務：display_renderer（面板）＋ LVGL（UI 引擎）。
+// nc_lvgl_task.c — LVGL 任務：tft（純軟件 TFT 層）＋ LVGL（UI 引擎）。
 //
 // 這一層係「顯示輸出」的 owner：
-//   · on_start：由 config（hardware.tft＋devices.tft）組 renderer cfg → install／init 面板；
+//   · on_start：由 config（hardware.tft＋devices.tft）組 tft cfg → install／init 面板；
 //               LVGL init；建 UI（M1 測試頁）。
 //   · loop：lv_timer_handler＋UI tick（5 ms 節拍）。
 //   · flush：LVGL dirty area → **copy 入 tile 環**（唔直接出 panel）。
 //   · 兩個 loop：`display`（LVGL／UI 生產者）＋ `display_out`（環消費者：stage→renderer）。
 //
 // 緩衝層（同 LED 的 nc_pixel_q／效果器同一精神）：
-//   tile ring（nc_disp_q）→ stage 鏈（fmt／brightness…）→ nc_renderer_submit(buffer)。
-//   LVGL 只負責畫入 draw buffer；renderer 只認 buffer＋rect＋format。
+//   tile ring（nc_disp_q）→ stage 鏈（fmt／brightness…）→ nc_tft_submit(buffer)。
+//   LVGL 只負責畫入 draw buffer；tft 只認 buffer＋rect＋format。
 //
 // 唔知 pixel／燈／協議：那些係 render／NC4 的事。
 // 唔知配置細節：腳位在 hardware.json，面板參數在 driver.json（本檔只係組裝）。
@@ -37,9 +37,9 @@
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
 #include "nc_lvgl_tune.h"
-#include "nc_render_i80.h"
-#include "nc_render_spi.h"
-#include "nc_renderer.h"
+#include "nc_tft_bus_i80.h"
+#include "nc_tft_bus_spi.h"
+#include "nc_tft.h"
 #include "nc_ui_demo.h"
 #include "nc_ui_data.h"
 #include "nc_state.h"
@@ -98,12 +98,12 @@ static uint32_t      s_wait_us_n;
 static bool          s_started;
 static bool          s_ui_spec;
 static void         *s_bus_ctx;
-static uint8_t       s_bus_kind;   // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
+static uint8_t       s_bus_kind;   // NC_TFT_LINK_SPI／NC_TFT_LINK_I80
 
 // 全頁緩衝（2026-12-08 用家定案「一頁一頁更新」）：
 //   LVGL 用 LV_DISPLAY_RENDER_MODE_FULL 直接畫入 s_page_buf[0/1]（每頁 w×h×2 B，PSRAM）。
 //   flush_cb 把整頁交出去、等輸出 loop 回執（有緩衝才更新）；輸出 loop 跑 stage 鏈
-//   → nc_renderer_submit()。tile 環（nc_disp_q）退役，唔再逐小塊更新。
+//   → nc_tft_submit()。tile 環（nc_disp_q）退役，唔再逐小塊更新。
 static uint8_t      *s_page_buf[2];
 static SemaphoreHandle_t s_page_done;      // 輸出完成回執（flush 等它）
 static TaskHandle_t  s_out_task;
@@ -185,10 +185,10 @@ esp_err_t nc_display_settings_init(uint8_t default_percent)
         (void)nc_state_load_one(s_osd_nvs);
         s_osd_nvs_ready = true;
     }
-    const esp_err_t e = nc_renderer_set_brightness(s_bright_saved);
+    const esp_err_t e = nc_tft_set_brightness(s_bright_saved);
     ESP_LOGI(TAG, "背光亮度：%u%%（%s、%s）", (unsigned)s_bright_saved,
              s_bright_nvs_ready ? "NVS" : "RAM",
-             nc_renderer_pwm_backlight() ? "PWM" : "GPIO 兩級");
+             nc_tft_pwm_backlight() ? "PWM" : "GPIO 兩級");
     ESP_LOGI(TAG, "OSD 偏好：%s（%s）", s_osd_saved ? "on" : "off",
              s_osd_nvs_ready ? "NVS" : "RAM");
     return e;
@@ -242,8 +242,8 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         s_job.px = px_map;
         s_job.x = 0;
         s_job.y = 0;
-        s_job.w = nc_renderer_view_width();
-        s_job.h = nc_renderer_view_height();
+        s_job.w = nc_tft_view_width();
+        s_job.h = nc_tft_view_height();
         s_job.bytes = (uint32_t)s_job.w * (uint32_t)s_job.h * 2u;
         s_job.fmt = NC_DISP_FMT_RGB565_LE;
         s_job.seq = ++s_job_seq;
@@ -262,11 +262,11 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
         return;
     }
     s_flush_calls++;
-    const int32_t fw = (int32_t)nc_renderer_view_width();
+    const int32_t fw = (int32_t)nc_tft_view_width();
     // blit：scratch（stride = w*2）→ frame（stride = fw*2）
     for (int32_t row = 0; row < h; row++) {
         const int32_t y = area->y1 + row;
-        if (y < 0 || y >= (int32_t)nc_renderer_view_height()) {
+        if (y < 0 || y >= (int32_t)nc_tft_view_height()) {
             continue;
         }
         uint8_t *dst = s_page_frame + ((size_t)y * (size_t)fw + (size_t)area->x1) * 2u;
@@ -285,10 +285,10 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 }
 
 typedef struct {
-    uint8_t             kind;    // NC_TFT_BUS_SPI／NC_TFT_BUS_I80
-    nc_render_spi_cfg_t spi;
-    nc_render_i80_cfg_t i80;
-    nc_renderer_cfg_t   rc;
+    uint8_t             kind;    // NC_TFT_LINK_SPI／NC_TFT_LINK_I80
+    nc_tft_bus_spi_cfg_t spi;
+    nc_tft_bus_i80_cfg_t i80;
+    nc_tft_install_cfg_t   rc;
 } panel_cfg_t;
 
 static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
@@ -307,7 +307,7 @@ static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
     memset(out, 0, sizeof(*out));
     out->kind = hw->tft.bus_kind;
 
-    if (out->kind == NC_TFT_BUS_I80) {
+    if (out->kind == NC_TFT_LINK_I80) {
         if (hw->tft.bus < 0 || hw->tft.bus >= (int)hw->n_i80) {
             ESP_LOGE(TAG, "hardware.json TFT.bus=%d 無效（I80 只有 %u 條）",
                      hw->tft.bus, (unsigned)hw->n_i80);
@@ -371,12 +371,12 @@ static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
 }
 
 static esp_err_t bus_install(const panel_cfg_t *cfg,
-                             const nc_render_bus_ops_t **ops, void **ctx)
+                             const nc_tft_bus_ops_t **ops, void **ctx)
 {
-    if (cfg->kind == NC_TFT_BUS_I80) {
-        return nc_render_bus_i80_install(&cfg->i80, ops, ctx);
+    if (cfg->kind == NC_TFT_LINK_I80) {
+        return nc_tft_bus_i80_install(&cfg->i80, ops, ctx);
     }
-    return nc_render_bus_spi_install(&cfg->spi, ops, ctx);
+    return nc_tft_bus_spi_install(&cfg->spi, ops, ctx);
 }
 
 static void bus_uninstall(uint8_t kind, void *ctx)
@@ -384,10 +384,10 @@ static void bus_uninstall(uint8_t kind, void *ctx)
     if (ctx == NULL) {
         return;
     }
-    if (kind == NC_TFT_BUS_I80) {
-        nc_render_bus_i80_uninstall(ctx);
+    if (kind == NC_TFT_LINK_I80) {
+        nc_tft_bus_i80_uninstall(ctx);
     } else {
-        nc_render_bus_spi_uninstall(ctx);
+        nc_tft_bus_spi_uninstall(ctx);
     }
 }
 
@@ -524,7 +524,7 @@ static int osd_field_pct(const char *field, int idx)
 {
     (void)idx;
     if (strcmp(field, "bright") == 0) {
-        return (int)nc_renderer_brightness();
+        return (int)nc_tft_brightness();
     }
     if (strcmp(field, "fps") == 0) {
         int p = (int)(s_fps * 100u / 30u);
@@ -553,7 +553,7 @@ static void osd_text_update(void)
             off += snprintf(text + off, sizeof(text) - (size_t)off, "heap %uK", (unsigned)heap_kb);
         } else if (strcmp(f, "bright") == 0) {
             off += snprintf(text + off, sizeof(text) - (size_t)off, "bright %u%%",
-                            (unsigned)nc_renderer_brightness());
+                            (unsigned)nc_tft_brightness());
         } else {
             off += snprintf(text + off, sizeof(text) - (size_t)off, "fps %u", (unsigned)s_fps);
         }
@@ -747,7 +747,7 @@ static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t 
     s_stage_desc[0] = '\0';
     s_view_w = sw;
     s_view_h = sh;
-    const nc_disp_fmt_t panel_fmt = (nc_disp_fmt_t)nc_renderer_color_format();
+    const nc_disp_fmt_t panel_fmt = (nc_disp_fmt_t)nc_tft_color_format();
 
     const bool have_cfg = (dv != NULL && dv->tft.pipeline.present &&
                            dv->tft.pipeline.n_stages > 0);
@@ -841,16 +841,16 @@ esp_err_t nc_display_panel_boot(void)
     if (e != ESP_OK) {
         return e;
     }
-    const nc_render_bus_ops_t *bus = NULL;
+    const nc_tft_bus_ops_t *bus = NULL;
     void *bus_ctx = NULL;
     e = bus_install(&pcfg, &bus, &bus_ctx);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "%s backend install 失敗：%s",
-                 pcfg.kind == NC_TFT_BUS_I80 ? "I80" : "SPI", esp_err_to_name(e));
+                 pcfg.kind == NC_TFT_LINK_I80 ? "I80" : "SPI", esp_err_to_name(e));
         return e;
     }
     pcfg.rc.bus = bus;
-    e = nc_renderer_install(&pcfg.rc);
+    e = nc_tft_install(&pcfg.rc);
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "渲染器 install 失敗：%s", esp_err_to_name(e));
         bus_uninstall(pcfg.kind, bus_ctx);
@@ -862,11 +862,11 @@ esp_err_t nc_display_panel_boot(void)
         const uint8_t dflt = (dev != NULL && dev->tft.present) ? dev->tft.brightness : 100;
         (void)nc_display_settings_init(dflt);
     }
-    e = nc_renderer_init();
+    e = nc_tft_init();
     if (e != ESP_OK) {
         ESP_LOGE(TAG, "面板 init 失敗：%s（%s）", esp_err_to_name(e),
-                 nc_renderer_last_err());
-        nc_renderer_uninstall();
+                 nc_tft_last_err());
+        nc_tft_uninstall();
         bus_uninstall(pcfg.kind, bus_ctx);
         return e;
     }
@@ -874,7 +874,7 @@ esp_err_t nc_display_panel_boot(void)
     s_bus_kind = pcfg.kind;
     s_panel_booted = true;
     ESP_LOGI(TAG, "面板通道就緒（%s；boot 由 render／display 任一方發起，冪等）",
-             (pcfg.kind == NC_TFT_BUS_I80) ? "I80" : "SPI");
+             (pcfg.kind == NC_TFT_LINK_I80) ? "I80" : "SPI");
     return ESP_OK;
 }
 
@@ -883,7 +883,7 @@ void nc_display_panel_teardown(void)
     if (!s_panel_booted) {
         return;
     }
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     bus_uninstall(s_bus_kind, s_bus_ctx);
     s_bus_ctx = NULL;
     s_panel_booted = false;
@@ -895,7 +895,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     (void)nres;
 
     // 硬件（面板／匯流排／renderer）由 render_task boot；lvgl_task 只查詢狀態。
-    if (nc_renderer_view_width() == 0 || nc_renderer_view_height() == 0) {
+    if (nc_tft_view_width() == 0 || nc_tft_view_height() == 0) {
         ESP_LOGE(TAG, "面板未由 render_task 啟動（view 0×0）→ lvgl_task 唔自己掂硬件");
         return ESP_ERR_INVALID_STATE;
     }
@@ -945,8 +945,8 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     // ── LVGL ──
     lv_init();
     lv_tick_set_cb(tick_ms);
-    const uint16_t w = nc_renderer_view_width();
-    const uint16_t h = nc_renderer_view_height();
+    const uint16_t w = nc_tft_view_width();
+    const uint16_t h = nc_tft_view_height();
     s_disp = lv_display_create(w, h);
     if (s_disp == NULL) {
         ESP_LOGE(TAG, "lv_display_create(%ux%u) 失敗", (unsigned)w, (unsigned)h);
@@ -1028,7 +1028,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     ESP_LOGI(TAG,
              "顯示就緒：panel %s（%s）%ux%u、LVGL FULL 整頁 2×%u B（PSRAM）、"
              "stage %u：%s（一頁一頁交、等回執）",
-             nc_renderer_panel_id(), nc_renderer_panel_src(), (unsigned)w, (unsigned)h,
+             nc_tft_panel_id(), nc_tft_panel_src(), (unsigned)w, (unsigned)h,
              (unsigned)page_bytes, (unsigned)s_n_stages, s_stage_desc);
     return ESP_OK;
 }
@@ -1098,8 +1098,8 @@ static void display_loop(void *arg)
         // PARTIAL 繪完：一頁只送一次（整頁）；有緩衝才更新。
 #if !NC_LVGL_FULL_MODE
         if (s_page_dirty && s_out_task != NULL) {
-            const int32_t vw = (int32_t)nc_renderer_view_width();
-            const int32_t vh = (int32_t)nc_renderer_view_height();
+            const int32_t vw = (int32_t)nc_tft_view_width();
+            const int32_t vh = (int32_t)nc_tft_view_height();
             portENTER_CRITICAL(&s_band_mux);
             s_page_dirty = false;
             const bool force = s_force_full_band;
@@ -1143,7 +1143,7 @@ static void display_loop(void *arg)
             s_job.w = (uint16_t)rw;
             s_job.h = (uint16_t)rh;
             s_job.bytes = (uint32_t)(dst_stride * (size_t)rh);
-            s_job.fmt = (uint8_t)nc_renderer_color_format();
+            s_job.fmt = (uint8_t)nc_tft_color_format();
             s_job.seq = ++s_job_seq;
             s_job.ready = true;          // 完整：之後嘅內容都唔會再改
             s_page_puts++;
@@ -1238,7 +1238,7 @@ static void display_loop(void *arg)
     }
 }
 
-// 輸出 loop：消費 tile 環 → stage 鏈 → renderer submit（renderer 只認 buffer）。
+// 輸出 loop：消費 tile 環 → stage 鏈 → renderer submit（tft 只認 buffer）。
 // ── 輸出步（由 render 任務的 lcd_out loop 叫；2026-12-08 P2b）──────────
 // 顯示硬體提交搬去 render：display 只生產整頁緩衝；render 每圈叫呢個 step。
 // bind() 記住呼叫者做 notify／回執目標（flush_cb 用）。
@@ -1256,7 +1256,7 @@ bool nc_display_out_step(uint32_t wait_ms)
     if (s_bright_pending >= 0) {
         const int b = s_bright_pending;
         s_bright_pending = -1;
-        (void)nc_renderer_set_brightness((uint8_t)b);   // render_task 上下文 → 硬件
+        (void)nc_tft_set_brightness((uint8_t)b);   // render_task 上下文 → 硬件
         s_force_full_band = true;                       // 亮度變 → 整頁重 stage
     }
     nc_disp_job_t job = s_job;       // 接手：ready 之前已填好，讀取係一致嘅
@@ -1284,18 +1284,18 @@ bool nc_display_out_step(uint32_t wait_ms)
     bool ok = true;
     if (ok) {
         const int64_t t1 = esp_timer_get_time();
-        nc_renderer_frame_t rf = {
+        nc_tft_frame_t rf = {
             .pixels = px, .x = job.x, .y = job.y, .w = job.w, .h = job.h,
             .format = (nc_disp_fmt_t)job.fmt,
         };
-        const esp_err_t se = nc_renderer_submit(&rf);
+        const esp_err_t se = nc_tft_submit(&rf);
         if (se != ESP_OK) {
             static bool s_once;
             if (!s_once) {
                 s_once = true;
                 ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u fmt=%u（panel fmt=%u）",
                          esp_err_to_name(se), (unsigned)rf.w, (unsigned)rf.h,
-                         (unsigned)rf.format, (unsigned)nc_renderer_color_format());
+                         (unsigned)rf.format, (unsigned)nc_tft_color_format());
             }
             ok = false;
         }
@@ -1360,12 +1360,12 @@ uint32_t nc_display_flush_fail(void)
 
 uint32_t nc_display_draws(void)
 {
-    return nc_renderer_draws();
+    return nc_tft_draws();
 }
 
 uint32_t nc_display_pixels(void)
 {
-    return nc_renderer_pixels();
+    return nc_tft_pixels();
 }
 
 // status 區塊（main.c 以 weak symbol 呼叫；OFF 的建置冇呢個 component）。
@@ -1423,26 +1423,26 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"lv_us\":%u,\"lv_avg_us\":%u,\"draw_us\":%u,\"lv_n\":%u,\"flush_n\":%u,\"it_us\":%u,\"adj_us\":%u,\"tick_us\":%u,\"it_avg_us\":%u,\"adj_avg_us\":%u,\"tick_avg_us\":%u,"
         "\"selftest_inputs\":%u,\"selftest_input_fails\":%u,\"selftest_input_left\":%u,"
         "\"selftest_sliders\":%u,\"selftest_slider_fails\":%u,\"selftest_slider_left\":%u}}",
-        nc_renderer_panel_id(), nc_renderer_panel_src(),
-        (unsigned)nc_renderer_view_width(),
-        (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
-        (unsigned)nc_renderer_madctl(), (unsigned)nc_renderer_color_format(),
-        nc_renderer_qspi() ? 1u : 0u, (unsigned)s_fps,
-        (unsigned)nc_renderer_brightness(), nc_renderer_pwm_backlight() ? 1 : 0,
+        nc_tft_panel_id(), nc_tft_panel_src(),
+        (unsigned)nc_tft_view_width(),
+        (unsigned)nc_tft_view_height(), (unsigned)nc_tft_rotation(),
+        (unsigned)nc_tft_madctl(), (unsigned)nc_tft_color_format(),
+        nc_tft_qspi() ? 1u : 0u, (unsigned)s_fps,
+        (unsigned)nc_tft_brightness(), nc_tft_pwm_backlight() ? 1 : 0,
         nc_display_osd_enabled() ? 1 : 0, (unsigned)nc_display_osd_updates(),
         (s_osd_tl != NULL && !lv_obj_is_hidden(s_osd_tl)) ? 1 : 0,
         (unsigned)nc_display_osd_generation(), (unsigned)s_osd_h,
         (unsigned)s_osd_soak_done, (unsigned)nc_display_osd_soak_left(),
-        (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels(),
-        (unsigned)nc_renderer_fail(), (unsigned)s_flush_fail,
+        (unsigned)nc_tft_draws(), (unsigned)nc_tft_pixels(),
+        (unsigned)nc_tft_fail(), (unsigned)s_flush_fail,
         s_enc_on ? 1 : 0, (unsigned)nc_enc_drv_edges(), (unsigned)nc_enc_drv_presses(),
         (unsigned)nc_enc_drv_longs(), (unsigned)nc_enc_drv_virtual(),
         nc_enc_drv_raw(), (int)nc_enc_drv_steps(),
         (unsigned)m_steps, (unsigned)m_total, (unsigned)m_ms,
         (unsigned)m_elapsed_ms, (unsigned)m_total_ms, (unsigned)m_remaining_ms,
         (unsigned)m_on_end, (unsigned)m_state,
-        1, 2u, (unsigned)nc_renderer_view_height(), s_stage_desc,
-        (unsigned)(nc_renderer_view_width() * nc_renderer_view_height() * 2u),
+        1, 2u, (unsigned)nc_tft_view_height(), s_stage_desc,
+        (unsigned)(nc_tft_view_width() * nc_tft_view_height() * 2u),
         (unsigned)s_page_puts, (unsigned)s_page_cons, (unsigned)s_page_drops,
         0u, 0u, (unsigned)s_page_stage_us,
         (unsigned)s_page_out_us, (unsigned)s_wait_us_last,

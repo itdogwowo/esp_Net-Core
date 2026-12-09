@@ -21,9 +21,9 @@
 ## 1. 現況（2026-12-09）
 
 ```
-LVGL（lvgl_task） → display_pipeline（tile／stage） → display_renderer
+LVGL（lvgl_task） → display_pipeline（tile／stage） → tft
                                                        ├─ panel descriptor JSON（ports/_panels）
-                                                       ├─ cmd／write_pixels（nc_render_bus_ops_t）
+                                                       ├─ cmd／write_pixels（nc_tft_bus_ops_t）
                                                        └─ RST／背光 GPIO＋LEDC（renderer 直接做）
                                                        ↓
                                              bus_spi（nc_spi_bus）／bus_i80（nc_i80_drv）
@@ -31,9 +31,9 @@ LVGL（lvgl_task） → display_pipeline（tile／stage） → display_renderer
 
 - **面板型號＝資料**：`ports/_panels/<ID>.json` 的 init／regs／MADCTL／COLMOD／variants；
   加型號唔使改 C（R1/R2 已完成）。
-- **總線種類＝backend**：`nc_render_bus_ops_t` 只有 `cmd()`／`write_pixels()`／
+- **總線種類＝backend**：`nc_tft_bus_ops_t` 只有 `cmd()`／`write_pixels()`／
   `lanes()`／`has_dc()`；renderer 自己砌 CASET／RASET／RAMWR／offset／rotation。
-- **輸出**：同步；`nc_renderer_submit()` 回嚟＝整筆送完。pipeline 有 3 格 tile 環，
+- **輸出**：同步；`nc_tft_submit()` 回嚟＝整筆送完。pipeline 有 3 格 tile 環，
   但 output loop 仍然逐塊等 SPI／I80 完成。
 - **控制腳**：RST／BL 由 renderer 直接 GPIO／LEDC；`main.c` 用 B04 claim。
 - **支援度**：SPI（1/2/4/8 線）／I80 命令面板；RGB／DSI 只有 enum，冇 backend。
@@ -44,8 +44,8 @@ LVGL（lvgl_task） → display_pipeline（tile／stage） → display_renderer
 
 | # | 問題 | 證據／影響 |
 |---|---|---|
-| P1 | **window／RAMWR 協議綁死 renderer** | `nc_renderer.c` 直接送 CASET／RASET／RAMWR；RGB／DSI 面板冇呢組命令（framebuffer 直接掃描），所以加 backend 都入唔到 renderer。 |
-| P2 | **bus 契約太窄** | `nc_render_bus_ops_t` 冇「視窗」「present」「完成等待」「能力」概念；總線差異（SPI 命令相位／I80 DC／RGB no-op）滲入 renderer。 |
+| P1 | **window／RAMWR 協議綁死 renderer** | `tft.c` 直接送 CASET／RASET／RAMWR；RGB／DSI 面板冇呢組命令（framebuffer 直接掃描），所以加 backend 都入唔到 renderer。 |
+| P2 | **bus 契約太窄** | `nc_tft_bus_ops_t` 冇「視窗」「present」「完成等待」「能力」概念；總線差異（SPI 命令相位／I80 DC／RGB no-op）滲入 renderer。 |
 | P3 | **同步輸出、冇 async token** | `write_pixels()` 阻塞；舊專案 `write→wait/pending`＋double buffer 可令 DMA 同 stage／LVGL 重疊（舊專案 25→31 fps）。 |
 | P4 | **冇 TE／vsync 同步** | 動畫更新同 panel scan 冇對齊 → 撕裂／殘影；舊專案 RGB 有 VSYNC 回調，I80 有 `on_color_trans_done`。 |
 | P5 | **panel 控制（RST／BL／TE）直接 GPIO＋LEDC** | 板子用 I2C expander（XL9555）／PMIC 就唔通用；亦令 `sw/` 直接摸 GPIO，違反「硬件擁有權」。 |
@@ -88,7 +88,7 @@ board wiring.json / driver.json        ← 只有「事實」：腳位、bus ind
 │    · framebuffer panel：width/height/porch/pclk/TE            │
 │    · mode：command | framebuffer                              │
 │                                                              │
-│  nc_render_bus_ops_t（總線能力＋動作）                        │
+│  nc_tft_bus_ops_t（總線能力＋動作）                        │
 │    caps：WINDOW_CMD | FRAMEBUFFER | ASYNC | TE                │
 │    cmd()                                                      │
 │    set_window(win_desc, x,y,w,h)   ← 命令總線送 CASET/RASET； │
@@ -96,7 +96,7 @@ board wiring.json / driver.json        ← 只有「事實」：腳位、bus ind
 │    present()／wait(token)          ← framebuffer flush／DMA   │
 │    lanes()／has_dc()                                          │
 │                                                              │
-│  nc_panel_ctrl_ops_t（控制腳抽象）                            │
+│  nc_tft_ctrl_ops_t（控制腳抽象）                            │
 │    reset(pulse)  backlight(on,pct)  wait_te(timeout)          │
 │    實作：GPIO/LEDC、I2C expander（XL9555）、PMIC（AXP）…       │
 └──────────────────────────────────────────────────────────────┘
@@ -109,22 +109,23 @@ bus_spi / bus_i80 / bus_rgb / bus_dsi（司機層；esp_lcd 或自研）
 - `display_core` 只識 descriptor＋caps＋ops；唔識 GPIO／SPI 寄存器／board 名。
 - 總線 backend 只識「送命令」「送資料」「等完成」「framebuffer flush」；
   唔識面板型號（descriptor 話俾佢聽 window 命令）。
-- 控制腳由 board 提供 `nc_panel_ctrl_ops_t`；renderer 唔再 `gpio_set_level`。
-- UI／pipeline／pixel 全部唔變：`nc_renderer_submit({pixels,rect,fmt})` 仍是唯一入口。
+- 控制腳由 board 提供 `nc_tft_ctrl_ops_t`；renderer 唔再 `gpio_set_level`。
+- UI／pipeline／pixel 全部唔變：`nc_tft_submit({pixels,rect,fmt})` 仍是唯一入口。
 
 **相容策略**
 - SPI／I80 命令面板：`caps=WINDOW_CMD`，行為同今日一樣（CASET/RASET 由 backend 送，
   RAMWR 仍由 `write_pixels` 帶）；舊 descriptor 唔使改。
 - RGB／DSI：`caps=FRAMEBUFFER|TE`，`set_window` 只記 rect，`write_pixels` blit 入
   frame buffer，`present()` 等 vsync；renderer 自動唔送 CASET／RASET。
-- 控制腳：`nc_renderer_cfg_t` 新增 `ctrl`（NULL＝今日的 GPIO/LEDC 預設實作），
+- 控制腳：`nc_tft_cfg_t` 新增 `ctrl`（NULL＝今日的 GPIO/LEDC 預設實作），
   舊 board 零改動。
 
 ## 4. 分期
 
 | 期 | 內容 | 驗收 |
 |---|---|---|
-| **S1 ✅** | 契約 v2：`caps`／`set_window`／`present`／`wait`（optional）；SPI／I80 backend 實作；renderer 唔再砌 CASET／RASET；`nc_panel_ctrl` 抽象＋GPIO/LEDC 預設實作 | S3 ST7789 行為不變（`status display` 同一組數字、上板目視）；renderer_test／panel_test／i80_backend_test 全綠；build 0 warning |
+| **S1 ✅** | 契約 v2：`caps`／`set_window`／`present`／`wait`（optional）；SPI／I80 backend 實作；renderer 唔再砌 CASET／RASET；`nc_tft_ctrl` 抽象＋GPIO/LEDC 預設實作 | S3 ST7789 行為不變（`status display` 同一組數字、上板目視）；renderer_test／panel_test／i80_backend_test 全綠；build 0 warning |
+| **S1.5 ✅** | 型號 class 改名／落地：component `display_renderer`→`sw/tft`；`nc_renderer_*`→`nc_tft_*`；`st7789.c`／`st7796.c` class＋`nc_tft_class_t` registry；bus adapter→`tft_bus_spi.c`／`tft_bus_i80.c`；控制腳→`tft_ctrl_gpio.c` |
 | **S2** | 把 display backend 搬入 `render_task`（buffer/job 交付；lvgl_task 只生產）；async 輸出：`write_pixels` 回 token；pipeline 用 double buffer／等待上一筆完成；continuous window（`begin/present`）；chunk 32 KB 統一 | S3 動畫 FPS／drops 改善；`fail=0`；host test＋上板 soak |
 | **S3** | RGB framebuffer backend（P4 用 esp_lcd／IDF 6.1）＋ TE 同步；descriptor schema 加 framebuffer 段 | P4 RGB 面板上板（有硬件才做）；模擬／host 測試 |
 | **S4** | 面板型號庫（由舊專案搬 9 個 controller）＋ read-ID probe＋自動選 profile | panel_check／host 測試；有面板就上板 |

@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "nc_panels_gen.h"
-#include "nc_renderer_panel.h"
+#include "nc_tft_panel.h"
 
 static int fails;
 static int checks;

@@ -5,8 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "nc_render_bus.h"
-#include "nc_render_i80.h"
+#include "nc_tft_bus.h"
+#include "nc_tft_bus_i80.h"
 
 // ── stub 帳面（hals.c）──
 typedef struct {
@@ -50,9 +50,9 @@ int main(void)
     printf("i80_backend_test — I80 backend 同步 chunk／RAMWR\n");
 
     const int8_t data[8] = { 4, 5, 6, 7, 8, 9, 10, 11 };
-    const nc_render_bus_ops_t *ops = NULL;
+    const nc_tft_bus_ops_t *ops = NULL;
     void *ctx = NULL;
-    nc_render_i80_cfg_t cfg = {
+    nc_tft_bus_i80_cfg_t cfg = {
         .data = data,
         .bus_width = 8,
         .wr = 12,
@@ -63,9 +63,9 @@ int main(void)
         .slots = 3,
     };
     reset();
-    ok("install OK", nc_render_bus_i80_install(&cfg, &ops, &ctx) == ESP_OK);
+    ok("install OK", nc_tft_bus_i80_install(&cfg, &ops, &ctx) == ESP_OK);
     ok("driver 已 install", g_drv_installed);
-    ok("ops kind=I80", ops != NULL && ops->kind == NC_RENDER_BUS_I80);
+    ok("ops kind=I80", ops != NULL && ops->kind == NC_TFT_LINK_I80);
     ok("ops lanes=8、has_dc", ops->lanes(ctx) == 8 && ops->has_dc(ctx));
 
     // cmd：SLPOUT（無 param）
@@ -108,18 +108,18 @@ int main(void)
        ops->write_pixels(ctx, 0x2C, px, 4) == ESP_ERR_TIMEOUT);
     reset();
 
-    nc_render_bus_i80_uninstall(ctx);
+    nc_tft_bus_i80_uninstall(ctx);
     ok("uninstall", !g_drv_installed);
 
     // 參數驗證
-    nc_render_i80_cfg_t bad = cfg;
+    nc_tft_bus_i80_cfg_t bad = cfg;
     bad.wr = -1;
     ok("wr=-1 → INVALID_ARG",
-       nc_render_bus_i80_install(&bad, &ops, &ctx) == ESP_ERR_INVALID_ARG);
+       nc_tft_bus_i80_install(&bad, &ops, &ctx) == ESP_ERR_INVALID_ARG);
     bad = cfg;
     bad.bus_width = 4;
     ok("bus_width=4 → INVALID_ARG",
-       nc_render_bus_i80_install(&bad, &ops, &ctx) == ESP_ERR_INVALID_ARG);
+       nc_tft_bus_i80_install(&bad, &ops, &ctx) == ESP_ERR_INVALID_ARG);
 
     printf("—— %d/%d\n", checks - fails, checks);
     return fails == 0 ? 0 : 1;

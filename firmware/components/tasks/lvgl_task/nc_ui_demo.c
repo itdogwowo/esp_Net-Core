@@ -12,7 +12,7 @@
 
 #include "esp_log.h"
 #include "lvgl.h"
-#include "nc_renderer.h"
+#include "nc_tft.h"
 
 static const char *TAG = "ui";
 
@@ -83,9 +83,9 @@ void nc_ui_demo_build(void)
 
     lv_obj_t *pn = lv_label_create(scr);
     lv_label_set_text_fmt(pn, "panel %s %ux%u rot %u  MADCTL 0x%02X",
-                          nc_renderer_panel_id(), (unsigned)nc_renderer_view_width(),
-                          (unsigned)nc_renderer_view_height(), (unsigned)nc_renderer_rotation(),
-                          (unsigned)nc_renderer_madctl());
+                          nc_tft_panel_id(), (unsigned)nc_tft_view_width(),
+                          (unsigned)nc_tft_view_height(), (unsigned)nc_tft_rotation(),
+                          (unsigned)nc_tft_madctl());
     label_style(pn, 0x8AA0B8);
     lv_obj_set_pos(pn, 12, 200);
 
@@ -107,7 +107,7 @@ void nc_ui_demo_tick(void)
         s_last_ms = now;
         lv_label_set_text_fmt(s_fps, "FPS %u", (unsigned)s_fps_val);
         lv_label_set_text_fmt(s_stats, "draw %u  px %u",
-                              (unsigned)nc_renderer_draws(), (unsigned)nc_renderer_pixels());
+                              (unsigned)nc_tft_draws(), (unsigned)nc_tft_pixels());
         static uint32_t last_scan;
         last_scan = (last_scan + 10) % 100;
         lv_bar_set_value(s_scan, (int32_t)last_scan, LV_ANIM_OFF);
@@ -115,9 +115,9 @@ void nc_ui_demo_tick(void)
         if (now - last_log >= 2000u) {
             last_log = now;
             ESP_LOGI(TAG, "fps %u  draws %u  px %u  flush_fail %u  MADCTL 0x%02X",
-                     (unsigned)s_fps_val, (unsigned)nc_renderer_draws(),
-                     (unsigned)nc_renderer_pixels(), (unsigned)nc_renderer_fail(),
-                     (unsigned)nc_renderer_madctl());
+                     (unsigned)s_fps_val, (unsigned)nc_tft_draws(),
+                     (unsigned)nc_tft_pixels(), (unsigned)nc_tft_fail(),
+                     (unsigned)nc_tft_madctl());
         }
     }
 }

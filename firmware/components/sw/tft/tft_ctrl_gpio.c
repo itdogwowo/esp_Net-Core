@@ -1,8 +1,8 @@
 // panel_ctrl_gpio.c — 預設面板控制實作：RST GPIO＋背光 GPIO／LEDC PWM。
 //
-// 呢個檔係 nc_panel_ctrl_ops_t 的「直接 GPIO」版本；board 有 expander／PMIC
+// 呢個檔係 nc_tft_ctrl_ops_t 的「直接 GPIO」版本；board 有 expander／PMIC
 // 就自己提供 ops，renderer 完全唔使改。
-#include "nc_panel_ctrl.h"
+#include "nc_tft_ctrl.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -87,8 +87,8 @@ static void ctrl_destroy(void *ctx)
     free(ctx);
 }
 
-esp_err_t nc_panel_ctrl_gpio_create(int pin_rst, int pin_bl, bool bl_active_high,
-                                    nc_panel_ctrl_ops_t *out)
+esp_err_t nc_tft_ctrl_gpio_create(int pin_rst, int pin_bl, bool bl_active_high,
+                                    nc_tft_ctrl_ops_t *out)
 {
     if (out == NULL) {
         return ESP_ERR_INVALID_ARG;

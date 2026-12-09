@@ -1,7 +1,7 @@
 // nc_display_settings.h — 顯示相關的「用戶偏好」（會持久化的值）。
 //
 // 亮度：開機由 driver.json:TFT.brightness 做預設；之後 UI slider／action 改，會經
-// nc_state（NVS）持久化，reboot 保留。實際 PWM 由 display_renderer 做。
+// nc_state（NVS）持久化，reboot 保留。實際 PWM 由 tft 做。
 #pragma once
 
 #include <stdbool.h>

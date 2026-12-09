@@ -1,4 +1,4 @@
-# lvgl_task：LVGL 任務（display_renderer ＋ stage 鏈 ＋ LVGL ＋ JSON UI runtime）。
+# lvgl_task：LVGL 任務（tft ＋ stage 鏈 ＋ LVGL ＋ JSON UI runtime）。
 #
 # 只有 NC_DISPLAY=ON 的建置才會被加入 EXTRA_COMPONENT_DIRS（見 firmware/CMakeLists.txt）；
 # LVGL 依賴寫在本 component 的 idf_component.yml → 其他 project 完全唔 fetch／唔編。
@@ -42,7 +42,7 @@ idf_component_register(
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"
     REQUIRES task hw config log mode
-    PRIV_REQUIRES display_renderer drv_enc state esp_timer esp_app_format
+    PRIV_REQUIRES tft drv_enc state esp_timer esp_app_format
                   lvgl__lvgl espressif__cjson
     # 任務用 constructor 自我登記（NC_TASK_AUTO_REG）；唔用 WHOLE_ARCHIVE 會被
     # linker 當冇人引用而丟掉 —— 開機就冇 display 任務（而且 size 一樣，好易漏）。

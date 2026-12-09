@@ -22550,3 +22550,31 @@ frame——`ensure_focus_frame()` 冇再起 140↔255 呼吸動畫、`place_fram
 - S2：把 `nc_display_out_step()` 的 stage＋submit 搬入 render_task 的 display backend
   （lvgl_task 只交頁面 job／環格）＋async double buffer＋continuous window＋32 KB chunk。
 - S3：RGB／DSI framebuffer backend＋TE（P4）。
+
+
+### 7.742 2026-12-09（TFT 改名：`sw/display_renderer` → `sw/tft`；型號 class ST7789／ST7796）
+
+**用家定案**：`display_renderer` 係**純軟件**（操作具體 TFT 的面板層），唔屬 `driver/`，
+留在 `sw/`；但命名要跟舊項目 `TFT.py` 的 class 名。
+
+**改名**
+- component：`firmware/components/sw/display_renderer/` → **`firmware/components/sw/tft/`**。
+- 公開 API：`nc_renderer_*` → **`nc_tft_*`**；`nc_render_bus_*` → **`nc_tft_bus_*`**；
+  `nc_render_*` header → `nc_tft_*.h`。
+- 檔案：`nc_renderer.c`→`tft.c`、`nc_renderer_panel.c/h`→`tft_panel.c`／`nc_tft_panel.h`、
+  `bus_spi.c`→`tft_bus_spi.c`、`bus_i80.c`→`tft_bus_i80.c`、
+  `panel_ctrl_gpio.c`→`tft_ctrl_gpio.c`、`nc_panel_ctrl.h`→`nc_tft_ctrl.h`。
+- host test：`tools/hosttest/renderer_test/` → **`tft_test/`**（run_all 更新）。
+- **型號 class 層**（新）：`include/nc_tft_class.h`＋`tft_class.c` 註冊表；
+  `st7789.c`／`st7796.c` 各自 `const nc_tft_class_t nc_tft_class_ST7789/7796`，
+  id 同舊 class 名；engine 用 `nc_tft_class_find()`，冇 class 就用 generic descriptor。
+  class 可覆寫 `pre_init`／`post_init`／`madctl`／`read_id`（將來 R3）。
+- **命名衝突**（同 `nc_cfg_types.h`）：我哋嘅 bus kind 用 `NC_TFT_LINK_SPI/I80/…`；
+  安裝 cfg 用 `nc_tft_install_cfg_t`（config 本身已有 `NC_TFT_BUS_*`／`nc_tft_cfg_t`）。
+
+**驗證**
+- `tft_test` **78/78**、`i80_backend_test` **22/22**、`panel_test` **24/24**；`run_all.sh` **全部通過**。
+- firmware build：**0x18a3a0 B**（+432 B vs 上一顆）、分區剩 62%、0 error。
+- **未上板**（改名＋class 薄層，行為不變）。
+
+**下一步**：S2（display backend 搬入 render_task＋async／TE）。

@@ -1,4 +1,4 @@
-// nc_renderer_panel.h — panel descriptor（JSON）→ struct（內部標頭）。
+// nc_tft_panel.h — panel descriptor（JSON）→ struct（內部標頭）。
 //
 // 呢一層係純資料解析：只依賴 cJSON／string，冇 IDF／GPIO／SPI，
 // 所以 host test 可以直接編佢驗 descriptor。

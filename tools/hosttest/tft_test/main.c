@@ -1,4 +1,4 @@
-// renderer_test — 驗「渲染器唔綁 SPI」：用 mock bus／mock HAL 跑完整 init＋draw，
+// tft_test — 驗「TFT class 唔綁 SPI」：用 mock bus／mock HAL 跑完整 init＋draw，
 // 逐條核對 descriptor 驅動出嚟嘅 panel 命令（唔需要真機）。
 #include <stdio.h>
 #include <string.h>
@@ -7,8 +7,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nc_panels_gen.h"
-#include "nc_renderer.h"
-#include "nc_render_bus.h"
+#include "nc_tft.h"
+#include "nc_tft_bus.h"
 
 // ── HAL stub 帳面（hals.c）──
 extern int g_gpio_level[64];
@@ -71,11 +71,11 @@ static esp_err_t mock_pixels(void *ctx, uint8_t ramwr_cmd, const void *buf, size
 static uint8_t mock_lanes(void *ctx) { (void)ctx; return s_mock_lanes; }
 static bool    mock_dc(void *ctx)    { (void)ctx; return s_mock_dc; }
 
-static nc_render_bus_ops_t make_ops(nc_render_bus_kind_t kind)
+static nc_tft_bus_ops_t make_ops(nc_tft_bus_kind_t kind)
 {
-    nc_render_bus_ops_t o;
+    nc_tft_bus_ops_t o;
     memset(&o, 0, sizeof(o));
-    o.name = (kind == NC_RENDER_BUS_I80) ? "mock-i80" : "mock-spi";
+    o.name = (kind == NC_TFT_LINK_I80) ? "mock-i80" : "mock-spi";
     o.kind = kind;                // renderer 只睇 kind／lanes／dc，唔睇邊條總線
     o.ctx = NULL;
     o.cmd = mock_cmd;
@@ -96,11 +96,11 @@ static void reset(void)
 
 static esp_err_t submit_frame(int x, int y, int w, int h, uint8_t fmt, const void *px)
 {
-    nc_renderer_frame_t f = {
+    nc_tft_frame_t f = {
         .pixels = px, .x = (uint16_t)x, .y = (uint16_t)y,
         .w = (uint16_t)w, .h = (uint16_t)h, .format = fmt,
     };
-    return nc_renderer_submit(&f);
+    return nc_tft_submit(&f);
 }
 
 static const rec_t *find_cmd(uint8_t cmd)
@@ -137,15 +137,15 @@ static void ok(const char *name, int cond)
     }
 }
 
-static esp_err_t install_panel(nc_render_bus_kind_t kind, const char *panel_id,
+static esp_err_t install_panel(nc_tft_bus_kind_t kind, const char *panel_id,
                                uint8_t lanes, bool dc, int8_t rot, int8_t color,
                                int8_t inv, int8_t variant)
 {
-    static nc_render_bus_ops_t ops;
+    static nc_tft_bus_ops_t ops;
     ops = make_ops(kind);
     s_mock_lanes = lanes;
     s_mock_dc = dc;
-    nc_renderer_cfg_t cfg;
+    nc_tft_install_cfg_t cfg;
     memset(&cfg, 0, sizeof(cfg));
     cfg.panel_id = panel_id;
     cfg.bus = &ops;
@@ -155,13 +155,13 @@ static esp_err_t install_panel(nc_render_bus_kind_t kind, const char *panel_id,
     cfg.color_order = color;
     cfg.invert = inv;
     cfg.init_variant = variant;
-    return nc_renderer_install(&cfg);
+    return nc_tft_install(&cfg);
 }
 
 static esp_err_t install(uint8_t lanes, bool dc, int8_t rot, int8_t color, int8_t inv,
                          int8_t variant)
 {
-    return install_panel(NC_RENDER_BUS_SPI, "ST7789", lanes, dc, rot, color, inv, variant);
+    return install_panel(NC_TFT_LINK_SPI, "ST7789", lanes, dc, rot, color, inv, variant);
 }
 
 static void test_install_and_init(void)
@@ -169,15 +169,15 @@ static void test_install_and_init(void)
     printf("· install／init（ST7789 descriptor；mock SPI 1-lane）\n");
     reset();
     ok("install OK", install(1, true, -1, -1, -1, -1) == ESP_OK);
-    ok("panel id", strcmp(nc_renderer_panel_id(), "ST7789") == 0);
-    ok("descriptor 來源 embed", strcmp(nc_renderer_panel_src(), "embed") == 0);
-    ok("view 320×240（rotation 90）", nc_renderer_view_width() == 320 &&
-                                      nc_renderer_view_height() == 240);
-    ok("madctl=0x60", nc_renderer_madctl() == 0x60);
-    ok("fmt=RGB565_BE", nc_renderer_color_format() == NC_RENDER_FMT_RGB565_BE);
-    ok("qspi=false", !nc_renderer_qspi());
+    ok("panel id", strcmp(nc_tft_panel_id(), "ST7789") == 0);
+    ok("descriptor 來源 embed", strcmp(nc_tft_panel_src(), "embed") == 0);
+    ok("view 320×240（rotation 90）", nc_tft_view_width() == 320 &&
+                                      nc_tft_view_height() == 240);
+    ok("madctl=0x60", nc_tft_madctl() == 0x60);
+    ok("fmt=RGB565_BE", nc_tft_color_format() == NC_TFT_FMT_RGB565_BE);
+    ok("qspi=false", !nc_tft_qspi());
 
-    ok("init OK", nc_renderer_init() == ESP_OK);
+    ok("init OK", nc_tft_init() == ESP_OK);
     ok("有 SLPIT 0x11", find_cmd(0x11) != NULL);
     const rec_t *mad = find_cmd(0x36);
     ok("MADCTL 0x36=0x60", mad != NULL && mad->n == 1 && mad->data[0] == 0x60);
@@ -196,48 +196,48 @@ static void test_install_and_init(void)
                             raset->data[2] == 0x00 && raset->data[3] == 0xEF);
     ok("RST pin13 最後 high", g_gpio_level[13] == 1);
     ok("BL 已開（PWM 100% 或 GPIO active）",
-       nc_renderer_pwm_backlight() ? g_ledc_duty == 1023 : g_gpio_level[10] == 1);
+       nc_tft_pwm_backlight() ? g_ledc_duty == 1023 : g_gpio_level[10] == 1);
     ok("有 RST／BL GPIO 動作", g_gpio_sets >= 4);
     ok("delay 有做（≥270 ms）", g_delay_ms_total >= 270);
 
     // 背光：LEDC PWM
-    ok("背光 PWM 後端可用", nc_renderer_pwm_backlight());
+    ok("背光 PWM 後端可用", nc_tft_pwm_backlight());
     ok("LEDC timer／channel 有配置", g_ledc_timer_cfg >= 1 && g_ledc_channel_cfg >= 1);
-    ok("預設亮度 100%", nc_renderer_brightness() == 100);
-    ok("set_brightness(40)", nc_renderer_set_brightness(40) == ESP_OK &&
-                             nc_renderer_brightness() == 40 &&
+    ok("預設亮度 100%", nc_tft_brightness() == 100);
+    ok("set_brightness(40)", nc_tft_set_brightness(40) == ESP_OK &&
+                             nc_tft_brightness() == 40 &&
                              g_ledc_duty == (40u * 1023u) / 100u);
-    ok("backlight(false) → duty 0", nc_renderer_backlight(false) == ESP_OK &&
+    ok("backlight(false) → duty 0", nc_tft_backlight(false) == ESP_OK &&
                                     g_ledc_duty == 0);
-    ok("backlight(true) → 回到 40%", nc_renderer_backlight(true) == ESP_OK &&
+    ok("backlight(true) → 回到 40%", nc_tft_backlight(true) == ESP_OK &&
                                      g_ledc_duty == (40u * 1023u) / 100u);
 }
 
 static void test_mode_overrides(void)
 {
     printf("· 模式 override（rotation／BGR／variant）\n");
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install rotation=0", install(1, true, 0, 0, 0, 0) == ESP_OK);
-    ok("view 240×320", nc_renderer_view_width() == 240 &&
-                        nc_renderer_view_height() == 320);
-    ok("madctl=0x00", nc_renderer_madctl() == 0x00);
-    ok("init OK", nc_renderer_init() == ESP_OK);
+    ok("view 240×320", nc_tft_view_width() == 240 &&
+                        nc_tft_view_height() == 320);
+    ok("madctl=0x00", nc_tft_madctl() == 0x00);
+    ok("init OK", nc_tft_init() == ESP_OK);
     const rec_t *mad = find_cmd(0x36);
     ok("送 MADCTL 0x00", mad != NULL && mad->data[0] == 0x00);
     const rec_t *caset = find_cmd(0x2A);
     ok("CASET 0..239", caset != NULL && caset->data[2] == 0x00 &&
                           caset->data[3] == 0xEF);
 
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install BGR（rotation 90）", install(1, true, 90, 1, 0, 0) == ESP_OK);
-    ok("madctl=0x68（0x60|BGR 0x08）", nc_renderer_madctl() == 0x68);
+    ok("madctl=0x68（0x60|BGR 0x08）", nc_tft_madctl() == 0x68);
 
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install init_variant=1", install(1, true, -1, -1, -1, 1) == ESP_OK);
-    ok("init OK（variant 1）", nc_renderer_init() == ESP_OK);
+    ok("init OK（variant 1）", nc_tft_init() == ESP_OK);
     const rec_t *b2 = find_cmd(0xB2);
     ok("展開 variant 1：0xB2 5 bytes", b2 != NULL && b2->n == 5 && b2->data[0] == 0x0C);
     ok("variant 1 有 0xD0", find_cmd(0xD0) != NULL);
@@ -245,26 +245,26 @@ static void test_mode_overrides(void)
        find_cmd(0xB7) && find_cmd(0xBB) && find_cmd(0xC0) && find_cmd(0xC2) &&
        find_cmd(0xC3) && find_cmd(0xC4) && find_cmd(0xC6) && find_cmd(0xD0));
 
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install invert=1", install(1, true, -1, -1, 1, 0) == ESP_OK);
-    ok("init OK（invert）", nc_renderer_init() == ESP_OK);
+    ok("init OK（invert）", nc_tft_init() == ESP_OK);
     ok("invert=1 → 0x21", find_cmd(0x21) != NULL && find_cmd(0x20) == NULL);
 }
 
 static void test_submit(void)
 {
     printf("· submit：renderer 只認 buffer（唔再 swap／轉格式）\n");
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install", install(1, true, -1, -1, -1, -1) == ESP_OK);
-    ok("init", nc_renderer_init() == ESP_OK);
+    ok("init", nc_tft_init() == ESP_OK);
     reset();
 
     // stage 已經轉好 BE；renderer 要原封不動送出。
     uint8_t px[8] = { 0x34, 0x12, 0x78, 0x56, 0xBC, 0x9A, 0xF0, 0xDE };
     ok("submit 2×2 @(2,3)",
-       submit_frame(2, 3, 2, 2, NC_RENDER_FMT_RGB565_BE, px) == ESP_OK);
+       submit_frame(2, 3, 2, 2, NC_TFT_FMT_RGB565_BE, px) == ESP_OK);
     const rec_t *caset = find_cmd(0x2A);
     ok("CASET 2..3", caset != NULL && caset->n == 4 &&
                      caset->data[1] == 0x02 && caset->data[3] == 0x03);
@@ -275,55 +275,55 @@ static void test_submit(void)
     ok("RAMWR 0x2C＋8 B", pix != NULL && pix->cmd == 0x2C && pix->bytes == 8);
     ok("buffer 原封不動（唔 swap）", pix != NULL && pix->px[0] == 0x34 &&
        pix->px[1] == 0x12 && pix->px[2] == 0x78 && pix->px[3] == 0x56);
-    ok("draws=1／pixels=4", nc_renderer_draws() == 1 && nc_renderer_pixels() == 4);
-    ok("fail=0", nc_renderer_fail() == 0);
+    ok("draws=1／pixels=4", nc_tft_draws() == 1 && nc_tft_pixels() == 4);
+    ok("fail=0", nc_tft_fail() == 0);
     ok("越界 window 會被拒",
-       submit_frame(319, 239, 2, 2, NC_RENDER_FMT_RGB565_BE, px) != ESP_OK);
+       submit_frame(319, 239, 2, 2, NC_TFT_FMT_RGB565_BE, px) != ESP_OK);
     ok("格式唔配（LE 對 BE panel）→ 拒絕",
-       submit_frame(0, 0, 1, 1, NC_RENDER_FMT_RGB565_LE, px) == ESP_ERR_INVALID_ARG);
+       submit_frame(0, 0, 1, 1, NC_TFT_FMT_RGB565_LE, px) == ESP_ERR_INVALID_ARG);
 }
 
 static void test_backend_match(void)
 {
     printf("· descriptor ↔ backend 交叉核對\n");
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("QSPI backend 但 descriptor 1-line+DC → 拒絕",
        install(4, false, -1, -1, -1, -1) == ESP_ERR_INVALID_ARG);
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("lanes 4 + DC=true（唔配）→ 拒絕",
        install(4, true, -1, -1, -1, -1) == ESP_ERR_INVALID_ARG);
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("同 descriptor 一致才收", install(1, true, -1, -1, -1, -1) == ESP_OK);
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("SPI backend 對 I80 descriptor → 拒絕",
-       install_panel(NC_RENDER_BUS_SPI, "ST7796", 8, true, 0, 0, 0, 0)
+       install_panel(NC_TFT_LINK_SPI, "ST7796", 8, true, 0, 0, 0, 0)
            == ESP_ERR_INVALID_ARG);
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("I80 backend 對 SPI descriptor → 拒絕",
-       install_panel(NC_RENDER_BUS_I80, "ST7789", 8, true, 0, 0, 0, 0)
+       install_panel(NC_TFT_LINK_I80, "ST7789", 8, true, 0, 0, 0, 0)
            == ESP_ERR_INVALID_ARG);
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
 }
 
 static void test_i80(void)
 {
     printf("· I80 descriptor（ST7796；mock I80 backend 8-bit）\n");
-    nc_renderer_uninstall();
+    nc_tft_uninstall();
     reset();
     ok("install ST7796（kind=I80、8 lanes、DC）",
-       install_panel(NC_RENDER_BUS_I80, "ST7796", 8, true, -1, -1, -1, -1) == ESP_OK);
-    ok("panel id ST7796", strcmp(nc_renderer_panel_id(), "ST7796") == 0);
-    ok("descriptor 來源 embed", strcmp(nc_renderer_panel_src(), "embed") == 0);
-    ok("view 320×480（rotation 0）", nc_renderer_view_width() == 320 &&
-                                    nc_renderer_view_height() == 480);
-    ok("madctl=0x00", nc_renderer_madctl() == 0x00);
-    ok("qspi=false（I80 唔係 QSPI）", !nc_renderer_qspi());
-    ok("init OK", nc_renderer_init() == ESP_OK);
+       install_panel(NC_TFT_LINK_I80, "ST7796", 8, true, -1, -1, -1, -1) == ESP_OK);
+    ok("panel id ST7796", strcmp(nc_tft_panel_id(), "ST7796") == 0);
+    ok("descriptor 來源 embed", strcmp(nc_tft_panel_src(), "embed") == 0);
+    ok("view 320×480（rotation 0）", nc_tft_view_width() == 320 &&
+                                    nc_tft_view_height() == 480);
+    ok("madctl=0x00", nc_tft_madctl() == 0x00);
+    ok("qspi=false（I80 唔係 QSPI）", !nc_tft_qspi());
+    ok("init OK", nc_tft_init() == ESP_OK);
     ok("SWRESET 0x01", find_cmd(0x01) != NULL);
     ok("SLPOUT 0x11", find_cmd(0x11) != NULL);
     const rec_t *mad = find_cmd(0x36);
@@ -342,18 +342,18 @@ static void test_i80(void)
     reset();
     uint8_t px[4] = { 0xCD, 0xAB, 0x34, 0x12 };
     ok("submit 1×2 @(5,6)",
-       submit_frame(5, 6, 1, 2, NC_RENDER_FMT_RGB565_BE, px) == ESP_OK);
+       submit_frame(5, 6, 1, 2, NC_TFT_FMT_RGB565_BE, px) == ESP_OK);
     const rec_t *pix = find_pixels();
     ok("RAMWR 0x2C＋4 B、buffer 原封不動",
        pix != NULL && pix->cmd == 0x2C && pix->bytes == 4 &&
        pix->px[0] == 0xCD && pix->px[1] == 0xAB);
-    ok("draws／pixels 統計", nc_renderer_draws() == 1 && nc_renderer_pixels() == 2);
-    nc_renderer_uninstall();
+    ok("draws／pixels 統計", nc_tft_draws() == 1 && nc_tft_pixels() == 2);
+    nc_tft_uninstall();
 }
 
 int main(void)
 {
-    printf("renderer_test — renderer 唔綁總線（mock backend／mock HAL）\n");
+    printf("tft_test — TFT class 唔綁總線（mock backend／mock HAL）\n");
     size_t n = 0;
     const nc_panel_src_t *all = nc_panels_all(&n);
     ok("pack 表有 descriptor", all != NULL && n > 0);

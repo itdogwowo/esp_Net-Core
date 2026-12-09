@@ -3,14 +3,14 @@
 #include <string.h>
 
 #include "esp_log.h"
-#include "nc_render_spi.h"
+#include "nc_tft_bus_spi.h"
 
 static const char *TAG = "bus_spi";
 
 typedef struct {
     nc_spi_bus_t      *bus;
     nc_spi_dev_t      *dev;
-    nc_render_bus_ops_t ops;
+    nc_tft_bus_ops_t ops;
 } spi_ctx_t;
 
 static esp_err_t op_cmd(void *ctx, uint8_t cmd, const uint8_t *param, size_t n)
@@ -25,7 +25,7 @@ static esp_err_t op_pixels(void *ctx, uint8_t ramwr_cmd, const void *buf, size_t
     return nc_spi_dev_frame(c->dev, ramwr_cmd, buf, bytes);
 }
 
-static esp_err_t op_set_window(void *ctx, const nc_render_window_t *win,
+static esp_err_t op_set_window(void *ctx, const nc_tft_window_t *win,
                                int x, int y, int w, int h)
 {
     spi_ctx_t *c = (spi_ctx_t *)ctx;
@@ -79,8 +79,8 @@ static bool op_dc(void *ctx)
     return nc_spi_dev_dc(c->dev) >= 0;
 }
 
-esp_err_t nc_render_bus_spi_install(const nc_render_spi_cfg_t *cfg,
-                                    const nc_render_bus_ops_t **ops,
+esp_err_t nc_tft_bus_spi_install(const nc_tft_bus_spi_cfg_t *cfg,
+                                    const nc_tft_bus_ops_t **ops,
                                     void **ctx)
 {
     if (cfg == NULL || ops == NULL || ctx == NULL) {
@@ -102,8 +102,8 @@ esp_err_t nc_render_bus_spi_install(const nc_render_spi_cfg_t *cfg,
         return e;
     }
     c->ops.name = "spi";
-    c->ops.kind = NC_RENDER_BUS_SPI;
-    c->ops.caps = NC_RENDER_BUS_CAP_WINDOW_CMD;
+    c->ops.kind = NC_TFT_LINK_SPI;
+    c->ops.caps = NC_TFT_BUS_CAP_WINDOW_CMD;
     c->ops.ctx = c;
     c->ops.cmd = op_cmd;
     c->ops.set_window = op_set_window;
@@ -116,7 +116,7 @@ esp_err_t nc_render_bus_spi_install(const nc_render_spi_cfg_t *cfg,
     return ESP_OK;
 }
 
-void nc_render_bus_spi_uninstall(void *ctx)
+void nc_tft_bus_spi_uninstall(void *ctx)
 {
     spi_ctx_t *c = (spi_ctx_t *)ctx;
     if (c == NULL) {

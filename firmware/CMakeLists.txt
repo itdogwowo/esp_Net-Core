@@ -175,7 +175,7 @@ option(NC_DISPLAY "顯示（TFT 面板＋LVGL；project.json display=true）" OF
 if(NC_DISPLAY)
     # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
     # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
-    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/display_renderer")
+    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/tft")
     # 任務層（同 pixel_*_task 一樣住 components/tasks）。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
     message(STATUS "顯示：TFT＋LVGL 已加入建置")

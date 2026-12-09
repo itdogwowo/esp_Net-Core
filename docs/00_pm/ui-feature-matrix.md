@@ -1,5 +1,8 @@
 # UI／顯示功能總覽（2026-12-06）
 
+> 2026-12-09：component `display_renderer` 改名 `sw/tft`；`nc_renderer_*` → `nc_tft_*`（下文歷史名稱保留）。
+
+
 > 呢份係「一次過建立咗啲乜、點樣組合配置」嘅總表。權威現況仍然係
 > [`status.md`](status.md) §7.58x–§7.61x；設計 schema 見 [`../02_guides/ui-design.md`](../02_guides/ui-design.md)、
 > [`../../ui_design/README.md`](../../ui_design/README.md)；管線見 [`../03_notes/display-pipeline.md`](../03_notes/display-pipeline.md)。

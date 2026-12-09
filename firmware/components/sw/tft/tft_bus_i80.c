@@ -10,7 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "nc_i80_drv.h"
-#include "nc_render_i80.h"
+#include "nc_tft_bus_i80.h"
 #include "sdkconfig.h"
 
 static const char *TAG = "bus_i80";
@@ -20,7 +20,7 @@ static const char *TAG = "bus_i80";
 #define I80_DMA_TIMEOUT_MS     1000u
 
 typedef struct {
-    nc_render_bus_ops_t ops;
+    nc_tft_bus_ops_t ops;
     uint8_t             bus_width;
 } i80_ctx_t;
 
@@ -76,7 +76,7 @@ static esp_err_t op_pixels(void *ctx, uint8_t ramwr_cmd, const void *buf, size_t
     return ESP_OK;
 }
 
-static esp_err_t op_set_window(void *ctx, const nc_render_window_t *win,
+static esp_err_t op_set_window(void *ctx, const nc_tft_window_t *win,
                                int x, int y, int w, int h)
 {
     (void)ctx;
@@ -129,8 +129,8 @@ static bool op_dc(void *ctx)
     return true;   // 8080 並口一定有 DC 相位
 }
 
-esp_err_t nc_render_bus_i80_install(const nc_render_i80_cfg_t *cfg,
-                                    const nc_render_bus_ops_t **ops,
+esp_err_t nc_tft_bus_i80_install(const nc_tft_bus_i80_cfg_t *cfg,
+                                    const nc_tft_bus_ops_t **ops,
                                     void **ctx)
 {
     if (cfg == NULL || cfg->data == NULL || ops == NULL || ctx == NULL) {
@@ -180,8 +180,8 @@ esp_err_t nc_render_bus_i80_install(const nc_render_i80_cfg_t *cfg,
     }
     c->bus_width = cfg->bus_width;
     c->ops.name = "i80";
-    c->ops.kind = NC_RENDER_BUS_I80;
-    c->ops.caps = NC_RENDER_BUS_CAP_WINDOW_CMD;
+    c->ops.kind = NC_TFT_LINK_I80;
+    c->ops.caps = NC_TFT_BUS_CAP_WINDOW_CMD;
     c->ops.ctx = c;
     c->ops.cmd = op_cmd;
     c->ops.set_window = op_set_window;
@@ -197,7 +197,7 @@ esp_err_t nc_render_bus_i80_install(const nc_render_i80_cfg_t *cfg,
 #endif
 }
 
-void nc_render_bus_i80_uninstall(void *ctx)
+void nc_tft_bus_i80_uninstall(void *ctx)
 {
     i80_ctx_t *c = (i80_ctx_t *)ctx;
     if (c == NULL) {

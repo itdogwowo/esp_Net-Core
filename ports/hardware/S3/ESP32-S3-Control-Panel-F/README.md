@@ -65,7 +65,7 @@ PCA9685 輸出）。
 | USB-Serial/JTAG（NC4） | ✅ | `usb.phy = usj-fs` → link kind `usb_jtag`；`tools/nc4.py` 照常使用 |
 | PIN（按鍵／編碼器 push） | ✅ 只 claim／設方向 | `PIN` 段有 typed 解析；TFT 四支腳**已搬去 `TFT.GPIO`**（唔再放 PIN，否則 claim 撞） |
 | SPI 匯流排 | ✅ 已接通 | `SPI.GPIO.data[]` 長度＝線寬（1/2/4/8 自動）；LED `spi` 後端同 TFT 共用同一個通用 driver |
-| **ST7789 TFT** | ✅ **已接通（2026-12-05）** | `display_renderer`（ST7789 由 `ports/_panels/ST7789.json` 文件驅動）＋LVGL 9.6（`display:true` project）；320×240 橫屏、`status display` 有 draws／px／fail；畫面目視待用家確認 |
+| **ST7789 TFT** | ✅ **已接通（2026-12-05）** | `tft`（ST7789 由 `ports/_panels/ST7789.json` 文件驅動）＋LVGL 9.6（`display:true` project）；320×240 橫屏、`status display` 有 draws／px／fail；畫面目視待用家確認 |
 | I2C | ❌ 未 parse | `I2C` 段在 wiring 仍是「鏡子」，`nc_cfg_load` 標未支援；ENC 已 typed（見上） |
 | WS2812（GPIO3，單線） | ❌ 後端未實作 | 需要 `rmt` 後端（[pixel-output-backends.md §4](../../../../docs/03_notes/pixel-output-backends.md)）；`driver.json` 寫 rmt 會大聲 warn 並停用 lane |
 | APA102（SPI 8/9） | ⏸ 可接但未啟用 | `spi` 後端已實作；要啟用需在 driver.json 開 `LED` 段＋project 開 pixel 設定。**未確認實機有無接燈** |

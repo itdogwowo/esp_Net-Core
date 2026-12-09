@@ -7,9 +7,9 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 cc -std=c11 -Wall -Wextra -Werror \
    -D_POSIX_C_SOURCE=200809L \
    -I"$ROOT/tools/hosttest/i80_backend_test/stubs" \
-   -I"$ROOT/firmware/components/sw/display_renderer/include" \
+   -I"$ROOT/firmware/components/sw/tft/include" \
    "$ROOT/tools/hosttest/i80_backend_test/main.c" \
    "$ROOT/tools/hosttest/i80_backend_test/stubs/hals.c" \
-   "$ROOT/firmware/components/sw/display_renderer/bus_i80.c" \
+   "$ROOT/firmware/components/sw/tft/tft_bus_i80.c" \
    -o "$OUT/i80_backend_test"
 "$OUT/i80_backend_test"

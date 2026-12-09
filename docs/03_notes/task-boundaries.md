@@ -1,5 +1,8 @@
 # 任務邊界重構（2026-12-08 用家定案）
 
+> 2026-12-09：component `display_renderer` 改名 `sw/tft`；`nc_renderer_*` → `nc_tft_*`（下文歷史名稱保留）。
+
+
 > **一句話**：模式生命週期搬去**效果層**（`pixel_effect_task`）；`display` 只做「一頁一頁
 > 生產＋提交緩衝」；`render` 接管**所有輸出硬件**（pixel I80／SPI／RMT／PARLIO ＋
 > TFT 專用 LCD 通道）；`pixel_paint_task` 只剩**配對＋抖動**。

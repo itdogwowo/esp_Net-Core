@@ -1,5 +1,8 @@
 # 顯示（SPI／QSPI 通用匯流排）＋ LVGL UI — 正式項目計劃
 
+> 2026-12-09：component `display_renderer` 改名 `sw/tft`；`nc_renderer_*` → `nc_tft_*`（下文歷史名稱保留）。
+
+
 > **給 agentic worker**：用 checkbox 追蹤；每一步都有明確驗收。硬體驗證的閘門唔可以跳。
 > **狀態**：2026-12-05 已拍板：UI 模式 **D（先 pilot 一頁）**、行為 **A（具名 action＋state binding）**、
 > 分期 **C（先做設計系統）**。

@@ -1,4 +1,4 @@
-// nc_panel_ctrl.h — 面板控制腳抽象（RST／背光／TE）。
+// nc_tft_ctrl.h — 面板控制腳抽象（RST／背光／TE）。
 //
 // 2026-12-09（TFT 通用化 S1）：renderer 唔再直接摸 GPIO／LEDC。
 // 控制腳由 ops 提供：預設實作係 GPIO＋LEDC（panel_ctrl_gpio.c）；
@@ -31,12 +31,12 @@ typedef struct {
 
     // 由 renderer 擁有時呼叫（NULL = 唔使 free）。
     void (*destroy)(void *ctx);
-} nc_panel_ctrl_ops_t;
+} nc_tft_ctrl_ops_t;
 
 // 預設 GPIO＋LEDC 實作：pin_rst／pin_bl < 0 = 冇；bl_active_high 由 panel
 // descriptor 的 backlight_active 話事。
-esp_err_t nc_panel_ctrl_gpio_create(int pin_rst, int pin_bl, bool bl_active_high,
-                                    nc_panel_ctrl_ops_t *out);
+esp_err_t nc_tft_ctrl_gpio_create(int pin_rst, int pin_bl, bool bl_active_high,
+                                    nc_tft_ctrl_ops_t *out);
 
 #ifdef __cplusplus
 }

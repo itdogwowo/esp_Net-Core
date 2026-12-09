@@ -22,7 +22,7 @@
 #include "nc_cfg.h"
 #include "nc_ui_pages_gen.h"
 #include "nc_display_settings.h"
-#include "nc_renderer.h"
+#include "nc_tft.h"
 #include "nc_ui_spec.h"
 
 static const char *TAG = "ui_data";
@@ -409,7 +409,7 @@ static void act_brightness_set(const char *arg)
         return;
     }
     ESP_LOGI(TAG, "action brightness.set → %ld%%（PWM=%d）", v,
-             nc_renderer_pwm_backlight() ? 1 : 0);
+             nc_tft_pwm_backlight() ? 1 : 0);
 }
 
 static void act_test_themes(const char *arg)

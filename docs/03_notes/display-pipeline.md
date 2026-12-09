@@ -1,5 +1,8 @@
 # 顯示緩衝管線（LED 式「buffer 層層傳遞＋效果器」）— 2026-12-06 P1 落地
 
+> 2026-12-09：component `display_renderer` 改名 `sw/tft`；`nc_renderer_*` → `nc_tft_*`（下文歷史名稱保留）。
+
+
 > 用家定案：「參考 LED 的做法，完全透過緩衝區來傳遞，也是分開幾層來完成渲染，
 > 只需要知道傳遞過來的緩衝就可以了，其他處理應該像效果器一樣處理完後傳遞過去。」
 > 計劃／里程碑：[`docs/00_pm/display-pipeline-plan.md`](../00_pm/display-pipeline-plan.md)。

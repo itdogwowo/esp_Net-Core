@@ -1,8 +1,8 @@
-// nc_renderer_panel.c — panel descriptor JSON → nc_panel_t。
+// nc_tft_panel.c — panel descriptor JSON → nc_panel_t。
 //
 // 純資料解析（cJSON＋string），唔含 IDF／GPIO，所以 host test 直接編。
 // 所有錯誤都經 err buffer 回報（唔 silent）；cap 滿、未知 op／cmd、參數超長都拒絕。
-#include "nc_renderer_panel.h"
+#include "nc_tft_panel.h"
 
 #include <stdio.h>
 #include <stdlib.h>

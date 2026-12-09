@@ -11,11 +11,11 @@
 ## 0. TL;DR
 
 > **2026-12-06 更新（R1/R2）**：面板層由 C `drv_tft` profile 表改成
-> **`display_renderer`＋文件化 panel descriptor**（`ports/_panels/*.json`）；
+> **`tft`＋文件化 panel descriptor**（`ports/_panels/*.json`）；
 > **SPI／QSPI／I80 已走同一個 renderer**（I80 未實機驗，見 §5），RGB／DSI 只加 bus backend。
 > 舊 `drv_tft` 已移除；新契約見 §2.2、§3.4 同 [`panel-descriptor-plan.md`](../00_pm/panel-descriptor-plan.md)。
 
-- **四層（現況）**：`drv_spi`（匯流排）→ **`display_renderer`**（panel descriptor＋init/window/draw）→
+- **四層（現況）**：`drv_spi`（匯流排）→ **`tft`**（panel descriptor＋init/window/draw）→
   `display_task`（LVGL／任務）→ `ui_app`（M2）。
 - **線寬／協議自動**：由「bus 有幾條 data 線＋device 有冇 DC」決定；config 唔使揀 mode：
   | bus data 線 | DC | 行為 |
@@ -23,7 +23,7 @@
   | 1 | 有 | 傳統 4-wire SPI：cmd 時 DC=0、param/data DC=1 |
   | 1 | 冇 | 純串流（燈鏈／sensor） |
   | 2/4/8 | 冇 | QSPI/OPI 面板協議：`0x02`+addr（cmd）、`0x32`+addr（RAMWR）、data 多線 |
-- **driver 唔綁 LCD**：`drv_spi` 只識 bus／device／相位；`display_renderer` 只識
+- **driver 唔綁 LCD**：`drv_spi` 只識 bus／device／相位；`tft` 只識
   panel descriptor 同 backend ops；LVGL 在 `display_task`。
 - **面板命令序列係資料（文件）**：`ports/_panels/<ID>.json` 的 init／variants 表
   （ST7789 variant 0–3 照舊專案真機值），換型號＝加 JSON，唔使改驅動邏輯。
@@ -43,10 +43,12 @@
 |---|---|---|
 | `firmware/components/driver/drv_spi/nc_spi_bus.c` `.h` | host install（1/2/4/8 data 自動）＋device（CS／DC）＋`cmd`／`frame` 多相位 transaction | 唔識面板／像素／LVGL |
 | `drv_spi/nc_spi_drv.c` `.h` | 舊「同步送位元流」介面（LED 後端）＝新 bus 的相容層 | 唔好再加新功能（新代碼用 `nc_spi_bus.h`） |
-| `firmware/components/sw/display_renderer/nc_renderer.c` | `nc_renderer_*`（install／init／window／draw／backlight／stats）；**所有總線共用** | 唔識 LVGL／UI／任務／具體總線 |
-| `display_renderer/nc_renderer_panel.c` | descriptor JSON → struct（純 cJSON，host test 可編） | 唔識硬件 |
-| `display_renderer/bus_spi.c` | SPI／QSPI backend（`nc_spi_bus`） | 唔識面板語義 |
-| `display_renderer/bus_i80.c` | I80 backend（`nc_i80_drv`；分 chunk＋同步等 DMA） | 唔識面板語義 |
+| `firmware/components/sw/tft/tft.c` | `nc_tft_*`（install／init／window／draw／backlight／stats）；**所有總線共用** | 唔識 LVGL／UI／任務／具體總線 |
+| `tft/tft_panel.c` | descriptor JSON → struct（純 cJSON，host test 可編） | 唔識硬件 |
+| `tft/st7789.c`／`st7796.c`＋`tft_class.c` | 型號 class（舊項目 `class ST7789(TFT)` 等）＋註冊表；預設＝descriptor，class 只覆寫特殊行為 | 唔識硬件 |
+| `tft/tft_ctrl_gpio.c` | 預設面板控制腳（RST／背光 GPIO／LEDC）；board 可換 expander／PMIC | 唔識面板協議 |
+| `tft/tft_bus_spi.c` | SPI／QSPI backend（`nc_spi_bus`） | 唔識面板語義 |
+| `tft/tft_bus_i80.c` | I80 backend（`nc_i80_drv`；分 chunk＋同步等 DMA） | 唔識面板語義 |
 | `ports/_panels/<ID>.json` | 型號真值：init sequence／display regs／模式設定／variants | 唔准有腳位 |
 | `firmware/components/tasks/lvgl_task/` | LVGL init、flush cb（RGB565 BE swap）、5 ms 節拍、`NC_TASK_AUTO_REG`、status JSON | 唔直接改 pixel／NC4 |
 | `firmware/main/main.c` | B04 claim TFT 四支腳；status `cfg.act` 的 `tft` unit；status `display` weak block | 唔直接碰面板 |
@@ -76,26 +78,26 @@ nc_spi_dev_raw_tx(dev, bits, nbits);            // 燈鏈用：純位元流
 - **PSRAM buffer**：v6.1.1 的 `spi_master` 對 PSRAM tx buffer 會自動 `heap_caps` 搬內部 + memcpy；
   大幀（LVGL partial 25.6 KB）放 internal DMA，避免每次 copy。
 
-### 2.2 `nc_renderer_*`（渲染器；所有總線共用）
+### 2.2 `nc_tft_*`（渲染器；所有總線共用）
 
 ```c
 // backend（每個總線一份；本例 SPI）
-nc_render_spi_cfg_t sp = { .bus = { .sck=21, .data={14}, .n_data=1,
+nc_tft_bus_spi_cfg_t sp = { .bus = { .sck=21, .data={14}, .n_data=1,
                                     .clock_hz=80000000, .mode=0 },
                            .dev = { .cs=11, .dc=12 } };
-const nc_render_bus_ops_t *bus;
+const nc_tft_bus_ops_t *bus;
 void *bus_ctx;
-nc_render_bus_spi_install(&sp, &bus, &bus_ctx);
+nc_tft_bus_spi_install(&sp, &bus, &bus_ctx);
 
 // renderer（panel descriptor 由 driver.json:TFT.profile 揀）
-nc_renderer_install(&(nc_renderer_cfg_t){
+nc_tft_install(&(nc_tft_cfg_t){
     .panel_id = "ST7789", .bus = bus,
     .pin_rst = 13, .pin_bl = 10,
     .rotation = 90, .color_order = 0, .invert = 0, .init_variant = 0 });
-nc_renderer_init();                              // BL→RST→descriptor init→全屏 window
-nc_renderer_draw_bitmap(x, y, w, h, rgb565);     // set_window + RAMWR + 像素（格式轉換）
-nc_renderer_set_window(x0,y0,x1,y1);             // CASET/RASET（+offset）
-nc_renderer_write_pixels(buf, bytes);            // RAMWR＋資料（partial flush）
+nc_tft_init();                              // BL→RST→descriptor init→全屏 window
+nc_tft_draw_bitmap(x, y, w, h, rgb565);     // set_window + RAMWR + 像素（格式轉換）
+nc_tft_set_window(x0,y0,x1,y1);             // CASET/RASET（+offset）
+nc_tft_write_pixels(buf, bytes);            // RAMWR＋資料（partial flush）
 ```
 
 - **descriptor ↔ backend 交叉核對**：transport kind／lanes／dc 同 backend 唔配就
@@ -107,11 +109,11 @@ nc_renderer_write_pixels(buf, bytes);            // RAMWR＋資料（partial flu
 - **FAT 覆蓋**：`/data/panels/<ID>.json` 優先；壞檔 fallback 內嵌 pack＋大聲 log。
 - **backend 選擇**：`wiring.json:TFT.bus.type`（spi／i80）＋`index` 決定；
   SPI 腳位喺 `SPI.list`、I80 腳位喺 `I80.list`（data／wr／dc）＋`TFT.GPIO`（cs／rst／bl）。
-- **I80（R2 ✔）**：`bus_i80.c` 把 pixels 分 `slot_bytes` chunk、首 chunk 帶 RAMWR、
+- **I80（R2 ✔）**：`tft_bus_i80.c` 把 pixels 分 `slot_bytes` chunk、首 chunk 帶 RAMWR、
   逐 chunk 等 `slot_done`（1 s timeout）；cmd 走 `nc_i80_drv_tx_param`（同步、可 0 param）。
 - **未做**：RGB/DSI（R3）、read-ID 自動選型號、I80 真機面板。
 - **緩衝管線（2026-12-06 P1 ✔）**：LVGL flush 只 copy 入 tile 環（3 格），獨立輸出 loop 跑
-  stage 鏈（fmt／brightness）再 `nc_renderer_submit(buffer)`；renderer 唔再識 LVGL、唔再轉格式。
+  stage 鏈（fmt／brightness）再 `nc_tft_submit(buffer)`；renderer 唔再識 LVGL、唔再轉格式。
   見 [`display-pipeline.md`](display-pipeline.md)、status §7.592。
 
 ---
@@ -183,7 +185,7 @@ CONFIG_LV_DEF_REFR_PERIOD=16
    `tools/nc4.py --addr 0x9830` 單播；廣播查詢「冇回覆」唔等於板死。
 3. `display_task` 一定要 `WHOLE_ARCHIVE`：任務用 constructor 自我登記，冇 WHOLE_ARCHIVE
    會被 linker 丟掉——image size 唔會變（好易漏，第一次就中）。
-4. renderer 的公開標頭 `nc_render_spi.h` 用 `nc_spi_bus_cfg_t`，所以 CMake 要 `REQUIRES drv_spi`（唔係 PRIV）。
+4. renderer 的公開標頭 `nc_tft_bus_spi.h` 用 `nc_spi_bus_cfg_t`，所以 CMake 要 `REQUIRES drv_spi`（唔係 PRIV）。
 5. TFT 腳唔可以同時放 `PIN.list`（兩個 owner claim 同一支腳）。
 
 ---

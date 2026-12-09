@@ -1,8 +1,9 @@
-// nc_renderer.c — 顯示渲染器：panel descriptor 解讀＋init／window／draw／背光。
+// tft.c — 純軟件 TFT 層（舊項目 TFT.py 的 C 版）：class STxxxx ＋ panel descriptor
+// 解讀＋init／window／draw／背光；實際 SPI／I80 交 tft_bus_spi／tft_bus_i80。
 //
-// 呢一層只識「panel 語義」（descriptor）同「backend 契約」（nc_render_bus_ops_t）；
-// 唔識 SPI／I80 細節，亦唔識 LVGL／pixel／NC4。所有總線經同一個 renderer 顯示。
-#include "nc_renderer.h"
+// 呢一層只識「panel 語義」（descriptor）同「backend 契約」（nc_tft_bus_ops_t）；
+// 唔識 SPI／I80 細節，亦唔識 LVGL／pixel／NC4。所有總線經同一個 tft 入口顯示。
+#include "nc_tft.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -12,11 +13,12 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "nc_panel_ctrl.h"
+#include "nc_tft_class.h"
+#include "nc_tft_ctrl.h"
 #include "nc_panels_gen.h"
-#include "nc_renderer_panel.h"
+#include "nc_tft_panel.h"
 
-static const char *TAG = "renderer";
+static const char *TAG = "tft";
 
 #define PANEL_PATH_MAX   64
 #define PANEL_JSON_MAX   (8 * 1024)
@@ -25,13 +27,14 @@ typedef struct {
     bool                      ready;
     bool                      inited;
     nc_panel_t                panel;
-    nc_render_window_t        win;          // 命令型：CASET/RASET/RAMWR／offset；framebuffer：未用
-    const nc_render_bus_ops_t *bus;
+    const nc_tft_class_t     *cls;          // 型號 class（NULL = generic descriptor）
+    nc_tft_window_t        win;          // 命令型：CASET/RASET/RAMWR／offset；framebuffer：未用
+    const nc_tft_bus_ops_t *bus;
     void                     *bus_ctx;
     int                       pin_rst;
     int                       pin_bl;
-    const nc_panel_ctrl_ops_t *ctrl;         // 控制腳（RST／背光／TE）
-    nc_panel_ctrl_ops_t       *own_ctrl;     // renderer 自己創建的預設 GPIO/LEDC 實作
+    const nc_tft_ctrl_ops_t *ctrl;         // 控制腳（RST／背光／TE）
+    nc_tft_ctrl_ops_t       *own_ctrl;     // renderer 自己創建的預設 GPIO/LEDC 實作
     bool                      bl_pwm;        // 真 PWM 調光？
     bool                      bl_on;
     uint8_t                   bl_pct;        // 0..100
@@ -152,7 +155,7 @@ static void update_view(void)
     s_r.view_h = swap ? s_r.raw_w : s_r.raw_h;
 }
 
-esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
+esp_err_t nc_tft_install(const nc_tft_install_cfg_t *cfg)
 {
     if (cfg == NULL || cfg->panel_id == NULL || cfg->bus == NULL) {
         return ESP_ERR_INVALID_ARG;
@@ -165,16 +168,17 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
     if (!load_panel(cfg->panel_id, &s_r.panel)) {
         return ESP_ERR_NOT_FOUND;
     }
+    s_r.cls = nc_tft_class_find(s_r.panel.id);
     s_r.bus = cfg->bus;
     s_r.bus_ctx = cfg->bus->ctx;
     s_r.pin_rst = cfg->pin_rst;
     s_r.pin_bl = cfg->pin_bl;
 
     // descriptor ↔ backend 交叉核對（避免用錯協議，靜默錯畫面）
-    const uint8_t want_kind = (s_r.panel.transport == NC_PANEL_TRANSPORT_I80) ? NC_RENDER_BUS_I80
-                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_RGB) ? NC_RENDER_BUS_RGB
-                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_DSI) ? NC_RENDER_BUS_DSI
-                                                                               : NC_RENDER_BUS_SPI;
+    const uint8_t want_kind = (s_r.panel.transport == NC_PANEL_TRANSPORT_I80) ? NC_TFT_LINK_I80
+                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_RGB) ? NC_TFT_LINK_RGB
+                            : (s_r.panel.transport == NC_PANEL_TRANSPORT_DSI) ? NC_TFT_LINK_DSI
+                                                                               : NC_TFT_LINK_SPI;
     if (cfg->bus->kind != want_kind) {
         ESP_LOGE(TAG, "descriptor transport=%s 同 backend kind 唔配",
                  nc_panel_transport_name(s_r.panel.transport));
@@ -185,13 +189,13 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
     const bool fb_panel = (s_r.panel.transport == NC_PANEL_TRANSPORT_RGB ||
                            s_r.panel.transport == NC_PANEL_TRANSPORT_DSI);
     if (cfg->bus->caps != 0) {
-        if (!fb_panel && !nc_render_bus_has(cfg->bus, NC_RENDER_BUS_CAP_WINDOW_CMD)) {
+        if (!fb_panel && !nc_tft_bus_has(cfg->bus, NC_TFT_BUS_CAP_WINDOW_CMD)) {
             ESP_LOGE(TAG, "命令型 panel（%s）但 backend 冇 WINDOW_CMD cap",
                      nc_panel_transport_name(s_r.panel.transport));
             set_err("backend 冇 WINDOW_CMD");
             return ESP_ERR_INVALID_ARG;
         }
-        if (fb_panel && !nc_render_bus_has(cfg->bus, NC_RENDER_BUS_CAP_FRAMEBUF)) {
+        if (fb_panel && !nc_tft_bus_has(cfg->bus, NC_TFT_BUS_CAP_FRAMEBUF)) {
             ESP_LOGE(TAG, "framebuffer panel（%s）但 backend 冇 FRAMEBUF cap",
                      nc_panel_transport_name(s_r.panel.transport));
             set_err("backend 冇 FRAMEBUF");
@@ -242,25 +246,29 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
         set_err("init_variant=%u 只可以 0..3", (unsigned)s_r.init_variant);
         return ESP_ERR_INVALID_ARG;
     }
-    s_r.madctl = s_r.panel.madctl_rot[s_r.rotation];
-    if (s_r.color_order == 1) {
-        s_r.madctl |= s_r.panel.bgr_bit;
+    if (s_r.cls != NULL && s_r.cls->madctl != NULL) {
+        s_r.madctl = s_r.cls->madctl(&s_r.panel, s_r.rotation, s_r.color_order == 1);
+    } else {
+        s_r.madctl = s_r.panel.madctl_rot[s_r.rotation];
+        if (s_r.color_order == 1) {
+            s_r.madctl |= s_r.panel.bgr_bit;
+        }
     }
     s_r.raw_w = s_r.panel.width;
     s_r.raw_h = s_r.panel.height;
     update_view();
 
-    // 控制腳走 nc_panel_ctrl_ops_t：board 可以自己提供（expander／PMIC）；
+    // 控制腳走 nc_tft_ctrl_ops_t：board 可以自己提供（expander／PMIC）；
     // 冇提供就建立預設 GPIO＋LEDC 實作。
     s_r.bl_pct = 100;
     if (cfg->ctrl != NULL) {
         s_r.ctrl = cfg->ctrl;
     } else {
-        nc_panel_ctrl_ops_t *ops = calloc(1, sizeof(*ops));
+        nc_tft_ctrl_ops_t *ops = calloc(1, sizeof(*ops));
         if (ops == NULL) {
             return ESP_ERR_NO_MEM;
         }
-        const esp_err_t ce = nc_panel_ctrl_gpio_create(
+        const esp_err_t ce = nc_tft_ctrl_gpio_create(
             s_r.pin_rst, s_r.pin_bl, s_r.panel.backlight_active != 0, ops);
         if (ce != ESP_OK) {
             free(ops);
@@ -284,7 +292,7 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
     return ESP_OK;
 }
 
-void nc_renderer_uninstall(void)
+void nc_tft_uninstall(void)
 {
     if (s_r.own_ctrl != NULL) {
         if (s_r.own_ctrl->destroy != NULL) {
@@ -295,7 +303,7 @@ void nc_renderer_uninstall(void)
     memset(&s_r, 0, sizeof(s_r));
 }
 
-bool nc_renderer_ready(void)
+bool nc_tft_ready(void)
 {
     return s_r.ready;
 }
@@ -308,7 +316,7 @@ static void bl_apply(void)
     (void)s_r.ctrl->backlight(s_r.ctrl->ctx, s_r.bl_on, s_r.bl_pct);
 }
 
-esp_err_t nc_renderer_backlight(bool on)
+esp_err_t nc_tft_backlight(bool on)
 {
     if (!s_r.ready) {
         return ESP_ERR_INVALID_STATE;
@@ -327,7 +335,7 @@ esp_err_t nc_renderer_backlight(bool on)
     return (e == ESP_OK) ? ESP_OK : e;
 }
 
-esp_err_t nc_renderer_set_brightness(uint8_t percent)
+esp_err_t nc_tft_set_brightness(uint8_t percent)
 {
     if (!s_r.ready) {
         return ESP_ERR_INVALID_STATE;
@@ -337,23 +345,23 @@ esp_err_t nc_renderer_set_brightness(uint8_t percent)
     return ESP_OK;
 }
 
-uint8_t nc_renderer_brightness(void)
+uint8_t nc_tft_brightness(void)
 {
     return s_r.bl_pct;
 }
 
-bool nc_renderer_pwm_backlight(void)
+bool nc_tft_pwm_backlight(void)
 {
     return s_r.bl_pwm;
 }
 
-esp_err_t nc_renderer_init(void)
+esp_err_t nc_tft_init(void)
 {
     if (!s_r.ready) {
         return ESP_ERR_INVALID_STATE;
     }
     // 舊專案教訓：先開背光／電源，面板才收得到 init 命令。
-    (void)nc_renderer_backlight(true);
+    (void)nc_tft_backlight(true);
 
     if (s_r.ctrl != NULL && s_r.ctrl->reset != NULL) {
         (void)s_r.ctrl->reset(s_r.ctrl->ctx, true);
@@ -365,6 +373,14 @@ esp_err_t nc_renderer_init(void)
     }
     delay_ms(100);
 
+    if (s_r.cls != NULL && s_r.cls->pre_init != NULL) {
+        const esp_err_t pe = s_r.cls->pre_init(&s_r, &s_r.panel);
+        if (pe != ESP_OK) {
+            s_r.fail++;
+            set_err("class %s pre_init 失敗", s_r.cls->id);
+            return pe;
+        }
+    }
     for (uint8_t i = 0; i < s_r.panel.n_init; i++) {
         const nc_panel_init_t *it = &s_r.panel.init[i];
         esp_err_t e = ESP_OK;
@@ -414,7 +430,15 @@ esp_err_t nc_renderer_init(void)
         }
     }
 
-    esp_err_t e = nc_renderer_set_window(0, 0, s_r.view_w - 1, s_r.view_h - 1);
+    if (s_r.cls != NULL && s_r.cls->post_init != NULL) {
+        const esp_err_t pe = s_r.cls->post_init(&s_r, &s_r.panel);
+        if (pe != ESP_OK) {
+            s_r.fail++;
+            set_err("class %s post_init 失敗", s_r.cls->id);
+            return pe;
+        }
+    }
+    esp_err_t e = nc_tft_set_window(0, 0, s_r.view_w - 1, s_r.view_h - 1);
     if (e != ESP_OK) {
         return e;
     }
@@ -432,7 +456,7 @@ static esp_err_t put_u16(uint8_t *p, int v)
     return ESP_OK;
 }
 
-esp_err_t nc_renderer_set_window(int x0, int y0, int x1, int y1)
+esp_err_t nc_tft_set_window(int x0, int y0, int x1, int y1)
 {
     if (!s_r.ready) {
         return ESP_ERR_INVALID_STATE;
@@ -480,7 +504,7 @@ esp_err_t nc_renderer_set_window(int x0, int y0, int x1, int y1)
     return bus_cmd(s_r.panel.reg_raset, raset, n);
 }
 
-esp_err_t nc_renderer_write_pixels(const void *pixels, size_t bytes)
+esp_err_t nc_tft_write_pixels(const void *pixels, size_t bytes)
 {
     if (!s_r.ready || !s_r.inited) {
         return ESP_ERR_INVALID_STATE;
@@ -500,7 +524,7 @@ esp_err_t nc_renderer_write_pixels(const void *pixels, size_t bytes)
     return ESP_OK;
 }
 
-esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
+esp_err_t nc_tft_submit(const nc_tft_frame_t *frame)
 {
     if (!s_r.ready || !s_r.inited) {
         return ESP_ERR_INVALID_STATE;
@@ -523,13 +547,13 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
                 (unsigned)s_r.view_w, (unsigned)s_r.view_h);
         return ESP_ERR_INVALID_ARG;
     }
-    esp_err_t e = nc_renderer_set_window(frame->x, frame->y,
+    esp_err_t e = nc_tft_set_window(frame->x, frame->y,
                                          frame->x + frame->w - 1,
                                          frame->y + frame->h - 1);
     if (e != ESP_OK) {
         return e;
     }
-    e = nc_renderer_write_pixels(frame->pixels,
+    e = nc_tft_write_pixels(frame->pixels,
                                  (size_t)frame->w * (size_t)frame->h * 2u);
     if (e != ESP_OK) {
         return e;
@@ -544,7 +568,7 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
         }
     }
     // 非同步 backend：renderer 契約仍然係「回嚟＝送完」，所以喺度等完成。
-    if (s_r.bus->wait_idle != NULL && nc_render_bus_has(s_r.bus, NC_RENDER_BUS_CAP_ASYNC)) {
+    if (s_r.bus->wait_idle != NULL && nc_tft_bus_has(s_r.bus, NC_TFT_BUS_CAP_ASYNC)) {
         e = s_r.bus->wait_idle(s_r.bus_ctx);
         if (e != ESP_OK) {
             s_r.fail++;
@@ -555,17 +579,18 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
     return ESP_OK;
 }
 
-uint16_t nc_renderer_raw_width(void)  { return s_r.raw_w; }
-uint16_t nc_renderer_raw_height(void) { return s_r.raw_h; }
-uint16_t nc_renderer_view_width(void) { return s_r.view_w; }
-uint16_t nc_renderer_view_height(void){ return s_r.view_h; }
-uint8_t  nc_renderer_rotation(void)   { return (uint8_t)(s_r.rotation * 90); }
-uint8_t  nc_renderer_madctl(void)     { return s_r.madctl; }
-uint8_t  nc_renderer_color_format(void){ return s_r.panel.color_format; }
-bool     nc_renderer_qspi(void)       { return (s_r.panel.lanes > 1) && !s_r.panel.dc; }
-const char *nc_renderer_panel_id(void){ return s_r.panel.id; }
-const char *nc_renderer_panel_src(void){ return s_r.src; }
-uint32_t nc_renderer_draws(void)      { return s_r.draws; }
-uint32_t nc_renderer_pixels(void)     { return s_r.pixels; }
-uint32_t nc_renderer_fail(void)       { return s_r.fail; }
-const char *nc_renderer_last_err(void){ return s_r.last_err; }
+uint16_t nc_tft_raw_width(void)  { return s_r.raw_w; }
+uint16_t nc_tft_raw_height(void) { return s_r.raw_h; }
+uint16_t nc_tft_view_width(void) { return s_r.view_w; }
+uint16_t nc_tft_view_height(void){ return s_r.view_h; }
+uint8_t  nc_tft_rotation(void)   { return (uint8_t)(s_r.rotation * 90); }
+uint8_t  nc_tft_madctl(void)     { return s_r.madctl; }
+uint8_t  nc_tft_color_format(void){ return s_r.panel.color_format; }
+bool     nc_tft_qspi(void)       { return (s_r.panel.lanes > 1) && !s_r.panel.dc; }
+const char *nc_tft_panel_id(void){ return s_r.panel.id; }
+const char *nc_tft_class_id(void){ return (s_r.cls != NULL) ? s_r.cls->id : "generic"; }
+const char *nc_tft_panel_src(void){ return s_r.src; }
+uint32_t nc_tft_draws(void)      { return s_r.draws; }
+uint32_t nc_tft_pixels(void)     { return s_r.pixels; }
+uint32_t nc_tft_fail(void)       { return s_r.fail; }
+const char *nc_tft_last_err(void){ return s_r.last_err; }
