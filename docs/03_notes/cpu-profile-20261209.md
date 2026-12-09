@@ -97,8 +97,9 @@
 | `lcd_out` CPU | 5,991 ms → **24.86 ms CPU/頁** |
 | SPI 80 MHz 原始下限 | 107 KB × 8 / 80 MHz = **10.73 ms/頁** |
 
-- `nc_spi_dev_frame()` 用 `spi_device_polling_transmit()`（busy-wait／polling）：
-  **傳輸 10.7 ms 期間 CPU 係被佔住**，唔係 task block。這是「傳遞為什麼貴」的主因。
+- `nc_spi_dev_frame()` 以前用 `spi_device_polling_transmit()`（busy-wait）：
+  **傳輸 10.7 ms 期間 CPU 係被佔住**。已改成 `queue_trans`＋`get_trans_result`
+  （見 §2.6）；修正後呢 10.7 ms 唔再計 CPU。
 - 另外要付：PSRAM→internal bounce copy（防 underflow）、CASET／RASET／RAMWR
   命令、stage 鏈（fmt LE→BE＋brightness LUT）、每頁 queue／wakeup 固定成本。
 - **頁大＝union 矩形**：呼吸焦點框（卡邊）＋計時條是分開的細區，但 producer 交的是
@@ -129,6 +130,32 @@
   （80 MHz 107 KB 物理下限），+bounce ~2.5 ms＋commands。
 - 省落的 CPU 被更多頁吸收（頁率 +5%），所以兩核仍然飽和；要減總 CPU 要
   同時減「頁數／面積」，唔只係減 per-page 成本。
+
+### 2.6 修正：SPI data 改 interrupt queue（線路時間 ≠ CPU）
+
+**用家指正**：提交完就走，線路時間唔應該計 CPU。正確；之前的 10.73 ms 係
+`spi_device_polling_transmit()` 的 busy-wait（IDF 內部 `while (!spi_hal_usr_is_done())`）。
+
+改法：data chunk 用 `spi_device_queue_trans()` 交 DMA，再
+`spi_device_get_trans_result()` block 等完成（任務 blocked、CPU 0）；command phase
+仍然 polling（1–5 B）。
+
+| 指標 | stage fix | + async SPI |
+|---|---:|---:|
+| `lcd_out` CPU/頁 | 15.72 ms（107 KB） | **3.63 ms**（60.4 KB） |
+| `lcd_out` 佔核 | 38.9% | **13.7%** |
+| 頁率 | 24.8 頁/s | **38.2 頁/s** |
+| 兩核合計 | 78.9% | **71.5%** |
+| `out_avg`（wall） | 13.91 ms | 8.49 ms |
+| `fail`／underflow | 0／0 | 0／0 |
+
+- Wall time（`out_avg`）仍然存在（線路要行），但**唔再計入 CPU**；task 係 blocked
+  唔係 spinning。
+- 省出的 CPU 變成產能：頁率 +54%，總 CPU 反而由 78.9% 降到 71.5%。
+- 頁平均 107→60 KB 係 union 狀態不同；CPU/頁跌幅（4.3×）遠超 bytes 比例（1.77×）。
+- 未做：真正「submit 完即走」需要 async token／double buffer（render 交 DMA 後
+  可以處理下一頁，完成回呼才 reclaim）；現時係「交 DMA → block 等 → 還格」，
+  CPU 0 但仍然佔住 task 的 wall time。
 
 ## 3. 觀察
 

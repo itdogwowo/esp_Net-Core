@@ -95,6 +95,49 @@ static esp_err_t tx_raw(nc_spi_dev_t *dev, uint32_t flags, uint8_t cmd_bits,
     return spi_device_polling_transmit(dev->handle, &t.base);
 }
 
+// 同 tx_raw 一樣的 transaction 形狀，但用 interrupt queue：
+//   queue_trans() 交 DMA 之後 **block 喺 ret_queue 等完成**（唔 busy-wait）。
+//   CPU 喺傳輸期間可以跑其他 task；render／lcd_out 只需要等 semaphore（0% CPU）。
+//   前提：呼叫端已經 spi_device_acquire_bus()（CS_KEEP_ACTIVE 需要）。
+static esp_err_t tx_raw_wait(nc_spi_dev_t *dev, uint32_t flags, uint8_t cmd_bits,
+                             uint32_t cmd, uint8_t addr_bits, uint32_t addr,
+                             const void *buf, size_t len)
+{
+    spi_transaction_ext_t t;
+    memset(&t, 0, sizeof(t));
+    t.base.flags = flags;
+    if (cmd_bits > 0) {
+        t.base.flags |= SPI_TRANS_VARIABLE_CMD;
+        t.command_bits = cmd_bits;
+        t.base.cmd = cmd;
+    }
+    if (addr_bits > 0) {
+        t.base.flags |= SPI_TRANS_VARIABLE_ADDR;
+        t.address_bits = addr_bits;
+        t.base.addr = addr;
+    }
+    if (len > 0) {
+        t.base.length = (uint32_t)(len * 8);
+        t.base.tx_buffer = buf;
+        if (esp_ptr_external_ram(buf)) {
+            t.base.flags |= SPI_TRANS_DMA_USE_PSRAM;
+        }
+    }
+    esp_err_t e = spi_device_queue_trans(dev->handle, &t.base, portMAX_DELAY);
+    if (e != ESP_OK) {
+        return e;
+    }
+    spi_transaction_t *rt = NULL;
+    e = spi_device_get_trans_result(dev->handle, &rt, portMAX_DELAY);
+    if (e != ESP_OK) {
+        return e;
+    }
+    if (rt != NULL && (rt->flags & (SPI_TRANS_DMA_RX_FAIL | SPI_TRANS_DMA_TX_FAIL))) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return ESP_OK;
+}
+
 static esp_err_t bus_lock(nc_spi_bus_t *bus)
 {
     if (bus == NULL || bus->lock == NULL) {
@@ -486,7 +529,8 @@ esp_err_t nc_spi_dev_frame(nc_spi_dev_t *dev, uint32_t ramwr_cmd,
         if (dev->qspi) {
             flags |= SPI_TRANS_MODE_QIO;
         }
-        e = tx_raw(dev, flags, 0, 0, 0, 0, src, n);
+        // 大筆資料用 interrupt queue＋block 等完成：線路時間唔再計入 CPU。
+        e = tx_raw_wait(dev, flags, 0, 0, 0, 0, src, n);
         if (e != ESP_OK) {
             break;
         }

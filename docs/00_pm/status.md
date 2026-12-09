@@ -22725,3 +22725,43 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   `lcd_out` 再降到 ~5 ms/頁；如要做到 LED render 咁薄（只 submit／reclaim），
   再把 stage＋bounce 搬去獨立 lcd_encode 層（見 §7.744 討論）。
 - 驗證：host 41/41；production build 0x1720e0、ModeTest 0x18a7f0；真機 page=control_panel。
+
+
+### 7.746 2026-12-09（SPI data 改 interrupt queue：線路時間唔再計 CPU；`lcd_out` 38.9→13.8%）
+
+**用家指出**：「提交完就走，線路時間同 CPU 時間有咩關係？」——完全正確；之前個
+10.73 ms 係 **busy-wait** 造成，唔係物理上一定要食 CPU。
+
+**原因**
+- `nc_spi_dev_frame()` 的 data chunk 用 `spi_device_polling_transmit()`；IDF 內部係
+  `while (!spi_hal_usr_is_done())` 空轉，所以 107 KB @80 MHz 的 10.73 ms 全數計入
+  `lcd_out` 的 run time。
+
+**修正**
+- 新增 `tx_raw_wait()`：`spi_device_queue_trans()` 交 DMA →
+  `spi_device_get_trans_result(portMAX_DELAY)` **block 喺 ret_queue 等完成**
+  （任務 blocked、CPU 0）。Command phase 仍然 polling（1–5 B，可忽略）。
+- Data chunk 全部改走呢條路；CS_KEEP_ACTIVE＋bus acquire 維持原本連續視窗語義。
+
+**真機（CP-F 0x9830、10.2 s、兩次；control panel）**
+
+| 指標 | stage fix 之後 | async SPI 之後 |
+|---|---:|---:|
+| `lcd_out` CPU/頁 | 15.72 ms（107 KB 頁） | **3.63 ms**（60.4 KB 頁） |
+| `lcd_out` 佔核 | 38.9% | **13.7–13.8%** |
+| 頁率 | 24.8 頁/s | **38.2 頁/s** |
+| 兩核合計 | 78.9% | **71.5%**（同時做多 54% 頁） |
+| `out_avg`（wall） | 13.91 ms | 8.49 ms |
+| `fail`／underflow | 0／0 | 0／0 |
+
+- 頁平均由 107→60 KB 係 UI union 狀態唔同；但即使按 bytes 比例，CPU/頁
+  15.72→3.63 都遠超比例——消失的主要係 10.7 ms busy-wait。
+- 省出的 CPU 立即變成產能：`lvgl_loop` 45→58%、`swdraw` 56%（不變）、頁率 +54%。
+- 像素次序／顯示格式冇改（只改 transport 等待方式）；**未在我這邊目視**，計數
+  `draws` 上升、`fail=0`。
+- 限制：`get_trans_result` 用 `portMAX_DELAY`（同舊 polling 一樣冇 timeout）；
+  SPI 其他用戶（LED）都行同一 frame path，未另板驗。
+
+**下一步**：`lcd_out` 只剩 stage（~2.4 ms）＋bounce copy＋命令；要再薄可以
+（a）LVGL 直接輸出 `RGB565_SWAPPED` 去掉 fmt pass，或（b）真正 async token／
+`lcd_encode` 層（寫 internal chunk ring，render 只 submit／reclaim）。
