@@ -114,6 +114,7 @@ static lv_obj_t *s_cp_timer_track;
 static uint32_t s_cp_timer_seen = 0xFFFFFFFFu;
 static int32_t  s_cp_timer_state = -1;
 static int32_t  s_cp_timer_ps = -1;
+static uint16_t s_cp_timer_cur;      // 計時卡上一次顯示的 mode（chip 文字用）
 static uint32_t s_cp_timer_last_ms;
 static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px；滿 = track 寬，倒數要減）
 static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
@@ -1202,6 +1203,16 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         const int w = jint(node, "w", 296);
         const int row_h = jint(node, "row_h", 24);
         const int h = jint(node, "h", (nitems > 0 ? nitems : 1) * row_h);
+        // 2026-12-09（renderdock home 設計）：
+        //   · show_desc：每行多一行 12 px 描述（設計稿的「模式 · 計時 · 亮度」）
+        //   · flat     ：行本身透明、無邊框（由 list 容器做「玻璃面板」），focus 靠 outline
+        const bool show_desc = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "show_desc"));
+        const bool flat = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "flat"));
+        // 深色底頁（renderdock）：行內文字色可以由 spec 覆寫（唔跟 theme 的淺色系）。
+        const char *c_text = jstr(node, "row_text");
+        const char *c_desc = jstr(node, "row_desc");
+        const char *c_icon = jstr(node, "row_icon");
+        const char *c_chev = jstr(node, "row_chev");
         lv_obj_t *box = lv_obj_create(parent);
         lv_obj_set_pos(box, x, y);
         lv_obj_set_size(box, w, h);
@@ -1220,8 +1231,8 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             lv_obj_set_size(row, w, row_h - 2);
             lv_obj_set_scrollable(row, false);
             lv_obj_set_style_bg_color(row, resolve_color("surface", "surface"), 0);
-            lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
-            lv_obj_set_style_border_width(row, 1, 0);
+            lv_obj_set_style_bg_opa(row, flat ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+            lv_obj_set_style_border_width(row, flat ? 0 : 1, 0);
             lv_obj_set_style_border_color(row, resolve_color("border", "border"), 0);
             lv_obj_set_style_radius(row, resolve_radius("list", 3), 0);
             lv_obj_set_style_pad_all(row, 0, 0);
@@ -1232,14 +1243,21 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
                 lv_obj_t *ic = lv_label_create(row);
                 lv_label_set_text(ic, utf8);
                 lv_obj_set_style_text_font(ic, s_font_icon, 0);
-                lv_obj_set_style_text_color(ic, resolve_color("text2", "text2"), 0);
-                lv_obj_set_pos(ic, 8, (row_h - 18) / 2);
+                lv_obj_set_style_text_color(ic, resolve_color(c_icon, "text2"), 0);
+                lv_obj_set_pos(ic, 8, show_desc ? (row_h - 2 - 18) / 2 : (row_h - 18) / 2);
             }
             lv_obj_t *tt = lv_label_create(row);
             lv_label_set_text(tt, it.title);
             lv_obj_set_style_text_font(tt, s_font_zh, 0);
-            lv_obj_set_style_text_color(tt, resolve_color("text", "text"), 0);
-            lv_obj_set_pos(tt, 32, (row_h - 19) / 2);
+            lv_obj_set_style_text_color(tt, resolve_color(c_text, "text"), 0);
+            lv_obj_set_pos(tt, 32, show_desc ? 0 : (row_h - 19) / 2);
+            if (show_desc && it.desc[0] != '\0') {
+                lv_obj_t *ds = lv_label_create(row);
+                lv_label_set_text(ds, it.desc);
+                lv_obj_set_style_text_font(ds, resolve_font("zh_s"), 0);
+                lv_obj_set_style_text_color(ds, resolve_color(c_desc, "text3"), 0);
+                lv_obj_set_pos(ds, 32, 17);
+            }
             const uint32_t chev = icon_codepoint("chevron-right");
             if (chev != 0) {
                 char utf8[8];
@@ -1247,7 +1265,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
                 lv_obj_t *ch = lv_label_create(row);
                 lv_label_set_text(ch, utf8);
                 lv_obj_set_style_text_font(ch, s_font_icon, 0);
-                lv_obj_set_style_text_color(ch, resolve_color("text3", "text3"), 0);
+                lv_obj_set_style_text_color(ch, resolve_color(c_chev, "text3"), 0);
                 lv_obj_set_pos(ch, w - 26, (row_h - 18) / 2);
             }
             if (on_press != NULL) {
@@ -2209,19 +2227,17 @@ static void cp_update_timer(void)
     } else if (state == 2) {
         bar_w = full;                        // 未知長度：冇比例可減，保持滿
     }
-    if (secs == s_cp_timer_seen && state == s_cp_timer_state && ps == s_cp_timer_ps &&
-        bar_w == s_cp_timer_bar_w) {
+    // 文字（秒數／狀態／mode 名）同進度條**分開判斷**：條每次 tick 都可能變 1 px，
+    // 但 label 只會每秒變一次——唔好因為條變就每次都重畫文字（會令細字閃／多 dirty 區）。
+    const bool text_changed = (secs != s_cp_timer_seen) || (state != s_cp_timer_state) ||
+                              (ps != s_cp_timer_ps) || (cur != s_cp_timer_cur);
+    const bool bar_changed = (bar_w != s_cp_timer_bar_w);
+    if (!text_changed && !bar_changed) {
         return;
     }
-    s_cp_timer_seen = secs;
-    s_cp_timer_state = state;
-    s_cp_timer_ps = ps;
     char buf[12];
     snprintf(buf, sizeof buf, "%02u:%02u",
              (unsigned)(secs / 60u), (unsigned)(secs % 60u));
-    if (s_cp_timer_val != NULL) {
-        lv_label_set_text(s_cp_timer_val, buf);
-    }
     // chip 顯示**播放中的 mode 名**（唔係固定「倒數中」）——一眼睇到計時卡同模式
     // 係同一件事；冇播就「待機」。
     const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
@@ -2234,10 +2250,19 @@ static void cp_update_timer(void)
                                        : ((me != NULL && me->name[0] != '\0')
                                               ? me->name
                                               : ((state == 2) ? "計時中" : "倒數中"));
-    if (s_cp_timer_chip != NULL) {
-        lv_label_set_text(s_cp_timer_chip, chip);
+    if (text_changed) {
+        s_cp_timer_seen = secs;
+        s_cp_timer_state = state;
+        s_cp_timer_ps = ps;
+        s_cp_timer_cur = cur;
+        if (s_cp_timer_val != NULL) {
+            lv_label_set_text(s_cp_timer_val, buf);
+        }
+        if (s_cp_timer_chip != NULL) {
+            lv_label_set_text(s_cp_timer_chip, chip);
+        }
     }
-    if (s_cp_timer_bar != NULL) {
+    if (bar_changed && s_cp_timer_bar != NULL) {
         // 原來的「由右邊減到左邊」：只改寬度（LVGL 左對齊，左端固定 bar_x），
         // 右邊縮入，到 0 就完全見唔到。
         lv_obj_set_x(s_cp_timer_bar, bar_x);
@@ -2308,8 +2333,11 @@ void nc_ui_tick(uint32_t now_ms)
                 cp_update_timer();
             }
         }
-        // 計時卡：每 250 ms 由步數更新（秒數有變才重畫，唔會每 tick 都 invalidate）。
-        if ((uint32_t)(now_ms - s_cp_timer_last_ms) >= 250u) {
+        // 計時卡：每個 LVGL 刷新週期（~16 ms）由步數更新一次。
+        // 舊版 250 ms 一次 → 進度條每跳 ~13 px（用家 2026-12-09：一格一格咁縮）。
+        // 條本身只有 276×3 px（~1.7 KB），每 px 一次重畫成本細；
+        // 而且 cp_update_timer() 內部只喺 bar_w 真係變（約每步／20 ms）才 set_width。
+        if ((uint32_t)(now_ms - s_cp_timer_last_ms) >= 16u) {
             s_cp_timer_last_ms = now_ms;
             cp_update_timer();
         }
@@ -2515,48 +2543,64 @@ static const char *cp_mode_name(int idx)
     return (e != NULL) ? e->name : "";
 }
 static lv_obj_t *s_cp_frame;
-static lv_obj_t *s_cp_bars[4];
-static bool s_cp_anim_running;
 static bool s_cp_frame_shown;
 static int s_cp_from_x, s_cp_from_y, s_cp_from_w, s_cp_from_h;
 static int s_cp_to_x, s_cp_to_y, s_cp_to_w, s_cp_to_h;
 
-static void cp_set_bars(int x, int y, int w, int h)
+// 焦點框＝單一圓角框（radius 12），由舊卡「飛」去新卡時**全程保持圓角**；
+// 同時 border opacity 140↔255、700 ms 一來一回（設計稿 renderdock-glass 的「呼吸」）。
+//
+// 為什麼改：2026-12-09 用家指出舊 hybrid 會「先變長方形、停低才彈返弧型」——
+// 舊做法係動畫時收埋圓角框，改畫四條 2px 直線，想避免每幀 invalidate 大矩形。
+// 但 flush_cb 交出嘅係**一個 union 矩形**：飛行時 296×170（100,640 B）、
+// stage 11 ms、SPI 10.8 ms、14.4 頁/s —— 即 260 ms 動畫大約 4 幀。
+// 直線版嘅 union 一樣係呢個大矩形（只係填色少啲），所以慳唔到運送量，
+// 索性保留圓角框：視覺同設計稿一致，成本差唔多。
+// 呼吸 = border_opa 每 16 ms 變一次 → 每次 invalidate 整個框 bbox（~61 KB）；
+// 閒置頁率由 4.3 升到 ~23 頁/s（2026-12-09 上板實測，drops/fail 0）。
+static void cp_frame_pulse_cb(void *v, int32_t o)
 {
-    if (s_cp_bars[0] == NULL) return;
-    const int t = 2;
-    lv_obj_set_pos(s_cp_bars[0], x, y);
-    lv_obj_set_size(s_cp_bars[0], w, t);
-    lv_obj_set_pos(s_cp_bars[1], x, y + h - t);
-    lv_obj_set_size(s_cp_bars[1], w, t);
-    lv_obj_set_pos(s_cp_bars[2], x, y);
-    lv_obj_set_size(s_cp_bars[2], t, h);
-    lv_obj_set_pos(s_cp_bars[3], x + w - t, y);
-    lv_obj_set_size(s_cp_bars[3], t, h);
+    lv_obj_set_style_border_opa((lv_obj_t *)v, (lv_opa_t)o, 0);
+}
+
+static void cp_frame_pulse_start(void)
+{
+    if (s_cp_frame == NULL) {
+        return;
+    }
+    if (lv_anim_get(s_cp_frame, cp_frame_pulse_cb) != NULL) {
+        return;                     // 已經呼吸緊：唔好中途重設相位
+    }
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_cp_frame);
+    lv_anim_set_values(&a, 140, 255);
+    // 設計稿（wasm sim_main.c）：700 ms 去、700 ms 回、ease-in-out。
+    lv_anim_set_duration(&a, 700);
+    lv_anim_set_reverse_duration(&a, 700);
+    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
+    lv_anim_set_exec_cb(&a, cp_frame_pulse_cb);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
+    lv_anim_start(&a);
 }
 
 static void cp_anim_progress(void *v, int32_t p)
 {
-    lv_obj_t *a = (lv_obj_t *)v;
+    lv_obj_t *f = (lv_obj_t *)v;
     const int x = s_cp_from_x + (s_cp_to_x - s_cp_from_x) * p / 1000;
     const int y = s_cp_from_y + (s_cp_to_y - s_cp_from_y) * p / 1000;
     const int w = s_cp_from_w + (s_cp_to_w - s_cp_from_w) * p / 1000;
     const int h = s_cp_from_h + (s_cp_to_h - s_cp_from_h) * p / 1000;
-    lv_obj_set_pos(a, x, y);
-    lv_obj_set_size(a, w, h);
-    cp_set_bars(x, y, w, h);
+    lv_obj_set_pos(f, x, y);
+    lv_obj_set_size(f, w, h);
 }
 
 static void cp_anim_done(lv_anim_t *a)
 {
     (void)a;
-    s_cp_anim_running = false;
     if (s_cp_frame == NULL) return;
     lv_obj_set_pos(s_cp_frame, s_cp_to_x, s_cp_to_y);
     lv_obj_set_size(s_cp_frame, s_cp_to_w, s_cp_to_h);
-    for (int i = 0; i < 4; i++) {
-        if (s_cp_bars[i]) lv_obj_add_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
-    }
     lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
     s_cp_need_snap = true;
     s_cp_need_final_refr = true;
@@ -2571,29 +2615,15 @@ static void cp_ensure_frame(void)
     lv_obj_set_style_bg_opa(s_cp_frame, LV_OPA_TRANSP, 0);
     lv_obj_set_style_border_width(s_cp_frame, 2, 0);
     lv_obj_set_style_border_color(s_cp_frame, lv_color_hex(0x3DDC97), 0);
+    lv_obj_set_style_border_opa(s_cp_frame, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(s_cp_frame, 12, 0);
     lv_obj_set_style_pad_all(s_cp_frame, 0, 0);
     lv_obj_add_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
-    for (int i = 0; i < 4; i++) {
-        lv_obj_t *b = lv_obj_create(lv_layer_top());
-        lv_obj_remove_flag(b, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_remove_flag(b, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_set_style_bg_color(b, lv_color_hex(0x3DDC97), 0);
-        lv_obj_set_style_bg_opa(b, LV_OPA_COVER, 0);
-        lv_obj_set_style_border_width(b, 0, 0);
-        lv_obj_set_style_radius(b, 0, 0);
-        lv_obj_set_style_pad_all(b, 0, 0);
-        lv_obj_add_flag(b, LV_OBJ_FLAG_HIDDEN);
-        s_cp_bars[i] = b;
-    }
 }
 
 static void cp_set_color(lv_color_t col)
 {
     lv_obj_set_style_border_color(s_cp_frame, col, 0);
-    for (int i = 0; i < 4; i++) {
-        if (s_cp_bars[i]) lv_obj_set_style_bg_color(s_cp_bars[i], col, 0);
-    }
 }
 
 static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
@@ -2609,14 +2639,15 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     if (w <= 0 || h <= 0) return;
     cp_set_color(lv_color_hex(edit ? 0xF5A83C : 0x3DDC97));
     lv_obj_set_style_border_width(s_cp_frame, edit ? 3 : 2, 0);
+    if (lv_obj_has_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN)) {
+        animate = false;                    // 第一次出現：直接定位，唔由 0 扯出嚟
+    }
     if (!animate) {
-        s_cp_anim_running = false;
-        for (int i = 0; i < 4; i++) {
-            if (s_cp_bars[i]) lv_obj_add_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
-        }
+        lv_anim_delete(s_cp_frame, cp_anim_progress);
         lv_obj_set_pos(s_cp_frame, x, y);
         lv_obj_set_size(s_cp_frame, w, h);
         lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
+        cp_frame_pulse_start();
         if (!s_cp_frame_shown) {
             s_cp_frame_shown = true;
             lv_obj_invalidate(lv_screen_active());
@@ -2628,22 +2659,19 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
     s_cp_from_w = lv_obj_get_width(s_cp_frame);
     s_cp_from_h = lv_obj_get_height(s_cp_frame);
     s_cp_to_x = x; s_cp_to_y = y; s_cp_to_w = w; s_cp_to_h = h;
-    lv_obj_add_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);
-    for (int i = 0; i < 4; i++) {
-        if (s_cp_bars[i]) lv_obj_remove_flag(s_cp_bars[i], LV_OBJ_FLAG_HIDDEN);
-    }
-    cp_set_bars(s_cp_from_x, s_cp_from_y, s_cp_from_w, s_cp_from_h);
-    s_cp_anim_running = true;
+    lv_obj_remove_flag(s_cp_frame, LV_OBJ_FLAG_HIDDEN);   // 全程睇得見：一路都係圓角框
+    cp_frame_pulse_start();
     s_cp_frame_shown = true;
     lv_anim_delete(s_cp_frame, cp_anim_progress);
     lv_anim_t anim;
     lv_anim_init(&anim);
     lv_anim_set_var(&anim, s_cp_frame);
     lv_anim_set_values(&anim, 0, 1000);
-    lv_anim_set_time(&anim, 170);
+    // 設計稿（wasm sim_main.c）：260 ms、ease-out-back（中間加速、尾段微微過衝）。
+    lv_anim_set_time(&anim, 260);
     lv_anim_set_exec_cb(&anim, cp_anim_progress);
     lv_anim_set_path_cb(&anim, lv_anim_path_custom_bezier3);
-    LV_ANIM_SET_EASE_OUT_CUBIC(&anim);
+    LV_ANIM_SET_EASE_OUT_BACK(&anim);
     lv_anim_set_completed_cb(&anim, cp_anim_done);
     lv_anim_start(&anim);
 }
@@ -2824,9 +2852,6 @@ static void nc_cp_reset(void)
     s_cp_need_snap = false;
     s_cp_target_card = NULL;
     s_cp_frame_shown = false;
-    for (int i = 0; i < 4; i++) {
-        if (s_cp_bars[i] != NULL) { lv_obj_delete(s_cp_bars[i]); s_cp_bars[i] = NULL; }
-    }
     if (s_cp_frame != NULL) {
         lv_obj_delete(s_cp_frame);
         s_cp_frame = NULL;

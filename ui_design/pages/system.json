@@ -2,7 +2,7 @@
   "meta": {
     "id": "system",
     "title": "系統狀態",
-    "desc": "heap 歷史·節拍",
+    "desc": "heap · 節拍",
     "icon": "activity",
     "accent": "success",
     "order": 9

@@ -9,11 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include "driver/gpio.h"
-#include "driver/ledc.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "nc_panel_ctrl.h"
 #include "nc_panels_gen.h"
 #include "nc_renderer_panel.h"
 
@@ -26,15 +25,16 @@ typedef struct {
     bool                      ready;
     bool                      inited;
     nc_panel_t                panel;
+    nc_render_window_t        win;          // 命令型：CASET/RASET/RAMWR／offset；framebuffer：未用
     const nc_render_bus_ops_t *bus;
     void                     *bus_ctx;
     int                       pin_rst;
     int                       pin_bl;
-    bool                      bl_pwm;        // LEDC 調光成功？
+    const nc_panel_ctrl_ops_t *ctrl;         // 控制腳（RST／背光／TE）
+    nc_panel_ctrl_ops_t       *own_ctrl;     // renderer 自己創建的預設 GPIO/LEDC 實作
+    bool                      bl_pwm;        // 真 PWM 調光？
     bool                      bl_on;
     uint8_t                   bl_pct;        // 0..100
-    uint8_t                   bl_timer;      // ledc timer/channel
-    uint8_t                   bl_channel;
     uint8_t                   rotation;       // index 0..3
     uint8_t                   color_order;    // 0=RGB 1=BGR
     uint8_t                   invert;
@@ -123,22 +123,6 @@ static bool load_panel(const char *id, nc_panel_t *out)
     return false;
 }
 
-static void gpio_out_init(int pin, int level)
-{
-    if (pin < 0) {
-        return;
-    }
-    gpio_config_t io = {
-        .pin_bit_mask = 1ULL << pin,
-        .mode = GPIO_MODE_OUTPUT,
-        .pull_up_en = GPIO_PULLUP_DISABLE,
-        .pull_down_en = GPIO_PULLDOWN_DISABLE,
-        .intr_type = GPIO_INTR_DISABLE,
-    };
-    (void)gpio_config(&io);
-    gpio_set_level((gpio_num_t)pin, level ? 1 : 0);
-}
-
 static esp_err_t bus_cmd(uint8_t cmd, const uint8_t *param, size_t n)
 {
     if (s_r.bus == NULL || s_r.bus->cmd == NULL) {
@@ -197,6 +181,29 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
         set_err("transport 同 backend 唔配");
         return ESP_ERR_INVALID_ARG;
     }
+    // 契約 v2：caps==0 當舊 backend（向後相容），否則一定要有對應能力。
+    const bool fb_panel = (s_r.panel.transport == NC_PANEL_TRANSPORT_RGB ||
+                           s_r.panel.transport == NC_PANEL_TRANSPORT_DSI);
+    if (cfg->bus->caps != 0) {
+        if (!fb_panel && !nc_render_bus_has(cfg->bus, NC_RENDER_BUS_CAP_WINDOW_CMD)) {
+            ESP_LOGE(TAG, "命令型 panel（%s）但 backend 冇 WINDOW_CMD cap",
+                     nc_panel_transport_name(s_r.panel.transport));
+            set_err("backend 冇 WINDOW_CMD");
+            return ESP_ERR_INVALID_ARG;
+        }
+        if (fb_panel && !nc_render_bus_has(cfg->bus, NC_RENDER_BUS_CAP_FRAMEBUF)) {
+            ESP_LOGE(TAG, "framebuffer panel（%s）但 backend 冇 FRAMEBUF cap",
+                     nc_panel_transport_name(s_r.panel.transport));
+            set_err("backend 冇 FRAMEBUF");
+            return ESP_ERR_INVALID_ARG;
+        }
+    }
+    s_r.win.caset = s_r.panel.reg_caset;
+    s_r.win.raset = s_r.panel.reg_raset;
+    s_r.win.ramwr = s_r.panel.reg_ramwr;
+    s_r.win.xy_bytes = s_r.panel.xy_bytes;
+    s_r.win.x_off = s_r.panel.x_off;
+    s_r.win.y_off = s_r.panel.y_off;
     if (cfg->bus->lanes != NULL) {
         const uint8_t lanes = cfg->bus->lanes(cfg->bus->ctx);
         if (lanes != 0 && lanes != s_r.panel.lanes) {
@@ -243,47 +250,27 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
     s_r.raw_h = s_r.panel.height;
     update_view();
 
-    gpio_out_init(s_r.pin_rst, 1);
+    // 控制腳走 nc_panel_ctrl_ops_t：board 可以自己提供（expander／PMIC）；
+    // 冇提供就建立預設 GPIO＋LEDC 實作。
     s_r.bl_pct = 100;
-    if (s_r.pin_bl >= 0) {
-        gpio_out_init(s_r.pin_bl, s_r.panel.backlight_active ? 0 : 1);
-        // 背光用 LEDC PWM 做真亮度；channel/timer 衝突就試下一組，最後 fallback GPIO。
-        for (uint8_t t = 0; t < 4 && !s_r.bl_pwm; t++) {
-            ledc_timer_config_t tc = {
-                .speed_mode = LEDC_LOW_SPEED_MODE,
-                .duty_resolution = LEDC_TIMER_10_BIT,
-                .timer_num = (ledc_timer_t)t,
-                .freq_hz = 5000,
-                .clk_cfg = LEDC_AUTO_CLK,
-            };
-            if (ledc_timer_config(&tc) != ESP_OK) {
-                continue;
-            }
-            for (uint8_t ch = 0; ch < 4; ch++) {
-                ledc_channel_config_t cc = {
-                    .gpio_num = s_r.pin_bl,
-                    .speed_mode = LEDC_LOW_SPEED_MODE,
-                    .channel = (ledc_channel_t)ch,
-                    .intr_type = LEDC_INTR_DISABLE,
-                    .timer_sel = (ledc_timer_t)t,
-                    .duty = 0,
-                    .hpoint = 0,
-                };
-                if (ledc_channel_config(&cc) == ESP_OK) {
-                    s_r.bl_pwm = true;
-                    s_r.bl_timer = t;
-                    s_r.bl_channel = ch;
-                    break;
-                }
-            }
+    if (cfg->ctrl != NULL) {
+        s_r.ctrl = cfg->ctrl;
+    } else {
+        nc_panel_ctrl_ops_t *ops = calloc(1, sizeof(*ops));
+        if (ops == NULL) {
+            return ESP_ERR_NO_MEM;
         }
-        if (s_r.bl_pwm) {
-            ESP_LOGI(TAG, "背光調光：LEDC timer %u／channel %u、5 kHz、10-bit（GPIO %d）",
-                     (unsigned)s_r.bl_timer, (unsigned)s_r.bl_channel, s_r.pin_bl);
-        } else {
-            ESP_LOGW(TAG, "背光 LEDC 配置失敗 → 只有 GPIO 開／關（亮度 0%%／100%%）");
+        const esp_err_t ce = nc_panel_ctrl_gpio_create(
+            s_r.pin_rst, s_r.pin_bl, s_r.panel.backlight_active != 0, ops);
+        if (ce != ESP_OK) {
+            free(ops);
+            return ce;
         }
+        s_r.own_ctrl = ops;
+        s_r.ctrl = ops;
     }
+    s_r.bl_pwm = (s_r.ctrl != NULL && s_r.ctrl->pwm_capable != NULL)
+                     ? s_r.ctrl->pwm_capable(s_r.ctrl->ctx) : false;
 
     s_r.ready = true;
     ESP_LOGI(TAG,
@@ -299,6 +286,12 @@ esp_err_t nc_renderer_install(const nc_renderer_cfg_t *cfg)
 
 void nc_renderer_uninstall(void)
 {
+    if (s_r.own_ctrl != NULL) {
+        if (s_r.own_ctrl->destroy != NULL) {
+            s_r.own_ctrl->destroy(s_r.own_ctrl->ctx);
+        }
+        free(s_r.own_ctrl);
+    }
     memset(&s_r, 0, sizeof(s_r));
 }
 
@@ -309,22 +302,10 @@ bool nc_renderer_ready(void)
 
 static void bl_apply(void)
 {
-    if (s_r.pin_bl < 0) {
+    if (s_r.ctrl == NULL || s_r.ctrl->backlight == NULL) {
         return;
     }
-    const uint8_t pct = s_r.bl_on ? s_r.bl_pct : 0;
-    if (!s_r.bl_pwm) {
-        const int level = (pct > 0) ? s_r.panel.backlight_active
-                                    : !s_r.panel.backlight_active;
-        gpio_set_level((gpio_num_t)s_r.pin_bl, level ? 1 : 0);
-        return;
-    }
-    uint32_t duty = ((uint32_t)pct * 1023u) / 100u;
-    if (!s_r.panel.backlight_active) {
-        duty = 1023u - duty;      // 低有效：反相 duty
-    }
-    (void)ledc_set_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)s_r.bl_channel, duty);
-    (void)ledc_update_duty(LEDC_LOW_SPEED_MODE, (ledc_channel_t)s_r.bl_channel);
+    (void)s_r.ctrl->backlight(s_r.ctrl->ctx, s_r.bl_on, s_r.bl_pct);
 }
 
 esp_err_t nc_renderer_backlight(bool on)
@@ -332,15 +313,18 @@ esp_err_t nc_renderer_backlight(bool on)
     if (!s_r.ready) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (s_r.pin_bl < 0) {
+    if (s_r.ctrl == NULL || s_r.ctrl->backlight == NULL) {
         return ESP_ERR_NOT_SUPPORTED;
     }
     s_r.bl_on = on;
-    bl_apply();
-    ESP_LOGI(TAG, "背光 %s（GPIO %d，active=%u，%u%%%s）", on ? "ON" : "OFF",
-             s_r.pin_bl, (unsigned)s_r.panel.backlight_active, (unsigned)s_r.bl_pct,
+    const esp_err_t e = s_r.ctrl->backlight(s_r.ctrl->ctx, on, s_r.bl_pct);
+    if (e == ESP_ERR_NOT_SUPPORTED) {
+        return e;
+    }
+    ESP_LOGI(TAG, "背光 %s（active=%u，%u%%%s）", on ? "ON" : "OFF",
+             (unsigned)s_r.panel.backlight_active, (unsigned)s_r.bl_pct,
              s_r.bl_pwm ? " PWM" : "");
-    return ESP_OK;
+    return (e == ESP_OK) ? ESP_OK : e;
 }
 
 esp_err_t nc_renderer_set_brightness(uint8_t percent)
@@ -371,12 +355,12 @@ esp_err_t nc_renderer_init(void)
     // 舊專案教訓：先開背光／電源，面板才收得到 init 命令。
     (void)nc_renderer_backlight(true);
 
-    if (s_r.pin_rst >= 0) {
-        gpio_set_level((gpio_num_t)s_r.pin_rst, 1);
+    if (s_r.ctrl != NULL && s_r.ctrl->reset != NULL) {
+        (void)s_r.ctrl->reset(s_r.ctrl->ctx, true);
         delay_ms(10);
-        gpio_set_level((gpio_num_t)s_r.pin_rst, 0);
+        (void)s_r.ctrl->reset(s_r.ctrl->ctx, false);
         delay_ms(50);
-        gpio_set_level((gpio_num_t)s_r.pin_rst, 1);
+        (void)s_r.ctrl->reset(s_r.ctrl->ctx, true);
         delay_ms(50);
     }
     delay_ms(100);
@@ -459,6 +443,16 @@ esp_err_t nc_renderer_set_window(int x0, int y0, int x1, int y1)
                 (unsigned)s_r.view_w, (unsigned)s_r.view_h);
         return ESP_ERR_INVALID_ARG;
     }
+    // 契約 v2：window 協議落 backend（命令型送 CASET/RASET；framebuffer 只記 rect）。
+    if (s_r.bus != NULL && s_r.bus->set_window != NULL) {
+        const esp_err_t e = s_r.bus->set_window(s_r.bus_ctx, &s_r.win,
+                                                x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+        if (e != ESP_OK) {
+            set_err("set_window 失敗：%s", esp_err_to_name(e));
+        }
+        return e;
+    }
+    // 舊 backend／host mock：renderer 自己送（向後相容）
     const int ax0 = x0 + s_r.panel.x_off;
     const int ax1 = x1 + s_r.panel.x_off;
     const int ay0 = y0 + s_r.panel.y_off;
@@ -535,8 +529,30 @@ esp_err_t nc_renderer_submit(const nc_renderer_frame_t *frame)
     if (e != ESP_OK) {
         return e;
     }
-    return nc_renderer_write_pixels(frame->pixels,
-                                    (size_t)frame->w * (size_t)frame->h * 2u);
+    e = nc_renderer_write_pixels(frame->pixels,
+                                 (size_t)frame->w * (size_t)frame->h * 2u);
+    if (e != ESP_OK) {
+        return e;
+    }
+    // framebuffer 型（RGB／DSI）：寫入後推上屏／等 vsync；命令型通常冇 present。
+    if (s_r.bus->present != NULL) {
+        e = s_r.bus->present(s_r.bus_ctx);
+        if (e != ESP_OK) {
+            s_r.fail++;
+            set_err("present 失敗：%s", esp_err_to_name(e));
+            return e;
+        }
+    }
+    // 非同步 backend：renderer 契約仍然係「回嚟＝送完」，所以喺度等完成。
+    if (s_r.bus->wait_idle != NULL && nc_render_bus_has(s_r.bus, NC_RENDER_BUS_CAP_ASYNC)) {
+        e = s_r.bus->wait_idle(s_r.bus_ctx);
+        if (e != ESP_OK) {
+            s_r.fail++;
+            set_err("wait_idle 失敗：%s", esp_err_to_name(e));
+            return e;
+        }
+    }
+    return ESP_OK;
 }
 
 uint16_t nc_renderer_raw_width(void)  { return s_r.raw_w; }

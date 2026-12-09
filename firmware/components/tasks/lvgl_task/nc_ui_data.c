@@ -36,6 +36,11 @@ static char     s_wifi_ssid[NC_UI_NET_STR_MAX];
 static char     s_hostname[NC_UI_NET_STR_MAX];
 static uint32_t s_events;
 
+// ui.pages 的排序表（定義喺下面 items provider 區）。key_str 要答
+// "ui.pages.count"，所以喺前面先做 tentative definition＋forward declaration。
+static void page_order_build(void);
+static int  s_page_order_n;             // 真正定義（-1）喺下面
+
 // ───────────────────────── network.json（唔經 typed cfg：network 未型別化）──
 static void load_network_json(void)
 {
@@ -137,6 +142,15 @@ static bool key_str(const char *key, char *out, size_t cap)
         snprintf(out, cap, "%s", nc_ui_page_current());
         return true;
     }
+    if (strcmp(key, "ui.pages.count") == 0) {
+        // launcher 只列「唔係 launcher 自己」嘅頁（同 items provider 同一個算法），
+        // 所以主頁嘅圓形編號／「N 項」唔會因為加頁而講錯。
+        if (s_page_order_n < 0) {
+            page_order_build();
+        }
+        snprintf(out, cap, "%d", s_page_order_n);
+        return true;
+    }
     if (strcmp(key, "disp.brightness") == 0) {
         snprintf(out, cap, "%u", (unsigned)nc_display_brightness_get());
         return true;
@@ -189,7 +203,7 @@ static const char *const k_keys[] = {
     "sys.fw", "sys.idf", "sys.heap", "sys.uptime", "sys.frame_ms",
     "dev.id", "dev.mac",
     "net.wifi.enable", "net.wifi.ssid", "net.hostname", "net.links",
-    "ui.page", "disp.brightness",
+    "ui.page", "ui.pages.count", "disp.brightness",
     "pixel.available", "now.available", "pca.available", "remote.available",
 };
 

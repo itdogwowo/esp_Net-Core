@@ -1,55 +1,150 @@
 {
-  "_comment": "設計頁（P2 多頁；未接子系統會明示，不造假數據）",
+  "_comment": "主頁（renderdock-glass home 設計，2026-12-09）：圓形頁數＋標題＋可捲動頁面清單；行有 icon／標題／描述，點入＝page.enter。頁數由 ui.pages.count 綁定，加頁自動更新。",
   "version": 1,
   "meta": {
     "id": "launcher",
-    "title": "ESP32-S3 控制面板",
+    "title": "控制台",
     "icon": "layout-dashboard",
-    "desc": "設計稿 · 8 個功能頁",
+    "desc": "主控 · 選頁",
     "order": 0,
     "accent": "primary"
   },
   "root": {
     "type": "screen",
     "style": {
-      "bg": "bg"
+      "bg": "0x07080C"
     },
     "children": [
       {
-        "type": "label",
-        "text": "ESP32-S3 控制面板",
-        "x": 14,
-        "y": 8,
-        "font": "zh",
-        "color": "text"
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 8,
+        "y": 5,
+        "w": 22,
+        "h": 22,
+        "style": {
+          "bg": "0x0B0F16",
+          "opa": 230,
+          "radius": 11,
+          "border": 2,
+          "border_color": "0x3DDC97"
+        }
       },
       {
         "type": "label",
-        "text": "旋鈕切換 · 按下進入",
-        "x": 14,
-        "y": 28,
+        "text": "0",
+        "x": 15,
+        "y": 7,
+        "font": "zh_s",
+        "color": "0x3DDC97",
+        "bind": {
+          "text": "state:ui.pages.count"
+        }
+      },
+      {
+        "type": "label",
+        "text": "控制台",
+        "x": 36,
+        "y": 3,
         "font": "zh",
-        "color": "text3"
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "label",
+        "text": "★ 主控畫面 · 旋鈕",
+        "x": 36,
+        "y": 23,
+        "font": "zh_s",
+        "color": "0x8B95A8"
+      },
+      {
+        "type": "obj",
+        "x": 268,
+        "y": 6,
+        "w": 44,
+        "h": 18,
+        "style": {
+          "bg": "0x42C2FF",
+          "opa": 20,
+          "radius": 9,
+          "border": 1,
+          "border_color": "0x42C2FF",
+          "border_opa": 60
+        }
+      },
+      {
+        "type": "label",
+        "text": "0",
+        "x": 276,
+        "y": 7,
+        "font": "zh_s",
+        "color": "0x9FDCFF",
+        "bind": {
+          "text": "state:ui.pages.count"
+        }
+      },
+      {
+        "type": "label",
+        "text": "項",
+        "x": 288,
+        "y": 7,
+        "font": "zh_s",
+        "color": "0x9FDCFF"
       },
       {
         "type": "list",
         "id": "menu",
-        "x": 12,
-        "y": 50,
-        "w": 296,
-        "row_h": 22,
+        "x": 8,
+        "y": 48,
+        "w": 304,
+        "h": 184,
+        "row_h": 34,
         "items": "ui.pages",
+        "show_desc": true,
+        "flat": true,
+        "scroll": true,
+        "row_text": "0xE9EEF7",
+        "row_desc": "0x8B95A8",
+        "row_icon": "0x9FDCFF",
+        "row_chev": "0x5F6B7F",
         "on_press": {
           "action": "page.enter"
         },
         "style": {
-          "bg": "bg",
-          "border": 0,
-          "radius": 0,
-          "pad": 0
-        },
-        "h": 190,
-        "scroll": true
+          "bg": "0x121722",
+          "opa": 80,
+          "radius": 12,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20
+        }
       }
     ]
   },

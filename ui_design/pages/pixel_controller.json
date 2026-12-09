@@ -5,7 +5,7 @@
     "id": "pixel_controller",
     "title": "Pixel 控制",
     "icon": "sliders-horizontal",
-    "desc": "模式清單·可動快捷",
+    "desc": "模式 · 設定",
     "order": 0,
     "accent": "primary"
   },

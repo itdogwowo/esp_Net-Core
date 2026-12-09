@@ -18,6 +18,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "nc_panel_ctrl.h"
 #include "nc_render_bus.h"
 
 #ifdef __cplusplus
@@ -33,8 +34,9 @@ typedef enum {
 typedef struct {
     const char                  *panel_id;   // descriptor id（driver.json TFT.profile）
     const nc_render_bus_ops_t   *bus;        // backend（由 nc_render_bus_spi_install 等建立）
-    int                          pin_rst;    // -1 = 冇（renderer 擁有 RST GPIO）
-    int                          pin_bl;     // -1 = 冇（renderer 擁有背光 GPIO）
+    const nc_panel_ctrl_ops_t   *ctrl;       // 控制腳（RST／背光／TE）；NULL = 預設 GPIO/LEDC
+    int                          pin_rst;    // ctrl==NULL 時用（renderer 創預設 ctrl）
+    int                          pin_bl;     // 同上
     // 模式 override：-1 = 用 descriptor 預設（board 可改 rotation 等）
     int8_t                       rotation;
     int8_t                       color_order; // 0=RGB 1=BGR

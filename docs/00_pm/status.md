@@ -22513,3 +22513,40 @@ frame——`ensure_focus_frame()` 冇再起 140↔255 呼吸動畫、`place_fram
 - 切 card：frame y 28→77→114→145（overshoot）→136 settle（260 ms）。
 - 控制面板 confirm→edit `sim_debug` 5121、rot 無 crash；字型仍 line=19/14/18。
 - `pytest test_lvgl_studio.py` 13 passed、webmaster 全套 355 passed, 2 skipped。
+
+
+### 7.741 2026-12-09（TFT 通用化 S1：總線契約 v2＋面板控制腳抽象；render_task 係最終 buffer 交付者）
+
+**用家指示**：TFT 架構問題；`mp_Net-Core`／`mp_lcd_bus` 係參考；大多數東西保持通用。
+另外提醒：`firmware/components/tasks/render_task` **最終會由佢交出所有緩衝**。
+
+**計劃**：`docs/00_pm/tft-generic-architecture.md`（現況 P1–P9、目標 3 層、S1–S5 分期）。
+- `render_task` 係唯一輸出層：pixel（LED）＋display（TFT）buffer 都經佢交硬件；
+  `display_core`（panel＋bus＋ctrl）只係佢其中一個 backend 用嘅庫，唔另開 output loop。
+- S1 做契約＋控制抽象（行為不變）；S2 才把 display backend 搬入 render_task＋async/TE。
+
+**S1 實作**
+- `nc_render_bus.h` 契約 v2：
+  - `caps`：`WINDOW_CMD`｜`FRAMEBUF`｜`ASYNC`｜`TE`；`nc_render_bus_has()`。
+  - `nc_render_window_t`（caset／raset／ramwr／xy_bytes／offset）。
+  - 新增 optional `set_window()`（命令型送 CASET/RASET；framebuffer 只記 rect）、
+    `present()`（framebuffer flush）、`wait_idle()`（async）。
+  - SPI／I80 backend 實作 `set_window`＋`caps`；renderer 唔再自己砌 CASET／RASET
+    （舊 backend／host mock 仍 fallback，向後相容）。
+  - renderer 喺 install 做 capability 交叉核對（命令型要 WINDOW_CMD、RGB/DSI 要 FRAMEBUF）；
+    submit 後如有 `present`／ASYNC `wait_idle` 就呼叫（renderer 契約仍然同步）。
+- 面板控制腳抽象：新增 `include/nc_panel_ctrl.h`＋`panel_ctrl_gpio.c`
+  （RST GPIO／背光 GPIO/LEDC、pwm_capable、wait_te、destroy）。`nc_renderer_cfg_t`
+  加 `ctrl`（NULL＝renderer 建立預設 GPIO/LEDC 實作）；board 可換 I2C expander／PMIC，
+  renderer 唔再直接 `gpio_set_level`／`ledc_*`。
+
+**驗證**
+- host test：`renderer_test` **78/78**；`run_all.sh` **全部通過**（41 支）。
+- firmware build（WSL、ESP32-S3-Control-Panel-F／ModeTest）：**0x18a1f0 B**、
+  分區剩 62%、`+352 B vs 上一顆`、0 warning。
+- **未上板**（呢步行為不變；等 S2 或一次過 OTA 驗）。
+
+**下一步**
+- S2：把 `nc_display_out_step()` 的 stage＋submit 搬入 render_task 的 display backend
+  （lvgl_task 只交頁面 job／環格）＋async double buffer＋continuous window＋32 KB chunk。
+- S3：RGB／DSI framebuffer backend＋TE（P4）。

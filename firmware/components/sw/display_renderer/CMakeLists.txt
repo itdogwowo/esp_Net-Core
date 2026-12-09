@@ -30,7 +30,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 
 idf_component_register(
-    SRCS "nc_renderer.c" "nc_renderer_panel.c" "bus_spi.c" "bus_i80.c"
+    SRCS "nc_renderer.c" "nc_renderer_panel.c" "panel_ctrl_gpio.c" "bus_spi.c" "bus_i80.c"
          "${_nc_panel_gen}/nc_panels_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "." "${_nc_panel_gen}"

@@ -76,6 +76,47 @@ static esp_err_t op_pixels(void *ctx, uint8_t ramwr_cmd, const void *buf, size_t
     return ESP_OK;
 }
 
+static esp_err_t op_set_window(void *ctx, const nc_render_window_t *win,
+                               int x, int y, int w, int h)
+{
+    (void)ctx;
+    if (win == NULL || x < 0 || y < 0 || w <= 0 || h <= 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const int x0 = x + win->x_off;
+    const int x1 = x + w - 1 + win->x_off;
+    const int y0 = y + win->y_off;
+    const int y1 = y + h - 1 + win->y_off;
+    uint8_t buf[4];
+    size_t n = 0;
+    if (win->xy_bytes == 1) {
+        buf[0] = (uint8_t)x0;
+        buf[1] = (uint8_t)x1;
+        n = 2;
+    } else {
+        buf[0] = (uint8_t)(x0 >> 8);
+        buf[1] = (uint8_t)(x0 & 0xFF);
+        buf[2] = (uint8_t)(x1 >> 8);
+        buf[3] = (uint8_t)(x1 & 0xFF);
+        n = 4;
+    }
+    if (!nc_i80_drv_tx_param(win->caset, buf, n)) {
+        return ESP_FAIL;
+    }
+    if (win->xy_bytes == 1) {
+        buf[0] = (uint8_t)y0;
+        buf[1] = (uint8_t)y1;
+        n = 2;
+    } else {
+        buf[0] = (uint8_t)(y0 >> 8);
+        buf[1] = (uint8_t)(y0 & 0xFF);
+        buf[2] = (uint8_t)(y1 >> 8);
+        buf[3] = (uint8_t)(y1 & 0xFF);
+        n = 4;
+    }
+    return nc_i80_drv_tx_param(win->raset, buf, n) ? ESP_OK : ESP_FAIL;
+}
+
 static uint8_t op_lanes(void *ctx)
 {
     i80_ctx_t *c = (i80_ctx_t *)ctx;
@@ -140,8 +181,10 @@ esp_err_t nc_render_bus_i80_install(const nc_render_i80_cfg_t *cfg,
     c->bus_width = cfg->bus_width;
     c->ops.name = "i80";
     c->ops.kind = NC_RENDER_BUS_I80;
+    c->ops.caps = NC_RENDER_BUS_CAP_WINDOW_CMD;
     c->ops.ctx = c;
     c->ops.cmd = op_cmd;
+    c->ops.set_window = op_set_window;
     c->ops.write_pixels = op_pixels;
     c->ops.lanes = op_lanes;
     c->ops.has_dc = op_dc;

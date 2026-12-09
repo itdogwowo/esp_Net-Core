@@ -878,6 +878,15 @@ esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out)
                 } else if (!nc_px_js_skip(&j)) {
                     return ESP_ERR_INVALID_ARG;
                 }
+            } else if (strcmp(key, "hold_ms") == 0) {
+                // 圈尾凍結最後一格幾耐（ms）：**registry 統一設定**，唔係逐個 mode。
+                // 0／缺欄位 = 一到 0 即轉場（2026-12-09 用家定案）。
+                uint32_t v = 0;
+                if (nc_px_js_num(&j, 65535, &v) == NC_PX_JSN_OK) {
+                    out->hold_ms = (uint16_t)v;
+                } else if (!nc_px_js_skip(&j)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
             } else if (strcmp(key, "list") == 0) {
                 if (!nc_px_js_eat(&j, '[')) {
                     return ESP_ERR_INVALID_ARG;

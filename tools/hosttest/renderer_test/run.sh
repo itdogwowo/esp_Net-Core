@@ -22,6 +22,7 @@ cc -std=c11 -Wall -Wextra -Werror \
    "$ROOT/tools/hosttest/renderer_test/stubs/hals.c" \
    "$ROOT/firmware/components/sw/display_renderer/nc_renderer.c" \
    "$ROOT/firmware/components/sw/display_renderer/nc_renderer_panel.c" \
+   "$ROOT/firmware/components/sw/display_renderer/panel_ctrl_gpio.c" \
    "$GEN/nc_panels_gen.c" \
    "$OUT/cJSON.o" \
    -o "$OUT/renderer_test"

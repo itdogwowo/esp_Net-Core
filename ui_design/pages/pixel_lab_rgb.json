@@ -5,7 +5,7 @@
     "id": "pixel_lab_rgb",
     "title": "PixelLab RGB",
     "icon": "lightbulb",
-    "desc": "WS2812 燈鏈",
+    "desc": "WS2812 實驗",
     "order": 3,
     "accent": "success"
   },

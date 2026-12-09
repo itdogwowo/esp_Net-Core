@@ -2,7 +2,7 @@
   "meta": {
     "id": "ports",
     "title": "線路／路由",
-    "desc": "NC4 連線·路由表",
+    "desc": "NC4 連線 · 通道",
     "icon": "activity",
     "accent": "primary",
     "order": 8

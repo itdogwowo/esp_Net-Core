@@ -148,6 +148,7 @@ typedef enum {
 typedef struct {
     bool        auto_play;
     int8_t      on_end;                        // registry.json 的 on_end（-1＝未設→LOOP）
+    uint16_t    hold_ms;                       // 圈尾凍結最後一格幾耐（registry 統一設定；0=即轉）
     uint32_t    nlist;
     uint32_t    cap;
     const char **list;                         // 顯示字串（舊測試／log）

@@ -9,7 +9,10 @@ OUT="$T/build"
 DATA="$OUT/data"
 mkdir -p "$DATA"
 
-cc -std=c17 -Wall -Wextra -Werror -O2 \
+# glibc：-std=c17 係嚴格 ANSI，會收起 <stdio.h> 的 fileno／<unistd.h> 的 fsync
+# 宣告 → nc_mode_catalog.c 用 fsync(fileno(f)) 會 implicit declaration（-Werror 失敗）。
+# stateFile_test 同樣處理；macOS 要埋 _DARWIN_C_SOURCE 才有 mkdtemp。
+cc -std=c17 -Wall -Wextra -Werror -O2 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE \
    -I"$ROOT/firmware/components/sys/mode/include" \
    -I"$T/include" \
    -I"$SHIM" \

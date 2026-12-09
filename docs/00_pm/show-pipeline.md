@@ -181,6 +181,18 @@ payload `[mode_id:u8]`；decode task 只驗 id 存在、寫入 `s_pending_mode` 
 手動 `0xF06D` 不會關閉 auto_play，下一次仍由目前 mode 在 list 的位置往下走。
 production 目前的 `list=["breathe"]` 只有一個，所以不會切。
 
+## 3.4 圈尾保持 `hold_ms`（2026-12-09）
+
+`registry.json` 可加 `"hold_ms": N`（u16，**預設 0＝一到 0 即轉場**）：一圈播完
+（`steps == steps_total`）之後，凍結最後一格／計時卡 00:00／進度條 0 幾耐，然後才按
+`play_count`、`on_end` 決定重播／下一隻／停。
+
+- 這是**全局設定**（跟 registry，不跟 mode）：改 `/pixel/registry.json` 再
+  `0xF06F` reload 即生效，唔使重 build。舊版寫死 600 ms（`PLAY_END_HOLD_MS`），
+  2026-12-09 用家定案改為 registry 可調、預設 0。
+- 只用於「凍結畫面」：`hold_ms=0` 時 `nc_content_hold()` 永遠 false，
+  pipe 唔會停喺 00:00。
+
 ## 4. Project：`ports/project/S3/ESP32-S3-Matrix-Show/`
 
 ```text

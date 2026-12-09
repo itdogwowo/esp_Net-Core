@@ -438,8 +438,9 @@ esp_err_t nc_px_show_load(const char *path)
         ESP_LOGW(TAG, "%s：解析失敗（%s）", path, esp_err_to_name(r));
         return r;
     }
-    ESP_LOGI(TAG, "registry：auto_play=%d list=%u", s_show.auto_play ? 1 : 0,
-             (unsigned)s_show.nlist);
+    ESP_LOGI(TAG, "registry：auto_play=%d list=%u hold=%u ms",
+             s_show.auto_play ? 1 : 0, (unsigned)s_show.nlist,
+             (unsigned)s_show.hold_ms);
     return ESP_OK;
 }
 

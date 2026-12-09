@@ -74,6 +74,12 @@
       "sample": "launcher",
       "desc": "當前頁面"
     },
+    "ui.pages.count": {
+      "type": "u8",
+      "source": "build-time page meta 數目（同 ui.pages items provider 一致，唔計 launcher 自己）",
+      "sample": "7",
+      "desc": "功能頁數（主頁圓形編號／「N 項」用）"
+    },
     "pixel.available": {
       "type": "bool",
       "source": "本 project 有冇編 pixel 子系統",

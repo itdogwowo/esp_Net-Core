@@ -5,7 +5,7 @@
     "id": "settings",
     "title": "系統設定",
     "icon": "settings",
-    "desc": "網路·裝置資訊",
+    "desc": "網路 · 設定",
     "order": 7,
     "accent": "primary"
   },

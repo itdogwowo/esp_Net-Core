@@ -4,7 +4,7 @@
 //   · registry list 次序／單一 mode 佇列（mp `_apply_target` 語義）
 //   · play_loop／play_count／play_interval／maxF（步數＝視覺幀）
 //   · on_end：loop（預設）／next／stop（凍結最後一格、唔熄燈）
-//   · 圈尾保持 PLAY_END_HOLD_MS（計時卡見得到 00:00／bar 0）
+//   · 圈尾保持：registry.json 的 `hold_ms`（預設 0＝即轉；計時卡到 00:00／bar 0 就轉場）
 //   · 步數 × frame_interval_ms = 時間（唔用 wall clock）
 //
 // 跨任務只用手勢旗標：apply request（content→paint）、apply done／step done／
@@ -26,8 +26,8 @@
 
 static const char *TAG = "px_content";
 
-// 播完一圈先保持 0%（bar 見得到 0）再重播／換場，避免 0 一閃就跳 100%。
-#define PLAY_END_HOLD_MS 600u
+// 圈尾保持：`/pixel/registry.json` 的 `hold_ms` 統一設定（預設 0＝一到 0 即轉場）。
+// 2026-12-09 用家：600 ms 係理解錯要求；亦唔需要逐個 mode 動態改。
 #define Q_APPEARS_MAX    32u
 
 typedef struct {
@@ -37,6 +37,8 @@ typedef struct {
     uint8_t  play_state;      // NC_CONTENT_*
     bool     holding;         // 圈尾保持
     uint32_t hold_start_ms;
+    bool     end_done;        // 今圈「到 0」已經處理過（防止 apply 完成前每 tick 再推進佇列）
+    uint16_t end_hold_ms;     // registry.json 的 hold_ms（0=即轉；統一設定，唔逐個 mode）
     uint16_t cur_id;          // paint 表 raw id；0=未播／熄燈
     uint32_t cur_start_ms;
     uint32_t steps_played;
@@ -257,6 +259,7 @@ static void refresh_timing(const nc_px_mode_t *mode)
     s_c.mode_frames = 0;
     s_c.play_state = NC_CONTENT_PLAYING;
     s_c.holding = false;
+    s_c.end_done = false;
     const nc_system_cfg_t *sys = nc_cfg_system();
     s_c.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
                        ? sys->frame_interval_ms : 20u;
@@ -273,6 +276,7 @@ static void restart_current(const nc_px_mode_t *mode)
     s_c.mode_frames = 0;
     s_c.play_state = NC_CONTENT_PLAYING;
     s_c.holding = false;
+    s_c.end_done = false;
     nc_px_paint_restart_plan();
     ESP_LOGI(TAG, "重播 mode：%s（第 %u 次、pass %u%s）",
              (mode != NULL) ? nc_px_name_dict_global_str(mode->name_id) : "?",
@@ -327,21 +331,31 @@ static void play_promote_after(const nc_px_mode_t *cur)
              (unsigned)s_c.q_cur_slot, (unsigned)s_c.q_pass);
 }
 
-// 一個 mode 播完（steps 到 steps_total）：先保持 600 ms，再按 play_count／on_end 決定。
+// 一個 mode 播完（steps 到 steps_total）：按 **registry.json 的 `hold_ms`**（全局設定，
+// 預設 0 = 即轉）決定凍結最後一格幾耐，然後才按 play_count／on_end 決定。
+// 2026-12-09 用家：600 ms 係理解錯要求（真正要修嘅係進度條節奏同轉場停頓），
+// 而且唔需要逐個 mode 動態設定——統一喺 registry 改，0xF06F reload 即生效。
 static void handle_mode_end(void)
 {
     const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
-    if (!s_c.holding) {
-        s_c.holding = true;
-        s_c.hold_start_ms = now_ms;
-        ESP_LOGI(TAG, "播放完一圈：保持 00:00／bar 0 %u ms 先再處理", PLAY_END_HOLD_MS);
-        return;
-    }
-    if ((uint32_t)(now_ms - s_c.hold_start_ms) < PLAY_END_HOLD_MS) {
-        return;
-    }
-    s_c.holding = false;
     const nc_px_mode_t *cur = mode_find_by_id(s_c.cur_id);
+    const uint32_t hold = s_c.end_hold_ms;
+    if (hold > 0) {
+        if (!s_c.holding) {
+            s_c.holding = true;
+            s_c.hold_start_ms = now_ms;
+            ESP_LOGI(TAG, "播放完一圈：保持 00:00／bar 0 %u ms 先再處理", (unsigned)hold);
+            return;
+        }
+        if ((uint32_t)(now_ms - s_c.hold_start_ms) < hold) {
+            return;
+        }
+    }
+    // 到 0 只處理一次：換場要等 paint apply 完（refresh_timing 會清 end_done）。
+    // 舊版靠 600 ms hold 遮住「apply 完成前每 tick 再入嚟」——hold 一改 0，
+    // 每個 tick 都會再推進佇列（實測同一毫秒連出兩條 auto_play，然後重播舊 mode）。
+    s_c.end_done = true;
+    s_c.holding = false;
     const int16_t pc = (cur != NULL) ? cur->play_count : 1;
     if (cur != NULL && (pc < 0 || s_c.q_repeat < (uint32_t)pc)) {
         s_c.q_repeat++;
@@ -412,6 +426,8 @@ static void refresh_registry(void)
     s_c.auto_play = (reg != NULL) ? reg->auto_play : false;
     s_c.on_end = (reg != NULL && reg->on_end >= 0)
                      ? (uint8_t)reg->on_end : (uint8_t)NC_PX_ON_END_LOOP;
+    // 圈尾保持：registry.json 統一設定（預設 0＝一到 0 即轉場）。
+    s_c.end_hold_ms = (reg != NULL) ? reg->hold_ms : 0u;
 }
 
 // ── 生命週期 ───────────────────────────────────────────────────
@@ -454,6 +470,7 @@ void nc_content_tick(void)
             s_c.cur_id = 0;
             s_c.steps_played = 0;
             s_c.steps_total = 0;
+            s_c.end_done = false;
             s_c.holding = false;
             nc_px_paint_fallback("MODE_STOP action=1（熄燈）");
         } else if (s_c.ready && !s_c.fallback) {
@@ -478,7 +495,8 @@ void nc_content_tick(void)
     }
     // 圈尾保持 → 換場／重播
     if (s_c.ready && !s_c.fallback && s_c.play_state == NC_CONTENT_PLAYING &&
-        s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total) {
+        s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total &&
+        !s_c.end_done) {
         handle_mode_end();
     }
 }
@@ -501,6 +519,7 @@ void nc_content_apply_done(bool ok)
         s_c.play_state = NC_CONTENT_STOPPED;
         s_c.steps_played = 0;
         s_c.steps_total = 0;
+        s_c.end_done = false;
         s_c.cur_id = 0;
         s_c.holding = false;
         s_applying = NULL;
@@ -539,6 +558,7 @@ void nc_content_note_fallback(void)
     s_c.cur_id = 0;
     s_c.steps_played = 0;
     s_c.steps_total = 0;
+    s_c.end_done = false;
     s_c.holding = false;
 }
 
