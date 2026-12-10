@@ -23220,3 +23220,20 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 - 注意：WebMaster 檔案頁可能唔顯示空目錄（之前 3d58792c 因此加 README）；
   今次用家選擇「目錄存在就夠」，未加 `.keep`。
 - 驗證：ModeTest／production／bare 建置 OK；host 41/41；未上板（換韌體會清 /data）。
+
+
+### 7.763 2026-12-11（Seed 修正：保留 /ui/ui.json＋各夾 .keep，令 web 工具可準確上傳）
+
+**用家回報**：只留目錄＋registry 之後，WebMaster 完全見不到 `/ui`／空文件夾，
+要一個一個創建，無法準確上傳。
+
+- `/ui/ui.json` **恢復 seed**（repo 全域 `ui_design/ui.json` 內嵌；552 B）：
+  `/ui` 在 manifest 可見，全域 `start`／`categories` 可從 FAT 改。
+- 每個空目錄加 **0-byte `.keep`**（`/ui/pages`、`/ui/fonts`、
+  `/pixel/{effects,map,modes}`、`/tasks`）：manifest 只列檔案，`.keep` 令目錄
+  出現在 WebMaster；scanner 不讀 `.keep`，冇內容副作用。
+- `/pixel/registry.json` 仍係唯一有內容的 pixel 檔（`{}`，3 B）。
+- 真機 CP-F 0x9830（WebMaster OTA 31.58 s）：manifest 見到
+  `/ui/ui.json` 552 B、6 個 0 B `.keep`、`/pixel/registry.json` 3 B；
+  UI `page=launcher`、`pages=12`、`nav=4`、`errors=0`；`/cache/ui_registry.ncr` 2,484 B。
+- 驗證：ModeTest／production／bare 建置 OK；host 41/41。

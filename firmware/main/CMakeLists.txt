@@ -141,6 +141,25 @@ foreach(_cfg system network tasks resources)
         list(APPEND _preset_embed "${_preset_out}")
     endif()
 endforeach()
+# ── 系統最基礎的預設形狀（同 project 無關）──
+# ui.json 是 repo 全域的 ui_design/ui.json，不是 project 資產；不論這個 project
+# 有沒有 UI（NC_DISPLAY），都嵌入並在開機 seed 到 /data/ui/ui.json。
+set(_preset_ui "${CMAKE_CURRENT_BINARY_DIR}/preset_ui.json")
+if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../ui_design/ui.json")
+    execute_process(
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${CMAKE_CURRENT_LIST_DIR}/../../ui_design/ui.json" "${_preset_ui}")
+    if(NOT CMAKE_SCRIPT_MODE_FILE)
+        add_custom_command(
+            OUTPUT  "${_preset_ui}"
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                    "${CMAKE_CURRENT_LIST_DIR}/../../ui_design/ui.json" "${_preset_ui}"
+            DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../../ui_design/ui.json"
+            COMMENT "系統預設 ui.json → build")
+    endif()
+    list(APPEND _preset_embed "${_preset_ui}")
+endif()
+
 if(_preset_embed)
     set(_preset_args EMBED_FILES ${_preset_embed})
 endif()

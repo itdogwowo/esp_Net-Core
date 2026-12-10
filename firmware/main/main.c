@@ -311,18 +311,32 @@ extern const uint8_t preset_driver_end[]   asm("_binary_preset_driver_json_end")
 
 // ── UI／pixel 的框架（2026-12-10 用家定案：只開目錄＋一支空 registry）──
 // 唔放任何範例／README／effects 空殼；具體內容由用戶／WebMaster 上傳。
+#define UI_CFG_SEED_PATH     MSC_MOUNT_POINT "/ui/ui.json"
 #define PIXEL_REG_SEED_PATH  MSC_MOUNT_POINT "/pixel/registry.json"
+
+// 系統預設 ui.json：repo 全域 ui_design/ui.json，由 main/CMakeLists 嵌入。
+// 用途：/ui 目錄在檔案頁可見、全域設定可改；UI runtime 亦會優先讀它。
+extern const uint8_t preset_ui_start[] asm("_binary_preset_ui_json_start");
+extern const uint8_t preset_ui_end[]   asm("_binary_preset_ui_json_end");
 
 // /pixel/registry.json 空殼：nc_px_show_parse() 對 {} 合法，預設
 // auto_play=0、list=[]、on_end=LOOP、hold_ms=0；即係有檔、唔會自己播。
 static const char k_min_pixel_registry[] = "{}\n";
 
-// 框架檔（缺檔才寫、唔覆蓋）。現時只有 registry 一支；其他全部係目錄。
+// 框架檔（缺檔才寫、唔覆蓋）。
+// registry 係唯一有內容的檔；其餘係 0-byte .keep，只為令空目錄在
+// WebMaster 檔案頁可見（manifest 只列檔案）。.keep 唔會被 scanner 當內容。
 static const struct {
     const char *path;
     const char *text;
 } k_frame_files[] = {
     { PIXEL_REG_SEED_PATH, k_min_pixel_registry },
+    { MSC_MOUNT_POINT "/ui/pages/.keep",       "" },
+    { MSC_MOUNT_POINT "/ui/fonts/.keep",       "" },
+    { MSC_MOUNT_POINT "/pixel/effects/.keep",  "" },
+    { MSC_MOUNT_POINT "/pixel/map/.keep",      "" },
+    { MSC_MOUNT_POINT "/pixel/modes/.keep",    "" },
+    { MSC_MOUNT_POINT "/tasks/.keep",          "" },
 };
 
 // ── MSC 事件 ──
@@ -444,12 +458,14 @@ static void seed_presets(void)
     seed_text(PRESET_RESOURCES_PATH, k_min_resources);
 #endif
 
-    // UI／pixel 的框架：只建立目錄＋一支空 registry（缺檔才寫，唔覆蓋）。
+    // UI／pixel 的框架：目錄＋registry 空殼＋.keep（令空目錄可見）。
     // 具體內容由用戶／WebMaster 上傳；換韌體清 /data 之後仍然有「擺位」可依。
     for (size_t i = 0; i < sizeof(k_frame_files) / sizeof(k_frame_files[0]); i++) {
         seed_bytes(k_frame_files[i].path, (const uint8_t *)k_frame_files[i].text,
                    strlen(k_frame_files[i].text));
     }
+    // ui.json 用內嵌檔（同 project／display 開關無關）。
+    seed_file(UI_CFG_SEED_PATH, preset_ui_start, preset_ui_end);
 }
 // ── 卷標：預設叫 NETCORE，不是 NO NAME ──
 // 這個卷標是不是「我們自己產生的」（可以隨 cID 更新）。
