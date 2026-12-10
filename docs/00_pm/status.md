@@ -23027,27 +23027,34 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 要「OTA 完即有內容」就每次推完跑一次 `tools/show_upload.py`（或 WebMaster 檔案頁）
   上傳 `/data/pixel`；要免手續就下一步考慮 `/pixel` 搬獨立分區或 seed 機制。
 
-### 7.757 2026-12-10（`/ui` 與 `/pixel` 開機就有框架：目錄＋最小合法檔）
+### 7.757 2026-12-10（`/ui` 與 `/pixel` 開機就有框架：目錄＋最小合法檔＋每夾一份說明）
 
-**用家要求**：`/config`、`/cache` 開機有預設；`/ui` 同 `/pixel` 都係必需品，但**唔需要
-具體內容，只要基礎框架**。原本 `seed_dirs()` 完全冇 `/ui`，`/pixel` 只有空目錄 ——
-換韌體清 `/data` 之後，用戶連「東西應該擺邊」都睇唔到。
+**用家要求**：`/config`、`/cache` 開機有預設；`/ui` 同 `/pixel`（含 `effects`／`map`／
+`modes` 三個子夾）都係必需品，但**唔需要具體內容，只要基礎框架**。原本 `seed_dirs()`
+完全冇 `/ui`，`/pixel` 只有空目錄 —— 清 `/data` 之後，用戶連「東西應該擺邊、格式係點」
+都睇唔到。
 
 **改動（`main.c`）**
 - `seed_dirs()`：加 `/ui`、`/ui/pages`、`/ui/fonts`（`pixel` 四層目錄本來已有）。
-- `seed_presets()`：用 `seed_bytes()`（缺檔才寫、唔覆蓋）補兩個骨架
-  - `/data/ui/ui.json`＝內嵌預設原文（weak `nc_ui_global_json()`；冇 display 的 build
-    符號係 NULL 就唔寫）。內容同 embed 一字不差 → 行為不變，但變成睇得到、改得到。
-  - `/data/pixel/registry.json`＝合法空清單
-    `{"auto_play":0,"on_end":"loop","hold_ms":0,"list":[]}` —— 有旋鈕、冇內容，
-    `auto_play=0` 唔會自己播。
+- `seed_presets()`：改用 `k_frame_files[]` 表逐個 `seed_bytes()`（缺檔才寫、唔覆蓋）：
+  | 檔案 | 內容 |
+  |---|---|
+  | `/ui/ui.json` | 內嵌預設原文（weak `nc_ui_global_json()`；冇 display 的 build 唔寫），行為同 embed 一樣 |
+  | `/pixel/registry.json` | `{"auto_play":0,"on_end":"loop","hold_ms":0,"list":[]}`（空清單，唔會自己播） |
+  | `/pixel/effects/effects.json` | `{"version":1,"effects":[]}`（掃描器認得的空殼；catalog 會回寫這裡） |
+  | `/pixel/{effects,map,modes}/README.md` | 各夾角色＋最小可複製範例（mode／map／effect 真實 schema） |
+  | `/ui/{pages,fonts}/README.md` | 頁面覆蓋格式、字型檔名（zh_hant_16／12、icons_16） |
+- 掃描器只讀 `*.json`／`*.nce`（UI 更只認 `.json`），所以 `README.md` 不會被當成內容。
 
 **驗證**（CP-F `0xEAB4`、USB NC4 OTA、native IDF v6.1.1）
-- 映像 1,635,440 B、sha256 `97e272dd…`；OTA 33.19 s；`fw=85772de2-dirty`、`app=81dfc331`。
-- 首開 `boot={prov:1,fmtq:0,fw_new:1}`、`fmt=0`（清過再 seed）。
-- `/data` 8 → **10 檔**：新增 `/ui/ui.json` **467 B**、`/pixel/registry.json` **71 B**。
+- 映像 1,637,696 B、sha256 `c4aa1d41…`；第一次推在一次 WRITE 超時（`0x2202 [8708,8732]`），
+  之後 `BEGIN` 回 `err_begin_partition_conflict`（written=364,544）→ 送 `0x2205 OTA_ABORT`
+  （回 `{idle:1,writing:0,target:ota_0}`）再推成功，31.77 s。
+- 首開 `boot={prov:1,fmtq:0,fw_new:1}`、`fmt=0`；`fw=85772de2-dirty`、`app=ee0dfc78`、`rst=3`。
+- `/data` = **16 檔**：config 6＋cache 2＋`ui/ui.json`＋2 個 ui README＋`pixel/registry.json`
+  ＋`effects.json`＋3 個 pixel README（實際大小 36–484 B）。
 - `/ui/pages` 熱載入：上傳 `probe.json` → `pages 12→13`（2 s 內、`errors=0`）；刪 → 12。
-- `/pixel/modes` 可寫：上傳／刪除 `_probe.txt` 成功。
-- UI：`page=launcher`、`pages=12`、`errors=0`、`fail=0`。
+- `/pixel/modes` 可寫（上傳／刪 `_probe.txt`）；`README.md` 在場時 UI 仍 `pages=12`、`errors=0`。
+- 像素：空 `effects.json` 照樣解析，`mode.state=0`（框架只有結構、冇模式可播，符合預期）。
 
-**未做**：`/ui/pages` 唔放示範頁（用家明講唔要具體內容）；`/pixel` 唔放示範 mode。
+**未做**：`/ui/pages`／`/pixel/{map,modes}` 唔放示範內容（用家明講唔要）；只放說明＋空殼。
