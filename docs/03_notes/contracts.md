@@ -165,7 +165,7 @@
 | **第一次開機**（NVS 冇 `PROVISIONED`） | 允許格式化 `/data`；格式化後 `seed_presets()` 寫入預置；成功才標記 `PROVISIONED=1` |
 | 已經初始化過、掛載失敗 | **唔會**自動抹分區（保護使用者資料）→ 由 host 修復，或 `STATUS_SET fs_format=1` ＋ REBOOT |
 | **換韌體**（`fw_hash` 變了） | **格式化 `/data` 再重建底座**（2026-12-10 用家定案，恢復 2026-11-11 之前的語義）：舊 `F.live` 會蓋住新預設，所以換版等於 factory reset；代價係 config／pixel 資產／cache／WiFi 憑證全部清 |
-| 預置檔案 | `seed_presets()` **只補缺檔**，已有的檔一律唔動；UI／pixel seed `/pixel/registry.json`（`{}` 空殼）＋`/ui/ui.json`（全域設定）＋各目錄的 0-byte `.keep`（只令 WebMaster 檔案頁見到空目錄；scanner 不讀），並建立 `/ui`、`/ui/pages`、`/ui/fonts`、`/pixel/{effects,map,modes}`、`/tasks` 目錄 |
+| 預置檔案 | `seed_presets()` **只補缺檔**，已有的檔一律唔動；UI／pixel seed `/pixel/registry.json`（`{}` 空殼）＋`/ui/ui.json`（全域設定）；空目錄由 WebMaster 檔案頁的 known-dir 清單顯示（唔放 `.keep`），並建立 `/ui`、`/ui/pages`、`/ui/fonts`、`/pixel/{effects,map,modes}`、`/tasks` 目錄 |
 | 明確重建 | `STATUS_SET System.fs_format=1` ＋ REBOOT（只在開機路徑消費，唔會在解碼路徑抹 7 MB） |
 | 出廠預設的形狀 | 由**晶片能力**砌（`nc_cfg_chip.c` ＋ `nc_cfg_defaults.c`）：有 USJ 的（S3/P4/C3）預設 `usb_jtag`、只有 OTG 的（S2）用 `CDC`、`usb.msc=0`、USB parser `4,128 B` |
 | 判斷依據 | NVS 記錄：`PROVISIONED`／`FORMAT_PENDING`／`fw_hash`／`degraded` |

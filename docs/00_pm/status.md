@@ -23237,3 +23237,19 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
   `/ui/ui.json` 552 B、6 個 0 B `.keep`、`/pixel/registry.json` 3 B；
   UI `page=launcher`、`pages=12`、`nav=4`、`errors=0`；`/cache/ui_registry.ncr` 2,484 B。
 - 驗證：ModeTest／production／bare 建置 OK；host 41/41。
+
+
+### 7.764 2026-12-11（移除 .keep；WebMaster 用 known-dir 顯示空目錄）
+
+**用家定案**：`.keep` 不需要。
+
+- `main.c`：刪除 6 個 `.keep` seed；`k_frame_files[]` 只剩
+  `/pixel/registry.json`（`{}` 3 B）；`/ui/ui.json` 仍保留（552 B 真設定）。
+- WebMaster `40-files.js`：新增 `KNOWN_DIRS`（`/ui`、`/ui/pages`、`/ui/fonts`、
+  `/pixel`、`/pixel/effects`、`/pixel/map`、`/pixel/modes`、`/tasks`），
+  `entriesFor()` 先補齊骨架目錄，所以空目錄在檔案頁照樣可見，
+  唔需要任何佔位檔。
+- `index.html` 更新 `40-files.js?v=20261211a`（browser refresh 後生效）。
+- 預期 manifest：`/ui/ui.json`、`/pixel/registry.json`、config/cache；
+  冇 `.keep`、冇 README、冇 effects.json。
+- 待辦：build／上板驗證；WebMaster 靜態檔改動要 refresh 頁面。

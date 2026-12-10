@@ -324,19 +324,13 @@ extern const uint8_t preset_ui_end[]   asm("_binary_preset_ui_json_end");
 static const char k_min_pixel_registry[] = "{}\n";
 
 // 框架檔（缺檔才寫、唔覆蓋）。
-// registry 係唯一有內容的檔；其餘係 0-byte .keep，只為令空目錄在
-// WebMaster 檔案頁可見（manifest 只列檔案）。.keep 唔會被 scanner 當內容。
+// 只有 registry 一支空殼；空目錄由 WebMaster 檔案頁的 known-dir 清單顯示，
+// 唔再放 .keep（用家 2026-12-11 定案）。
 static const struct {
     const char *path;
     const char *text;
 } k_frame_files[] = {
     { PIXEL_REG_SEED_PATH, k_min_pixel_registry },
-    { MSC_MOUNT_POINT "/ui/pages/.keep",       "" },
-    { MSC_MOUNT_POINT "/ui/fonts/.keep",       "" },
-    { MSC_MOUNT_POINT "/pixel/effects/.keep",  "" },
-    { MSC_MOUNT_POINT "/pixel/map/.keep",      "" },
-    { MSC_MOUNT_POINT "/pixel/modes/.keep",    "" },
-    { MSC_MOUNT_POINT "/tasks/.keep",          "" },
 };
 
 // ── MSC 事件 ──

@@ -101,9 +101,26 @@ function loadDir(path) {
   renderFiles(entriesFor(state.cwd));
 }
 
+// 空目錄在 manifest 不會出現（0x200B 只掃檔案）。呢個清單係「骨架目錄」，
+// 令檔案頁在任何檔案上傳之前已經可以入去，唔需要 .keep 佔位。
+const KNOWN_DIRS = [
+  "/ui", "/ui/pages", "/ui/fonts",
+  "/pixel", "/pixel/effects", "/pixel/map", "/pixel/modes",
+  "/tasks",
+];
+
 function entriesFor(cwd) {
   const dirs = new Set();
   const files = [];
+  // 先由已知骨架目錄補齊（空目錄都見到）。
+  for (const d of KNOWN_DIRS) {
+    let rel = "";
+    if (cwd === "/") rel = d.slice(1);
+    else if (d.startsWith(cwd + "/")) rel = d.slice(cwd.length + 1);
+    else continue;
+    if (!rel) continue;
+    dirs.add(rel.split("/")[0]);
+  }
   for (const [path, info] of Object.entries(state.manifest || {})) {
     if (!path.startsWith("/") || path === "/manifest.json") continue;
     let rel;
