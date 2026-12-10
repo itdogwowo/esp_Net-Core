@@ -187,26 +187,31 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
 - host 測試：`tools/hosttest/modecat_test/`（26 項：落盤佈局／round-trip／
   `set_remote` 覆寫／`fill_known` 保留／ver 1·2 相容／壞檔與 `.bak` 復原／`clear`）。
 
-## 10. 第三個寫入來源：master 投喂（`0x3109`／`0x310A`；已定案、未實作）
+## 10. 第三個寫入來源：master 投喂（沿用 `0x3102`／`0x3108`；已定案、未實作）
 
 **背景**：`0x3101`／`0x3107` 係 master 發起嘅查詢；slave 冇合法發起權（幀冇 source、
 回覆去 `master_cid`、半雙工 slave 只回覆 —— 見
 [commands.md §1.1.3](../01_protocol/commands.md)）。所以「冇 pixel 嘅面板要模式清單」
 只有兩個合法來源：① 本機有模式池（唔存在）；② **master 推**。
 `0xF085` 係「自己問自己」（板內 dispatch、唔上線），唔係呢個場景嘅答案。
-投喂**唔新增 `nc_mode_src_t` 值**：寫入仍然係 `NC_MODE_SRC_REMOTE`（只係 remote 嘅另一個取得方式）。
 
-**語義**（payload 見 commands.md §1.1.3b）：
-- `0x3109 MODE_FEED` = **整份替換**：解析 entries 後一次過
-  `nc_mode_catalog_set_remote()`（source=remote、原子）。
-- `0x310A MODE_FEED_DETAIL` = **單筆更新**：`nc_mode_catalog_set_remote_name()`
-  （RAM 即改、tick 節流落盤，同舊專案 `set_remote_detail()`）。
-- 收端：`total_ms ÷ frame_interval_ms = steps`（同 `0xF085`）；`maxF` 協議冇 → 0（如實）；
-  `gen` 規則見 commands.md §1.1.3b。
+**用家定案（2026-12-10）**：投喂**沿用舊 ID／舊 payload**（`0x3102` 清單、
+`0x3108` 單筆），**唔新增命令**；代價係冇 `gen`／seq，用冪等＋整份收斂補。
+詳細方向／語義：[commands.md §1.1.3b](../01_protocol/commands.md)。
+
+**語義**：
+- 收到 `0x3102` = **整份清單收斂**：新 id 集合為準；仍然存在嘅 id 保留舊名／steps，
+  新 id 名留空，消失嘅 id 移除（唔會成個目錄清空 → UI 冇中間空態）。
+- 收到 `0x3108` = **單筆更新**：`name`＋`total_ms ÷ frame_interval_ms = steps`
+  （同 `0xF085`）；`maxF` 協議冇 → 0（如實）。
+- 寫入仍然係 `NC_MODE_SRC_REMOTE`（**唔新增 `nc_mode_src_t` 值**；投喂只係 remote
+  嘅另一個取得方式）。
+- 冇 ACK：master 要核對就再用 `0x3101`／`0x3107` 查；重送冪等、漏包只係舊值。
 
 **同 local 掃描嘅衝突**：目錄係 last-writer-wins；有 pixel 嘅板開機 local 掃描會
 **覆蓋** remote。所以投喂目標應該係**冇 pixel 嘅板**；如果有 pixel 嘅板都要食投喂，
 要先定「權威來源」規則（未定，唔好靜默）。
 
-**未做**：handler（`sys/mode`）、broadcast 規則、host test（`modecat_test`）、
-WebMaster／host 側投喂工具。
+**未做**（用家講明唔會喺呢個 repo 做）：`sys/mode` 兩個 handler（
+`0x3102`／`0x3108` 入嚟而家係 unknown）、清單收斂 helper（保留舊名）、
+host test（`modecat_test`）、master／WebMaster 側投喂工具。

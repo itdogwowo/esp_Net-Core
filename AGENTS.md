@@ -505,9 +505,10 @@ CRC 範圍 = VER..DATA（不含 SOF、不含 CRC）
 - `STATUS_GET` 很多 key 會令回覆超過上限；要分批問。
 - **`ADDR` 只係目的地；幀冇 source**：回覆位址由 `nc4_reply_addr()`＝`master_cid`
   （未設＝`0xFFFF` 廣播）決定 → **slave 唔可以主動發查詢**（回覆冇處可去）。
-  所以模式清單只可以 master 拉（`0x3101`／`0x3107`）或 master 主動投喂
-  （`0x3109`／`0x310A`，已定案未實作）；**唔准**把 `0x3102`／`0x3108` 回覆當 push 用。
-  詳見 `docs/01_protocol/commands.md` §1.1.3、`docs/01_protocol/frame.md` §1.1。
+  所以模式清單只可以 master 拉（`0x3101`／`0x3107`）或 master 主動投喂：
+  **沿用 `0x3102`／`0x3108` 反向單播推**（方向 extension、用家定案唔加新 ID；
+  **已定案未實作**）。接收端按「清單收斂＋單筆更新」處理，冪等、無 ACK。
+  詳見 `docs/01_protocol/commands.md` §1.1.3／§1.1.3b、`docs/01_protocol/frame.md` §1.1。
 - 詳細：`docs/01_protocol/frame.md`。
 
 ### 6.2 常用主機命令
@@ -1477,4 +1478,4 @@ c_px_paint_play_state()＋status display.mode.state；0x3103 pause/stop 後仍�
 | 2026-12-10 | **預設形狀統一（系統層）**：用家指正「所有 project 的預設要一樣」。骨架全部住 `main.c`；project 只決定 `/config` 內容。修掉唯一不一致：`/ui/ui.json` 由 weak `nc_ui_global_json()`（只 display build 有）改成 **main 嵌入 repo 全域 `ui_design/ui.json`**（CMake `_preset_ui`）。驗證：Matrix（非 display）建置 OK、image 內 `"page_cache"`×1 證明嵌入；CP-F 16 檔、`ui.json` 565 B 同原檔 byte 相同。status §7.757 | lead（AI） |
 | 2026-12-10 | **開機直入重頁**：`nc_ui_load()` 由 `on_start` 延後到 loop 第二個 tick（`nc_ui_init()` 留 on_start；第一版連 init 一齊搬 → `rst=4` panic，已回滾重做）；`NC_LVGL_SCRATCH_LINES` 24→12、`LCD_BAND_SLOTS` 3→2。真機：開機直入 `control_panel`、`h_int 6,959 B`、上傳／旋鈕可用、19.5 頁/s、`drops/fail=0`。status §7.758 | lead（AI） |
 | 2026-12-10 | **WebMaster 重啟按鈕**：頂部 `⟳ 重啟`＋IDE「儲存＋重啟」；共用 `rebootDevice()`（送 `/api/reboot` 後自動 poll 重連 40 s）、`ideSaveReboot()` 儲存失敗唔重啟。實測按鈕→板子重開。status §7.758 | lead（AI） |
-| 2026-12-10 | **NC4 方向模型定案**：幀冇 source、回覆去 `master_cid` → **slave 唔可以主動查詢**；master 可主動**投喂**（`0x3109`／`0x310A`，已定案未實作）；**唔准**把 `0x3102`／`0x3108` 回覆當 push 用（§6.1、commands.md §1.1.3／1.1.3b、frame.md §1.1、mode-catalog.md §10） | lead（AI） |
+| 2026-12-10 | **NC4 方向模型定案**：幀冇 source、回覆去 `master_cid` → **slave 唔可以主動查詢**；master 可主動**投喂**——**沿用 `0x3102`／`0x3108` 反向單播推**（用家定案盡量唔加新指令；已定案未實作；接收端清單收斂＋冪等）（§6.1、commands.md §1.1.3／1.1.3b、frame.md §1.1、mode-catalog.md §10） | lead（AI） |

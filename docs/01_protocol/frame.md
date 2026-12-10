@@ -45,8 +45,8 @@
   （除非對方嘅 `master_cid` 指住你，或者用 payload 自帶 `reply_cid` 嘅設計，
   例如 `0x100D IDENTIFY_REQ`）。
 - **推論 2**：**master 主動 push（唔要回覆）冇呢個問題** —— 單播去目標 `ADDR` 即可，
-  收端當動作執行（例：`0x3109`／`0x310A` 模式投喂，見
-  [commands.md](commands.md) §1.1.3b）。
+  收端當動作執行（例：master 用 `0x3102`／`0x3108` 反向投喂模式清單——方向 extension，
+  見 [commands.md](commands.md) §1.1.3b）。
 - 方向契約（slave 被動、半雙工一次一 transaction）：
   [link-ownership.md](../03_notes/link-ownership.md) §2.5、[commands.md](commands.md) §1.1.3。
 

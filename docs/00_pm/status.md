@@ -23174,29 +23174,28 @@ connected，但所有 NC4 請求（status／file／manifest）全部 timeout。
 （`sha256=30ed377a…`）USB-Serial-JTAG full flash；`status display` `en=1、panel=ST7789、
 draws=2、fail=0、ui errors=0`；`0x1401` 注入 enc +9×3 → `pos=27`、`draws 2→5`。
 
-### 7.761 2026-12-10（NC4 方向模型定案：slave 唔可以主動查詢；master 投喂 0x3109／0x310A 已定案、未實作）
+### 7.761 2026-12-10（NC4 方向模型定案：slave 唔可以主動查詢；master 投喂沿用 0x3102／0x3108）
 
 **用家問題**：模式清單（`0x3101`／`0x3107`）正常係 master 發起；如果「獲取方」係
-slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 master 查詢直接投喂？
-（用家提出用 `0x3102`／`0x3108` 回覆做 push。）
+slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 master 查詢、直接投喂？
 
-**定案（文件先更新；實作未做）**
+**定案（只更新文件；實作唔喺呢個 repo 做——用家明確講咗）**
 - **slave 冇合法發起權**（三層）：幀冇 source、回覆只去 `master_cid`（`0x1016`，
   未設＝FF 廣播）；半雙工「master 發起、slave 只回覆」契約（link-ownership §2.5）；
   上游 Slave 被動原則（mp `handoff/protocol_integration.md` §4）。
-- **master 主動投喂＝合法**（master 係發起方、唔要回覆）；但**唔准**重用
-  `0x3102`／`0x3108`（RSP）做 push：方向契約、冇 gen/seq、收端冇 handler、
-  host 等待器會誤配對。
-- **新增一對（我方 extension，未實作）**：`0x3109 MODE_FEED`（`gen`＋整份
-  `id/total_ms/name`，原子替換）、`0x310A MODE_FEED_DETAIL`（`gen`＋單筆）；
-  silent、預設單播；廣播先要加 `EXEC_SILENT` 規則；收端寫
-  `nc_mode_catalog_set_remote()`／`set_remote_name()`（source=remote）。
+- **master 主動投喂＝合法**（master 發起、唔要回覆）。
+- **沿用舊指令**（用家定案：盡量唔加新 ID）：投喂 = `0x3102`（清單）／`0x3108`
+  （單筆）**反向單播推**、payload 不變；之前草案嘅 `0x3109`／`0x310A` **撤回**。
+  接收端語義：`0x3102`＝整份 id 收斂（保留舊名／steps、新 id 名空、消失嘅移除）、
+  `0x3108`＝單筆更新；冇 ACK／冇 gen → 冪等、漏包只係舊值。
+  先決條件：收端要登記 handler；收端唔可以同時係查詢方；只准單播；host 等待器
+  要避開同時投喂。
 
-**文件**：[commands.md](../01_protocol/commands.md) §1.1.3（方向段＋§1.1.3b）、
+**文件**：[commands.md](../01_protocol/commands.md) §1.1.3（方向段）＋§1.1.3b（投喂 spec）、
 [frame.md](../01_protocol/frame.md) §1.1（幀冇 source）、
-[mode-catalog.md](../03_notes/mode-catalog.md) §10（第四寫入來源）、
-AGENTS.md §6.1（一行提醒）。
+[mode-catalog.md](../03_notes/mode-catalog.md) §10（第三寫入來源）、AGENTS.md §6.1／§17。
 
 **現況不受影響**：`0x3101`／`0x3107` 仍由 `sys/mode` 目錄答；UI 直接讀目錄；
 `0xF085` 仍係測試域「自問自答」（板內 dispatch、唔上線）。
-**未做**：handler、broadcast 規則、`modecat_test` case、WebMaster 投喂 UI（等指示）。
+**未做**：`sys/mode` handler（`0x3102`／`0x3108` 入嚟仍係 unknown）、清單收斂 helper、
+`modecat_test` case、master／WebMaster 投喂工具。
