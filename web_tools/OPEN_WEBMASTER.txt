@@ -1,0 +1,39 @@
+════════════════════════════════════════════════════════════════
+ ESP WebMaster — 快速開啟（複製貼上 Terminal）
+ 對應檔案：web_tools/OpenWebMaster.command（雙擊版）
+ ※ 下面路徑係本機（/Users/user/Documents/code/git/esp_Net-Core）；
+    搬去第二部機請改成你自己嘅 repo 路徑。
+════════════════════════════════════════════════════════════════
+
+① 一句搞掂 —— 未開就起 server，已開就只開頁。複製下面「整行」貼上：
+
+cd /Users/user/Documents/code/git/esp_Net-Core && (curl -sf -o /dev/null --max-time 1 http://127.0.0.1:8011/ || (nohup web_tools/webmaster/.venv/bin/python web_tools/webmaster/run.py --no-open >/tmp/espwm.log 2>&1 & sleep 3)) && open http://127.0.0.1:8011/
+
+② 伺服器已經跑住，只想開頁：
+
+open http://127.0.0.1:8011/
+
+③ 睇 log（起 server 之後）：
+
+tail -f /tmp/espwm.log
+
+④ 停止伺服器：
+
+lsof -nP -iTCP:8011 -sTCP:LISTEN -t | xargs kill
+
+────────────────────────────────────────────────────────────────
+ 為咩唔用 web_tools/web.sh
+────────────────────────────────────────────────────────────────
+web.sh 見到系統 python3 冇 fastapi → 轉去 launch.py → 建 venv／pip install
+（要網絡、要寫檔）→ 就會撞權限／批准提示，要你即刻收手。
+
+上面 ① 同 OpenWebMaster.command 都係直接叫 repo 內「已經裝好 deps 嘅
+.venv」，跳過 launch.py，所以唔會裝嘢、唔會問權限。
+
+────────────────────────────────────────────────────────────────
+ 小抄
+────────────────────────────────────────────────────────────────
+- port／host 跟 web_tools/settings.json（預設 127.0.0.1:8011；auto_port=true 會跳下一個）
+- 模擬裝置（唔使接板）：run.py 後面加 --sim
+- 換 port：run.py 後面加 --port 8012
+- 開到板先要序列埠無被佔用：舊 instance（8010）會揸住 /dev/cu.usbmodem11201
