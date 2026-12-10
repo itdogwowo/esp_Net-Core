@@ -1508,6 +1508,11 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         //   · flat     ：行本身透明、無邊框（由 list 容器做「玻璃面板」），focus 靠 outline
         const bool show_desc = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "show_desc"));
         const bool flat = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "flat"));
+        const bool icon_tile = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "icon_tile"));
+        const int pad = jint(node, "pad", 0);
+        const int row_radius = jint(node, "row_radius", -1);
+        const int row_opa = jint(node, "row_opa", flat ? 0 : 255);
+        const char *c_row_bg = jstr(node, "row_bg");
         // 深色底頁（renderdock）：行內文字色可以由 spec 覆寫（唔跟 theme 的淺色系）。
         const char *c_text = jstr(node, "row_text");
         const char *c_desc = jstr(node, "row_desc");
@@ -1526,37 +1531,65 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             if (!nc_ui_items_get(items_key, i, &it)) {
                 continue;
             }
+            const int rw = w - 2 * pad;
+            const int rh = row_h - 2;          // 2 px gap（設計稿 row stride 44／高 42）
             lv_obj_t *row = lv_obj_create(box);
-            lv_obj_set_pos(row, 0, i * row_h);
-            lv_obj_set_size(row, w, row_h - 2);
+            lv_obj_set_pos(row, pad, pad + i * row_h);
+            lv_obj_set_size(row, rw, rh);
             lv_obj_set_scrollable(row, false);
-            lv_obj_set_style_bg_color(row, resolve_color("surface", "surface"), 0);
-            lv_obj_set_style_bg_opa(row, flat ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(row,
+                resolve_color(c_row_bg != NULL ? c_row_bg : "surface", "surface"), 0);
+            lv_obj_set_style_bg_opa(row, (lv_opa_t)row_opa, 0);
             lv_obj_set_style_border_width(row, flat ? 0 : 1, 0);
             lv_obj_set_style_border_color(row, resolve_color("border", "border"), 0);
-            lv_obj_set_style_radius(row, resolve_radius("list", 3), 0);
+            lv_obj_set_style_radius(row,
+                row_radius >= 0 ? (lv_coord_t)row_radius : resolve_radius("list", 3), 0);
             lv_obj_set_style_pad_all(row, 0, 0);
             const uint32_t cp = icon_codepoint(it.icon);
-            if (cp != 0) {
+            const int text_x = icon_tile ? 46 : 32;
+            const int text_y = show_desc ? (rh >= 42 ? 6 : 0) : (rh - 19) / 2;
+            const lv_color_t acc = resolve_color(
+                it.accent[0] != '\0' ? it.accent : (c_icon != NULL ? c_icon : "primary"),
+                "primary");
+            if (cp != 0 && icon_tile) {
+                lv_obj_t *tile = lv_obj_create(row);
+                lv_obj_set_pos(tile, 6, (rh - 30) / 2);
+                lv_obj_set_size(tile, 30, 30);
+                lv_obj_set_scrollable(tile, false);
+                lv_obj_set_style_bg_color(tile, acc, 0);
+                lv_obj_set_style_bg_opa(tile, 24, 0);
+                lv_obj_set_style_radius(tile, 9, 0);
+                lv_obj_set_style_border_width(tile, 1, 0);
+                lv_obj_set_style_border_color(tile, acc, 0);
+                lv_obj_set_style_border_opa(tile, 60, 0);
+                lv_obj_set_style_pad_all(tile, 0, 0);
+                char utf8[8];
+                utf8_encode(cp, utf8, sizeof(utf8));
+                lv_obj_t *ic = lv_label_create(tile);
+                lv_label_set_text(ic, utf8);
+                lv_obj_set_style_text_font(ic, s_font_icon, 0);
+                lv_obj_set_style_text_color(ic, acc, 0);
+                lv_obj_center(ic);
+            } else if (cp != 0) {
                 char utf8[8];
                 utf8_encode(cp, utf8, sizeof(utf8));
                 lv_obj_t *ic = lv_label_create(row);
                 lv_label_set_text(ic, utf8);
                 lv_obj_set_style_text_font(ic, s_font_icon, 0);
                 lv_obj_set_style_text_color(ic, resolve_color(c_icon, "text2"), 0);
-                lv_obj_set_pos(ic, 8, show_desc ? (row_h - 2 - 18) / 2 : (row_h - 18) / 2);
+                lv_obj_set_pos(ic, 8, show_desc ? (rh - 18) / 2 : (rh - 18) / 2);
             }
             lv_obj_t *tt = lv_label_create(row);
             lv_label_set_text(tt, it.title);
             lv_obj_set_style_text_font(tt, s_font_zh, 0);
             lv_obj_set_style_text_color(tt, resolve_color(c_text, "text"), 0);
-            lv_obj_set_pos(tt, 32, show_desc ? 0 : (row_h - 19) / 2);
+            lv_obj_set_pos(tt, text_x, text_y);
             if (show_desc && it.desc[0] != '\0') {
                 lv_obj_t *ds = lv_label_create(row);
                 lv_label_set_text(ds, it.desc);
                 lv_obj_set_style_text_font(ds, resolve_font("zh_s"), 0);
                 lv_obj_set_style_text_color(ds, resolve_color(c_desc, "text3"), 0);
-                lv_obj_set_pos(ds, 32, 17);
+                lv_obj_set_pos(ds, text_x, rh >= 42 ? 25 : 17);
             }
             const uint32_t chev = icon_codepoint("chevron-right");
             if (chev != 0) {
@@ -1566,7 +1599,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
                 lv_label_set_text(ch, utf8);
                 lv_obj_set_style_text_font(ch, s_font_icon, 0);
                 lv_obj_set_style_text_color(ch, resolve_color(c_chev, "text3"), 0);
-                lv_obj_set_pos(ch, w - 26, (row_h - 18) / 2);
+                lv_obj_set_pos(ch, rw - 20, (rh - 18) / 2);
             }
             if (on_press != NULL) {
                 lv_obj_set_clickable(row, true);

@@ -23,6 +23,7 @@ typedef struct {
     char title[NC_UI_ITEM_STR_MAX];
     char desc[NC_UI_ITEM_STR_MAX];
     char icon[NC_UI_ITEM_STR_MAX];
+    char accent[16];
 } nc_ui_item_t;
 
 bool nc_ui_items_known(const char *key);

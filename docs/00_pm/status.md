@@ -23312,3 +23312,26 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 
 **驗證**：ModeTest／production／bare 建置 OK；host 41/41；
 `ui_spec.py check` PASS；baseline 待更新。
+
+
+### 7.768 2026-12-11（Home 還原 renderdock-glass：28px 圓圈／190 玻璃卡／42px icon tile 行）
+
+**用家指正**：單層清單仍然唔夠還原 renderdock-glass home 設計；逐項對照後補回：
+
+- Header：22px 圓圈 → **28px（radius 14）**；頁數 x17/y10；標題 x44/y5；
+  副標 x44/y25（「主控 · 旋鈕選頁」，zh_s 缺字故不用「功能頁」）；
+  移除右側多餘「0 項」chip。
+- 玻璃卡：y48/h184 → **y42/h190**、opa 204、radius 12、border、
+  shadow 16／黑色 80／offset y8。
+- 清單行：row_h 34 → **44（高 42、gap 2）**、內距 **6px**、row radius 10、
+  白色 8% tint；icon 由純 glyph 改成 **30×30 accent tile**
+  （radius 9、bg opacity 24、border opacity 60、icon 居中）；
+  標題 x46/y6、描述 y25、chevron x=rw−20。
+- `nc_ui_registry`／`nc_ui_item_t` 加 `accent`（page meta），cache 版本
+  1→2（舊 cache 自動失效重掃）；list widget 新增 `pad`／`row_opa`／
+  `row_bg`／`row_radius`／`icon_tile` 選項。
+- 真機 CP-F 0x9830（WebMaster OTA 31.57s）：launcher、nav=10、errors=0、
+  draws=11／fail=0。
+- 已知仍與設計稿不同：設計稿 7 個硬編碼頁＋部分列有 chip（12／已連／同步／
+  正常）；我們係自動 10 頁，未做 per-page chip，否則要 page meta 加 chip。
+- 驗證：ModeTest／production／bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
