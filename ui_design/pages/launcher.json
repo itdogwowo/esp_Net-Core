@@ -127,5 +127,6 @@
   "nav": [],
   "update": {
     "every": 20
-  }
+  },
+  "focus_color": "0x3DDC97"
 }

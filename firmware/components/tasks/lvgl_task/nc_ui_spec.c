@@ -197,6 +197,8 @@ static cJSON    *s_page;
 static char      s_page_id[24];
 static bool      s_loaded;
 static bool      s_from_fat;
+static bool      s_focus_color_set;
+static lv_color_t s_focus_color;
 static bool      s_apply_guard;         // 程式改 state 時唔好觸發 action
 static lv_obj_t *s_widgets[UI_MAX_WIDGETS];
 static char      s_widget_ids[UI_MAX_WIDGETS][UI_ID_MAX];
@@ -1524,6 +1526,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         apply_obj_style(box, node);
         const cJSON *scroll = cJSON_GetObjectItemCaseSensitive(node, "scroll");
         lv_obj_set_scrollable(box, cJSON_IsBool(scroll) && cJSON_IsTrue(scroll));
+        lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_OFF);   // 設計稿右側冇 scrollbar
         remember_widget(box, node);
         const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
         for (int i = 0; i < nitems; i++) {
@@ -1832,12 +1835,14 @@ static void focus_apply(void)
         s_nav_focus = s_nnav - 1;
     }
     lv_obj_t *o = (s_edit_obj != NULL) ? s_edit_obj : s_nav[s_nav_focus];
-    lv_obj_set_style_outline_color(o, resolve_color(s_edit_obj ? "warning" : "primary",
-                                                    "primary"), 0);
+    lv_obj_set_style_outline_color(o,
+        s_edit_obj ? resolve_color("warning", "warning")
+                   : (s_focus_color_set ? s_focus_color
+                                        : resolve_color("primary", "primary")), 0);
     lv_obj_set_style_outline_width(o, s_edit_obj ? s_focus_w + 1 : s_focus_w, 0);
     lv_obj_set_style_outline_pad(o, s_focus_pad, 0);
     if (lv_obj_get_parent(o) != NULL) {
-        lv_obj_scroll_to_view(o, LV_ANIM_OFF);   // list 滾動：焦點一定要見到
+        lv_obj_scroll_to_view(o, LV_ANIM_ON);    // 跟設計稿：focus 捲動有過場
     }
 }
 
@@ -1874,6 +1879,7 @@ static void page_reset(void)
     s_nnav = 0;
     s_nav_focus = 0;
     s_edit_obj = NULL;
+    s_focus_color_set = false;
     s_n_action_binds = 0;   // 舊 widget 已刪；action 綁定表可以重用（唔清會累積爆 24 條）
     s_n_cmd_binds = 0;
 }
@@ -1907,6 +1913,11 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
         nc_ui_registry_set_category("");
     }
     page_reset();
+    const char *fc = jstr(page, "focus_color");
+    if (fc != NULL) {
+        s_focus_color = resolve_color(fc, "primary");
+        s_focus_color_set = true;
+    }
     const uint32_t err0 = s_errors;
     // screen style
     lv_obj_t *scr = lv_screen_active();

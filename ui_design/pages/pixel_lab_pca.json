@@ -8,7 +8,7 @@
     "desc": "PCA9685 16 通道",
     "order": 2,
     "category": "pixel",
-    "accent": "warning"
+    "accent": "0x6D5BD0"
   },
   "root": {
     "type": "screen",

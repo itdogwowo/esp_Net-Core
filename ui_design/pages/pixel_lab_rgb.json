@@ -8,7 +8,7 @@
     "desc": "WS2812 實驗",
     "order": 3,
     "category": "pixel",
-    "accent": "success"
+    "accent": "0x6D5BD0"
   },
   "root": {
     "type": "screen",

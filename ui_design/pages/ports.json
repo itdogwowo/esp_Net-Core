@@ -4,7 +4,7 @@
     "title": "線路／路由",
     "desc": "NC4 連線 · 通道",
     "icon": "activity",
-    "accent": "primary",
+    "accent": "0x3DDC97",
     "order": 8,
     "category": "network"
   },

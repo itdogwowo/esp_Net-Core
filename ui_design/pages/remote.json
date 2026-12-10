@@ -8,7 +8,7 @@
     "desc": "link 狀態·配對",
     "order": 5,
     "category": "network",
-    "accent": "success"
+    "accent": "0x42C2FF"
   },
   "root": {
     "type": "screen",

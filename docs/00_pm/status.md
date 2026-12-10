@@ -23335,3 +23335,24 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 - 已知仍與設計稿不同：設計稿 7 個硬編碼頁＋部分列有 chip（12／已連／同步／
   正常）；我們係自動 10 頁，未做 per-page chip，否則要 page meta 加 chip。
 - 驗證：ModeTest／production／bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
+
+
+### 7.769 2026-12-11（Home 顏色／focus 捲動動畫／右側 scrollbar 對齊設計）
+
+**用家指正**：顏色、動畫、右手邊拖動條仍與 renderdock 設計不同。
+
+- 顏色：
+  - page meta `accent` 改用 renderdock 霓虹色（control 0x42C2FF、pixel 0xF5A83C、
+    pixel lab 0x6D5BD0、network 0x3DDC97、remote 0x42C2FF、settings 0xAEB6C4、
+    system 0xB18CFF）；list icon tile 直接用它。
+  - `focus_color` 由 page 頂層解析（launcher `0x3DDC97`），focus outline
+    不再用 theme primary（舊 Material 藍）。
+  - registry cache v1→v2 加 accent；舊 cache 自動失效重掃。
+- 動畫：`lv_obj_scroll_to_view(o, LV_ANIM_ON)`（原本 OFF）；focus 移出
+  可視範圍時平滑捲動。
+- 右側拖動條：list 容器 `lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_OFF)`；
+  設計稿 `scrollbar-width:none`，所以隱藏。
+- 真機 CP-F 0x9830（WebMaster OTA 31.55s）：launcher、nav10、errors0、
+  draws5、fail0。
+- 仍未做：設計稿的 per-row chip（12／已連／同步／正常）；目前自動 10 頁。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
