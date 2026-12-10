@@ -23273,3 +23273,22 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 - 實測（WebMaster 8011，hard refresh 後）：IDE 樹見到 pixel/effects、map、modes、
   tasks、ui/fonts、pages；`/ui` 同 `/pixel` 有 ui.json／registry.json。
 - 未改 firmware；板上已係無 `.keep` 的 image。
+
+
+### 7.766 2026-12-11（registry.json 保留基礎設定，不再只是 {}）
+
+**用家指正**：就算冇設定東西，registry 也應該有基礎資訊／關閉設定的欄位可以改。
+
+- `/pixel/registry.json` seed 改成：
+  ```json
+  {"version":1,"auto_play":false,"on_end":"loop","hold_ms":0,"list":[]}
+  ```
+  - `auto_play:false`＝唔自動播（關閉）；
+  - `list:[]`＝冇播放清單；
+  - `on_end:"loop"`、`hold_ms:0`＝手動 mode 的預設結尾行為；
+  - `version` 會被 parser 忽略，保留給人看。
+- 仍然冇 `.keep`；空目錄由 WebMaster IDE 樹 known-dir 顯示。
+- 真機 CP-F 0x9830（WebMaster OTA 31.50s）：
+  `/pixel/registry.json` 91 B、內容如上；`/ui/ui.json` 552 B；
+  UI launcher、12 頁、nav4、errors0。
+- 驗證：ModeTest／production／bare 建置 OK；host 41/41。

@@ -319,9 +319,12 @@ extern const uint8_t preset_driver_end[]   asm("_binary_preset_driver_json_end")
 extern const uint8_t preset_ui_start[] asm("_binary_preset_ui_json_start");
 extern const uint8_t preset_ui_end[]   asm("_binary_preset_ui_json_end");
 
-// /pixel/registry.json 空殼：nc_px_show_parse() 對 {} 合法，預設
-// auto_play=0、list=[]、on_end=LOOP、hold_ms=0；即係有檔、唔會自己播。
-static const char k_min_pixel_registry[] = "{}\n";
+// /pixel/registry.json 空殼：保留可改的基礎設定（即使冇 list／mode）。
+// auto_play=false＝唔自動播；on_end=loop；hold_ms=0；list=[]。
+// nc_px_show_parse() 會忽略 version，其餘欄位都係正式 schema。
+static const char k_min_pixel_registry[] =
+    "{\n  \"version\": 1,\n  \"auto_play\": false,\n  \"on_end\": \"loop\",\n"
+    "  \"hold_ms\": 0,\n  \"list\": []\n}\n";
 
 // 框架檔（缺檔才寫、唔覆蓋）。
 // 只有 registry 一支空殼；空目錄由 WebMaster 檔案頁的 known-dir 清單顯示，
