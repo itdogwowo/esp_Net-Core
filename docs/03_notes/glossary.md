@@ -112,8 +112,9 @@
 5. `F.spec`／`F.wiring`／`F.device`／`F.build`／`F.project` 只影響 build，改完一定要重 build；
    `F.preset` 同 `F.live` 同一份 schema，分別只係「出廠」同「現行」。
 
-> **換韌體唔會抹 `F.live`**：`nc_boot.c` 只喺 `provisioned=0`（第一次）或 `fs_format=1` 時格式化；
-> `fw_changed` 只係記錄。`main.c:408` 那句「換韌體 = 格式化 → seed」係舊註解，唔成立。
+> **換韌體會抹 `F.live`**（2026-12-10 用家定案）：`nc_boot.c` 見到 `fw_hash` 變就落
+> `FORMAT_PENDING`，下次開機格式化再 seed，同 `provisioned=0`（第一次）／`fs_format=1`
+> 走同一條路。即 **OTA 等於 factory reset**。
 
 ---
 

@@ -114,6 +114,8 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
   變數 lifetime（每輪重設）令 1 ms 快速輪詢失效，唔係主機排程——舊講法已撤回。
   量測記錄要寫 `port=`、`transport=`（cdc／usj）。
 - OTA 失敗先 `tools/ota.py --port <PORT> --abort`，再重推。
+- ⚠ **OTA＝factory reset**（2026-12-10 用家定案）：`fw_hash` 一變，下次開機就抹 `/data`
+  再 seed——config／pixel 資產／cache／WiFi 憑證全部清。要保留資料就唔好換映像。
 - **唔好**因為 `esptool` 連不上就叫用家按 BOOT；見 §1 鐵律 1。
 
 ### 做測試
@@ -664,7 +666,8 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 | L3 live | 裝置 `/data/config/*.json` | ❌ | 用戶改過的值 |
 
 - **`F.live` 永遠最高優先**；檔案存在就唔會被 seed 覆蓋（只建立、不覆蓋）。
-- `fs_format=1` 會清 `/data` 並重新 seed。
+- `fs_format=1` 會清 `/data` 並重新 seed；**換韌體（`fw_hash` 變）亦一樣**（2026-12-10 定案，
+  見 §8.1，OTA 即 factory reset）。
 - `wiring.json` 在 build 時生成 `nc_port.c`；改完要跑
   `python3 tools/sync_hardware_presets.py`（如有）。
 - `tasks.json` 只管租戶；核心任務照 C 宣告。
@@ -1459,3 +1462,4 @@ c_px_paint_play_state()＋status display.mode.state；0x3103 pause/stop 後仍�
 | 2026-12-10 | **Render timer 表**：`nc_timer_add/cancel`、`nc_timer_tick`（render beat 掃 absolute due）、event ring `nc_timer_take_due`、24/32 上限、`status clock.timer`；dev `timer.test 500` 真機 events=1/active=0。未做 JSON timers／page-scoped／consumer。status §7.753 | lead（AI） |
 | 2026-12-10 | **Page JSON timers**：`timers:[{after/every,action,arg}]`（≤8、≥50ms）；load 時 nc_timer_add、page_reset cancel；UI tick drain→nc_ui_action_call；ui_spec 驗證。真機 lab_timer after 1s→page.home 成功。限制：固定 interval、動態時間仍用 provider/behavior。status §7.754 | lead（AI） |
 | 2026-12-10 | **UI 框架本輪收貨**：四項指定（兩種 JSON／導航自動登記／`nc_cache`＋registry cache／command 動態參數）全部落地，另加開機頁、nc_clock、render timer、page JSON timers。真機 launcher 12 頁 errors 0、cache 2,484B hit、clock 50Hz、timer events=1。下一階段：page cache／behavior 分層、compiled page cache、command target/whitelist。status §7.755 | lead（AI） |
+| 2026-12-10 | **換韌體改成 factory reset（恢復 2026-11-11 之前的語義）**：用家指正「每次開機檢查係咪第一次，係就清一次」——重查發現 `769d0c39` 把「`fw_hash` 變 → FORMAT_PENDING」改成「保留 data、只補缺檔」，`nc_boot.h` 註解卻仍寫舊政策。改回：`nc_boot_init()` 見到 `fw_hash` 變（且已 provisioned）就落 FORMAT_PENDING，下次開機抹 `/data` 再 seed。同步修正 `main.c` 兩處註解、`contracts.md` §6、`glossary.md`、`hw-pwm-uart.md`、status 舊節加指針。驗證：native build → OTA → `status storage.boot={prov:1,fmtq:0,fw_new:0}`、`fmt=0`（本次有抹）、/data 重 seed、UI pages 12 errors 0。代價：WiFi 憑證／pixel 資產／state 一併清。status §7.756 | lead（AI） |

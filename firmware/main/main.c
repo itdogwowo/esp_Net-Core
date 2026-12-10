@@ -5,8 +5,8 @@
 //   • CDC  → 一個 COM port，當 console 或 NC4 通道（OTG 時）；USJ 時係另一條 driver
 //
 // 開機順序（使用者不需要手動格式化）：
-//   第一次／fs_format=1 → 格式化 → 寫入 F.preset（出廠預置）→ 之後只讀 F.live
-//   換韌體唔會格式化：F.live 保留，只補缺檔。
+//   第一次／fs_format=1／換韌體（fw_hash 變）→ 格式化 → 寫入 F.preset（出廠預置）
+//   → 之後只讀 F.live。換韌體等於 factory reset（2026-12-10 用家定案）。
 //
 // 逃生門：Windows 端要重燒時，USB 被 TinyUSB 佔住，esptool 進不了 download mode。
 // 兩個軟體路徑可解，都不需要精確按鍵時機：
@@ -512,11 +512,11 @@ static void ensure_volume_label(void)
 // 它們其實都在答同一條問題：「這塊分區而家喺生命週期的哪一步？」
 // 現在全部由 state manager 的一條 NVS 記錄（nc_boot）回答：
 //   PROVISIONED     初始化過、底座已寫 → 之後唔准自動格式化
-//   FORMAT_PENDING  明確重建（用戶指令 fs_format=1，或第一次開機）
+//   FORMAT_PENDING  明確重建（用戶指令 fs_format=1、換韌體、或第一次開機）
 //
-// 換韌體**唔會**格式化：nc_boot.c 只記錄 fw_changed，data/config 原封不動；
-// 只有第一次開機（provisioned=0）或用戶明確 fs_format=1 才重建。
-// 所以 F.live（裝置 /data/config）係用戶資產，OTA 之後仍然存在。
+// 換韌體**會**重建：fw_hash 變 → nc_boot 落 FORMAT_PENDING → 下次開機抹 data。
+// 2026-12-10 用家定案，換版等於 factory reset；否則舊 F.live 永遠贏過新 project
+// 預設，出現「新固件好似冇生效」。連帶清掉 /data/pixel 資產同 WiFi 憑證係預期代價。
 static int s_fmt_err = -99;          // -99 = 未嘗試，0 = 正常／已重建，>0 = esp_err_t
 
 static esp_err_t storage_init(void)

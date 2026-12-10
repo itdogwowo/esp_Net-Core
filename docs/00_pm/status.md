@@ -1968,6 +1968,7 @@ pixel／audio owner、board／wiring／user config 拆分。
 - `0xF036 HW_SNAP` → pin14（input pull-up）= 1
 - **OTA 換韌體後設定仍然保留**：`nc_boot` 不再因 `fw_hash` 變更格式化 data；
   用戶 hardware/network config 保留，只補缺檔。
+  （**2026-12-10 已改回**：換韌體 → 格式化 `/data`，見 §7.756。）
 
 **未 typed**：SPI／I2C／I80／I2S／ENC／XL9555；`driver.json` runtime merge 未做。
 詳見 [hw-pwm-uart.md](../03_notes/hw-pwm-uart.md)。
@@ -22991,3 +22992,37 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   `nc_ui_spec.c`）。
 - UI compiled page representation cache。
 - Command `to` target／cmd 白名單／payload schema。
+
+### 7.756 2026-12-10（換韌體＝factory reset：恢復 `fw_hash` 變就清 `/data`）
+
+**用家定案**：每次開機檢查「係咪第一次」；換新固件亦當第一次，清 `/data` 一次再 seed。
+
+**查到的落差**
+- `769d0c39`（2026-11-11）把「`fw_hash` 變 → `FORMAT_PENDING`」改成「保留 `/data`、只補缺檔」；
+  但 `nc_boot.h` 註解、`main.c` 開頭流程仍然寫「換版就格式化」——文件與實作相反。
+- 改動前真機（OTA `85772de2` 之後）：`storage.boot={prov:1,fmtq:0,fw_new:0}`、`fmt=-99`、
+  21 支 `/data` 檔原封不動 —— 就係用家見到嘅「好似冇清」。
+
+**改動**
+- `nc_boot.c`：`fw_hash` 變且已 `PROVISIONED` → `NC_BOOT_FORMAT_PENDING`；log 改回
+  「data 分區重建後重新建立底座」。
+- 註解同步：`nc_boot.h`（寫明 11-11→12-10 反覆）、`main.c` 兩處（開頭流程＋B02 段）。
+- 文件：`contracts.md` §6（表＋注意段）、`glossary.md`、`hw-pwm-uart.md`、
+  AGENTS §0.5／§9＋維護表、status 舊 hw-pwm 段加指針。
+
+**驗證**（CP-F `0xEAB4`、USB NC4 OTA、native IDF v6.1.1）
+- 映像 1,635,232 B、sha256 `34c1a353…12287a`、`version=85772de2-dirty`；OTA 31.42 s。
+- 首次開機：`boot={prov:1,fmtq:0,fw_new:1}`、**`fmt=0`**（本次真係走過 `nc_store_format()`）；
+  `status sys`：`fw=85772de2-dirty`、`app=97538086`、`rst=3`、`idf=v6.1.1`。
+- `/data` 重 seed：21 → **8 支**（`/config` 6 支＋`/cache/state.ncst`＋`/cache/ui_registry.ncr`）；
+  `driver.json` 2,193→2,302 B、`tasks.json` 689→942 B（新 project preset，唔係舊檔）。
+- UI：`pages=12`、`page=launcher`、`errors=0`、`fail=0`、`flush_fail=0`；
+  `clock` 50 Hz（`interval_us=20000`）。
+- pixel：`mode.state=0`、`steps 0/0` —— `/data/pixel` 係主機資產、project 唔 seed，
+  factory reset 後要重新上傳。
+
+**代價／後續**
+- 每次 OTA 清：`/data/config`（用戶改過的值）、`/data/pixel`（模式／效果／map）、
+  `/cache`（state／modes／store／WiFi 憑證）。
+- 要「OTA 完即有內容」就每次推完跑一次 `tools/show_upload.py`（或 WebMaster 檔案頁）
+  上傳 `/data/pixel`；要免手續就下一步考慮 `/pixel` 搬獨立分區或 seed 機制。

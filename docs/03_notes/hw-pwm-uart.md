@@ -87,7 +87,8 @@
 - UART driver 真的安裝成功（port1／115200）。
 - PWM 通道建立；12-bit duty 可設 **4095／2048／0**。
 - PIN 14 input pull-up 在 snapshot 讀到 1。
-- 設定經 **OTA 換韌體後仍然保留**（`nc_boot` 不再因 fw_hash 變更格式化 data）。
+- （2026-11-11 當時）設定經 OTA 換韌體後仍然保留。**2026-12-10 已改回**：換韌體會
+  格式化 `/data`，PWM／UART 的 runtime 設定要重新寫（見 `contracts.md` §6）。
 
 ---
 
