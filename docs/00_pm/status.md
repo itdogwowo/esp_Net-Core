@@ -23253,3 +23253,23 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 - 預期 manifest：`/ui/ui.json`、`/pixel/registry.json`、config/cache；
   冇 `.keep`、冇 README、冇 effects.json。
 - 待辦：build／上板驗證；WebMaster 靜態檔改動要 refresh 頁面。
+
+
+### 7.765 2026-12-11（IDE 樹補骨架目錄＋資料夾上傳目標）
+
+**用家回報**：最新版仍然看不見 `/ui/pages`、`/ui/fonts`、`/pixel/effects` 等文件夾。
+
+**根因**：WebMaster 的 **IDE 檔案樹**（`80-ide.js`）只由 manifest 的檔案路徑建樹；
+`mkdir` 已經在 FAT 建立目錄，但空目錄冇檔案 → manifest 冇路徑 → IDE 樹唔顯示。
+`.keep` 從來唔係「建立文件夾」的必要條件；它只係令 manifest 有檔案、樹才見到。
+上一輪只改了 `40-files.js`（設備檔案頁），漏了 IDE 樹。
+
+- `80-ide.js` 加 `IDE_KNOWN_DIRS`＋`ideEnsureDir()`：先補
+  `/ui`、`/ui/pages`、`/ui/fonts`、`/pixel`、`/pixel/effects`、`/pixel/map`、
+  `/pixel/modes`、`/tasks`，所以空目錄照樣顯示。
+- IDE 上載目標：點資料夾會設 `state.ideCwd`，`ideUpload()` 用該目錄
+  （之前一律寫到 `/檔名`，根本入唔到 pages／fonts／modes）。
+- `index.html`：`80-ide.js?v=20261211b`。
+- 實測（WebMaster 8011，hard refresh 後）：IDE 樹見到 pixel/effects、map、modes、
+  tasks、ui/fonts、pages；`/ui` 同 `/pixel` 有 ui.json／registry.json。
+- 未改 firmware；板上已係無 `.keep` 的 image。

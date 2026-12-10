@@ -232,16 +232,33 @@ function ideClose(path) {
   }
 }
 
+// manifest 只列檔案；IDE 樹補上骨架目錄，否則 ui/pages 這類空夾永遠唔會出現。
+const IDE_KNOWN_DIRS = [
+  "/ui", "/ui/pages", "/ui/fonts",
+  "/pixel", "/pixel/effects", "/pixel/map", "/pixel/modes",
+  "/tasks",
+];
+
+function ideEnsureDir(root, path) {
+  const segs = path.split("/").filter(Boolean);
+  let node = root;
+  for (const seg of segs) {
+    if (!node.dirs.has(seg)) node.dirs.set(seg, { dirs: new Map(), files: [] });
+    node = node.dirs.get(seg);
+  }
+}
+
 function ideTreeRender() {
   const box = $("#ideTree");
   if (!box) return;
   const paths = Object.keys(state.manifest || {}).filter((p) => p !== "/manifest.json");
   $("#ideTreeMeta").textContent = paths.length ? `${paths.length} 個檔` : "—";
-  if (!paths.length) {
+  if (!paths.length && !IDE_KNOWN_DIRS.length) {
     box.innerHTML = '<p class="muted" style="padding:12px">未建立索引：連線後按 ⟳。</p>';
     return;
   }
   const root = { dirs: new Map(), files: [] };
+  for (const d of IDE_KNOWN_DIRS) ideEnsureDir(root, d);
   for (const path of paths) {
     if (!path.startsWith("/")) continue;
     const segs = path.slice(1).split("/").filter(Boolean);
@@ -290,6 +307,7 @@ function ideTreeRender() {
     };
     fill();
     head.onclick = () => {
+      state.ideCwd = prefix || "/";
       kids.classList.toggle("hidden");
       head.querySelector(".ico").textContent = kids.classList.contains("hidden") ? "📁" : "📂";
     };
@@ -545,11 +563,13 @@ function ideDownload() {
 }
 
 async function ideUpload(files) {
+  const dir = state.ideCwd || "/";
   for (const f of files) {
     try {
       const data = new Uint8Array(await f.arrayBuffer());
-      await putRaw("/" + f.name, data);
-      logLine(`IDE 上載 ${f.name}（${fmtBytes(data.length)}）`, "ok");
+      const path = joinPath(dir, f.name);
+      await putRaw(path, data);
+      logLine(`IDE 上載 ${path}（${fmtBytes(data.length)}）`, "ok");
     } catch (e) {
       toast(`上載 ${f.name} 失敗：${e.message}`, "err", 7000);
     }
