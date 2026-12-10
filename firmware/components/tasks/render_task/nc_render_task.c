@@ -1212,7 +1212,7 @@ static void px_stop(void)
 //   一頁切成 N 個 band（每 band ≤ 8 KB internal），band 之間各自 set_window；
 //   唔使 continuous-window streaming API，先驗證分層同 render 薄化。
 #define LCD_BAND_BYTES 8192u
-#define LCD_BAND_SLOTS 3
+#define LCD_BAND_SLOTS 2
 
 typedef struct {
     nc_disp_job_t job;

@@ -86,6 +86,8 @@ static uint32_t      s_tick_us_last;    // nc_ui_tick 時間
 static uint64_t      s_tick_us_sum; static uint32_t s_tick_n;
 static bool          s_started;
 static bool          s_ui_spec;
+static bool          s_ui_pending;       // 起始頁未 build（延後到 loop 第二個 tick）
+static uint8_t       s_ui_delay;         // 已等幾個 tick（讓 LVGL 先配置好繪製緩衝）
 // ── 頁 ring（S2，2026-12-09）：lvgl_task 只生產頁面 buffer，render 的 display
 //    backend 負責 stage 鏈＋面板 submit。兩個整頁 slot（PSRAM）= double buffer：
 //    LVGL 畫下一頁時，render 仍然可以 stage／送上一頁（stage 同 SPI 重疊）。
@@ -695,6 +697,27 @@ uint32_t nc_display_osd_generation(void)
     return s_osd_gen_applied;
 }
 
+// 起始頁（nc_ui_load）：刻意等 display_loop 跑起才做。
+// 原因見 display_start 的說明：重頁（control_panel ~24 KB）要等 loop task 全部
+// 建立之後才有人食得住；喺 on_start 建頁會令 lcd_encode／lvgl_loop 起唔到。
+static void ui_build_page(void)
+{
+    if (nc_ui_load() > 0) {
+        s_ui_spec = true;
+        nc_ui_stat_t st;
+        nc_ui_stat(&st);
+        ESP_LOGI(TAG, "UI：JSON spec page=%s src=%s %d widgets／%d bindings／%d nav",
+                 st.page_id, st.src, st.widgets, st.bindings, st.nav);
+    } else {
+        ESP_LOGE(TAG, "UI：JSON spec 載入失敗 → fallback demo 頁（ui_design/ 熱載入停用）");
+        nc_ui_demo_build();
+    }
+    // 恢復 OSD 偏好（NVS）：要等 LVGL／UI 起好先可以建 top layer。
+    if (s_osd_saved != 0 && !s_osd_on) {
+        (void)nc_display_osd_toggle();
+    }
+}
+
 static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
 {
     (void)res;
@@ -829,20 +852,20 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_fps_mark_ms = tick_ms();
 
     // UI：設計層（ui_design/ JSON spec）優先；失敗就 fallback 內建 demo 頁（明示，唔靜默）。
-    if (nc_ui_init() && nc_ui_load() > 0) {
-        s_ui_spec = true;
-        nc_ui_stat_t st;
-        nc_ui_stat(&st);
-        ESP_LOGI(TAG, "UI：JSON spec page=%s src=%s %d widgets／%d bindings／%d nav",
-                 st.page_id, st.src, st.widgets, st.bindings, st.nav);
-    } else {
+    //
+    // 分兩步，次序係關鍵（2026-12-10 用家指正「runtime 跳得過去、開機唔得」）：
+    //   ① nc_ui_init()：LVGL／字型／theme／registry 掃描 —— 留在 on_start。
+    //      佢嘅臨時 buffer 喺 on_start 返回前已釋放，唔會同之後的 loop task 爭。
+    //   ② nc_ui_load()：真正建起始頁 —— 延後到 loop 第一次 tick。
+    //      control_panel 這類重頁要 ~24 KB；如果喺 on_start 建，之後的 lcd_encode
+    //      （stack 4 KB）／lvgl_loop（stack 6 KB）就起唔到 → 開機黑屏。
+    //      runtime 跳去同一頁冇事，正正因為嗰陣 loop task 已經存在。
+    const bool ui_ready = nc_ui_init();
+    if (!ui_ready) {
         ESP_LOGE(TAG, "UI：JSON spec 載入失敗 → fallback demo 頁（ui_design/ 熱載入停用）");
         nc_ui_demo_build();
     }
-    // 恢復 OSD 偏好（NVS）：要等 LVGL／UI 起好先可以建 top layer。
-    if (s_osd_saved != 0 && !s_osd_on) {
-        (void)nc_display_osd_toggle();
-    }
+    s_ui_pending = ui_ready;
     s_started = true;
     ESP_LOGI(TAG,
              "顯示就緒：panel %s（%s）%ux%u、%u 個整頁 job slot（各 %u B，PSRAM）、"
@@ -904,6 +927,16 @@ static void display_loop(void *arg)
             vTaskDelay(pdMS_TO_TICKS(100));
             nc_task_beat();
             continue;
+        }
+        if (s_ui_pending) {
+            // 第一個 tick 先讓 LVGL 用空畫面跑一次：draw buffer／scratch 這類
+            // 「第一次 render 才配置」的記憶體就位，第二個 tick 才建起始頁。
+            // 否則建頁同 LVGL 首次配置撞在同一個 tick，重頁（control_panel）就會
+            // 令 heap 見底（2026-12-10 實測 h_int 191 B、檔案操作全失敗）。
+            if (++s_ui_delay >= 2) {
+                s_ui_pending = false;
+                ui_build_page();
+            }
         }
         const int64_t it_t0 = esp_timer_get_time();
         const uint32_t now = (uint32_t)esp_timer_get_time() / 1000u;

@@ -23073,3 +23073,29 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
     `"sliders-horizontal"` 各出現 **1 次** —— UI code 根本冇 link，所以嗰個就係嵌入的
     ui.json，證明非 display 都會 seed 同一支檔。
   - CP-F 上板：16 檔、`/ui/ui.json` **565 B＝repo 原檔 byte 相同**、`pages=12 errors=0`。
+
+### 7.758 2026-12-10（開機直入重頁＋網頁「重啟」按鈕）
+
+**用家問題**：① `ui.json` 設 `start` 之後，重頁（`control_panel`）開機黑屏；② 「runtime 跳得過去、開機唔得」；③ 網頁冇重啟按鈕，改完檔儲存後無法重啟。
+
+**A. 開機直入重頁：兩個獨立原因（都已修）**
+1. **次序**：`nc_ui_load()`（建頁）喺 `on_start` 跑，早過 loop task 建立（`lcd_encode` stack 4 KB、`lvgl_loop` 6 KB）→ 重頁食 24 KB 之後兩個 task 起唔到（log `loop [lcd_encode] 建立失敗（stack=4096）`、`draws=0`）。
+   修法：`nc_ui_init()` 留在 `on_start`（臨時 buffer 早釋放），**只把建頁延後到 loop 第二個 tick**（第一個 tick 讓 LVGL 先配置繪製緩衝）。
+   （第一次嘗試連 `nc_ui_init()` 一齊搬去 loop → heap 見底 panic `rst=4`，已回滾再改。）
+2. **預算**：次序正確之後仍然只剩 191 B（24 KB 頁＋24 行 scratch 15 KB），上傳／旋鈕全失敗，OTA 會 `err_end_validate_fail`。
+   修法：`NC_LVGL_SCRATCH_LINES` 24→12（−7.7 KB）、`LCD_BAND_SLOTS` 3→2（−8 KB，band 係 DMA internal）。
+
+**上板驗證（CP-F `0xEAB4`）**
+- 開機直入 `control_panel`：`draws` 173→220、`widgets=46`、`errors=0`、18 任務齊、`rst=3`。
+- `h_int` **6,959 B**／`h_dma` 547 B（改之前 191 B）；**檔案上傳（4 KB chunk）成功**。
+- 旋鈕注入 3 格 → `draws` 365→414、`drops/waits/fail=0`。
+- 頁率 **19.5 頁/s**（2 band＋12 行；之前 3 band＋24 行係 21.9–22.7），可接受。
+- 上傳 `/pixel`（Matrix-Show 那套 5 檔）後播放：`steps 79→232/256`、`elapsed 1,580→4,640 ms`。
+
+**B. 網頁重啟按鈕**
+- 頂部工具列 **`⟳ 重啟`**（永遠可見）＋側欄「重啟」＋IDE 工具列 **「儲存＋重啟」**。
+- 共用 `rebootDevice()`（`75-shell.js`）：confirm → `POST /api/reboot` → 每秒 poll `/api/info` 並重試 connect（最多 40 s），成功重開 WS＋刷新 status／manifest。
+- `ideSaveReboot()`：儲存失敗（tab 仍然 dirty）就唔重啟，避免用舊檔重開機。
+- 實測：按頂部按鈕 → activity `ui POST /api/reboot`、板子重開（`up_s` 由 0 起）。
+
+**提醒**：`ui.json` 的 `start` 係「開機讀一次」——改完一定要重啟，所以「儲存＋重啟」就係日常流程。

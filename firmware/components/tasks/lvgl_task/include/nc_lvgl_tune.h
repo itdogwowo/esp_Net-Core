@@ -8,6 +8,10 @@
 //
 // NC_LVGL_SCRATCH_LINES：PARTIAL 的繪製條帶行數（320×N×2）。
 //   越大＝flush 次數越少、越省 overhead，但越多 RAM；> ~40 KB 會自動放 PSRAM。
+//   2026-12-10：24 → 12。原因：`control_panel` 一頁自己要 ~24 KB internal，24 行
+//   scratch（15,360 B）令「開機直入 control_panel」時 heap 只剩 191 B（檔案上傳、
+//   旋鈕操作全失敗）。12 行＝7,680 B，換返 ~7.7 KB 餘裕；scratch 大小對頁率影響
+//   很小（§7.732 量過 24/60/240 行＝23.1/23.0/22.4 頁/s），所以呢個交易划算。
 #pragma once
 
 #ifndef NC_LVGL_FULL_MODE
@@ -15,5 +19,5 @@
 #endif
 
 #ifndef NC_LVGL_SCRATCH_LINES
-#define NC_LVGL_SCRATCH_LINES 24
+#define NC_LVGL_SCRATCH_LINES 12
 #endif

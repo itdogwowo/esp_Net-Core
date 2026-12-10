@@ -80,6 +80,7 @@ function ideSyncBar() {
   $("#ideDirty").classList.toggle("hidden", !(tab && tab.dirty));
   const binary = !!(tab && tab.binary);
   $("#btnIdeSave").disabled = !tab || binary;
+  $("#btnIdeSaveReboot").disabled = !tab || binary;
   $("#btnIdeConfirm").disabled = !tab;
   $("#btnIdeUndo").disabled = !tab;
   $("#btnIdeDownload").disabled = !tab;
@@ -418,8 +419,17 @@ async function ideSave() {
   }
 }
 
-async function ideRefreshPath(path) {
-  const tab = state.ideTabs.find((t) => t.path === path);
+// 儲存目前檔案 → 重啟板子。用家要的流程：「改完 ui.json／config 儲存完就重啟」。
+// 儲存失敗就唔重啟（避免用舊檔重開機）。
+async function ideSaveReboot() {
+  const tab = ideActiveTab();
+  if (!tab || tab.binary) return;
+  await ideSave();
+  if (tab.dirty) { toast("儲存未成功，已取消重啟", "err", 6000); return; }
+  await rebootDevice();
+}
+
+async function ideRefreshPath(path) {  const tab = state.ideTabs.find((t) => t.path === path);
   if (!tab || tab.dirty) return;
   if (tab.ncbin) {
     try {

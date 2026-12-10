@@ -830,6 +830,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
     <button id="btnDisconnect" class="btn" disabled>斷線</button>
     <button id="btnSim" class="btn ghost" title="虛擬裝置（免硬件）：只係模擬 FAT，唔會連到真板">模擬（無硬件）</button>
     <select id="deviceSelect" class="hidden" aria-label="已連線裝置" title="切換已連線裝置"></select>
+    <button id="btnRebootTop" class="btn danger" title="重啟板子（套用已儲存的檔案；連線會斷幾秒，之後自動重連）">⟳ 重啟</button>
     <div class="grow"></div>
     <div class="ticket" id="ticket" data-active="false">
       <span class="led" id="led" data-state="error"></span>
@@ -959,6 +960,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span id="ideDirty" class="chip amber hidden">未儲存</span>
                 <span class="grow"></span>
                 <button id="btnIdeSave" class="btn sm primary" disabled>儲存</button>
+                <button id="btnIdeSaveReboot" class="btn sm amber" disabled title="儲存目前檔案並重啟板子（改完 ui.json／config 即刻生效）">儲存＋重啟</button>
                 <button id="btnIdeConfirm" class="btn sm" disabled>確認</button>
                 <button id="btnIdeUndo" class="btn sm" disabled>復原</button>
                 <button id="btnIdeWave" class="btn sm" disabled title="把目前檔案的 program 送入波形模擬器">🌊 波形</button>
@@ -1682,10 +1684,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>
-<script src="/static/js/75-shell.js?v=20261207n5"></script>
+<script src="/static/js/75-shell.js?v=20261210a"></script>
 <script src="/static/js/78-lvfont.js?v=20261209b"></script>
 <script src="/static/js/79-lvgl.js?v=20261209h"></script>
-<script src="/static/js/80-ide.js?v=20261208r"></script>
+<script src="/static/js/80-ide.js?v=20261210a"></script>
 <script src="/static/js/85-container.js?v=20261120b"></script>
 <script src="/static/js/86-ncbin.js?v=20261208q1"></script>
 <script src="/static/js/90-env.js?v=20261120b"></script>

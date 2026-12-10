@@ -48,8 +48,47 @@ function switchView(name) {
   }
 }
 
-function bindUI() {
-  $$(".rail .nav[data-view]").forEach((b) => b.onclick = () => switchView(b.dataset.view));
+// 重啟板子（側欄「重啟」、頂部「⟳ 重啟」、IDE「儲存＋重啟」共用）。
+// 為什麼要重啟：/data/config/*.json、ui.json 這類檔案是「開機讀一次」，
+// 儲存完唔重啟唔會生效。送完指令之後會自己等板子回來並重連。
+async function rebootDevice() {
+  if (!state.connected) { toast("未連線：先揀 port 再按『連線／新增』", "warn"); return; }
+  if (!confirm("重啟板子？\n\n已儲存的檔案會保留；連線會斷幾秒，之後自動重連。")) return;
+  const port = state.port;
+  try {
+    await api("/api/reboot", { method: "POST" });
+    logLine("→ REBOOT", "warn");
+    toast("已送出重啟，等板子回來…", "warn", 6000);
+  } catch (e) {
+    toast(`重啟失敗：${e.message}`, "err", 7000);
+    return;
+  }
+  if (!port || port === "sim") return;
+  // 板子重開要幾秒：/api/info 期間會回 connected=false，就每隔 1 s 試一次 connect。
+  for (let i = 0; i < 40; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    try {
+      const j = await api("/api/info");
+      if (j.connected) {
+        openWS();
+        try { await refreshStatus(); } catch (_) { /* 舊固件可能未起好 */ }
+        try { await loadManifest({ quiet: true }); } catch (_) { /* 同上 */ }
+        toast("板子已重啟，重新連線", "ok");
+        logLine(`重啟完成，已重連 ${j.port || port}`, "ok");
+        return;
+      }
+      try {
+        await api("/api/connect", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ port }),
+        });
+      } catch (_) { /* 板子未起好，下一秒再試 */ }
+    } catch (_) { /* 一樣 */ }
+  }
+  toast("板子未回來：請按『連線／新增』", "err", 9000);
+}
+
+function bindUI() {  $$(".rail .nav[data-view]").forEach((b) => b.onclick = () => switchView(b.dataset.view));
 
 
   $("#btnConnect").onclick = () => {
@@ -60,20 +99,14 @@ function bindUI() {
   $("#btnSim").onclick = () => connect("sim");
   $("#btnDisconnect").onclick = disconnect;
   $("#deviceSelect").onchange = (e) => selectDevice(e.target.value);
-  $("#btnReboot").onclick = async () => {
-    if (!confirm("重啟裝置？連線會斷。")) return;
-    try {
-      await api("/api/reboot", { method: "POST" });
-      toast("已送出 REBOOT", "ok");
-      logLine("已送出 REBOOT", "warn");
-    } catch (e) { toast(`重啟失敗：${e.message}`, "err"); }
-  };
+  $("#btnReboot").onclick = rebootDevice;      // 側欄
+  $("#btnRebootTop").onclick = rebootDevice;   // 頂部工具列（永遠可見）
+  $("#btnApplyReboot").onclick = applyAndReboot;
 
   $("#btnClaimFat").onclick = () => statusSet({ System: { file_mode: 1 } }, "接管 FAT");
   $("#btnReleaseFat").onclick = () => statusSet({ System: { file_mode: 0 } }, "交還 host");
   $("#btnMountDrive").onclick = mountDrive;
   $("#btnClaimDrive").onclick = claimDrive;
-  $("#btnApplyReboot").onclick = applyAndReboot;
   $("#btnDriveUse").onclick = useDrive;
   $("#btnRefreshDrive").onclick = () => {
     loadDrives();
@@ -120,6 +153,7 @@ function bindUI() {
 
   // IDE
   $("#btnIdeSave").onclick = ideSave;
+  $("#btnIdeSaveReboot").onclick = ideSaveReboot;   // 儲存＋重啟（改完 ui.json／config 用）
   $("#btnIdeConfirm").onclick = () => ideFileOp("confirm");
   $("#btnIdeUndo").onclick = () => ideFileOp("undo");
   $("#btnIdeDownload").onclick = ideDownload;
