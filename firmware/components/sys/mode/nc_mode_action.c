@@ -141,6 +141,100 @@ static void on_mode_detail(nc4_ctx_t *ctx, const nc4_frame_t *f)
 }
 
 
+// ── 反向投喂（master → slave，沿用 0x3102／0x3108）─────────────
+// 2026-12-10 定案、2026-12-11 先做接收端：冇 pixel 的面板靠 master 單播
+// 清單／細節。同一個 command ID 平時係回覆，所以只可以喺「自己冇 local
+// 模式」的板食（否則會把 slave 回覆當成投喂，覆蓋自己的掃描）。
+static uint32_t feed_frame_ms(void)
+{
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    return ((sys != NULL) && (sys->frame_interval_ms > 0))
+               ? sys->frame_interval_ms : 20u;
+}
+
+static bool feed_accept(void)
+{
+    if (nc_mode_catalog_source() == NC_MODE_SRC_LOCAL) {
+        return false;   // 有 pixel／local 掃描：呢塊板係回答方，唔食投喂
+    }
+    return true;
+}
+
+// payload: type u8, count u8, entries u16 LE × count
+static void on_mode_list_feed(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)ctx;
+    if (!feed_accept()) {
+        ESP_LOGW(TAG, "MODE_LIST feed 忽略：本地有 local 目錄");
+        return;
+    }
+    if (f->len < 2) {
+        ESP_LOGW(TAG, "MODE_LIST feed payload 太短（%u）", (unsigned)f->len);
+        return;
+    }
+    const uint8_t type = f->data[0];
+    const uint8_t count = f->data[1];
+    if (f->len < (size_t)2 + (size_t)count * 2u) {
+        ESP_LOGW(TAG, "MODE_LIST feed 長度不足：count=%u len=%u",
+                 (unsigned)count, (unsigned)f->len);
+        return;
+    }
+    static nc_mode_ent_t list[NC_MODE_CAT_MAX];
+    memset(list, 0, sizeof(list));
+    uint32_t n = 0;
+    for (uint32_t i = 0; i < count && n < NC_MODE_CAT_MAX; i++) {
+        const uint16_t id = (uint16_t)(f->data[2 + i * 2] |
+                                       (f->data[3 + i * 2] << 8));
+        if (id == 0) {
+            continue;
+        }
+        list[n].id = id;
+        n++;
+    }
+    // 舊 name／steps／maxF 保留；新 id 名留空，等 0x3108 補。
+    nc_mode_catalog_fill_known(list, n);
+    const esp_err_t e = nc_mode_catalog_set_remote(list, n);
+    ESP_LOGI(TAG, "MODE_LIST feed type=%u → %u 筆（%s）",
+             (unsigned)type, (unsigned)n, esp_err_to_name(e));
+}
+
+// payload: type u8, mode_id u8, total_ms u32 LE, name str_u16len
+static void on_mode_detail_feed(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)ctx;
+    if (!feed_accept()) {
+        ESP_LOGW(TAG, "MODE_DETAIL feed 忽略：本地有 local 目錄");
+        return;
+    }
+    if (f->len < 8) {
+        ESP_LOGW(TAG, "MODE_DETAIL feed payload 太短（%u）", (unsigned)f->len);
+        return;
+    }
+    const uint8_t type = f->data[0];
+    const uint8_t mid = f->data[1];
+    const uint32_t total_ms = (uint32_t)f->data[2] |
+                              ((uint32_t)f->data[3] << 8) |
+                              ((uint32_t)f->data[4] << 16) |
+                              ((uint32_t)f->data[5] << 24);
+    const uint16_t nl = (uint16_t)(f->data[6] | (f->data[7] << 8));
+    const size_t avail = f->len - 8;
+    if (nl > avail) {
+        ESP_LOGW(TAG, "MODE_DETAIL feed name 長度超出（%u > %u）",
+                 (unsigned)nl, (unsigned)avail);
+        return;
+    }
+    char name[NC_MODE_NAME_MAX + 1];
+    const size_t cp = (nl > NC_MODE_NAME_MAX) ? NC_MODE_NAME_MAX : nl;
+    memcpy(name, f->data + 8, cp);
+    name[cp] = '\0';
+    const uint16_t id = (uint16_t)(((uint16_t)(type ? type : 1) << 8) | mid);
+    const uint32_t steps = total_ms / feed_frame_ms();
+    const esp_err_t e = nc_mode_catalog_set_remote_name(id, name, steps);
+    ESP_LOGI(TAG, "MODE_DETAIL feed id=0x%04X total_ms=%u steps=%u name=%s（%s）",
+             (unsigned)id, (unsigned)total_ms, (unsigned)steps, name,
+             esp_err_to_name(e));
+}
+
 // ── 測試／自控指令（0xF085／0xF086）────────────────────────────
 // 用家要求：唔靠另一塊板，讓板子**自己**發 0x3101／0x3107、自己收 0x3102／0x3108，
 // 把結果寫入模式目錄；另外可以直接注入 modes.ncst 之後 reload 顯示。
@@ -294,6 +388,8 @@ static void on_mode_cat_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
 static const nc_action_t s_actions[] = {
     { CMD_MODE_LIST,   on_mode_list,   "mode" },
     { CMD_MODE_DETAIL, on_mode_detail, "mode" },
+    { CMD_MODE_LIST_RSP,   on_mode_list_feed,   "mode" },
+    { CMD_MODE_DETAIL_RSP, on_mode_detail_feed, "mode" },
     { CMD_MODE_SELF_FETCH, on_mode_self_fetch, "mode" },
     { CMD_MODE_CAT_RELOAD, on_mode_cat_reload, "mode" },
 };

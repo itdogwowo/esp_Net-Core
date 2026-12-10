@@ -199,7 +199,7 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 ④ 只准**單播**（FF 廣播預設 DROP；多板就逐塊推）；
 ⑤ host 等待器要避免同一時間有投喂（`request(0x3101, expect={0x3102})` 會食咗投喂幀）。
 
-### 1.1.3b 方向 extension：master 投喂（沿用 `0x3102`／`0x3108`；已定案、未實作）
+### 1.1.3b 方向 extension：master 投喂（沿用 `0x3102`／`0x3108`；接收端已實作）
 
 **用家定案（2026-12-10）**：**盡量唔加新指令** —— 投喂沿用舊 ID 同舊 payload，
 唔新增號碼。代價係冇 `gen`／seq，用「整份收斂＋冪等」補。
@@ -225,10 +225,11 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 - **master 最省事**：將自己收到嘅 `0x3102`／`0x3108` 幀**原封不動**改 `ADDR` 轉發去
   目標 cid（payload 唔使重編）。
 
-**實作位置（未做；用家講明唔會喺呢個 repo 做）**：`components/sys/mode/nc_mode_action.c`
-加兩個 handler（解析同 `0xF085` 自問自答共用 helper）；寫入用目錄 API（清單收斂可能
-要一個「保留舊名」嘅 merge 版，或者 `set_remote()` 前用 `fill_known()`）；host test
-加喺 `modecat_test`。
+**實作位置（接收端已做 2026-12-11）**：`components/sys/mode/nc_mode_action.c`
+的 `on_mode_list_feed()`／`on_mode_detail_feed()`；清單用 `fill_known()` 保留舊名／
+steps 再 `set_remote()`，細節用 `set_remote_name()`。`source == LOCAL` 時忽略投喂
+（有 local 掃描的板係回答方，避免把 slave 回覆當投喂）；未做 host test 及
+master／WebMaster 側投喂工具。
 
 ### 1.2 `action` 到底是什麼：表格＋handler，唔係可載入檔案
 

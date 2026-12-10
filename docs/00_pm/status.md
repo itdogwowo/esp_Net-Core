@@ -23391,3 +23391,34 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
   - `page.enter control_panel` → page=control_panel、history=1；
   - `ui.back` → **page=launcher、history=0、nav=10、errors=0**。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41。
+
+
+### 7.772 2026-12-11（模式命令實測：0x3101 0 筆；實作 0x3102／0x3108 投喂接收端）
+
+**用家要求**：處理預設模式；看較新的計劃書；試用指令傳遞「有什麼模式」。
+
+**查到的計劃**：`docs/03_notes/mode-catalog.md` §10（2026-12-10 23:51）＋
+`docs/01_protocol/commands.md` §1.1.3b：master 投喂沿用 `0x3102`／`0x3108`，
+原本寫「未實作」。
+
+**板上實測（CP-F 0x9830，ModeTest image）**：
+- `0x3101` payload `01`（LED）→ `0x3102` `01 00`：**0 筆**；因為 factory reset
+  後 `/pixel/modes` 空、CP-F 冇 pixel 模式池。
+- `0x3107 01 00` → 空 detail（total_ms=0、name=""）。
+
+**已實作接收端**：`nc_mode_action.c` 加 `on_mode_list_feed()`／
+`on_mode_detail_feed()`＋action table 登記 `0x3102`／`0x3108`：
+- list：parse → `fill_known()`（保留舊名／steps）→ `set_remote()`；
+- detail：parse total_ms/name → `set_remote_name(id,name,total_ms/interval)`；
+- `source == NC_MODE_SRC_LOCAL` 時忽略，避免 pixel 板把 slave 回覆當投喂；
+- 冇 ACK；WebMaster `/api/cmd` 送 feed 會 timeout（正常，命令已到）。
+
+**命令實測**：
+- feed list `010201010201`（type=1、count=2、id 0x0101／0x0102）
+- feed detail `0101a00f00000600e6b8ace8a9a6`（0x0101、4000 ms、"測試"）
+- 再查 `0x3101` → `010201010201`（type=1、2 筆）
+- 查 `0x3107 01 01` → `0101a00f00000600e6b8ace8a9a6`（total_ms 4000、name 測試）
+- 證明命令投喂／查詢路徑通；目前板上是兩個測試條目（cache），不是正式預設。
+
+**未做**：正式 default mode 清單／種子資產、host `modecat_test`、
+WebMaster 投喂 UI、master 自動轉發。

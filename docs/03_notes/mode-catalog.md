@@ -187,7 +187,7 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
 - host 測試：`tools/hosttest/modecat_test/`（26 項：落盤佈局／round-trip／
   `set_remote` 覆寫／`fill_known` 保留／ver 1·2 相容／壞檔與 `.bak` 復原／`clear`）。
 
-## 10. 第三個寫入來源：master 投喂（沿用 `0x3102`／`0x3108`；已定案、未實作）
+## 10. 第三個寫入來源：master 投喂（沿用 `0x3102`／`0x3108`；接收端已實作 2026-12-11）
 
 **背景**：`0x3101`／`0x3107` 係 master 發起嘅查詢；slave 冇合法發起權（幀冇 source、
 回覆去 `master_cid`、半雙工 slave 只回覆 —— 見
@@ -212,6 +212,13 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
 **覆蓋** remote。所以投喂目標應該係**冇 pixel 嘅板**；如果有 pixel 嘅板都要食投喂，
 要先定「權威來源」規則（未定，唔好靜默）。
 
-**未做**（用家講明唔會喺呢個 repo 做）：`sys/mode` 兩個 handler（
-`0x3102`／`0x3108` 入嚟而家係 unknown）、清單收斂 helper（保留舊名）、
-host test（`modecat_test`）、master／WebMaster 側投喂工具。
+**已做（2026-12-11，接收端）**：`sys/mode/nc_mode_action.c` 加
+`on_mode_list_feed()`／`on_mode_detail_feed()`：
+- `0x3102`：parse type/count/ids → `fill_known()` → `set_remote()`（保留舊名／steps）；
+- `0x3108`：parse total_ms/name → `set_remote_name()`（steps = total_ms ÷ frame_interval_ms）；
+- 守則：`nc_mode_catalog_source() == NC_MODE_SRC_LOCAL` 時忽略（有 local 掃描的板
+  係回答方，唔可以食 slave 回覆）；其餘（source none／remote）接受；
+- 冇 ACK；WebMaster `/api/cmd` 送 feed 會 timeout，係預期（命令已送到）。
+
+**未做**：host test（`modecat_test`）、master／WebMaster 側投喂工具、
+「有 pixel 的板也要食投喂」的權威來源規則。
