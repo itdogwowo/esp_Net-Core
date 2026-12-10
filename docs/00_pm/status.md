@@ -23058,3 +23058,18 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 像素：空 `effects.json` 照樣解析，`mode.state=0`（框架只有結構、冇模式可播，符合預期）。
 
 **未做**：`/ui/pages`／`/pixel/{map,modes}` 唔放示範內容（用家明講唔要）；只放說明＋空殼。
+
+**系統層 vs project 層（2026-12-10 用家補充）**
+- 用家指正：呢個係**系統最基礎的預設形狀**，所有 project 要一樣。
+- 現況：骨架全部住 `main.c`（系統層）→ 任何 board／project 都係同一個目錄＋檔案集：
+  `/config` 6 支、`/ui`（ui.json＋pages／fonts＋2 支 README）、`/pixel`（registry＋
+  effects.json＋3 個子夾＋3 支 README）。**project 只決定 `/config/*.json` 的內容**
+  （有 preset 用 preset、冇就用 `k_min_*` 骨架），檔名同目錄不變。
+- 修掉一個不一致：原本 `/ui/ui.json` 靠 `weak nc_ui_global_json()`（只有 display build
+  有 lvgl_task）→ 冇 display 的 project 會少一支，形狀就唔同。改成 **main 自己嵌入**
+  repo 全域 `ui_design/ui.json`（`main/CMakeLists.txt` 的 `_preset_ui`，同 project 無關）。
+- 驗證（build 層，冇第二塊板可上）：
+  - `ESP32-S3-Matrix-LED-Textkit`（非 display）建置成功；image 裡 `"page_cache"`、
+    `"sliders-horizontal"` 各出現 **1 次** —— UI code 根本冇 link，所以嗰個就係嵌入的
+    ui.json，證明非 display 都會 seed 同一支檔。
+  - CP-F 上板：16 檔、`/ui/ui.json` **565 B＝repo 原檔 byte 相同**、`pages=12 errors=0`。

@@ -315,10 +315,10 @@ extern const uint8_t preset_driver_end[]   asm("_binary_preset_driver_json_end")
 #define UI_CFG_SEED_PATH     MSC_MOUNT_POINT "/ui/ui.json"
 #define PIXEL_REG_SEED_PATH  MSC_MOUNT_POINT "/pixel/registry.json"
 
-// ui.json 直接寫內嵌預設（同 embed 一模一樣，只係變成睇得到、改得到）。
-// main.c 唔 include UI 標頭（NC_DISPLAY 開關），用 weak 取：冇 display 的 build
-// 冇 lvgl_task，符號係 NULL 就唔寫。
-__attribute__((weak)) const char *nc_ui_global_json(void);
+// 系統預設 ui.json：repo 全域 ui_design/ui.json，由 main/CMakeLists 嵌入，
+// 同 project／有冇 display 完全無關（見 CMakeLists 的說明）。
+extern const uint8_t preset_ui_start[] asm("_binary_preset_ui_json_start");
+extern const uint8_t preset_ui_end[]   asm("_binary_preset_ui_json_end");
 
 // /pixel/registry.json 骨架：合法但空（auto_play=0 唔會自己播）。
 // on_end／hold_ms 只係把可用旋鈕寫出來，值同「缺欄位時的預設」一樣。
@@ -524,14 +524,9 @@ static void seed_presets(void)
         seed_bytes(k_frame_files[i].path, (const uint8_t *)k_frame_files[i].text,
                    strlen(k_frame_files[i].text));
     }
-    if (nc_ui_global_json != NULL) {
-        const char *uj = nc_ui_global_json();
-        if (uj != NULL) {
-            seed_bytes(UI_CFG_SEED_PATH, (const uint8_t *)uj, strlen(uj));
-        }
-    }
+    // ui.json 用內嵌檔（唔係執行期字串）：同 project／display 開關無關。
+    seed_file(UI_CFG_SEED_PATH, preset_ui_start, preset_ui_end);
 }
-
 // ── 卷標：預設叫 NETCORE，不是 NO NAME ──
 // 這個卷標是不是「我們自己產生的」（可以隨 cID 更新）。
 // 使用者自己取的名字（例如 "MYBOARD"）一律不動。
