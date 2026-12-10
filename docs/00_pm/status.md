@@ -23099,3 +23099,49 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 - 實測：按頂部按鈕 → activity `ui POST /api/reboot`、板子重開（`up_s` 由 0 起）。
 
 **提醒**：`ui.json` 的 `start` 係「開機讀一次」——改完一定要重啟，所以「儲存＋重啟」就係日常流程。
+
+### 7.759 2026-12-10（第三塊 CP-F：USB-Serial-JTAG 直刷 HEAD；補 display seed 的 render_task 缺口）
+
+**背景**：用戶要求「用 USB 安裝最新版本」到一直測試中的 CP-F 螢幕板。手上呢塊係第三塊同型號實機
+（MAC `ac:a7:04:0a:91:2c`、cid `0x912C`），**出廠 flash 全空（0xFF）**：
+`esptool chip-id` = ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM、USB-Serial/JTAG；
+讀 0x0／0x8000／0xf000／0x20000 全部 0xFF → ROM 不停印 `invalid header: 0xffffffff` reboot。
+所以 NC4 OTA（0x22xx）冇可能用，走 **ROM download 模式 full flash**（鐵律 1 的例外）。
+
+**安裝（image＝commit `a9e5c2c`）**
+- 建置：`make.py build ESP32-S3-Control-Panel-F`；image **0x176f30（1,535,792 B）**、
+  `sha256=30ed377a9d4bece4fef6d9ebfd1828e43ed7889815b3f865d8d5a08b20768ec0`、分區剩 63%。
+- 燒錄：`esptool --chip esp32s3 -b 460800 --before default-reset --after watchdog-reset
+  write-flash @flash_args`（0x0 bootloader／0x8000 分割表／0xf000 ota_data_initial／
+  0x20000 app）；app 4.8 s（2,551.8 kbit/s）、**每個分段 verify hash OK**；
+  `--after watchdog-reset` 返 app（USJ 的 RTS hard reset 會停喺 download mode，唔用）。
+- 首次開機 `fw_hash` 變 → FORMAT_PENDING：`/data` 抹清再由內嵌 seed（16 檔）重建。
+
+**撞到的真缺口（已修）**：第一次刷完 `status display.en=0`——CP-F project 的 seed
+`tasks.json` 只有 `lvgl_task`；S2a 之後 `render_task` 才是面板 boot／stage／submit 的
+擁有者，缺席會被 tm 自動補成 `level=-1／affinity=[0,0]` → 冇人 boot 面板。
+- `ports/project/S3/ESP32-S3-Control-Panel-F/data/config/tasks.json`：補
+  `render_task level=4／core1`、`lvgl_task` 改 core0（對齊
+  [`cpu-profile-20261209.md`](../03_notes/cpu-profile-20261209.md) 的實測分核）；
+  CP-F-ModeTest 同步分核。
+- `tools/board.py` 新增 `_check_project_tasks()`：驗 tasks.json 語意＋display project
+  必須有 `lvgl_task`／`render_task` 而且會跑；`run_all.sh` 加 `board.py check` 閘門
+  （靜態擋回歸，唔需要真板）。
+
+**上板驗證（刷修正後同一顆 `a9e5c2c`；`idf=v6.1.1-dirty`）**
+- `status sys`：`fw=a9e5c2c`、`app=3ae2d8f3`、`rst=1`、`h_int 119,019 B`、`h_ps 7,720,504 B`、
+  `cid=37164（0x912C）`。
+- `status display`：`en=1、panel=ST7789、320×240、rot=90、fmt=1、bright=100、pwm=1`、
+  `draws=2、fail=0、flush_fail=0`；`pipe slots=2、puts=cons=2、drops=0、fail=0`；
+  `ui page=launcher、pages=12、errors=0`。
+- 開機 log：`loop [decode0]→core0、[hw_gpio]、[lcd_out]→core1、[lvgl_loop]→core0`；
+  `UI start page：launcher（FAT 冇）`、`page launcher（embed）… errors 0`；`boot 完成`。
+- 輸入／UI 實測（`0x1401` 注入，唔靠人手）：enc `+9`×3 → `pos=27`、`draws 2→5`；
+  VBTN confirm 按下 → `page=category、history=1、nav=2、draws=6`；VBTN back →
+  `launcher、history=0、draws=7`；全程 `drops=0、fail=0、ui.errors=0`。
+- 未驗：實體螢幕要人眼（本機冇相機）；microSD 未插卡（`status storage.sd.mb=0`）。
+
+**回歸**：`bash tools/hosttest/run_all.sh` **41/41**（新 `board.py check` 閘門綠）；
+`python3 tools/board.py check` **0 error／34 個既有 warning**。
+
+**紀錄**：CP-F `board.json` notes 加入第三塊實機 MAC／cid（下次見 MAC 就知用邊個 project）。

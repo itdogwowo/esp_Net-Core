@@ -745,6 +745,10 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
   PSRAM）；`render_task` 的 display backend 擁有 panel boot、stage 鏈、OSD overlay、
   背光、`nc_tft_submit`。詳細邊界見 [`task-boundaries.md`](docs/03_notes/task-boundaries.md)
   §1.1、[`tft-generic-architecture.md`](docs/00_pm/tft-generic-architecture.md)。
+- **display-only project（例如 CP-F）的 `tasks.json` 一定要有 `render_task`**
+  （`level=4`、affinity 揀一個核）＋`lvgl_task`：缺席的租戶會被 task manager 自動補
+  `level=-1／[0,0]` → 冇人 boot 面板、`status display.en=0`（2026-12-10 全新 CP-F
+  實測；`tools/board.py check` 已加靜態閘門，`run_all.sh` 會跑）。
 - 後端支援矩陣：`i80`／`spi`／`rmt`（2026-12-03 起，S3／P4／C6）已實作；
   `parlio`（P4）嘅 adapter／pins 仍然待做，見
   [`pixel-output-backends.md`](docs/03_notes/pixel-output-backends.md)。
