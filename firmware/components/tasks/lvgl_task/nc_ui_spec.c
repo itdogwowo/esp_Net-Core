@@ -199,6 +199,11 @@ static bool      s_loaded;
 static bool      s_from_fat;
 static bool      s_focus_color_set;
 static lv_color_t s_focus_color;
+static bool      s_use_list_frame;      // launcher：用一個移動 focus frame（同 control panel 手法）
+static lv_obj_t *s_list_frame;
+static bool      s_list_frame_shown;
+static int s_lf_from_x, s_lf_from_y, s_lf_from_w, s_lf_from_h;
+static int s_lf_to_x, s_lf_to_y, s_lf_to_w, s_lf_to_h;
 static bool      s_apply_guard;         // 程式改 state 時唔好觸發 action
 static lv_obj_t *s_widgets[UI_MAX_WIDGETS];
 static char      s_widget_ids[UI_MAX_WIDGETS][UI_ID_MAX];
@@ -1847,6 +1852,70 @@ static void focus_anim_start(lv_obj_t *o)
     lv_anim_start(&a);
 }
 
+static void list_frame_anim_cb(void *var, int32_t p)
+{
+    lv_obj_t *f = (lv_obj_t *)var;
+    const int x = s_lf_from_x + (s_lf_to_x - s_lf_from_x) * p / 1000;
+    const int y = s_lf_from_y + (s_lf_to_y - s_lf_from_y) * p / 1000;
+    const int w = s_lf_from_w + (s_lf_to_w - s_lf_from_w) * p / 1000;
+    const int h = s_lf_from_h + (s_lf_to_h - s_lf_from_h) * p / 1000;
+    lv_obj_set_pos(f, x, y);
+    lv_obj_set_size(f, w, h);
+}
+
+// 一個半透明圓角框由上一行滑去新一行；比每行自己 outline 展開更似
+// control_panel 的 focus frame。frame 係 list box 的 child，所以跟住 scroll。
+static void list_frame_place(lv_obj_t *row, bool animate)
+{
+    lv_obj_t *parent = lv_obj_get_parent(row);
+    if (parent == NULL) {
+        return;
+    }
+    if (s_list_frame == NULL || lv_obj_get_parent(s_list_frame) != parent) {
+        if (s_list_frame != NULL) {
+            lv_obj_delete(s_list_frame);
+            s_list_frame = NULL;
+        }
+        s_list_frame = lv_obj_create(parent);
+        lv_obj_remove_flag(s_list_frame, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(s_list_frame, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_opa(s_list_frame, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(s_list_frame, 2, 0);
+        lv_obj_set_style_border_opa(s_list_frame, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(s_list_frame, 12, 0);
+        lv_obj_set_style_pad_all(s_list_frame, 0, 0);
+        lv_obj_move_foreground(s_list_frame);
+        s_list_frame_shown = false;
+    }
+    lv_obj_set_style_border_color(s_list_frame,
+        s_focus_color_set ? s_focus_color : resolve_color("primary", "primary"), 0);
+    const int tx = lv_obj_get_x(row) - 2;
+    const int ty = lv_obj_get_y(row) - 2;
+    const int tw = lv_obj_get_width(row) + 4;
+    const int th = lv_obj_get_height(row) + 4;
+    if (!animate || !s_list_frame_shown) {
+        lv_anim_delete(s_list_frame, list_frame_anim_cb);
+        lv_obj_set_pos(s_list_frame, tx, ty);
+        lv_obj_set_size(s_list_frame, tw, th);
+        s_list_frame_shown = true;
+        return;
+    }
+    s_lf_from_x = lv_obj_get_x(s_list_frame);
+    s_lf_from_y = lv_obj_get_y(s_list_frame);
+    s_lf_from_w = lv_obj_get_width(s_list_frame);
+    s_lf_from_h = lv_obj_get_height(s_list_frame);
+    s_lf_to_x = tx; s_lf_to_y = ty; s_lf_to_w = tw; s_lf_to_h = th;
+    lv_anim_delete(s_list_frame, list_frame_anim_cb);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_list_frame);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_time(&a, 160);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&a, list_frame_anim_cb);
+    lv_anim_start(&a);
+}
+
 static void focus_apply(void)
 {
     for (int i = 0; i < s_nnav; i++) {
@@ -1864,6 +1933,13 @@ static void focus_apply(void)
         s_nav_focus = s_nnav - 1;
     }
     lv_obj_t *o = (s_edit_obj != NULL) ? s_edit_obj : s_nav[s_nav_focus];
+    if (s_use_list_frame && s_edit_obj == NULL) {
+        list_frame_place(o, true);
+        if (lv_obj_get_parent(o) != NULL) {
+            lv_obj_scroll_to_view(o, LV_ANIM_ON);
+        }
+        return;
+    }
     lv_obj_set_style_outline_color(o,
         s_edit_obj ? resolve_color("warning", "warning")
                    : (s_focus_color_set ? s_focus_color
@@ -1900,6 +1976,13 @@ static void load_nav(const cJSON *page)
 static void page_reset(void)
 {
     page_timers_stop();
+    if (s_list_frame != NULL) {
+        lv_anim_delete(s_list_frame, list_frame_anim_cb);
+        lv_obj_delete(s_list_frame);
+        s_list_frame = NULL;
+    }
+    s_list_frame_shown = false;
+    s_use_list_frame = false;
     for (int i = 0; i < s_nnav; i++) {
         lv_anim_delete(s_nav[i], focus_anim_cb);
     }
@@ -1944,6 +2027,7 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
         nc_ui_registry_set_category("");
     }
     page_reset();
+    s_use_list_frame = (strcmp(pid, "launcher") == 0);
     const char *fc = jstr(page, "focus_color");
     if (fc != NULL) {
         s_focus_color = resolve_color(fc, "primary");
@@ -2513,8 +2597,18 @@ bool nc_ui_home(void)
 bool nc_ui_page_back(void)
 {
     if (s_cp_active) {
-        if (cp_back()) return true;
-        return false;
+        if (cp_back()) return true;          // 先退出 edit
+        if (s_history_n <= 0) {
+            // 開機直入 control_panel（冇 history）：back 要返 launcher，
+            // 唔可以卡死在控制面板。
+            const int n = nc_ui_load_page("launcher");
+            if (n > 0) {
+                ESP_LOGI(TAG, "CP back（無 history）→ launcher");
+                return true;
+            }
+            return false;
+        }
+        // 唔係 edit、有 history：fall through 去正常 page.back
     }
     if (s_history_n <= 0) {
         return false;
@@ -3437,8 +3531,8 @@ bool nc_ui_editing(void)
 
 bool nc_ui_exit(void)
 {
-    if (s_cp_active) {
-        return cp_back();
+    if (s_cp_active && cp_back()) {
+        return true;
     }
     if (s_edit_obj != NULL) {
         s_edit_obj = NULL;          // 返回鍵：先退出 edit，唔跳頁

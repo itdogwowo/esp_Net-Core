@@ -23372,3 +23372,22 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 - 真機 CP-F 0x9830（WebMaster OTA 31.30s）：launcher、nav10、errors0。
 - 未做：跨行「同一個框滑過去」的 moving frame；現時係新行展開、舊行即刻消失。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41。
+
+
+### 7.771 2026-12-11（Launcher focus 改 control-panel 式移動框；修 CP back 出唔返）
+
+**用家要求**：選框動畫想要 control_panel 那種較有彈性的移動框；
+另外 control_panel 不能按 back 退出。
+
+- Launcher 專用 `s_list_frame`：
+  - frame 係 list box 的 child（跟住 scroll），透明底、2px 綠框、radius 12；
+  - focus 切換時由上一行的 x/y/w/h 用 160 ms ease-out 移到新行；
+  - 第一次出現直接定位；page_reset 刪 frame／anim；frame 唔 clickable。
+  - 仍然保留 `scroll_to_view(LV_ANIM_ON)`。
+- `nc_ui_page_back()`：control_panel 唔係 edit 時唔再直接 return false，
+  會 fall through 去 history；如果開機直入 CP（history=0）就載入 launcher。
+- `nc_ui_exit()`：CP 先 cp_back；失敗就交 page_back，不再卡死。
+- 真機 CP-F 0x9830（WebMaster OTA 31.63s）：
+  - `page.enter control_panel` → page=control_panel、history=1；
+  - `ui.back` → **page=launcher、history=0、nav=10、errors=0**。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41。
