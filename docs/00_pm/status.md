@@ -23026,3 +23026,28 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
   `/cache`（state／modes／store／WiFi 憑證）。
 - 要「OTA 完即有內容」就每次推完跑一次 `tools/show_upload.py`（或 WebMaster 檔案頁）
   上傳 `/data/pixel`；要免手續就下一步考慮 `/pixel` 搬獨立分區或 seed 機制。
+
+### 7.757 2026-12-10（`/ui` 與 `/pixel` 開機就有框架：目錄＋最小合法檔）
+
+**用家要求**：`/config`、`/cache` 開機有預設；`/ui` 同 `/pixel` 都係必需品，但**唔需要
+具體內容，只要基礎框架**。原本 `seed_dirs()` 完全冇 `/ui`，`/pixel` 只有空目錄 ——
+換韌體清 `/data` 之後，用戶連「東西應該擺邊」都睇唔到。
+
+**改動（`main.c`）**
+- `seed_dirs()`：加 `/ui`、`/ui/pages`、`/ui/fonts`（`pixel` 四層目錄本來已有）。
+- `seed_presets()`：用 `seed_bytes()`（缺檔才寫、唔覆蓋）補兩個骨架
+  - `/data/ui/ui.json`＝內嵌預設原文（weak `nc_ui_global_json()`；冇 display 的 build
+    符號係 NULL 就唔寫）。內容同 embed 一字不差 → 行為不變，但變成睇得到、改得到。
+  - `/data/pixel/registry.json`＝合法空清單
+    `{"auto_play":0,"on_end":"loop","hold_ms":0,"list":[]}` —— 有旋鈕、冇內容，
+    `auto_play=0` 唔會自己播。
+
+**驗證**（CP-F `0xEAB4`、USB NC4 OTA、native IDF v6.1.1）
+- 映像 1,635,440 B、sha256 `97e272dd…`；OTA 33.19 s；`fw=85772de2-dirty`、`app=81dfc331`。
+- 首開 `boot={prov:1,fmtq:0,fw_new:1}`、`fmt=0`（清過再 seed）。
+- `/data` 8 → **10 檔**：新增 `/ui/ui.json` **467 B**、`/pixel/registry.json` **71 B**。
+- `/ui/pages` 熱載入：上傳 `probe.json` → `pages 12→13`（2 s 內、`errors=0`）；刪 → 12。
+- `/pixel/modes` 可寫：上傳／刪除 `_probe.txt` 成功。
+- UI：`page=launcher`、`pages=12`、`errors=0`、`fail=0`。
+
+**未做**：`/ui/pages` 唔放示範頁（用家明講唔要具體內容）；`/pixel` 唔放示範 mode。

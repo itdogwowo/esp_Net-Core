@@ -309,6 +309,22 @@ extern const uint8_t preset_driver_start[] asm("_binary_preset_driver_json_start
 extern const uint8_t preset_driver_end[]   asm("_binary_preset_driver_json_end");
 #endif
 
+// ── UI／pixel 的框架（2026-12-10 用家要求）──
+// 換韌體會清 /data（見 nc_boot.c），如果連目錄都冇，用戶就睇唔到「應該擺邊」。
+// 所以開機 seed 目錄＋最小合法檔，但**唔放具體內容**：有骨架、冇資料。
+#define UI_CFG_SEED_PATH     MSC_MOUNT_POINT "/ui/ui.json"
+#define PIXEL_REG_SEED_PATH  MSC_MOUNT_POINT "/pixel/registry.json"
+
+// ui.json 直接寫內嵌預設（同 embed 一模一樣，只係變成睇得到、改得到）。
+// main.c 唔 include UI 標頭（NC_DISPLAY 開關），用 weak 取：冇 display 的 build
+// 冇 lvgl_task，符號係 NULL 就唔寫。
+__attribute__((weak)) const char *nc_ui_global_json(void);
+
+// /pixel/registry.json 骨架：合法但空（auto_play=0 唔會自己播）。
+// on_end／hold_ms 只係把可用旋鈕寫出來，值同「缺欄位時的預設」一樣。
+static const char k_min_pixel_registry[] =
+    "{\n  \"auto_play\": 0,\n  \"on_end\": \"loop\",\n  \"hold_ms\": 0,\n  \"list\": []\n}\n";
+
 
 // ── MSC 事件 ──
 static const esp_partition_t *find_data_partition(void)
@@ -384,6 +400,11 @@ static void seed_dirs(void)
         // pair 任務的四層資料：map／modes 的目錄要先存在（FILE_BEGIN 不會 mkdir 父目錄）
         MSC_MOUNT_POINT "/pixel/map",
         MSC_MOUNT_POINT "/pixel/modes",
+        // UI 框架（2026-12-10 用家要求）：開機就有目錄，唔使先靠上傳撞出嚟。
+        // pages＝FAT 頁面覆蓋（<id>.json）；fonts＝FAT 字型（*.bin）。
+        MSC_MOUNT_POINT "/ui",
+        MSC_MOUNT_POINT "/ui/pages",
+        MSC_MOUNT_POINT "/ui/fonts",
         // 外部任務（.nct）放這裡；ncm 開機掃描 /data/pixel/effects + /data/tasks。
         MSC_MOUNT_POINT "/tasks",
     };
@@ -423,6 +444,17 @@ static void seed_presets(void)
 #else
     seed_text(PRESET_RESOURCES_PATH, k_min_resources);
 #endif
+
+    // UI／pixel 的框架：只建立骨架、唔覆蓋（seed_bytes 見檔就唔動）。
+    // 具體內容由用戶／WebMaster 上傳；換韌體清 /data 之後仍然有「擺位」可依。
+    seed_bytes(PIXEL_REG_SEED_PATH, (const uint8_t *)k_min_pixel_registry,
+               sizeof(k_min_pixel_registry) - 1);
+    if (nc_ui_global_json != NULL) {
+        const char *uj = nc_ui_global_json();
+        if (uj != NULL) {
+            seed_bytes(UI_CFG_SEED_PATH, (const uint8_t *)uj, strlen(uj));
+        }
+    }
 }
 
 // ── 卷標：預設叫 NETCORE，不是 NO NAME ──
