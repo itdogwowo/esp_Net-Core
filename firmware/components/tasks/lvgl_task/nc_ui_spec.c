@@ -1869,6 +1869,10 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
         return false;
     }
 
+    // Home 係單層清單：由 category 頁返回時要清 filter，否則會只剩該分類。
+    if (strcmp(pid, "launcher") == 0) {
+        nc_ui_registry_set_category("");
+    }
     page_reset();
     const uint32_t err0 = s_errors;
     // screen style

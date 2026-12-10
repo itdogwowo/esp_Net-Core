@@ -22,26 +22,27 @@ runtime：  /data/ui/pages/*.json     → registry scan（1 s）
                     │
                     ├─ FAT 同名覆蓋 embedded；刪 FAT 回復 embedded
                     ├─ page meta 只存 id/title/icon/desc/order/category
-                    └─ gen++ → Home／Category 自動重建
+                    └─ gen++ → Home 自動重建（category 可選）
 ```
 
 - 一個 page 檔案本身就是註冊；冇 import 清單、冇中央 page 表。
 - 無效 JSON／`meta.id` 與檔名不符／缺 meta → 該頁被跳過，其他頁照常。
 - 目前 registry 上限 `NC_UI_REG_MAX=32`、category 上限 8。
 
-## 3. Home／Category
+## 3. Home（單層）
 
 ```text
-Home（launcher）──items: ui.categories──► Category 頁（category）
-                                             └─ items: ui.pages（filter=目前 category）
-                                                  └─ page.enter → 獨立頁
+Home（launcher）──items: ui.pages──► 獨立頁（page.enter）
 ```
 
-- `launcher` 用 `ui.categories` provider；每項 id = category id，按 `ui.json.categories[].order` 排。
-- `category.enter <id>` action 設 filter，再載入 `category` 模板頁；category 頁 title 綁 `ui.category.title`。
+- 用家 2026-12-11 定案：**Home 係單層清單**，直接列出所有可見 page；
+  唔再預設 Home → Category → Page 兩層。
+- `launcher` 用 `ui.pages` provider；每項 id = page id，按 `meta.order` 排。
+- `ui.json.categories` 仍然保留做 page meta／將來分組，但**默認導航不使用**。
+- `category` 模板頁與 `category.enter` action 仍然存在（hidden／可選），
+  但 launcher 不再引用；由 category 頁返回 launcher 時會清 filter。
+- 加頁 → registry gen 變 → launcher 自動 rebuild，清單直接多一項。
 - `category`／`launcher` 係 hidden，不會出現在清單。
-- 新 category 由 page meta 自動出現（title 預設 = id）；`ui.json.categories` 可給 title/icon/order。
-- registry gen 變時，如果 current page 係 launcher／category，會自動 rebuild 清單。
 
 ## 4. Page loader／state（現況）
 

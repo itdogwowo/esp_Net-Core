@@ -23292,3 +23292,23 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
   `/pixel/registry.json` 91 B、內容如上；`/ui/ui.json` 552 B；
   UI launcher、12 頁、nav4、errors0。
 - 驗證：ModeTest／production／bare 建置 OK；host 41/41。
+
+
+### 7.767 2026-12-11（Home 改回單層：直接列 page，取消預設 Category 兩層）
+
+**用家指正**：`#lvgl?t=renderdock-glass&p=home` 的設計係單層清單；
+我們之前 Home→Category→Page 分兩層，不是想要的結構。
+
+- `ui_design/pages/launcher.json`：
+  - `items` 由 `ui.categories` 改回 `ui.pages`；
+  - count 綁 `ui.pages.count`；
+  - on_press 改回 `page.enter`（直接入頁）。
+- `nc_ui_spec.c`：build launcher 前清 category filter，避免由 category 頁
+  返回時只剩該分類。
+- `category` 模板頁／`category.enter` action 保留（hidden／可選），
+  但默認導航不再使用；`ui.json.categories` 只保留 meta 給將來分組。
+- 預期 Home 直接顯示 10 個可見 page（12 內嵌 − launcher/category hidden），
+  加 FAT page 自動多一項。
+
+**驗證**：ModeTest／production／bare 建置 OK；host 41/41；
+`ui_spec.py check` PASS；baseline 待更新。
