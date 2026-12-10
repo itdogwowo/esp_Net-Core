@@ -36,6 +36,20 @@
 | `DATA` | `LEN` B | 指令參數 / 回覆內容 | 欄位順序與型別照上游 `slave/schema/*.json` |
 | `CRC32` | 4 B | — | 見 §2 |
 
+### 1.1 `ADDR` 只係目的地：幀**冇 source**（方向推論，2026-12-10 定案）
+
+- 幀只有 **`ADDR`＝目的地**，**冇 source／回覆位址欄位**。
+- 回覆位址由固件 `nc4_reply_addr()` 決定：**`master_cid`**（`0x1016 SET_MASTER` 設定；
+  未設 = `0xFFFF`＝廣播）。所以「邊個問」唔會出現在回覆幀上。
+- **推論 1**：**slave 唔可以主動發 request 等 reply** —— 對方唔知回覆去邊
+  （除非對方嘅 `master_cid` 指住你，或者用 payload 自帶 `reply_cid` 嘅設計，
+  例如 `0x100D IDENTIFY_REQ`）。
+- **推論 2**：**master 主動 push（唔要回覆）冇呢個問題** —— 單播去目標 `ADDR` 即可，
+  收端當動作執行（例：`0x3109`／`0x310A` 模式投喂，見
+  [commands.md](commands.md) §1.1.3b）。
+- 方向契約（slave 被動、半雙工一次一 transaction）：
+  [link-ownership.md](../03_notes/link-ownership.md) §2.5、[commands.md](commands.md) §1.1.3。
+
 ---
 
 ## 2. CRC32

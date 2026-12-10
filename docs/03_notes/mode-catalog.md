@@ -186,3 +186,27 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
   不會亂猜一個時間。
 - host 測試：`tools/hosttest/modecat_test/`（26 項：落盤佈局／round-trip／
   `set_remote` 覆寫／`fill_known` 保留／ver 1·2 相容／壞檔與 `.bak` 復原／`clear`）。
+
+## 10. 第三個寫入來源：master 投喂（`0x3109`／`0x310A`；已定案、未實作）
+
+**背景**：`0x3101`／`0x3107` 係 master 發起嘅查詢；slave 冇合法發起權（幀冇 source、
+回覆去 `master_cid`、半雙工 slave 只回覆 —— 見
+[commands.md §1.1.3](../01_protocol/commands.md)）。所以「冇 pixel 嘅面板要模式清單」
+只有兩個合法來源：① 本機有模式池（唔存在）；② **master 推**。
+`0xF085` 係「自己問自己」（板內 dispatch、唔上線），唔係呢個場景嘅答案。
+投喂**唔新增 `nc_mode_src_t` 值**：寫入仍然係 `NC_MODE_SRC_REMOTE`（只係 remote 嘅另一個取得方式）。
+
+**語義**（payload 見 commands.md §1.1.3b）：
+- `0x3109 MODE_FEED` = **整份替換**：解析 entries 後一次過
+  `nc_mode_catalog_set_remote()`（source=remote、原子）。
+- `0x310A MODE_FEED_DETAIL` = **單筆更新**：`nc_mode_catalog_set_remote_name()`
+  （RAM 即改、tick 節流落盤，同舊專案 `set_remote_detail()`）。
+- 收端：`total_ms ÷ frame_interval_ms = steps`（同 `0xF085`）；`maxF` 協議冇 → 0（如實）；
+  `gen` 規則見 commands.md §1.1.3b。
+
+**同 local 掃描嘅衝突**：目錄係 last-writer-wins；有 pixel 嘅板開機 local 掃描會
+**覆蓋** remote。所以投喂目標應該係**冇 pixel 嘅板**；如果有 pixel 嘅板都要食投喂，
+要先定「權威來源」規則（未定，唔好靜默）。
+
+**未做**：handler（`sys/mode`）、broadcast 規則、host test（`modecat_test`）、
+WebMaster／host 側投喂工具。

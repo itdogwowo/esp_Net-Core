@@ -139,7 +139,8 @@ Servo 由 LV2 映射成脈寬（`500 + pos × 2000/4095` µs、50 Hz）；工具
 ### 1.1.3 `0x31xx` pixel 模式域（mp `slave/schema/pixel.json`；2026-11-30 對照）
 
 mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_command_index.md`、
-`04_pixel_protocol.md`。我們**冇新增任何 0x31xx 號碼**；以下係實作現況同偏差。
+`04_pixel_protocol.md`。我們**只新增一對**：`0x3109`／`0x310A`（master 投喂，
+**已定案、未實作**，見 §1.1.3b）；其餘跟 mp。以下係實作現況同偏差。
 
 | CMD | mp schema | mp 參考實現（`pixel_actions.py`） | 我們 | 偏差／備註 |
 |---|---|---|---|---|
@@ -157,11 +158,68 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 `mode_type`：0=系統（只出現在 `MODE_GET_RSP` 的 DEV／UNKNOWN）、1=LED、2=SERVO、3=AUDIO；
 內部 id = `(mode_type << 8) | mode_id`，`MODE_LIST_RSP` 每筆 2 B LE。
 
-> **結論**：冇「新指令」超出 mp；唯一「超出 mp 參考實現」係 `0x3103/0x3104`
+> **結論**：`0x3101`–`0x3108` 完整跟 mp；唯一「超出 mp 參考實現」係 `0x3103/0x3104`
 > （schema 有、mp code 冇，我們補了；2026-12-08 起 `elapsed_ms/total_ms` 由
 > **步數 × frame_interval_ms** 推，模式目錄／時間語義同 mp 對齊）。
 > 其餘係**未達** mp 語義：brightness、MODE_STOP 的 action／ACK、DEV、list count 250。
 > 我們自己的 `0xF0xx` 全部屬測試域，唔屬產品域（見 §1.1）。
+> **我方 extension（已定案、未實作）**：`0x3109`／`0x310A` master 投喂，見 §1.1.3b。
+
+#### 方向同「投喂」語義（2026-12-10 定案）
+
+**一句話**：`0x31xx` 嘅查詢／設定係 **master → slave**；**slave 只回覆，唔可以主動
+發查詢**。如果「需要模式清單嘅一方」係 slave（例如冇 pixel 嘅面板），唯一合法方向係
+**master 主動投喂**（`0x3109`／`0x310A`，已定案未實作）。
+
+為什麼 slave 唔可以「自己問」——三個硬約束：
+
+1. **幀冇 source**（[frame.md](frame.md) §1.1）：`ADDR` 只係目的地；回覆位址由
+   `nc4_reply_addr()` 決定 = `master_cid`（未設 = `0xFFFF` 廣播）。slave 發 request，
+   對方**唔知回覆去邊**。
+2. **半雙工 transaction 契約**（[link-ownership.md](../03_notes/link-ownership.md) §2.5）：
+   wire 一次一幀；master 發一幀→等 reply→才下一幀；slave 只回覆。
+3. **上游語義**（`mp_Net-Core/handoff/protocol_integration.md` §4「Slave 被動原則」）：
+   slave 不主動推送；所有回覆都是回應 master 的查詢／動作。
+
+所以方向上只有兩個合法 shape：
+
+| shape | 例子 | 合規條件 |
+|---|---|---|
+| master 查詢 → slave 回覆 | `0x3101`／`0x3102`、`0x3107`／`0x3108` | 指定單播、必回覆 |
+| master 主動推（唔要回覆） | `0x3105`／`0x3106` 廣播；**`0x3109`／`0x310A` 投喂** | 單播唔使理 FF 政策；廣播要喺 broadcast 表加 `EXEC_SILENT`（同 `MODE_SET` 一樣），唔產生 reply |
+
+**唔准**：把回覆命令（`0x3102`／`0x3108`）當 push 用。四個理由：
+① schema／本節方向契約寫明 Slave → Master，方向反轉屬未定義行為；
+② 冇 `gen`／seq，收端分唔到新舊／漏幀／重播；
+③ 收端冇 handler（`sys/mode` 只登記 `0x3101`／`0x3107`／`0xF085`／`0xF086`），
+   收到只會 unknown → 丟；
+④ host 等待器會誤配對（`request(0x3101, expect={0x3102})` 會食咗投喂嘅 RSP）。
+
+### 1.1.3b `0x3109`／`0x310A` master 投喂（我方 extension；**已定案、未實作**）
+
+用途：冇 pixel／冇模式池嘅板（例如控制面板）需要模式清單，但**冇權發起查詢** →
+由 master（另一塊板／WebMaster／PC 工具）查完之後主動推落去。等價於舊專案
+「master 收集 → `set_remote_list()`／`set_remote_detail()`」，只係改成走線。
+
+| CMD | 名稱 | 方向 | Payload | 語義 |
+|---|---|---|---|---|
+| `0x3109` | MODE_FEED | Master → Slave | `gen u32` `mode_type u8` `count u8` `entries…`；每筆 = `id u16` `total_ms u32` `name str_u16len` | **整份替換**（原子）：一次過寫入目錄（source=remote）。最多 `NC_MODE_CAT_MAX`=64 筆、單幀 ≤ 8192 B |
+| `0x310A` | MODE_FEED_DETAIL | Master → Slave | `gen u32` `mode_type u8` `mode_id u8` `total_ms u32` `name str_u16len` | **單筆更新**（增量）：只改一筆 |
+
+- **`gen`**：master 維護嘅目錄版本（u32）。接收端規則：`gen < last_gen` → 丟
+  （`0x3109` 例外：整份 list 自成一體、冪等，接受；`0x310A` 丟）；`gen >= last_gen`
+  → 套用並更新 `last_gen`。跨 master 重啟建議 master 用 NVS 持久遞增；就算重設，
+  整份 `0x3109` 仍然會 last-writer-wins 收斂。
+- **`total_ms`**：同 `0x3108` 同義（`steps × frame_interval_ms`）；收端用**自己**嘅
+  `frame_interval_ms` 還原 `steps`（同 `0xF085` 一樣算法）。`maxF` 協議冇 → 記 0（如實）。
+- **無回覆（silent）**：收端唔 ACK。master 要確認結果，之後用 `0x3101`／`0x3107`
+  查一次（或睇目錄）。
+- **廣播**：預設單播；要多塊面板同步先加 `NC_ACT_BCAST_EXEC_SILENT` 規則
+  （FF 廣播預設 DROP）。
+- **實作位置（未做）**：`components/sys/mode/nc_mode_action.c` 加兩個 handler
+  （解析可以同 `0xF085` 自問自答抽共用 helper）；寫入用
+  `nc_mode_catalog_set_remote()`／`set_remote_name()`；host test 加喺 `modecat_test`；
+  `0x3102`／`0x3108` 保持「只做回覆」。
 
 ### 1.2 `action` 到底是什麼：表格＋handler，唔係可載入檔案
 
