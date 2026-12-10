@@ -2,18 +2,14 @@
   "version": 1,
   "_comment": [
     "Tasks 層（Control-Panel-F）：USB-NC4＋display（TFT/LVGL）。",
-    "display 係 NORMAL 任務：level=4 先會跑；affinity=[0,1] = 放 core1（避開 core0 的 decode）。",
-    "缺席的租戶會自動補 [0,0]（on_start 照跑、loop 唔開）。level=-1 = 完全唔啟動。"
+    "display 係 NORMAL 任務：level=4 先會跑；affinity=[core0,core1]，只可以一個 1。",
+    "2026-12-09 實測分核（docs/03_notes/cpu-profile-20261209.md）：lvgl_task→core0、render_task→core1。",
+    "render_task 擁有面板 boot／stage／submit（display-only build 只跑 lcd_out）；lvgl_task 只生產頁面。",
+    "⚠ render_task 一定要寫：缺席會被 firmware 自動補 level=-1 → 冇人 boot 面板（2026-12-10 全新 CP-F 實測 display.en=0）。",
+    "缺席的租戶會自動補 level -1＋[0,0]（on_start 照跑、loop 唔開）。"
   ],
   "tasks": [
-    {
-      "name": "lvgl_task",
-      "level": 4,
-      "affinity": [
-        0,
-        1
-      ],
-      "prio": 5
-    }
+    { "name": "lvgl_task", "level": 4, "affinity": [1, 0], "prio": 5 },
+    { "name": "render_task", "level": 4, "affinity": [0, 1], "prio": 6 }
   ]
 }

@@ -21,7 +21,7 @@
     "usb": true
   },
   "verified": "2026-11-29",
-  "notes": "舊專案叫 ESP32-S3-Control_Panel_F（面板＋本地燈測試機）。實機 esptool：ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM、USB-Serial/JTAG、MAC 68:ee:8f:41:98:30。2026-11-29 上板：SD 掛載 30,436 MB（4-bit 40 MHz）、SD bench raw 讀 15,977 KB/s／FAT 寫 7,806 KB/s（見 README／status §7.460）。新 firmware 目前只接得起 microSD＋USB-NC4；TFT／ENC／I2C 未 parse，WS2812 單線要 RMT 後端（未實作）。",
+  "notes": "舊專案叫 ESP32-S3-Control_Panel_F（面板＋本地燈測試機）。實機 esptool：ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM、USB-Serial/JTAG、MAC 68:ee:8f:41:98:30。2026-11-29 上板：SD 掛載 30,436 MB（4-bit 40 MHz）、SD bench raw 讀 15,977 KB/s／FAT 寫 7,806 KB/s（見 README／status §7.460）。新 firmware 目前只接得起 microSD＋USB-NC4；TFT／ENC／I2C 未 parse，WS2812 單線要 RMT 後端（未實作）。同型號其他實機（逐塊記錄，認 MAC 就知邊塊）：① 68:ee:8f:41:98:30（cid 0x9830）、② 58:e6:c5:6a:ea:b4（cid 0xEAB4）、③ ac:a7:04:0a:91:2c（cid 0x912C；2026-12-10 出廠 flash 全空 0xFF，要 USB-Serial-JTAG 直刷 bootloader＋分割表＋app）。",
   "aliases": [
     "ESP32-S3-Control_Panel_F"
   ]

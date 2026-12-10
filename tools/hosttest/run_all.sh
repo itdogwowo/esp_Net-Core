@@ -37,6 +37,12 @@ if ! python3 "$ROOT/tools/panel_check.py" >/dev/null; then
     echo "—— panel descriptor 檢查失敗（跑 python3 tools/panel_check.py 睇詳情）"
     exit 1
 fi
+# 板子＋project 設定：tasks.json 語意（display 專案一定要有 lvgl_task＋render_task，
+# 而且要會跑）。2026-12-10 真板撞到缺席 render_task 被自動補 level=-1 → 螢幕黑。
+if ! python3 "$ROOT/tools/board.py" check >/dev/null 2>&1; then
+    echo "—— ports 板子／project 檢查失敗（跑 python3 tools/board.py check 睇詳情）"
+    exit 1
+fi
 # UI 設計（ui_design/）：JSON 結構／幾何／token／字型覆蓋／action／binding
 if ! python3 "$ROOT/tools/ui_spec.py" check >/dev/null; then
     echo "—— ui_design 檢查失敗（跑 python3 tools/ui_spec.py check 睇詳情）"

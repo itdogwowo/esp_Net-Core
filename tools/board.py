@@ -457,6 +457,85 @@ def _check_seeds(pdir: Path, declared: list[str], r: Report) -> None:
         pass
 
 
+def _check_project_tasks(pdir: Path, p: dict, r: Report) -> None:
+    """tasks.json 的**語意**檢查（唔止驗 JSON 結構）。
+
+    為什麼要驗語意（2026-12-10 用真板撞到）：display project 的 `tasks.json` 只寫了
+    `lvgl_task`，缺席的 `render_task` 開機被自動補成 `level=-1, affinity=[0,0]`
+    → 面板冇人 boot，`status display.en=0`；手上呢塊 CP-F flash 全空、直刷 HEAD
+    之後就係咁。靜態驗這個檔擋得住，唔需要等真板。
+
+    規則（同 firmware 的 `slot_will_run()` 一致）：
+      - `level >= 0` 而且 `affinity` 唔係 (0,0) 才會跑；affinity 兩個 1 唔合法。
+      - `display: true` 的 project 一定要有 `lvgl_task`＋`render_task` 兩條；
+        `render_task` 係面板 boot／stage／submit 的擁有者（display-only build 只跑
+        `lcd_out`），缺了它螢幕一定黑。
+    """
+    path = pdir / "data" / "config" / "tasks.json"
+    if not path.is_file():
+        if p.get("display"):
+            r.err(f"{rel(pdir)} 是 display project，但沒有 data/config/tasks.json"
+                  f"（lvgl_task／render_task 冇人開）")
+        return
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        return  # 結構錯誤由 _check_seeds 報，這裡唔重複
+    if not isinstance(data, dict):
+        return
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        r.err(f"{rel(path)} 的 tasks 要係陣列")
+        return
+    seen: dict[str, dict] = {}
+    for i, t in enumerate(tasks):
+        label = f"{rel(path)} tasks[{i}]"
+        if not isinstance(t, dict):
+            r.err(f"{label} 要係物件")
+            continue
+        name = t.get("name")
+        if not isinstance(name, str) or not name:
+            r.err(f"{label} 缺 name")
+            continue
+        if name in seen:
+            r.err(f"{rel(path)} 的 {name!r} 重複（同一任務只可以一條）")
+        seen[name] = t
+        level = _int_of(t.get("level"))
+        if level is None:
+            r.err(f"{label}（{name}）level 要係整數（-1 = 唔啟動）")
+            continue
+        aff = t.get("affinity")
+        if aff is not None:
+            ok_shape = (isinstance(aff, list) and len(aff) == 2
+                        and all(_int_of(x) in (0, 1) for x in aff))
+            if not ok_shape:
+                r.err(f"{label}（{name}）affinity 要係 [core0, core1] 兩個 0/1；"
+                      f"得到 {aff!r}")
+                continue
+            a0, a1 = (_int_of(aff[0]), _int_of(aff[1]))
+            if a0 and a1:
+                r.err(f"{label}（{name}）affinity={aff} 兩個都 1 —— 一個任務只跑一核")
+            elif level >= 0 and (a0 + a1) == 0:
+                r.warn(f"{label}（{name}）level={level} 但 affinity=[0,0] → 唔會跑"
+                       f"（[0,0] 只啱「on_start 照跑、loop 唔開」的任務）")
+    if p.get("display"):
+        for need in ("lvgl_task", "render_task"):
+            t = seen.get(need)
+            if t is None:
+                r.err(f"{rel(path)} 是 display project，但冇 {need!r} 條目 —— "
+                      f"缺席會被 firmware 自動補 level=-1，螢幕唔會起"
+                      f"（render_task 才是面板 boot／submit 的擁有者）")
+                continue
+            level = _int_of(t.get("level"), -1) or 0
+            aff = t.get("affinity") or [0, 0]
+            a0, a1 = _int_of(aff[0], 0), _int_of(aff[1], 0)
+            if level < 0:
+                r.err(f"{rel(path)} 的 {need} level={level} → display project 要 level>=0")
+            elif not (a0 or a1):
+                r.err(f"{rel(path)} 的 {need} affinity={aff} → 唔會跑，"
+                      f"display project 要揀一個核（例如 lvgl_task [1,0]、render_task [0,1]）")
+
+
 def _int_of(v, default: int | None = None) -> int | None:
     """JSON 可能係 int／bool／字串；唔係整數就回 default。"""
     if isinstance(v, bool):
@@ -1258,6 +1337,7 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                        f"（{rel(d)}/driver.json 的 LED 段會讓位）：{', '.join(shadow[:4])}"
                        + ("…" if len(shadow) > 4 else ""))
         _check_seeds(pdir, p.get("seed") or [], r)
+        _check_project_tasks(pdir, p, r)
         known_p = {"version", "name", "hardware", "seed", "aliases", "default", "_comment",
                    "display"}
         for k in p:
