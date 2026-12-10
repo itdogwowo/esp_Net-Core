@@ -23356,3 +23356,19 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
   draws5、fail0。
 - 仍未做：設計稿的 per-row chip（12／已連／同步／正常）；目前自動 10 頁。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
+
+
+### 7.770 2026-12-11（Focus 選取框動畫：展開＋fade in）
+
+**用家指正**：外圍選取動畫仍然生硬。
+
+- `focus_apply()` 原本直接切 outline width／pad／opacity；現在改成
+  `focus_anim_start()`：
+  - outline width 0→目標、pad 0→目標、opa 0→255；
+  - 150 ms、`lv_anim_path_ease_out`；
+  - 每次 focus 切換先 cancel 舊動畫、所有 nav 清 0，再對新 focus 播；
+  - page_reset 對所有 nav `lv_anim_delete()`，避免 widget 刪除後 anim UAF。
+- 保留 `lv_obj_scroll_to_view(LV_ANIM_ON)`；scroll + focus 動畫同時。
+- 真機 CP-F 0x9830（WebMaster OTA 31.30s）：launcher、nav10、errors0。
+- 未做：跨行「同一個框滑過去」的 moving frame；現時係新行展開、舊行即刻消失。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41。

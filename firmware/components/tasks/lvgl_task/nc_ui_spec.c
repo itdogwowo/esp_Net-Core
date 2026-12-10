@@ -1820,10 +1820,39 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
 
 // ───────────────────────── nav／focus ─────────────────────────
 
+// 選取框由 0 寬／0 pad 展開＋fade in；比直接切換柔和。
+static void focus_anim_cb(void *var, int32_t v)
+{
+    lv_obj_t *o = (lv_obj_t *)var;
+    const int32_t w = (v * s_focus_w) / 1000;
+    const int32_t p = (v * s_focus_pad) / 1000;
+    lv_obj_set_style_outline_width(o, (lv_coord_t)w, 0);
+    lv_obj_set_style_outline_pad(o, (lv_coord_t)p, 0);
+    lv_obj_set_style_outline_opa(o, (lv_opa_t)((v * 255) / 1000), 0);
+}
+
+static void focus_anim_start(lv_obj_t *o)
+{
+    lv_anim_delete(o, focus_anim_cb);
+    lv_obj_set_style_outline_width(o, 0, 0);
+    lv_obj_set_style_outline_pad(o, 0, 0);
+    lv_obj_set_style_outline_opa(o, 0, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_time(&a, 150);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&a, focus_anim_cb);
+    lv_anim_start(&a);
+}
+
 static void focus_apply(void)
 {
     for (int i = 0; i < s_nnav; i++) {
+        lv_anim_delete(s_nav[i], focus_anim_cb);
         lv_obj_set_style_outline_width(s_nav[i], 0, 0);
+        lv_obj_set_style_outline_opa(s_nav[i], 0, 0);
     }
     if (s_nnav <= 0) {
         return;
@@ -1839,8 +1868,7 @@ static void focus_apply(void)
         s_edit_obj ? resolve_color("warning", "warning")
                    : (s_focus_color_set ? s_focus_color
                                         : resolve_color("primary", "primary")), 0);
-    lv_obj_set_style_outline_width(o, s_edit_obj ? s_focus_w + 1 : s_focus_w, 0);
-    lv_obj_set_style_outline_pad(o, s_focus_pad, 0);
+    focus_anim_start(o);
     if (lv_obj_get_parent(o) != NULL) {
         lv_obj_scroll_to_view(o, LV_ANIM_ON);    // 跟設計稿：focus 捲動有過場
     }
@@ -1872,6 +1900,9 @@ static void load_nav(const cJSON *page)
 static void page_reset(void)
 {
     page_timers_stop();
+    for (int i = 0; i < s_nnav; i++) {
+        lv_anim_delete(s_nav[i], focus_anim_cb);
+    }
     lv_obj_t *scr = lv_screen_active();
     lv_obj_clean(scr);
     s_nwidgets = 0;
