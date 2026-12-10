@@ -309,95 +309,21 @@ extern const uint8_t preset_driver_start[] asm("_binary_preset_driver_json_start
 extern const uint8_t preset_driver_end[]   asm("_binary_preset_driver_json_end");
 #endif
 
-// ── UI／pixel 的框架（2026-12-10 用家要求）──
-// 換韌體會清 /data（見 nc_boot.c），如果連目錄都冇，用戶就睇唔到「應該擺邊」。
-// 所以開機 seed 目錄＋最小合法檔，但**唔放具體內容**：有骨架、冇資料。
-#define UI_CFG_SEED_PATH     MSC_MOUNT_POINT "/ui/ui.json"
+// ── UI／pixel 的框架（2026-12-10 用家定案：只開目錄＋一支空 registry）──
+// 唔放任何範例／README／effects 空殼；具體內容由用戶／WebMaster 上傳。
 #define PIXEL_REG_SEED_PATH  MSC_MOUNT_POINT "/pixel/registry.json"
 
-// 系統預設 ui.json：repo 全域 ui_design/ui.json，由 main/CMakeLists 嵌入，
-// 同 project／有冇 display 完全無關（見 CMakeLists 的說明）。
-extern const uint8_t preset_ui_start[] asm("_binary_preset_ui_json_start");
-extern const uint8_t preset_ui_end[]   asm("_binary_preset_ui_json_end");
+// /pixel/registry.json 空殼：nc_px_show_parse() 對 {} 合法，預設
+// auto_play=0、list=[]、on_end=LOOP、hold_ms=0；即係有檔、唔會自己播。
+static const char k_min_pixel_registry[] = "{}\n";
 
-// /pixel/registry.json 骨架：合法但空（auto_play=0 唔會自己播）。
-// on_end／hold_ms 只係把可用旋鈕寫出來，值同「缺欄位時的預設」一樣。
-static const char k_min_pixel_registry[] =
-    "{\n  \"auto_play\": 0,\n  \"on_end\": \"loop\",\n  \"hold_ms\": 0,\n  \"list\": []\n}\n";
-
-// 效果檔的空骨架：掃描器認得 effects.json（多個效果）＋ catalog 會回寫這裡。
-static const char k_min_effects_json[] =
-    "{\n  \"version\": 1,\n  \"effects\": []\n}\n";
-
-// 每個目錄一份說明：目錄唔係空，用戶一睇就知要擺乜、格式係點。
-// 掃描器只讀 *.json／*.nce，README.md 唔會被當成內容。
-static const char k_readme_effects[] =
-    "# effects/ — 波形（效果）\n"
-    "\n"
-    "開機掃描三種載體（同一張表，key = name）：\n"
-    "  effects.json   多個效果（現有一支空殼，貼入 effects 陣列即可）\n"
-    "  <name>.json     單一效果，檔名就係 name\n"
-    "  <name>.nce      WAMR 插件模組\n"
-    "\n"
-    "最小單一效果（複製改名）：\n"
-    "  {\"name\":\"demo\",\"program\":[{\"type\":\"math_now\",\"F\":10,\"end_Time\":256}]}\n"
-    "\n"
-    "「有冇效果」同「會唔會播」係兩件事：播放由 /pixel/registry.json ＋ modes 決定。\n";
-
-static const char k_readme_map[] =
-    "# map/ — 像素映射（邊粒燈屬於邊一組）\n"
-    "\n"
-    "一個檔一張 map，最小範例（複製改名）：\n"
-    "  {\"id\":1,\"name\":\"matrix\",\"groups\":[\n"
-    "    {\"id\":1,\"name\":\"full\",\"sel\":[{\"type\":\"ws2812\",\"sel\":\":\"}]}]}\n"
-    "\n"
-    "mode 用 \"mapping\":\"<map 名>\" ＋ \"map\":[{\"group\":\"<map>.<group>\",\n"
-    "\"effect\":\"<效果名>\",\"write\":\"rgb\"}] 引用。\n"
-    "夾內冇檔＝未定義任何 map（pair 只會 W log，唔會 boot loop）。\n";
-
-static const char k_readme_modes[] =
-    "# modes/ — 模式（效果 × 映射 × 播放參數）\n"
-    "\n"
-    "一個檔一個 mode，最小範例（複製改名）：\n"
-    "  {\"id\":2,\"name\":\"color\",\"mapping\":\"matrix\",\"maxF\":0,\n"
-    "   \"map\":[{\"group\":\"matrix.full\",\"effect\":\"breathe\",\"write\":\"rgb\"}]}\n"
-    "\n"
-    "次序／自動播放由 /pixel/registry.json（list、auto_play、hold_ms、on_end）決定；\n"
-    "UI 模式卡同 0x3101／0x3103 讀同一份。夾內冇檔＝冇模式可播。\n";
-
-static const char k_readme_ui_pages[] =
-    "# pages/ — FAT 頁面覆蓋（熱載入）\n"
-    "\n"
-    "放 <id>.json 會 1 秒內自動登記；同名覆蓋內嵌頁、刪檔回復內嵌。\n"
-    "最小頁面（複製改名）：\n"
-    "  {\"meta\":{\"id\":\"lab\",\"title\":\"Lab\",\"category\":\"system\"},\n"
-    "   \"root\":{\"type\":\"screen\",\"children\":[{\"type\":\"label\",\"text\":\"Lab\",\"x\":14,\"y\":8}]}}\n"
-    "\n"
-    "內嵌 12 頁由 ui_design/pages/*.json 打包（build 時）；呢個夾只放覆蓋／實驗頁。\n";
-
-static const char k_readme_ui_fonts[] =
-    "# fonts/ — FAT 字型（熱載入）\n"
-    "\n"
-    "放 <name>.bin 會被當成 binfont 讀入：\n"
-    "  zh_hant_16.bin  中文 16 px（主字型）\n"
-    "  zh_hant_12.bin  中文 12 px（小字）\n"
-    "  icons_16.bin    圖示 16 px\n"
-    "冇檔就用內嵌字型。\n";
-
-// 框架檔（缺檔才寫、唔覆蓋）。加減 skeleton 只需要改這張表。
+// 框架檔（缺檔才寫、唔覆蓋）。現時只有 registry 一支；其他全部係目錄。
 static const struct {
     const char *path;
     const char *text;
 } k_frame_files[] = {
-    { MSC_MOUNT_POINT "/pixel/registry.json",       k_min_pixel_registry },
-    { MSC_MOUNT_POINT "/pixel/effects/effects.json", k_min_effects_json },
-    { MSC_MOUNT_POINT "/pixel/effects/README.md",   k_readme_effects },
-    { MSC_MOUNT_POINT "/pixel/map/README.md",       k_readme_map },
-    { MSC_MOUNT_POINT "/pixel/modes/README.md",     k_readme_modes },
-    { MSC_MOUNT_POINT "/ui/pages/README.md",        k_readme_ui_pages },
-    { MSC_MOUNT_POINT "/ui/fonts/README.md",        k_readme_ui_fonts },
+    { PIXEL_REG_SEED_PATH, k_min_pixel_registry },
 };
-
 
 // ── MSC 事件 ──
 static const esp_partition_t *find_data_partition(void)
@@ -518,14 +444,12 @@ static void seed_presets(void)
     seed_text(PRESET_RESOURCES_PATH, k_min_resources);
 #endif
 
-    // UI／pixel 的框架：只建立骨架、唔覆蓋（seed_bytes 見檔就唔動）。
-    // 具體內容由用戶／WebMaster 上傳；換韌體清 /data 之後仍然有「擺位＋格式」可依。
+    // UI／pixel 的框架：只建立目錄＋一支空 registry（缺檔才寫，唔覆蓋）。
+    // 具體內容由用戶／WebMaster 上傳；換韌體清 /data 之後仍然有「擺位」可依。
     for (size_t i = 0; i < sizeof(k_frame_files) / sizeof(k_frame_files[0]); i++) {
         seed_bytes(k_frame_files[i].path, (const uint8_t *)k_frame_files[i].text,
                    strlen(k_frame_files[i].text));
     }
-    // ui.json 用內嵌檔（唔係執行期字串）：同 project／display 開關無關。
-    seed_file(UI_CFG_SEED_PATH, preset_ui_start, preset_ui_end);
 }
 // ── 卷標：預設叫 NETCORE，不是 NO NAME ──
 // 這個卷標是不是「我們自己產生的」（可以隨 cID 更新）。

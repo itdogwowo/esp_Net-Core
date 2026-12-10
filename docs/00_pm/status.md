@@ -23199,3 +23199,24 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 `0xF085` 仍係測試域「自問自答」（板內 dispatch、唔上線）。
 **未做**：`sys/mode` handler（`0x3102`／`0x3108` 入嚟仍係 unknown）、清單收斂 helper、
 `modecat_test` case、master／WebMaster 投喂工具。
+
+
+### 7.762 2026-12-10（seed 精簡：只開目錄＋一支空 registry）
+
+**用家定案**：唔需要最小範例；只要把文件夾開好；`/pixel/registry.json` 係唯一需要的檔，
+而且空殼就夠。
+
+- `main.c`：
+  - 刪除所有 `k_readme_*`（effects／map／modes／ui pages／ui fonts）同
+    `k_min_effects_json`；
+  - `k_frame_files[]` 只剩 `/pixel/registry.json`，內容 `{}`
+    （`nc_px_show_parse()` 預設 auto_play=0／list=[]／on_end=LOOP／hold_ms=0）；
+  - 刪 `/ui/ui.json` seed；runtime 用 lvgl_task 內嵌 `ui_design/ui.json` fallback；
+  - `seed_dirs()` 保持：`/ui`、`/ui/pages`、`/ui/fonts`、`/pixel`、
+    `/pixel/{effects,map,modes}`、`/tasks`。
+- `main/CMakeLists.txt`：移除 `_preset_ui` embed（main 不再需要 seed ui.json）。
+- 預期 `/data` 清後：目錄齊、只有 `pixel/registry.json`（約 3 B）＋config/cache；
+  UI pages／fonts／pixel 子夾係空目錄。
+- 注意：WebMaster 檔案頁可能唔顯示空目錄（之前 3d58792c 因此加 README）；
+  今次用家選擇「目錄存在就夠」，未加 `.keep`。
+- 驗證：ModeTest／production／bare 建置 OK；host 41/41；未上板（換韌體會清 /data）。
