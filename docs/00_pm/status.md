@@ -23145,3 +23145,31 @@ unpinned，只可報總量。數值包含 run-time counter 的少量 context-swi
 `python3 tools/board.py check` **0 error／34 個既有 warning**。
 
 **紀錄**：CP-F `board.json` notes 加入第三塊實機 MAC／cid（下次見 MAC 就知用邊個 project）。
+
+### 7.760 2026-12-10（WebMaster 重連卡死「無法連線」：換板後舊 cid 未清；板 0x912C → 0x36D8）
+
+**症狀**（用家回報 `http://127.0.0.1:8011/#ide`「好像怪怪的、無法連線」）：WebMaster 顯示
+connected，但所有 NC4 請求（status／file／manifest）全部 timeout。
+
+**根因**：換咗另一塊 CP-F（舊板 MAC `ac:a7:04:0a:91:2c`／cid `0x912C` → 新板
+`ac:a7:04:0b:36:d8`／cid `0x36D8`）。`_connect()` 先用 `state.cids` 記住的舊 cid 做
+`_probe_addr()`；probe 失敗之後**冇清 `link.addr`**，`_identify_addr()` 就帶住舊 cid 送
+0x100D（等於「用舊 cid 問新板」）→ 新板唔答 → 三次都輸 → addr 永遠停在 0x912c。
+獨立 script 實測：同一塊新板**廣播** 0x100D **2 ms** 就回 0x100E（cid `0x36D8`）——
+證明板、firmware identify、USB 都正常，純粹係 WebMaster 側冇清 addr。
+
+**修正**（`web_tools/webmaster/server.py`）
+- `_identify_addr()` 開頭強制 `link.addr = 0xFFFF`（重點名一定要廣播）。
+- `_connect()`：probe 失敗後清返廣播，再 identify。
+- `/api/addr` 手動設定（換板／學唔到 cid 時）寫入 `state.cids`，重連會先用記住的。
+- 回歸測試 `test_identify_forces_broadcast_after_stale_cid`（tests/test_addr.py）。
+
+**驗證**
+- webmaster `pytest`：**357 passed, 1 skipped**；`test_addr.py`＋`test_connect_errors.py` 11/11。
+- 重啟 server（同一 port 8011）後 autoconnect 學到 `addr=0x36d8`：
+  `/api/status?keys=sys` → `fw=a9e5c2c、app=3ae2d8f3、cid=14040（0x36D8）`；
+  `/api/manifest` 列到 `/config/*.json` 5 個檔；`/api/scan` OK。用家頁面 refresh 後正常。
+
+**同一輪**：新板（第四塊 CP-F）出廠 flash 全空，用同一顆 image `a9e5c2c`
+（`sha256=30ed377a…`）USB-Serial-JTAG full flash；`status display` `en=1、panel=ST7789、
+draws=2、fail=0、ui errors=0`；`0x1401` 注入 enc +9×3 → `pos=27`、`draws 2→5`。

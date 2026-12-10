@@ -46,3 +46,17 @@ def test_identify_timeout_keeps_broadcast():
 def test_identify_short_reply_is_ignored():
     f = _FakeLink(bytes([1, 0x68]))
     assert server._identify_addr(f) is None
+
+
+def test_identify_forces_broadcast_after_stale_cid():
+    """換板之後舊 cid 會留住：點名前一定要清返做廣播，否則等於用舊 cid 問新板。
+
+    2026-12-10 實測：舊板 0x912C → 新板 0x36D8，WebMaster 重連由
+    `_probe_addr(0x912C)` 失敗後直接叫 `_identify_addr()`，addr 仍然係 0x912C
+    → 0x100D 三次都冇人答 → 之後 status／file 全部 timeout（頁面「無法連線」）。
+    """
+    rsp = bytes([1, 0x68, 0x38, 2, 0, 0, 0, 0, 0, 0])
+    f = _FakeLink(rsp)
+    f.addr = 0x912C                      # 上次記住的舊 cid
+    assert server._identify_addr(f) == 0x3868
+    assert f.addr == 0xFFFF, "重點名要用廣播，唔可以帶住舊 cid"
