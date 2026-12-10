@@ -23422,3 +23422,23 @@ slave（例如冇 pixel 嘅控制面板）有冇辦法？可唔可以唔經 mast
 
 **未做**：正式 default mode 清單／種子資產、host `modecat_test`、
 WebMaster 投喂 UI、master 自動轉發。
+
+
+### 7.773 2026-12-11（Control panel 藍色選定框／模式文字方格）
+
+**用家回報**：control_panel 多了一個藍色選定框（不需要）；文字全部方格。
+
+- **藍色框**：`focus_apply()` 對 control_panel 的 generic nav（mode_prev／mode_cur／
+  mode_next／bright_sl）畫 theme primary 藍色 outline；CP 另外有自己綠色
+  `cp_frame`，所以兩個框疊住。
+  - 加 `s_cp_page`：CP page build 時 generic focus 只清 outline、不再畫；
+  - 再把 `control_panel.json` 的 `nav` 清空（CP 用 `cp_rotary`／`cp_confirm`，
+    唔需要 generic nav），保證冇第二個框。
+- **文字方格**：CP 的 mode 名 label（`mode_prev`／`mode_cur`／`mode_next`）同
+  timer chip 原本用 `numS`／`numM`（Montserrat 數字／拉丁字型）；模式目錄
+  name 可以係中文（例如 `測試`／`彩虹`），所以全部變方格。
+  - 四個 label 改 `font:"zh"`（zh_hant_16 有 ASCII＋CJK；`ui_spec check` PASS）。
+- 真機 CP-F 0x9830（WebMaster OTA 31.59s）：
+  `page=control_panel`、`font=embed/embed`、`nav=0`、`errors=0`、`draws=32`。
+- 注意：換韌體清 /data，之前兩個 test feed mode 已清走；要再測中文 mode 名
+  可以再用 `0x3102`／`0x3108` 投喂。

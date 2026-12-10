@@ -200,6 +200,7 @@ static bool      s_from_fat;
 static bool      s_focus_color_set;
 static lv_color_t s_focus_color;
 static bool      s_use_list_frame;      // launcher：用一個移動 focus frame（同 control panel 手法）
+static bool      s_cp_page;             // control_panel：自己個綠色 frame，唔用 generic outline
 static lv_obj_t *s_list_frame;
 static bool      s_list_frame_shown;
 static int s_lf_from_x, s_lf_from_y, s_lf_from_w, s_lf_from_h;
@@ -1918,6 +1919,15 @@ static void list_frame_place(lv_obj_t *row, bool animate)
 
 static void focus_apply(void)
 {
+    if (s_cp_page) {
+        // Control panel 有自己嘅 cp_frame；generic 的藍色 outline 唔要。
+        for (int i = 0; i < s_nnav; i++) {
+            lv_anim_delete(s_nav[i], focus_anim_cb);
+            lv_obj_set_style_outline_width(s_nav[i], 0, 0);
+            lv_obj_set_style_outline_opa(s_nav[i], 0, 0);
+        }
+        return;
+    }
     for (int i = 0; i < s_nnav; i++) {
         lv_anim_delete(s_nav[i], focus_anim_cb);
         lv_obj_set_style_outline_width(s_nav[i], 0, 0);
@@ -1983,6 +1993,7 @@ static void page_reset(void)
     }
     s_list_frame_shown = false;
     s_use_list_frame = false;
+    s_cp_page = false;
     for (int i = 0; i < s_nnav; i++) {
         lv_anim_delete(s_nav[i], focus_anim_cb);
     }
@@ -2028,6 +2039,7 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     }
     page_reset();
     s_use_list_frame = (strcmp(pid, "launcher") == 0);
+    s_cp_page = (strcmp(pid, "control_panel") == 0);
     const char *fc = jstr(page, "focus_color");
     if (fc != NULL) {
         s_focus_color = resolve_color(fc, "primary");
