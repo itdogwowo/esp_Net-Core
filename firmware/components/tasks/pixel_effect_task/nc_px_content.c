@@ -461,6 +461,7 @@ esp_err_t nc_content_start_mode(const nc_px_mode_t *mode, bool registry)
 // 不會寫任何 pixel 環／輸出；真 paint ready 後會自動走正常路徑。
 static bool     s_fake_play;
 static uint32_t s_fake_next_ms;
+static uint32_t s_fake_start_ms;
 
 void nc_content_tick(void)
 {
@@ -483,22 +484,25 @@ void nc_content_tick(void)
                     s_c.fallback = false;
                     s_fake_play = true;
                     s_fake_next_ms = now_ms;
-                    ESP_LOGI(TAG, "假播放：mode=%s（%u 步；paint 未 ready，只供顯示）",
+                    s_fake_start_ms = now_ms;
+                    if (s_c.frame_ms == 0) {
+                        s_c.frame_ms = 20;       // 顯示層預設節拍
+                    }
+                    ESP_LOGI(TAG, "假播放：mode=%s（%u 步；paint 未 ready，只供顯示；step_ms=%u）",
                              next->name ? next->name : "?",
-                             (unsigned)s_c.steps_total);
+                             (unsigned)s_c.steps_total,
+                             (unsigned)nc_content_interval_ms());
                 }
             }
         }
         if (s_fake_play && s_c.steps_total > 0) {
             const uint16_t fms = nc_content_interval_ms();
             const uint32_t step_ms = (fms > 0) ? fms : 20u;
-            while ((int32_t)(now_ms - s_fake_next_ms) >= 0) {
-                s_fake_next_ms += step_ms;
-                s_c.steps_played++;
-                if (s_c.steps_played >= s_c.steps_total) {
-                    s_c.steps_played = 0;      // 一圈完：loop（顯示倒數重新開始）
-                }
-            }
+            // 用 wall clock 直接算步數，不用累加：無論 effect loop 幾時叫，
+            // 步數都同真實時間一致（之前用 while 累加會受 tick 頻率影響）。
+            const uint32_t elapsed_ms = now_ms - s_fake_start_ms;
+            s_c.steps_played = (elapsed_ms / step_ms) % s_c.steps_total;
+            s_fake_next_ms = now_ms;
         }
         return;
     }
