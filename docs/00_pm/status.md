@@ -23479,3 +23479,25 @@ WebMaster 投喂 UI、master 自動轉發。
   feed 4 個模式後 CP timer log `00:04 ... mode 257 待機`（唔再係「極光」）；
   timer 仍正確顯示 4000 ms → 00:04。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41。
+
+
+### 7.776 2026-12-11（/pixel/modes JSON 開機＋每 2 秒標準 watcher）
+
+**用家指正**：以為掃描 mode JSON 係開機標準任務；實際上之前只有 pixel 任務
+`nc_px_layer_load_all()` 成功才 `set_local()`，CP-F 冇 pixel 任務 → 永遠唔掃。
+
+- `sys/mode/nc_mode_catalog.c` 新增獨立 local watcher：
+  - 開機 `nc_mode_catalog_boot()` 完成 cache load 後掃一次 `/data/pixel/modes/*.json`；
+  - `nc_mode_catalog_tick()` 每 2 s 檢查 dir fingerprint（檔名／size／mtime），
+    有變才重掃；
+  - parse `id`／`name`／`maxF`／`index`，`steps` 先用 `maxF` 暫代；
+  - 有檔 → `set_local()`（source=local，覆蓋 remote feed）；
+  - 檔案刪光且之前係 local → `clear()`（source=none），唔會鎖死 remote feed；
+  - `feed_accept()` 只在 source=local 且 count>0 時拒絕，local 空目錄仍可 feed。
+- 依賴：sys/mode 加 `espressif__cjson`；host `modecat_test` 用
+  `-DNC_MODE_NO_LOCAL_SCAN` 專注 cache 語義（watcher 真機驗證）。
+- 真機 CP-F 0x9830（WebMaster OTA 31.17s）：
+  - 上傳 `/pixel/modes/lab.json`（id 9）→ 3 s 內 `0x3101` 回 `01 01 09 01`（0x0109）；
+  - 刪檔 → 回 `01 00`（0 筆，source=none）；
+  - 再 feed 4 個模式 → `01 04 01 01 02 01 03 01 04 01`（4 筆）。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS。

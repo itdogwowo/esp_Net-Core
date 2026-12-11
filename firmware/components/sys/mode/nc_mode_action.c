@@ -154,8 +154,10 @@ static uint32_t feed_frame_ms(void)
 
 static bool feed_accept(void)
 {
-    if (nc_mode_catalog_source() == NC_MODE_SRC_LOCAL) {
-        return false;   // 有 pixel／local 掃描：呢塊板係回答方，唔食投喂
+    // source=local 但係 0 筆（例如 local 檔已刪）唔應該鎖死 remote feed。
+    if (nc_mode_catalog_source() == NC_MODE_SRC_LOCAL &&
+        nc_mode_catalog_count() > 0) {
+        return false;   // 有真正 local 模式：呢塊板係回答方，唔食投喂
     }
     return true;
 }

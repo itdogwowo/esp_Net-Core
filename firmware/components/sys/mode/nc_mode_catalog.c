@@ -1,6 +1,8 @@
 // 模式目錄實作（語義見 include/nc_mode_catalog.h）。
 #include "nc_mode_catalog.h"
 
+#include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <stdio.h>
@@ -8,6 +10,7 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 
@@ -34,6 +37,11 @@ static bool          s_dirty;
 static bool          s_loaded;
 static uint32_t      s_gen;            // 內容版本（每次寫入 +1）
 static int64_t       s_last_save_us;      // 節流：對上一次成功落盤
+#ifndef NC_MODE_DIR
+#define NC_MODE_DIR    "/data/pixel/modes"
+#endif
+#define MODE_DIR       NC_MODE_DIR
+#define MODE_SCAN_MS   2000
 
 // ── CRC32（同 Python zlib.crc32 一致）────────────────────────────
 static uint32_t crc32_update(uint32_t crc, const void *data, size_t n)
@@ -190,9 +198,221 @@ esp_err_t nc_mode_catalog_flush(bool force)
     return save_now();
 }
 
+// ── /pixel/modes/*.json：開機＋每 2 秒的 local watcher ──────────────
+// 為什麼唔等 pixel 任務：CP-F 冇 pixel 任務，但 UI 仍然要見到本機 mode 檔。
+// 呢個掃描只讀 metadata（id/name/maxF/index），唔需要 effects／map；steps
+// 先用 maxF 暫代，真正 pixel 掃描成功後會用實際 steps 覆蓋。
+#ifndef NC_MODE_NO_LOCAL_SCAN
+static uint32_t s_mode_fp;
+static int64_t  s_mode_scan_us;
+typedef struct {
+    uint16_t id;
+    uint16_t maxF;
+    uint32_t steps;
+    int      index;
+    char     name[NC_MODE_NAME_MAX + 1];
+} local_mode_t;
+
+static local_mode_t s_local_mode[NC_MODE_CAT_MAX];
+
+static uint32_t mode_dir_fingerprint(void)
+{
+    DIR *d = opendir(MODE_DIR);
+    if (d == NULL) {
+        return 0;
+    }
+    uint32_t h = 2166136261u;
+    uint32_t count = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        const size_t nl = strlen(de->d_name);
+        if (nl < 6 || strcasecmp(de->d_name + nl - 5, ".json") != 0) {
+            continue;
+        }
+        char path[160];
+        const int w = snprintf(path, sizeof path, "%s/%s", MODE_DIR, de->d_name);
+        if (w < 0 || (size_t)w >= sizeof path) {
+            continue;
+        }
+        struct stat st;
+        if (stat(path, &st) != 0) {
+            continue;
+        }
+        for (size_t i = 0; i < nl; i++) {
+            h ^= (uint8_t)de->d_name[i];
+            h *= 16777619u;
+        }
+        h ^= (uint32_t)st.st_size;
+        h *= 16777619u;
+        h ^= (uint32_t)st.st_mtime;
+        h *= 16777619u;
+        count++;
+    }
+    closedir(d);
+    h ^= count;
+    return (h != 0) ? h : 1u;
+}
+
+static void local_modes_sort(local_mode_t *a, uint32_t n)
+{
+    for (uint32_t i = 1; i < n; i++) {
+        local_mode_t v = a[i];
+        uint32_t j = i;
+        while (j > 0 && (a[j - 1].index > v.index ||
+                         (a[j - 1].index == v.index && a[j - 1].id > v.id))) {
+            a[j] = a[j - 1];
+            j--;
+        }
+        a[j] = v;
+    }
+}
+
+static bool read_text(const char *path, char **out, size_t *out_len)
+{
+    *out = NULL;
+    *out_len = 0;
+    struct stat st;
+    if (stat(path, &st) != 0 || st.st_size <= 0 || st.st_size > 16384) {
+        return false;
+    }
+    FILE *f = fopen(path, "rb");
+    if (f == NULL) {
+        return false;
+    }
+    char *buf = malloc((size_t)st.st_size + 1);
+    if (buf == NULL) {
+        fclose(f);
+        return false;
+    }
+    const size_t got = fread(buf, 1, (size_t)st.st_size, f);
+    fclose(f);
+    if (got != (size_t)st.st_size) {
+        free(buf);
+        return false;
+    }
+    buf[got] = '\0';
+    *out = buf;
+    *out_len = got;
+    return true;
+}
+
+static uint32_t scan_local_modes(void)
+{
+    DIR *d = opendir(MODE_DIR);
+    if (d == NULL) {
+        return 0;
+    }
+    uint32_t n = 0;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL && n < NC_MODE_CAT_MAX) {
+        const size_t nl = strlen(de->d_name);
+        if (nl < 6 || strcasecmp(de->d_name + nl - 5, ".json") != 0) {
+            continue;
+        }
+        char path[160];
+        const int w = snprintf(path, sizeof path, "%s/%s", MODE_DIR, de->d_name);
+        if (w < 0 || (size_t)w >= sizeof path) {
+            continue;
+        }
+        char *txt = NULL;
+        size_t len = 0;
+        if (!read_text(path, &txt, &len)) {
+            continue;
+        }
+        cJSON *root = cJSON_ParseWithLength(txt, len);
+        free(txt);
+        if (!cJSON_IsObject(root)) {
+            cJSON_Delete(root);
+            continue;
+        }
+        const cJSON *jid = cJSON_GetObjectItemCaseSensitive(root, "id");
+        const cJSON *jname = cJSON_GetObjectItemCaseSensitive(root, "name");
+        const cJSON *jmaxf = cJSON_GetObjectItemCaseSensitive(root, "maxF");
+        const cJSON *jindex = cJSON_GetObjectItemCaseSensitive(root, "index");
+        if (!cJSON_IsNumber(jid)) {
+            cJSON_Delete(root);
+            continue;
+        }
+        const int raw_id = jid->valueint;
+        if (raw_id <= 0 || raw_id > 255) {
+            cJSON_Delete(root);
+            continue;
+        }
+        bool dup = false;
+        for (uint32_t i = 0; i < n; i++) {
+            if (s_local_mode[i].id == (uint16_t)(0x0100 | raw_id)) {
+                dup = true;
+                break;
+            }
+        }
+        if (dup) {
+            cJSON_Delete(root);
+            continue;
+        }
+        local_mode_t *m = &s_local_mode[n];
+        memset(m, 0, sizeof(*m));
+        m->id = (uint16_t)(0x0100 | raw_id);
+        m->maxF = cJSON_IsNumber(jmaxf) ? (uint16_t)jmaxf->valueint : 0;
+        m->steps = m->maxF;                  // 冇 effects 時先用 maxF 暫代
+        m->index = cJSON_IsNumber(jindex) ? jindex->valueint : raw_id;
+        if (cJSON_IsString(jname) && jname->valuestring != NULL) {
+            snprintf(m->name, sizeof m->name, "%s", jname->valuestring);
+        } else {
+            snprintf(m->name, sizeof m->name, "%.*s",
+                     (int)(nl - 5), de->d_name);
+        }
+        cJSON_Delete(root);
+        n++;
+    }
+    closedir(d);
+    return n;
+}
+
+static void local_modes_scan(bool force)
+{
+    const uint32_t fp = mode_dir_fingerprint();
+    if (!force && fp == s_mode_fp) {
+        return;
+    }
+    s_mode_fp = fp;
+    const uint32_t n = scan_local_modes();
+    if (n > 0) {
+        local_modes_sort(s_local_mode, n);
+        static nc_mode_ent_t list[NC_MODE_CAT_MAX];
+        for (uint32_t i = 0; i < n; i++) {
+            list[i].id = s_local_mode[i].id;
+            list[i].maxF = s_local_mode[i].maxF;
+            list[i].steps = s_local_mode[i].steps;
+            snprintf(list[i].name, sizeof list[i].name, "%s", s_local_mode[i].name);
+        }
+        const esp_err_t e = nc_mode_catalog_set_local(list, n);
+        ESP_LOGI(TAG, "local modes → 目錄：%u 筆（%s）", (unsigned)n,
+                 esp_err_to_name(e));
+    } else if (s_src == NC_MODE_SRC_LOCAL) {
+        // 之前係 local，現在檔案冇了 → 清空並令 source=NONE；
+        // 咁 remote feed 可以再次寫入（唔好被「local 空目錄」鎖死）。
+        const esp_err_t e = nc_mode_catalog_clear();
+        ESP_LOGI(TAG, "local modes 已清空（source=none，%s）", esp_err_to_name(e));
+    }
+}
+
+#endif  // NC_MODE_NO_LOCAL_SCAN
+
 void nc_mode_catalog_tick(void)
 {
     (void)nc_mode_catalog_flush(false);
+#ifndef NC_MODE_NO_LOCAL_SCAN
+    if (!s_loaded) {
+        return;
+    }
+    const int64_t now = esp_timer_get_time();
+    if (s_mode_scan_us != 0 &&
+        (now - s_mode_scan_us) < (int64_t)MODE_SCAN_MS * 1000) {
+        return;
+    }
+    s_mode_scan_us = now;
+    local_modes_scan(false);
+#endif
 }
 
 static esp_err_t load_file(const char *path)
@@ -303,15 +523,20 @@ esp_err_t nc_mode_catalog_boot(void)
     }
     if (e == ESP_ERR_NOT_FOUND) {
         ESP_LOGI(TAG, "未有目錄（%s）→ 空（等 local／remote 寫入）", NC_MODE_PATH);
-        return ESP_OK;
-    }
-    if (e != ESP_OK) {
+    } else if (e != ESP_OK) {
         ESP_LOGW(TAG, "目錄解唔到（%s）→ 當空", esp_err_to_name(e));
         s_n = 0;
         s_src = NC_MODE_SRC_NONE;
-        return ESP_OK;
+    } else {
+        ESP_LOGI(TAG, "目錄：source=%u、%u 筆", (unsigned)s_src, (unsigned)s_n);
     }
-    ESP_LOGI(TAG, "目錄：source=%u、%u 筆", (unsigned)s_src, (unsigned)s_n);
+    // 開機標準掃描：本機 /pixel/modes/*.json 有檔就係 local（最後寫入者勝）；
+    // 冇檔就保留 cache（remote feed 仍然有效）。host 測試可用
+    // -DNC_MODE_NO_LOCAL_SCAN 關掉，專注 cache 語義。
+#ifndef NC_MODE_NO_LOCAL_SCAN
+    local_modes_scan(true);
+    s_mode_scan_us = esp_timer_get_time();
+#endif
     return ESP_OK;
 }
 

@@ -76,7 +76,10 @@ Record     ： id u16 | maxF u16 | steps u32 | name_len u8 | name[name_len]  (ve
 ```text
 ① B02：nc_mode_catalog_boot() 讀 /data/cache/modes.ncst
    → 目錄＝跨開機都成立嘅答案（就算冇 pixel、連唔到節點）
-② pixel 有跑：掃描完 → set_local() 覆蓋（source=local）
+①b 開機＋每 2 s：sys/mode watcher 掃 /data/pixel/modes/*.json
+   → 有檔即 set_local()（source=local，最後寫入者勝；steps 先用 maxF 暫代）
+   → 冇檔且之前係 local：clear()，source=none（remote feed 可再入）
+② pixel 有跑：掃描完 → set_local() 覆蓋（source=local，帶實際 steps）
 ③ 冇 pixel：保持 cache 那份（remote 上次查到的）
 ④ 遠端查詢：整份替換（source=remote）→ 逐一補名
 ```
@@ -104,11 +107,11 @@ Record     ： id u16 | maxF u16 | steps u32 | name_len u8 | name[name_len]  (ve
 
 ## 8. 陷阱（2026-12-08 上板實際撞到）
 
-- **`/pixel/effects` 唔存在 → 目錄唔會更新**：`nc_px_layer_load_all()` 回
-  `ESP_ERR_NOT_FOUND`，`content_reload()` 提早 return，**未行 `modecat_feed_local()`**。
-  淨上傳 `/pixel/modes/*.json`＋`0xF06F` 的結果是：paint 掃到 mode（log 有
-  「mode 3（demo）：1 項」），但 `0x3101` 仍然 0 筆、`modes.ncst` 唔會出現。
-  要上齊四層（effects／map／modes／registry）先會餵目錄。
+- **`/pixel/effects` 唔存在 → pixel 播放層唔會更新**：`nc_px_layer_load_all()` 回
+  `ESP_ERR_NOT_FOUND`，paint 唔會啟動。**但目錄（sys/mode）現在有獨立 watcher**：
+  只要 `/pixel/modes/*.json` 有有效 id／name，2 s 內仍會 `set_local()`；steps 先用
+  `maxF` 暫代（有 effects 時 pixel 掃描會用實際 steps 覆蓋）。
+  2026-12-11 前冇呢個 watcher，所以舊記錄寫「目錄唔會更新」。
 - **`FILE_BEGIN` 唔會建父目錄**：`/pixel/effects`、`/pixel/map`、`/ui` 要先用
   `0x200C FILE_MKDIR` 建（paint `on_start` 只會自己建 `map/`、`modes/`）。
 - **兩份 cache 分工**：目錄 = `/data/cache/modes.ncst`（可重建）；

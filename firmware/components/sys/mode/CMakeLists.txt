@@ -3,6 +3,6 @@
 idf_component_register(
     SRCS "nc_mode_catalog.c" "nc_mode_action.c"
     INCLUDE_DIRS "include"
-    REQUIRES nc4 config
+    REQUIRES nc4 config espressif__cjson
     WHOLE_ARCHIVE      # 指令表靠 constructor 登記；唔加會被 linker 丟掉
 )
