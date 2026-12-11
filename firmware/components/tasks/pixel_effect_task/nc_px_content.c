@@ -456,9 +456,50 @@ esp_err_t nc_content_start_mode(const nc_px_mode_t *mode, bool registry)
     return ESP_OK;
 }
 
+// 顯示屏專用假播放：paint 未 ready（例如只做顯示、冇真正輸出位置）時，
+// 仍然按 mode 的步數推進，令 control panel 的「模式＋剩餘時間」有實際進度。
+// 不會寫任何 pixel 環／輸出；真 paint ready 後會自動走正常路徑。
+static bool     s_fake_play;
+static uint32_t s_fake_next_ms;
+
 void nc_content_tick(void)
 {
     if (!s_c.paint_ready) {
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000u);
+        if (s_pending_mode != 0xFFFF) {
+            const uint16_t pending = s_pending_mode;
+            if ((int32_t)(now_ms - s_pending_start_ms) >= 0) {
+                s_pending_mode = 0xFFFF;
+                const nc_px_mode_t *next = mode_find_by_id(pending);
+                if (next != NULL) {
+                    const nc_mode_ent_t *ce =
+                        nc_mode_catalog_find((uint16_t)(0x0100u | (next->id & 0xFFu)));
+                    s_c.cur_id = next->id;
+                    s_c.steps_total = (ce != NULL && ce->steps > 0)
+                                          ? ce->steps : nc_px_mode_steps(next);
+                    s_c.steps_played = 0;
+                    s_c.play_state = NC_CONTENT_PLAYING;
+                    s_c.ready = true;
+                    s_c.fallback = false;
+                    s_fake_play = true;
+                    s_fake_next_ms = now_ms;
+                    ESP_LOGI(TAG, "假播放：mode=%s（%u 步；paint 未 ready，只供顯示）",
+                             next->name ? next->name : "?",
+                             (unsigned)s_c.steps_total);
+                }
+            }
+        }
+        if (s_fake_play && s_c.steps_total > 0) {
+            const uint16_t fms = nc_content_interval_ms();
+            const uint32_t step_ms = (fms > 0) ? fms : 20u;
+            while ((int32_t)(now_ms - s_fake_next_ms) >= 0) {
+                s_fake_next_ms += step_ms;
+                s_c.steps_played++;
+                if (s_c.steps_played >= s_c.steps_total) {
+                    s_c.steps_played = 0;      // 一圈完：loop（顯示倒數重新開始）
+                }
+            }
+        }
         return;
     }
     // 0x3106：暫停／熄燈

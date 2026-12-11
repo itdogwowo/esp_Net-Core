@@ -2699,21 +2699,23 @@ static void cp_update_timer(void)
     } else if (preview != NULL) {
         // 未有 pixel steps 時：以所選 mode 的總長做預覽倒數，令顯示屏
         // 一眼見到「模式 + 剩餘時間」，而不是永遠靜態總長。
-        const uint32_t total_s = (uint32_t)(((uint64_t)total * fms) / 1000u);
+        // ⚠ bar 要用 **ms** 計（每 16 ms tick 都可以變 1 px），唔可以用整秒：
+        // 用秒會變成一秒跳一格（用家 2026-12-12 指正好明顯）。
+        const uint32_t total_ms = (uint32_t)((uint64_t)total * fms);
         const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000u);
         if (s_cp_preview_id != cur || s_cp_preview_start_ms == 0u) {
             s_cp_preview_id = cur;
             s_cp_preview_start_ms = now_ms;
         }
-        uint32_t elapsed_s = (now_ms - s_cp_preview_start_ms) / 1000u;
-        if (total_s > 0 && elapsed_s >= total_s) {
+        uint32_t elapsed_ms = now_ms - s_cp_preview_start_ms;
+        if (total_ms > 0 && elapsed_ms >= total_ms) {
             s_cp_preview_start_ms = now_ms;       // 一圈完：重新倒數（同 loop）
-            elapsed_s = 0;
+            elapsed_ms = 0;
         }
         state = 1;
-        total = total_s;                          // 以下 bar 用「秒」做單位
-        pos = elapsed_s;
-        secs = (total_s > elapsed_s) ? (total_s - elapsed_s) : 0u;
+        total = total_ms;                         // 以下 bar 用 ms 做單位
+        pos = elapsed_ms;
+        secs = (uint32_t)(((uint64_t)(total_ms - elapsed_ms)) / 1000u);
     } else if (total > 0) {
         state = 1;
         // 圈尾（played >= total）：pos 當 total → 剩 0、bar 0（唔好 wrap 返滿圈）。

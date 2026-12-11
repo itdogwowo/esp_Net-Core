@@ -23864,3 +23864,24 @@ on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
   仍未通。預覽倒數不等於真正播放進度。
 - 下一步：令 paint_ready 變 true（content_reload 已加補回，但 `le` 可能
   不是 ESP_OK），再驗 `0x3103` 真正 mode/steps。
+
+
+### 7.793 2026-12-12（control panel：平滑倒數＋假播放）
+
+**用家**：倒數動畫要平滑；如果只因沒有輸出位置，可以做假播放，
+effect 直接提交緩衝／全部 255 一格也可以。
+
+- `nc_ui_spec.c`：預覽倒數的 bar 由「整秒」改為 **ms**；每 16 ms tick
+  都可以變 1 px，不再一秒跳一格。
+- `nc_px_content.c`：paint 未 ready 時（顯示屏冇真正輸出位置），
+  收到 mode 後做「假播放」：
+  - 設 `cur_id`／`steps_total`（優先 mode catalog 的 steps）；
+  - 每 `interval_ms` 推進 `steps_played`，圈尾 loop；
+  - 不寫 pixel 環／不輸出，純粹令 control panel 的模式＋剩餘時間有進度。
+- 實機（ModeTest、app-only flash 保留 /data）：
+  - page=control_panel、pages=12、errors=0；
+  - `0x3103` 由 step0 變 `steps=202/320, remaining_ms=2360, state=0`；
+  - log `假播放：mode=demo_eyes（320 步）`；
+  - 計時 log：`00:06 → 00:05 → 00:04 → …`，bar 271→244→210→163→128
+    （平滑、非一秒一格）。
+- 未做：真正 pixel paint_ready 後仍會走正常 steps；brightness slider 待驗。
