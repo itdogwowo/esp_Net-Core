@@ -2751,19 +2751,15 @@ static void cp_update_timer(void)
     char buf[12];
     snprintf(buf, sizeof buf, "%02u:%02u",
              (unsigned)(secs / 60u), (unsigned)(secs % 60u));
-    // chip 顯示**播放中的 mode 名**（唔係固定「倒數中」）——一眼睇到計時卡同模式
-    // 係同一件事；冇播就「待機」。
-    const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
+    // 計時卡只顯示「狀態」，唔再顯示 mode 名：mode 名已經喺上面模式卡，
+    // 重複顯示會令資訊混淆（用家 2026-12-11）。
     const char *chip = (state == 0)
-                           ? ((preview != NULL && preview->name[0] != '\0')
-                                  ? preview->name : "待機")
+                           ? "待機"
                            : (ps == 2)
                                  ? "停止"
                                  : (ps == 1)
                                        ? "暫停"
-                                       : ((me != NULL && me->name[0] != '\0')
-                                              ? me->name
-                                              : ((state == 2) ? "計時中" : "倒數中"));
+                                       : (state == 2) ? "計時中" : "倒數中";
     if (text_changed) {
         s_cp_timer_seen = secs;
         s_cp_timer_state = state;

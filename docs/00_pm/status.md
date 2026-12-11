@@ -23466,3 +23466,16 @@ WebMaster 投喂 UI、master 自動轉發。
      engine（weak NULL），所以只更新 UI state、唔會再改螢幕背光。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
 - 未做：遠端 LED 亮度命令（如果控制面板要控制另一塊燈板，要另定單播路徑）。
+
+
+### 7.775 2026-12-11（計時卡 chip 只顯示狀態，不重複 mode 名）
+
+**用家指正**：計時卡再顯示 mode 名會同上面的模式卡重複。
+
+- `cp_update_timer()` 的 chip 由「播放中的 mode 名」改成純狀態：
+  `待機`／`倒數中`／`計時中`／`暫停`／`停止`。
+- 時間／進度條不變；模式名只在模式卡顯示。
+- 真機 CP-F 0x9830（WebMaster OTA 30.83s）：
+  feed 4 個模式後 CP timer log `00:04 ... mode 257 待機`（唔再係「極光」）；
+  timer 仍正確顯示 4000 ms → 00:04。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41。
