@@ -23442,3 +23442,27 @@ WebMaster 投喂 UI、master 自動轉發。
   `page=control_panel`、`font=embed/embed`、`nav=0`、`errors=0`、`draws=32`。
 - 注意：換韌體清 /data，之前兩個 test feed mode 已清走；要再測中文 mode 名
   可以再用 `0x3102`／`0x3108` 投喂。
+
+
+### 7.774 2026-12-11（模式投喂後檔案列表／CP 時間／亮度綁定）
+
+**用家回報**：feed 後檔案列表冇更新；時間唔正確；亮度應該綁燈效，唔係螢幕。
+
+1. **檔案列表**：WebMaster `/api/cmd` 對 `0x3102`／`0x3108` 的 timeout
+   （投喂冇 ACK）原本直接 504。現在 timeout 後照叫一次 `files.scan()`，
+   令 `/cache/modes.ncst` 出現在 manifest；回 `{ok:true,feed:true}`。
+   實測 feed 後 manifest 有 `/cache/modes.ncst`。
+2. **CP 時間**：`cp_update_timer()` 原本 `nc_px_paint_steps_played == NULL`
+   就 return；CP-F 冇 pixel 管線，timer 永遠停在 page JSON 的 00:30。
+   現在 fallback 去模式目錄：用 `s_cp_cursor` 所選 mode 的 `steps` × interval
+   顯示總長／滿 bar；實測 4000 ms 極光顯示 **00:04**（log：步 0/200 ×20、
+   mode 257 極光、state 0、bar 276/276）。
+3. **亮度**：CP slider 由 `disp.brightness`＋`brightness.set`（螢幕背光）改為
+   `pixel.brightness`＋`pixel.brightness.set`（0..31 燈效刻度）：
+   - `nc_ui_data.c` 新 provider／action；有 pixel engine 時
+     `nc_px_engine_set_gain(pct×255/100)`；
+   - `control_panel.json` bright_sl bind／on_change 改燈效；
+   - 實測 action log `pixel.brightness.set → 10/31`；本 CP-F build 冇 pixel
+     engine（weak NULL），所以只更新 UI state、唔會再改螢幕背光。
+- 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS；baseline 更新。
+- 未做：遠端 LED 亮度命令（如果控制面板要控制另一塊燈板，要另定單播路徑）。

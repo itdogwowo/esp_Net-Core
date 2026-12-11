@@ -264,9 +264,9 @@
             "track": "0x121722",
             "knob": "0x121722",
             "bind": {
-              "value": "state:disp.brightness"
+              "value": "state:pixel.brightness"
             },
-            "on_change": "brightness.set"
+            "on_change": "pixel.brightness.set"
           },
           {
             "type": "obj",

@@ -2656,25 +2656,45 @@ void nc_ui_request_reload(void)
 // 唔用 wall clock（fps 飄／環 drop 都唔會令倒數講錯）。模式多過一圈就每圈重新倒數。
 static void cp_update_timer(void)
 {
-    if (!s_cp_active || nc_px_paint_steps_played == NULL) {
+    if (!s_cp_active) {
         return;
     }
-    const uint32_t played = nc_px_paint_steps_played();
-    const uint32_t total = (nc_px_paint_steps_total != NULL)
-                               ? nc_px_paint_steps_total() : 0u;
-    const uint32_t fms = (nc_px_paint_interval_ms != NULL)
+    // 冇 pixel 的板（Control-Panel-F 正式 project）weak symbol 係 NULL：
+    // 仍然要用模式目錄顯示「所選模式」的總長，唔可以停留在 page JSON 的 00:30。
+    const bool has_paint = (nc_px_paint_steps_played != NULL);
+    const uint32_t played = has_paint ? nc_px_paint_steps_played() : 0u;
+    uint32_t total = (has_paint && nc_px_paint_steps_total != NULL)
+                         ? nc_px_paint_steps_total() : 0u;
+    const uint32_t fms = (has_paint && nc_px_paint_interval_ms != NULL)
                              ? nc_px_paint_interval_ms() : 20u;
-    const uint16_t cur = (nc_px_paint_current_mode != NULL)
-                             ? nc_px_paint_current_mode() : 0u;
-    const uint8_t ps = (nc_px_paint_play_state != NULL)
+    uint16_t cur = (has_paint && nc_px_paint_current_mode != NULL)
+                       ? nc_px_paint_current_mode() : 0u;
+    const uint8_t ps = (has_paint && nc_px_paint_play_state != NULL)
                            ? nc_px_paint_play_state() : 0u;
-    int32_t state;          // 0 = 待機、1 = 倒數中、2 = 計時中（未知長度／無限）
+    const nc_mode_ent_t *preview = NULL;
+    if (cur == 0) {
+        const uint32_t n = nc_mode_catalog_count();
+        if (n > 0) {
+            uint32_t idx = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
+            if (idx >= n) idx = n - 1;
+            preview = nc_mode_catalog_at(idx);
+            if (preview != NULL) {
+                cur = preview->id;
+                total = preview->steps;
+            }
+        }
+    }
+    int32_t state;          // 0 = 待機／預覽、1 = 倒數中、2 = 計時中（未知長度／無限）
     uint32_t secs;
     uint32_t pos;
     if (cur == 0) {
         state = 0;
         secs = 0;
         pos = 0;
+    } else if (preview != NULL) {
+        state = 0;
+        pos = 0;
+        secs = (uint32_t)(((uint64_t)total * fms) / 1000u);  // 所選模式總長
     } else if (total > 0) {
         state = 1;
         // 圈尾（played >= total）：pos 當 total → 剩 0、bar 0（唔好 wrap 返滿圈）。
@@ -2710,7 +2730,9 @@ static void cp_update_timer(void)
         }
     }
     uint32_t bar_w = 0;
-    if (state == 1) {
+    if (state == 0 && preview != NULL && total > 0) {
+        bar_w = full;                        // 預覽所選模式：滿 bar
+    } else if (state == 1) {
         const uint32_t t = (total != 0) ? total : 1u;
         const uint32_t left = (pos < t) ? (t - pos) : 0u;
         bar_w = (uint32_t)(((uint64_t)left * full) / t);
@@ -2733,7 +2755,8 @@ static void cp_update_timer(void)
     // 係同一件事；冇播就「待機」。
     const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
     const char *chip = (state == 0)
-                           ? "待機"
+                           ? ((preview != NULL && preview->name[0] != '\0')
+                                  ? preview->name : "待機")
                            : (ps == 2)
                                  ? "停止"
                                  : (ps == 1)
@@ -3305,16 +3328,15 @@ static void cp_draw_bright(bool apply)
         lv_obj_set_style_bg_color(s_cp_segs[i], c, 0);
     }
     if (apply) {
-        int pct = (s_cp_bright * 100 + 15) / 31;
         char arg[16];
-        snprintf(arg, sizeof arg, "%d", pct);
-        const int idx = nc_ui_action_find("brightness.set");
+        snprintf(arg, sizeof arg, "%d", s_cp_bright);
+        const int idx = nc_ui_action_find("pixel.brightness.set");
         if (idx >= 0) {
-            nc_ui_action_call(idx, arg);   // 經 action 層發指令，同舊項目 _display_cmd 一致
+            nc_ui_action_call(idx, arg);   // 燈效亮度，唔再經 screen brightness
         } else {
-            (void)nc_display_brightness_apply((uint8_t)pct, false);
+            ESP_LOGW(TAG, "CP 亮度：action pixel.brightness.set 唔存在");
         }
-        ESP_LOGI(TAG, "CP 亮度指令 brightness=%d%%（%d/31）", pct, s_cp_bright);
+        ESP_LOGI(TAG, "CP 燈效亮度=%d/31", s_cp_bright);
     }
 }
 
@@ -3432,6 +3454,10 @@ static void nc_cp_on_page_loaded(const char *id)
         }
     }
     s_cp_bright = 20;
+    uint32_t pb = 20;
+    if (nc_ui_key_u32("pixel.brightness", &pb) && pb <= 31) {
+        s_cp_bright = (int)pb;
+    }
     cp_setup_cells();
     cp_draw_wheel();
     cp_draw_bright(false);

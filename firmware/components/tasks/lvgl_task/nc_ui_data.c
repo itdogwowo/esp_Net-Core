@@ -9,6 +9,10 @@
 #include "nc_ui_data.h"
 #include "nc_mode_catalog.h"
 
+// Control panel 的「亮度」係燈效亮度，唔係螢幕背光。產品冇 pixel 時 weak → NULL。
+__attribute__((weak)) void nc_px_engine_set_gain(uint8_t gain);
+static uint8_t s_pixel_bright = 20;    // 0..31（CP 面板刻度；20/31 ≈ 65%）
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -162,6 +166,10 @@ static bool key_str(const char *key, char *out, size_t cap)
         snprintf(out, cap, "%u", (unsigned)nc_display_brightness_get());
         return true;
     }
+    if (strcmp(key, "pixel.brightness") == 0) {
+        snprintf(out, cap, "%u", (unsigned)s_pixel_bright);
+        return true;
+    }
     const nc_system_cfg_t *sys = nc_cfg_system();
     if (strcmp(key, "net.links") == 0) {
         snprintf(out, cap, "%u", sys ? (unsigned)sys->n_links : 0u);
@@ -211,6 +219,7 @@ static const char *const k_keys[] = {
     "dev.id", "dev.mac",
     "net.wifi.enable", "net.wifi.ssid", "net.hostname", "net.links",
     "ui.page", "ui.pages.count", "ui.categories.count", "ui.category.title", "disp.brightness",
+    "pixel.brightness",
     "pixel.available", "now.available", "pca.available", "remote.available",
 };
 
@@ -479,6 +488,32 @@ static void act_brightness_set(const char *arg)
              nc_tft_pwm_backlight() ? 1 : 0);
 }
 
+static void act_pixel_brightness_set(const char *arg)
+{
+    s_events++;
+    if (arg == NULL || arg[0] == '\0') {
+        ESP_LOGE(TAG, "action pixel.brightness.set：冇值");
+        return;
+    }
+    char *end = NULL;
+    const long v = strtol(arg, &end, 10);
+    if (end == arg || v < 0 || v > 31) {
+        ESP_LOGE(TAG, "action pixel.brightness.set：arg=%s 唔係 0..31", arg);
+        return;
+    }
+    s_pixel_bright = (uint8_t)v;
+    const long pct = (v * 100 + 15) / 31;
+    if (nc_px_engine_set_gain != NULL) {
+        const uint8_t gain = (uint8_t)((pct * 255 + 50) / 100);
+        nc_px_engine_set_gain(gain);
+        ESP_LOGI(TAG, "action pixel.brightness.set → %ld/31（%ld%%，pixel gain %u）",
+                 v, pct, (unsigned)gain);
+    } else {
+        ESP_LOGW(TAG, "action pixel.brightness.set → %ld/31（本 build 冇 pixel engine）",
+                 v);
+    }
+}
+
 static void act_test_themes(const char *arg)
 {
     s_events++;
@@ -628,6 +663,7 @@ static const ui_action_t k_actions[] = {
     { "ui.confirm",  act_ui_confirm },
     { "ui.back",     act_ui_back },
     { "brightness.set", act_brightness_set },
+    { "pixel.brightness.set", act_pixel_brightness_set },
 };
 
 int nc_ui_action_find(const char *name)

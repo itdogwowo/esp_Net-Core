@@ -105,6 +105,12 @@
       "args": [
         "ms"
       ]
+    },
+    "pixel.brightness.set": {
+      "desc": "設定燈效亮度（0..31；唔係螢幕背光）",
+      "args": [
+        "value"
+      ]
     }
   }
 }

@@ -1778,6 +1778,16 @@ def create_app(sim_root: str | Path | None = None,
             try:
                 rcmd, rsp = link.request(cmd, payload, expect=exp, timeout=timeout)
             except LinkError as e:
+                # 0x3102／0x3108 投喂冇 ACK，timeout 係預期；但 cache/modes.ncst
+                # 已經寫入，順手叫一次 FILE_SCAN，令 WebMaster 檔案列表見到新檔。
+                if cmd in (0x3102, 0x3108):
+                    try:
+                        files.scan(link, 0)
+                    except LinkError:
+                        pass
+                    state.activity(x_actor or "api", "NC4 feed",
+                                   cmd=f"0x{cmd:04X}", bytes=len(payload), ok=True)
+                    return {"ok": True, "feed": True, "timeout": str(e)}
                 state.activity(x_actor or "api", "NC4 cmd",
                                cmd=f"0x{cmd:04X}", bytes=len(payload), ok=False)
                 raise HTTPException(status_code=504, detail=str(e))

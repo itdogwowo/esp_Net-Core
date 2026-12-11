@@ -148,6 +148,12 @@
       "type": "items",
       "desc": "分類清單",
       "sample": []
+    },
+    "pixel.brightness": {
+      "type": "u8",
+      "source": "pixel engine gain／UI state",
+      "sample": "20",
+      "desc": "燈效亮度 0..31（唔係螢幕背光）"
     }
   }
 }
