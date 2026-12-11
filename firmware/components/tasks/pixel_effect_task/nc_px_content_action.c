@@ -171,9 +171,11 @@ static void on_showmode(nc4_ctx_t *ctx, const nc4_frame_t *f)
     (void)nc_content_request_mode(id, 0);
     char j[192];
     (void)snprintf(j, sizeof(j),
-                   "{\"ok\":1,\"queued\":%u,\"n\":%u,\"mode\":\"%s\",\"white\":%u,\"ready\":%d}",
+                   "{\"ok\":1,\"queued\":%u,\"n\":%u,\"mode\":\"%s\",\"white\":%u,"
+                   "\"ready\":%d,\"reload\":%d}",
                    (unsigned)id, (unsigned)nent, (name != NULL) ? name : "",
-                   (unsigned)nc_content_white(), nc_content_paint_ready() ? 1 : 0);
+                   (unsigned)nc_content_white(), nc_content_paint_ready() ? 1 : 0,
+                   nc_content_reload_err());
     reply_json(ctx, CMD_SHOWMODE_RSP, j);
 }
 

@@ -556,6 +556,10 @@ bool nc_content_paint_ready(void)
     return s_c.paint_ready;
 }
 
+static int s_reload_err;
+void nc_content_note_reload_err(int err) { s_reload_err = err; }
+int  nc_content_reload_err(void) { return s_reload_err; }
+
 void nc_content_note_fallback(void)
 {
     s_c.ready = false;

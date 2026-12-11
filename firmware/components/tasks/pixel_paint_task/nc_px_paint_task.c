@@ -1428,6 +1428,7 @@ static esp_err_t content_reload(void)
     const esp_err_t le = (ne > 0 || nm > 0 || nd > 0)
         ? nc_px_layer_load_all_files(s_content.pixel_dir, effects, ne, maps, nm, modes, nd)
         : nc_px_layer_load_all(s_content.pixel_dir);
+    nc_content_note_reload_err((int)le);
     log_tree(s_content.pixel_dir);
     xSemaphoreGive(s_plan_mtx);
     nc_content_on_scan_done(le == ESP_OK);

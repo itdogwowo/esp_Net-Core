@@ -56,6 +56,9 @@ void nc_content_step_done(void);
 void nc_content_note_paint_ready(bool ready);
 // 診斷：paint 是否已交 ring／canvas（false = effect tick 不會推進 pending mode）。
 bool nc_content_paint_ready(void);
+// 診斷：最近一次 0xF06F 四層載入結果（ESP_OK=成功）。
+void nc_content_note_reload_err(int err);
+int  nc_content_reload_err(void);
 void nc_content_note_fallback(void);
 
 // paint 每圈問：而家應該畫新一頁（true）定凍結最後一格（false）。
