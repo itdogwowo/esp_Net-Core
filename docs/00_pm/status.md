@@ -23664,3 +23664,27 @@ caller，屬 test-only 路徑）。
   未觀察到 `ncm shapes` log；未能確認 runtime boot probe（board 需再 reset／
   重新連線）。先前上傳的 valid/bad `.nce/.nct` 仍在 FAT，重啟後可再驗。
 - 未做：`.nce/.nct` 真正 load／start、arena/backend 初始化、task manager notify。
+
+
+### 7.784 2026-12-11（ncm test image USB flash 分區錯配；已恢復 ModeTest）
+
+**問題**：Phase 3b test image 用 `make.py flash --tests --no-build`（app-only）
+寫入 0x20000，但板上 partition table 的 app 在 0x26000 → 寫錯位置，
+板 reboot 後 NC4 完全冇回應。
+
+**處理**：
+- 停 WebMaster 釋放 serial；
+- `make.py flash ... --full` 重燒 production 分割表／app；
+- 再 build + full flash ModeTest（非 tests）恢復正常顯示。
+
+**現況**（已驗證）：
+- `fw=7585182e`、`app=84621e85`；
+- `display.en=1`、panel ST7789、UI launcher、12 pages、10 nav、errors 0；
+- `/data` 保留；之前上傳的 test containers 已刪。
+
+**教訓**：
+- 唔可以對已有 OTA partition table 的板做 app-only test flash，除非
+  partition table／offset 相同；`--tests` 可能用不同 app offset。
+- Phase 3b 的 ncm shape runtime 仍然**未驗證**；test image 要 `--full` 燒，
+  或者用同一 partition layout 的 OTA。
+- 目前 firmware 係 ModeTest 非 tests image；ncm 未編。
