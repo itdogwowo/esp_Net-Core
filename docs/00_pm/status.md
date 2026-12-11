@@ -23842,3 +23842,25 @@ on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
 **結論**：I80 輸出層有提交 frame；矩陣是否真的收到，仍要現場看白色測試。
 若全白 → 硬件路徑正常，只需修 content apply；若全黑 → 查 GPIO3 供電／接線；
 若亂色 → 調 px／order。
+
+
+### 7.792 2026-12-12（Control panel 預覽倒數：現有頁面，不新增畫面）
+
+**用家**：control panel 就是顯示屏，不要額外設計頁面；要見到「模式 + 剩餘時間」。
+
+根因：
+- 計時卡只讀 pixel steps；`nc_content_paint_ready()` 仍是 `false`，
+  `0x3103 mode_id=0`，所以 steps 一直是 0/0，時間不會倒數。
+- 已在 **現有 control_panel** 加預覽倒數：未有 pixel steps 時，用所選 mode
+  的 catalog 總長按 wall clock 倒數；有 steps 時仍然以 steps 為準。
+
+實機驗證（ModeTest、full flash）：
+- `page=control_panel`、`pages=12`、`errors=0`；
+- log：`計時：00:10 → 00:09 … → 00:01`，bar 276 → 27；
+- 沒有新增頁面／binding；`now_playing` 已移除。
+
+仍未完成：
+- `0xF06E` 回 `"ready":0`，paint_ready 未 true；真正 pixel content apply
+  仍未通。預覽倒數不等於真正播放進度。
+- 下一步：令 paint_ready 變 true（content_reload 已加補回，但 `le` 可能
+  不是 ESP_OK），再驗 `0x3103` 真正 mode/steps。

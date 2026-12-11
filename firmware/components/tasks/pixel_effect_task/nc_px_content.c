@@ -551,6 +551,11 @@ void nc_content_note_paint_ready(bool ready)
     s_c.paint_ready = ready;
 }
 
+bool nc_content_paint_ready(void)
+{
+    return s_c.paint_ready;
+}
+
 void nc_content_note_fallback(void)
 {
     s_c.ready = false;

@@ -17,6 +17,7 @@
 #include "nc_ui_spec.h"
 #include "nc_mode_catalog.h"
 #include "nc_state_db.h"
+#include "esp_timer.h"
 
 // UI（控制面板）→ pixel 管線：產品冇 pixel 時呢兩個符號唔存在（weak → NULL），
 // 卡片就只顯示；有 pixel（Show／測試映像）就真係「選了就播」。
@@ -123,6 +124,10 @@ static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px；滿 = track
 static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
 static bool     s_cp_timer_full_logged;   // 滿寬來源只 log 一次（版面／id 打錯要睇得出）
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
+// 顯示屏：所選 mode 的預覽倒數（未有 pixel steps 時用 wall clock；有 steps 時
+// 仍然以 steps 為準）。只用 UI 層計時，不改像素輸出。
+static uint16_t s_cp_preview_id;
+static uint32_t s_cp_preview_start_ms;
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
@@ -2692,9 +2697,23 @@ static void cp_update_timer(void)
         secs = 0;
         pos = 0;
     } else if (preview != NULL) {
-        state = 0;
-        pos = 0;
-        secs = (uint32_t)(((uint64_t)total * fms) / 1000u);  // 所選模式總長
+        // 未有 pixel steps 時：以所選 mode 的總長做預覽倒數，令顯示屏
+        // 一眼見到「模式 + 剩餘時間」，而不是永遠靜態總長。
+        const uint32_t total_s = (uint32_t)(((uint64_t)total * fms) / 1000u);
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000u);
+        if (s_cp_preview_id != cur || s_cp_preview_start_ms == 0u) {
+            s_cp_preview_id = cur;
+            s_cp_preview_start_ms = now_ms;
+        }
+        uint32_t elapsed_s = (now_ms - s_cp_preview_start_ms) / 1000u;
+        if (total_s > 0 && elapsed_s >= total_s) {
+            s_cp_preview_start_ms = now_ms;       // 一圈完：重新倒數（同 loop）
+            elapsed_s = 0;
+        }
+        state = 1;
+        total = total_s;                          // 以下 bar 用「秒」做單位
+        pos = elapsed_s;
+        secs = (total_s > elapsed_s) ? (total_s - elapsed_s) : 0u;
     } else if (total > 0) {
         state = 1;
         // 圈尾（played >= total）：pos 當 total → 剩 0、bar 0（唔好 wrap 返滿圈）。

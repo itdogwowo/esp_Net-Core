@@ -54,6 +54,8 @@ void nc_content_apply_done(bool ok);
 void nc_content_step_done(void);
 // paint 匯報自己狀態（ring／canvas 未 ready 時 content 唔會推進）。
 void nc_content_note_paint_ready(bool ready);
+// 診斷：paint 是否已交 ring／canvas（false = effect tick 不會推進 pending mode）。
+bool nc_content_paint_ready(void);
 void nc_content_note_fallback(void);
 
 // paint 每圈問：而家應該畫新一頁（true）定凍結最後一格（false）。

@@ -1431,6 +1431,12 @@ static esp_err_t content_reload(void)
     log_tree(s_content.pixel_dir);
     xSemaphoreGive(s_plan_mtx);
     nc_content_on_scan_done(le == ESP_OK);
+    // 開機時 mode 目錄可能係空：content_start_pipeline 會 fallback，唔會
+    // note_paint_ready(true)。之後 0xF06F／目錄更新成功載入四層，就要補回，
+    // 否則 nc_content_tick 永遠唔會處理 0xF06D／0x3105。
+    if (le == ESP_OK) {
+        nc_content_note_paint_ready(true);
+    }
     if (le != ESP_OK) {
         content_set_fallback("reload：四層載入失敗");
         return le;
