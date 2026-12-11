@@ -23811,3 +23811,19 @@ on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
 **下一步**：要喺 `px_start` 的 `res[0].ptr`／`setup_backends()`／`bind_lanes()`
 三個 return 點加可觀測狀態（唔靠 log，因 log ring 會蓋），或直接 debug
 `nc_px_backend_i80`／`nc_px_backend_rmt` 建立失敗原因。
+
+
+### 7.790 2026-12-12（I80 GPIO3：render 真的起得來；pixel content 未出 frame）
+
+在 ModeTest display=true + I80 GPIO3（data=[3]、LED_WS2812 256px）加診斷：
+- `0xF081`：`{"started":1,"stage":100,"start_err":0,"frames":99,...}`
+  → **I80 render task 成功啟動**，`push` task 有跑，`i80.prd` lane 有 submit；
+- 對比之前 display=false 的 build：那時 render 起不到；差異可能係 project
+  cache／display 配置，需再確認；
+- 但 pixel content 仍未 apply：
+  - `0xF06D` → `{"mode":"demo_eyes","n":2}`；
+  - `0x3103` 仍 `mode_id=0`；
+  - `0xF06B` 回 `{"err":"nodata"}`。
+- 即 I80 輸出層通，但 paint 仍在 fallback／未 commit 真 frame；矩陣可能只出黑。
+
+已 revert 診斷／I80 設定，full flash 恢復乾淨 ModeTest（display1／12 pages／errors0）。
