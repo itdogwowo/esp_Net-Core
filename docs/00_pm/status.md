@@ -23786,3 +23786,28 @@ render_task start（或確認 matrix 是否 WS2812／order），唔係 state ind
 
 **下一步**：RMT render_task start 失敗要單獨查（backend setup／bind／task
 on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
+
+
+### 7.789 2026-12-12（GPIO3 16×16 改 I80 測試：render_task 同樣 start_err=-1）
+
+用家要求改用 I80 驅動、color order 不重要，只確認運作。
+
+設定：
+- CP-F wiring：`I80.enable=1`、`data=[3]`、`wr/dc/cs=-1`；
+- ModeTest driver：`LED_WS2812` bus=i80 index0、px=256；
+- sdkconfig：`CONFIG_NETCORE_PIXEL_I80=y`、`I80_DIRECT=y`、
+  `I80_PINS="3"`、`I80_LANES=1`、`I80_BUS_WIDTH=8`；
+- ModeTest display=false（避免 LCD 佔用）。
+
+結果：
+- plan 有 `i80.prd`（3264 B）；
+- `render_task` 仍然 `start_err=-1`，冇 `push` task；
+- 同 RMT 完全一樣的失敗模式；mock backend 就正常起 push。
+
+即問題不在 RMT vs I80，而在 **任何非 mock backend 都令 render_task 起不到**
+（plan ring 有，但 backend setup／bind／resource 取用失敗）。
+已全部 revert，full flash 恢復乾淨 ModeTest（display1／launcher／12 pages／errors0）。
+
+**下一步**：要喺 `px_start` 的 `res[0].ptr`／`setup_backends()`／`bind_lanes()`
+三個 return 點加可觀測狀態（唔靠 log，因 log ring 會蓋），或直接 debug
+`nc_px_backend_i80`／`nc_px_backend_rmt` 建立失敗原因。
