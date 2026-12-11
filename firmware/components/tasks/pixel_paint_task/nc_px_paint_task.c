@@ -66,6 +66,7 @@
 #include "nc_px_effect_hook.h"   // mode params → 效果（2026-12-03）
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
+#include "nc_state_files.h"
 #include "nc_mode_catalog.h"   // 模式目錄：local 掃描嘅結果餵返唯一一本
 #include "nc_px_paint_api.h"
 #include "nc_px_content.h"   // 效果層（模式生命週期）
@@ -1396,7 +1397,24 @@ static esp_err_t content_reload(void)
     if (xSemaphoreTake(s_plan_mtx, portMAX_DELAY) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
-    const esp_err_t le = nc_px_layer_load_all(s_content.pixel_dir);
+    const char *names[NC_STATE_FILE_MAX];
+    size_t nn = 0;
+    const char *prefix = "/data/pixel/effects/";
+    const size_t pl = strlen(prefix);
+    for (size_t i = 0; i < nc_state_files_count() && nn < NC_STATE_FILE_MAX; i++) {
+        const nc_state_file_t *f = nc_state_files_at(i);
+        if (f == NULL || (f->kind != NC_STATE_FILE_JSON && f->kind != NC_STATE_FILE_NCE) ||
+            strncmp(f->path, prefix, pl) != 0) {
+            continue;
+        }
+        const char *base = strrchr(f->path, '/');
+        if (base != NULL && base[1] != '\0') {
+            names[nn++] = base + 1;
+        }
+    }
+    const esp_err_t le = (nn > 0)
+        ? nc_px_layer_load_all_effects(s_content.pixel_dir, names, nn)
+        : nc_px_layer_load_all(s_content.pixel_dir);
     log_tree(s_content.pixel_dir);
     xSemaphoreGive(s_plan_mtx);
     nc_content_on_scan_done(le == ESP_OK);

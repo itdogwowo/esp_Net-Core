@@ -112,6 +112,8 @@ esp_err_t nc_px_asset_add_json(const char *json, size_t len, const char *name_hi
 // 掃描一個目錄（開機一次、ASSET_RELOAD 再一次）。壞檔／缺字段／超上限：
 //   跳過 + log，保留 last-good，唔會令整張表失效（回 ESP_OK）。
 esp_err_t nc_px_asset_scan(const char *dir);
+// 由 caller 提供的 basename 清單載入效果（state index／測試用）；caller 負責掃目錄。
+esp_err_t nc_px_asset_scan_names(const char *dir, const char *const *names, size_t n);
 
 void                  nc_px_asset_clear(void);
 int                   nc_px_asset_count(void);

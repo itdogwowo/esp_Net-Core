@@ -75,6 +75,18 @@ int main(void)
           nc_px_mode_table()->n == 2 && nc_px_show()->nlist == 0,
           "load_all：6 effects／3 maps／2 modes／list 0");
 
+    // state-index 提供的 effects 清單（Phase 2b-1）
+    {
+        static const char *const en[] = { "effects.json" };
+        nc_px_layer_clear();
+        nc_px_asset_clear();
+        check(nc_px_layer_load_all_effects(FS, en, 1) == ESP_OK,
+              "load_all_effects（caller names）成功");
+        check(nc_px_asset_count() == 6 && nc_px_map_table()->n == 3 &&
+              nc_px_mode_table()->n == 2,
+              "load_all_effects：6 effects／3 maps／2 modes");
+    }
+
     // 目錄唔存在
     check(nc_px_map_scan("tools/hosttest/pxScan_test/no_such") == ESP_ERR_NOT_FOUND,
           "目錄唔存在 → NOT_FOUND");

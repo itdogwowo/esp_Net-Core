@@ -95,6 +95,9 @@ esp_err_t nc_state_files_notify(const char *path);   // NULL = rescan all
   `.json`／`.nce`／`.nct` 都 index；host `stateFiles_test`。
 - ✅ Phase 2a（2026-12-11）：UI registry 改讀 state index；FAT page 熱加減
   已由 state gen 推動（12→13→12）。pixel effects／map 仍然自己掃，未接。
-- ⏳ Phase 2b：pixel effects／map 改讀同一份 index。
+- ✅ Phase 2b-1（2026-12-11）：pixel `effects` 清單由 state index 提供
+  （`nc_px_asset_scan_names`／`nc_px_layer_load_all_effects`）；
+  map／modes 仍然由 pixel scan 自己掃。
+- ⏳ Phase 2b-2：pixel map／modes 改讀同一份 index。
 - ⏳ Phase 3：effect／task manager 用 `count_kind`／`at` 拿 `.nce`／`.nct`；
   task manager 寫檔後 `nc_state_files_notify()`。

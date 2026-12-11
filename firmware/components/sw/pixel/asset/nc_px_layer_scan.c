@@ -570,6 +570,40 @@ static void cleanup_legacy_pixel_cache(const char *base)
     }
 }
 
+// effects names 由 caller（state index）提供；map／modes／registry 仍然由這裡掃。
+esp_err_t nc_px_layer_load_all_effects(const char *base, const char *const *names, size_t n)
+{
+    if (base == NULL || (n > 0 && names == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nc_px_layer_clear();
+    names_load(base);
+    char path[SCAN_PATH_LEN];
+    (void)snprintf(path, sizeof(path), "%s/effects", base);
+    const esp_err_t ee = nc_px_asset_scan_names(path, names, n);
+    if (ee != ESP_OK) {
+        ESP_LOGW(TAG, "effects 載入唔到：%s（%s）", path, esp_err_to_name(ee));
+    }
+    (void)snprintf(path, sizeof(path), "%s/map", base);
+    if (nc_px_map_scan(path) != ESP_OK) {
+        ESP_LOGW(TAG, "map 掃唔到：%s", path);
+    }
+    (void)snprintf(path, sizeof(path), "%s/modes", base);
+    if (nc_px_mode_scan(path) != ESP_OK) {
+        ESP_LOGW(TAG, "modes 掃唔到：%s", path);
+    }
+    (void)snprintf(path, sizeof(path), "%s/registry.json", base);
+    if (nc_px_show_load(path) != ESP_OK) {
+        ESP_LOGW(TAG, "registry 讀唔到：%s", path);
+    }
+    ESP_LOGI(TAG, "pixel 樹（state effects）：effects=%d maps=%u modes=%u list=%u",
+             nc_px_asset_count(), (unsigned)s_maps.n, (unsigned)s_modes.n,
+             (unsigned)s_show.nlist);
+    names_save(base);
+    cleanup_legacy_pixel_cache(base);
+    return (nc_px_asset_count() > 0) ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
 esp_err_t nc_px_layer_load_all(const char *base)
 {
     if (base == NULL) {

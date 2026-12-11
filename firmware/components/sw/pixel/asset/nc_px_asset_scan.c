@@ -106,27 +106,21 @@ static void add_nce(const char *fn)
     (void)nc_px_asset_add(&a);
 }
 
-esp_err_t nc_px_asset_scan(const char *dir)
+// 由一個已排序／已過濾的檔名清單載入效果；caller 已經做過目錄掃描。
+esp_err_t nc_px_asset_scan_names(const char *dir, const char *const *names, size_t n)
 {
-    if (dir == NULL) {
+    if (dir == NULL || (n > 0 && names == NULL)) {
         return ESP_ERR_INVALID_ARG;
     }
-    DIR *d = opendir(dir);
-    if (d == NULL) {
-        ESP_LOGW(TAG, "掃唔到 %s（當作冇效果）", dir);
-        return ESP_ERR_NOT_FOUND;
-    }
-
     char batch[SCAN_NAME_LEN] = { 0 };
     static char jsons[SCAN_ENTRIES][SCAN_NAME_LEN];
     static char nces[SCAN_ENTRIES][SCAN_NAME_LEN];
     int nj = 0, nn = 0;
 
-    struct dirent *e = NULL;
-    while ((e = readdir(d)) != NULL) {
-        const char *fn = e->d_name;
-        if (fn[0] == '.' || strlen(fn) >= SCAN_NAME_LEN) {
-            continue;                                   // "."／".."／太長
+    for (size_t i = 0; i < n; i++) {
+        const char *fn = names[i];
+        if (fn == NULL || fn[0] == '.' || strlen(fn) >= SCAN_NAME_LEN) {
+            continue;
         }
         if (strcmp(fn, "effects.json") == 0) {
             memcpy(batch, fn, sizeof(batch));
@@ -139,26 +133,77 @@ esp_err_t nc_px_asset_scan(const char *dir)
                 memcpy(nces[nn++], fn, sizeof(nces[0]));
             }
         }
-        // 其餘（.md／.txt／相簿）一律唔理
     }
-    closedir(d);
 
     qsort(jsons, (size_t)nj, sizeof(jsons[0]), cmp_name);
     qsort(nces, (size_t)nn, sizeof(nces[0]), cmp_name);
 
     esp_err_t result = ESP_ERR_NOT_FOUND;
-
-    if (batch[0] != '\0') {                             // 先食大檔（快速改波用）
+    if (batch[0] != '\0') {
         load_file(dir, batch, NULL, &result);
     }
-    for (int i = 0; i < nj; i++) {                      // 再食一檔一效果
+    for (int i = 0; i < nj; i++) {
         char hint[SCAN_NAME_LEN];
         file_stem(jsons[i], hint, sizeof(hint));
         load_file(dir, jsons[i], hint, &result);
     }
-    for (int i = 0; i < nn; i++) {                      // 最後登記 .nce
+    for (int i = 0; i < nn; i++) {
         add_nce(nces[i]);
         result = ESP_OK;
     }
     return result;
+}
+
+esp_err_t nc_px_asset_scan(const char *dir)
+{
+    if (dir == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    DIR *d = opendir(dir);
+    if (d == NULL) {
+        ESP_LOGW(TAG, "掃唔到 %s（當作冇效果）", dir);
+        return ESP_ERR_NOT_FOUND;
+    }
+
+    char (*names)[SCAN_NAME_LEN] = NULL;
+    size_t n = 0;
+    size_t cap = 0;
+    struct dirent *e = NULL;
+    while ((e = readdir(d)) != NULL) {
+        const char *fn = e->d_name;
+        if (fn[0] == '.' || strlen(fn) >= SCAN_NAME_LEN) {
+            continue;
+        }
+        if (strcmp(fn, "effects.json") != 0 &&
+            !ends_with(fn, ".json") && !ends_with(fn, ".nce")) {
+            continue;
+        }
+        if (n >= cap) {
+            const size_t ncap = (cap == 0) ? 16 : cap * 2;
+            char (*tmp)[SCAN_NAME_LEN] = realloc(names, ncap * sizeof(*names));
+            if (tmp == NULL) {
+                break;
+            }
+            names = tmp;
+            cap = ncap;
+        }
+        memcpy(names[n++], fn, SCAN_NAME_LEN);
+    }
+    closedir(d);
+
+    const char **list = NULL;
+    if (n > 0) {
+        list = malloc(n * sizeof(*list));
+        if (list == NULL) {
+            free(names);
+            return ESP_ERR_NO_MEM;
+        }
+        for (size_t i = 0; i < n; i++) {
+            list[i] = names[i];
+        }
+    }
+    const esp_err_t r = nc_px_asset_scan_names(dir, list, n);
+    free(list);
+    free(names);
+    return r;
 }

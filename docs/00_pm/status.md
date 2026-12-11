@@ -23573,3 +23573,28 @@ WebMaster 投喂 UI、master 自動轉發。
   - log：`registry 更新：13 page(s)`／`12 page(s)`。
 - Host 全部通過；ModeTest／production／bare 建置 OK。
 - Phase 2b（pixel effects／map）仍未接 index。
+
+
+### 7.780 2026-12-11（State index Phase 2b-1：pixel effects 清單由 index 提供）
+
+**按計劃 Phase 2b**：先把 pixel effects（`.json`／`.nce`）的目錄 enumeration
+交給 state index；map／modes 仍然由 pixel scan 掃。
+
+- `nc_px_asset_scan.c`：
+  - 新增 `nc_px_asset_scan_names(dir, names, n)`：caller 提供 basename 清單；
+  - 舊 `nc_px_asset_scan()` 改成先 readdir 收集 names，再叫同一個 named loader，
+    行為（effects.json 先行、json 排序、nce 最後）保持。
+- `nc_px_layer_scan.c`：
+  - 新增 `nc_px_layer_load_all_effects(base, names, n)`：effects 用 named loader；
+    map／modes／registry 仍然照舊掃。
+- `pixel_paint_task`：
+  - `content_reload()` 由 `nc_state_files` 取 `/data/pixel/effects/` 的
+    JSON／NCE basename 清單；
+  - 有清單 → `nc_px_layer_load_all_effects()`；冇（state 未 boot／空）→ 舊
+    `nc_px_layer_load_all()` fallback。
+- Host：修 `nc_px_asset_scan` names pointer 陣列的正確性；pxAsset／pxScan 全過；
+  全 host 測試通過。
+- 建置：ModeTest／production／bare OK。
+- 今次冇上板：CP-F tasks 冇 pixel task，effects branch 唔會執行；board 仍跑
+  Phase 2a image。真機 pixel branch 要喺 Show／有 pixel 任務的 image 驗證。
+- Phase 2b-2（map／modes）仍未接。
