@@ -23716,3 +23716,25 @@ caller，屬 test-only 路徑）。
   mode catalog 部分已驗。
 - Phase 2b 真正 pixel named loader 未能在這塊板確認；要先用一個正常 pixel
   paint 的 project／修好 reload 再驗。
+
+
+### 7.786 2026-12-11（Phase 2b 另 project 驗收：no-display ModeTest／Matrix-Show 都未能驗）
+
+**用家選擇 2：用另一個 pixel paint 正常的 project 驗。**
+
+1. **ModeTest 暫時 display=false**（同一 project，build 後 no TFT）：
+   - paint／effect／push／encode loop 有起；
+   - 加 instrumentation 後只見到 `content_loop：take_reload`，
+     **冇 `content_start`／`content_start_pipeline`** log；
+   - 即 `on_start` 似乎冇行到，或更早 return；pixel_dir／四層表仍未初始化。
+   - 已還原 project.json 同 instrumentation。
+2. **Matrix-Show 全燒上 CP-F 硬件**：
+   - full flash 成功，但板 reboot 後 NC4 冇回應（project/hardware 唔匹配）。
+   - 停 WebMaster 釋放 serial；用 esptool `usb_reset` full flash 恢復 ModeTest：
+     bootloader／partition／ota_data／app 全寫，Hash verified。
+   - 板已恢復：display=1、launcher、12 pages、errors 0。
+
+**結論**：Phase 2b pixel runtime 驗收仍然 blocked。需要：
+- 修 ModeTest 的 task on_start／content_start 啟動路徑；或
+- 真正相容的 LED 板（Matrix／Zero／SuperMini）先可以驗 pixel paint。
+- 目前板上係乾淨 ModeTest，repo 乾淨，冇未 commit 實驗碼。
