@@ -23642,3 +23642,25 @@ caller，屬 test-only 路徑）。
   2. 保持 test-only，等 task manager 真正建立再叫 `nc_mod_scan_paths()`。
 - `nc_state_files_notify()` 已可供 task manager 寫檔後使用；目前冇 task manager
   寫檔路徑可接。
+
+
+### 7.783 2026-12-11（Phase 3b：test build 開機 ncm shape probe）
+
+**用家決定**：直接上 ncm，先做形狀測試（因為未有真正 task 啟動）。
+
+- `main`（只喺 `NC_ENABLE_TESTS`）：
+  - 新增 `ncm_shape_scan()`：由 `nc_state_files` 收集 `.nce`／`.nct` path，
+    最多 `NC_MOD_MAX_ENTRIES`；叫 `nc_mod_scan_paths()`；
+  - 只讀 header＋manifest（probe），**不碰 payload／arena、不 load／start**；
+  - log `ncm shapes：N/M 可用、bad=...` 及每筆 `path kind fmt name`。
+  - 位置：B02 `nc_state_files_boot()` 之後、mode catalog 之前。
+- Build wiring：
+  - `main` CMake 只喺 `NC_ENABLE_TESTS` 加 ncm include path；
+  - test image 已 link plugin／ncm（`--tests`）。
+  - production／bare 完全唔編 ncm。
+- Host：`mod_test` 已加 `nc_mod_scan_paths` case；全 host 通過。
+- Build：`--tests` ModeTest 建置 OK；production／bare 建置 OK。
+- 真機：test image OTA 成功（1,775,184 B），但之後 WebMaster status timeout／
+  未觀察到 `ncm shapes` log；未能確認 runtime boot probe（board 需再 reset／
+  重新連線）。先前上傳的 valid/bad `.nce/.nct` 仍在 FAT，重啟後可再驗。
+- 未做：`.nce/.nct` 真正 load／start、arena/backend 初始化、task manager notify。

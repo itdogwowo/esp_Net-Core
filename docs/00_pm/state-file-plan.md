@@ -103,5 +103,6 @@ esp_err_t nc_state_files_notify(const char *path);   // NULL = rescan all
   `nc_px_layer_load_all_files`）；pixel_paint caller 已接三層。
 - ✅ Phase 3a（2026-12-11）：`nc_mod_scan_paths()` 可由 caller 提供
   `.nce`／`.nct` path 清單，ncm 不再自己 opendir；`mod_test` 已驗。
-- ⏳ Phase 3b：實際 boot caller 接線（ncm 目前 firmware 冇 active caller）；
-  task manager 寫檔後 `nc_state_files_notify()`。
+- 🟡 Phase 3b（2026-12-11）：test build（`NC_ENABLE_TESTS=1`）加 boot shape probe：
+  state index `.nce`／`.nct` paths → `nc_mod_scan_paths()`，只 probe／log，
+  不 load／start。production／bare 不編 ncm。實際 task/effect activation 仍未接。

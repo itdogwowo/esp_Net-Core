@@ -205,6 +205,10 @@ if(IDF_TARGET STREQUAL "esp32s3" OR IDF_TARGET STREQUAL "esp32s2" OR IDF_TARGET 
     list(APPEND _nc_priv_extra espressif__esp_tinyusb)
 endif()
 # 外部任務宿主（plugin＋ncm）只在 NC_ENABLE_TESTS 時存在；release 連 component 都冇。
+set(_nc_ncm_req "")
+if(NC_ENABLE_TESTS)
+    list(APPEND _nc_ncm_req ncm)
+endif()
 # （原本還有一個 `_nc_test_reqs` 變數收集 ncm／test_*_tasks，但佢從來冇進
 #   PRIV_REQUIRES，2026-11-19 清掉。）
 
@@ -215,7 +219,7 @@ idf_component_register(
               wear_levelling esp_eth esp_netif lwip esp_event esp_psram nvs_flash
               # driver/：匯流排驅動器（對照舊專案 slave/driver/*_drv.py）
               drv_uart drv_pwm drv_sd bus_core bus_uart hw hw_gpio
-                   nc4 mem config ota_action task_manager core bus_net store state nclog file_action
+                   nc4 mem config ota_action task_manager core bus_net store state nclog file_action ${_nc_ncm_req}
                    # 定時排程（tasks/schedule）：/schedule.json → 虛擬線 sched
                    schedule
                    # render_task＝公用輸出層（推送／渲染；Kconfig 沒開時回 NULL）
@@ -240,6 +244,11 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 target_compile_definitions(${COMPONENT_LIB} PRIVATE NETCORE_HAS_PRESET_DRIVER=1)
     if(NC_ENABLE_TESTS)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_ENABLE_TESTS=1 ${NC_TEST_ID_DEFS})
+        # ncm 只喺 test build 存在；直接補 include／link，避免 script-mode
+        # requirements 時 CMake 變數未展開。
+        target_include_directories(${COMPONENT_LIB} PRIVATE
+            "${CMAKE_CURRENT_LIST_DIR}/../components/sys/ncm/include"
+            "${CMAKE_CURRENT_LIST_DIR}/../components/sw/plugin/include")
     endif()
 
     # 最小映像（只印心跳，不碰 USB/MSC/ETH）：用來確認新板子的基礎能不能跑

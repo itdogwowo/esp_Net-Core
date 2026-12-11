@@ -152,6 +152,9 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_files.h" // State manager FAT resource index（Phase 1）
 #include "nc_state_db.h"    // NCSTORE：權威 DB 的記錄數／generation（status cfg.db）
 #include "nc_mode_catalog.h" // 模式目錄（NCMODES）：全板唯一一本模式清單
+#if NC_ENABLE_TESTS
+#include "nc_mod.h"        // ncm：.nce／.nct container probe（Phase 3，test build）
+#endif
 #include "nc_state_file.h"
 #include "nc_state_schema.h"
 #include "nc4_diag.h"
@@ -4064,6 +4067,41 @@ static void cfg_fat_hash_sync(void)
     }
 }
 
+#if NC_ENABLE_TESTS
+// ncm shape scan：由 state index 的 .nce／.nct path 做 container probe，
+// 只讀 header＋manifest，不碰 payload／arena，也不 load／start。
+// 目的：先驗證「形狀」與接線；真正 task/effect activation 之後才做。
+static void ncm_shape_scan(void)
+{
+    const char *paths[NC_MOD_MAX_ENTRIES];
+    size_t np = 0;
+    for (size_t i = 0; i < nc_state_files_count() && np < NC_MOD_MAX_ENTRIES; i++) {
+        const nc_state_file_t *f = nc_state_files_at(i);
+        if (f == NULL) {
+            continue;
+        }
+        if (f->kind != NC_STATE_FILE_NCE && f->kind != NC_STATE_FILE_NCT) {
+            continue;
+        }
+        if (strlen(f->path) >= NC_MOD_PATH_MAX) {
+            continue;
+        }
+        paths[np++] = f->path;
+    }
+    nc_mod_scan_t scan;
+    memset(&scan, 0, sizeof(scan));
+    const int ok = nc_mod_scan_paths(paths, np, &scan);
+    ESP_LOGI(TAG, "ncm shapes：%d/%u 可用、bad=%d、bytes=%u（只 probe，未 load）",
+             ok, (unsigned)np, scan.bad, (unsigned)scan.bytes);
+    for (int i = 0; i < scan.count; i++) {
+        const nc_mod_entry_t *e = &scan.entries[i];
+        ESP_LOGI(TAG, "  shape[%d] %s kind=%u fmt=%u name=%s",
+                 i, e->path, (unsigned)e->probe.decl.kind,
+                 (unsigned)e->probe.fmt, e->probe.name);
+    }
+}
+#endif  // NC_ENABLE_TESTS
+
 // 開機階段：storage+cfg
 static esp_err_t ph_storage(void)
 {
@@ -4102,6 +4140,9 @@ static esp_err_t ph_storage(void)
         // State manager FAT index：開機掃 resource metadata（唔讀 payload／hash／parse）。
         // mode catalog／UI registry／effect／task manager 之後只查這份 index。
         (void)nc_state_files_boot();
+#if NC_ENABLE_TESTS
+        ncm_shape_scan();
+#endif
     }
     {
         // 模式目錄（/data/cache/modes.ncst）：local 掃描同 remote 查詢都寫入這本，
