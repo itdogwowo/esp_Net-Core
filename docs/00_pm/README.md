@@ -35,8 +35,8 @@
 
 | 圖 | 內容 |
 |---|---|
-| [boot.svg](boot.svg) | 開機 11 階段：每階段做什麼／決定什麼／產出／失敗（詳細版） |
-| [boot-cores.svg](boot-cores.svg) | 決策表（D1–D12）＋核落點（core0／core1）＋唔啟動矩陣＋B02 總閘 |
+| [boot.svg](boot.svg) | **開機流程 2026-12-11**：B01–B11 系統階段＋State manager 資料層（FAT metadata／JSON domains／`.nce`／`.nct`／write-back）；另見 [PNG](assets/boot-flow-2026-12-11.png) |
+| [boot-cores.svg](boot-cores.svg) | 決策表（D1–D12）＋核落點（core0／core1）＋唔啟動矩陣＋B02 總閘（B01–B11 分支細節） |
 | [core-timeline.svg](core-timeline.svg) | 每階段時間、核在做什麼、緩衝佔用 |
 | [architecture.svg](architecture.svg) | 抽象架構：七層、一幀旅程、排程、契約、初始化次序 |
 | [network-lines.svg](network-lines.svg) | 網絡線路層：line → service claim → decoder／HTTP static |

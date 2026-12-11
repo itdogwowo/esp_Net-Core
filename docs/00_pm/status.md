@@ -23501,3 +23501,26 @@ WebMaster 投喂 UI、master 自動轉發。
   - 刪檔 → 回 `01 00`（0 筆，source=none）；
   - 再 feed 4 個模式 → `01 04 01 01 02 01 03 01 04 01`（4 筆）。
 - 驗證：ModeTest/production/bare 建置 OK；host 41/41；ui_spec PASS。
+
+
+### 7.777 2026-12-11（更新開機流程圖：B01–B11 × State manager 資料層）
+
+**用家要求**：之前畫過的開機圖更新一下，讓我看現在的開機流程。
+
+- `tools/boot_diagram.py` 重寫（仍然單一來源產生 SVG）：
+  - 左：B01–B11 系統階段（準備／能力／硬體／記憶體／任務／通道／收尾）；
+  - 右：資料層 S1–S3
+    - **S1 State manager**：load state、掃 FAT metadata（path／kind／size／mtime）、
+      file index＋gen、local mode watcher；不讀 payload／不 hash／不 parse；
+    - **S2 JSON domains**：config／UI／pixel／mode 自己 parse／validate；parsed cache
+      由 domain 決定，source token 統一（path／size／mtime 或 dir gen）；
+    - **S3 `.nce`／`.nct`**：state manager 只 index；effect／task manager 拿 path，
+      load 時自己驗 CRC／ABI；runtime handle 留在 manager table；
+    - **Write-back／cache 邊界**：權威 state 由 state manager commit；resource 檔由
+      file action／task manager 寫入後 notify；cache 由 domain 寫、可重建。
+  - 明確標註：S1–S3 不是獨立 boot stage，是 B02／B08 內發生的資料工作。
+- 輸出：
+  - `docs/00_pm/boot.svg`（1800×1480）
+  - `docs/assets/boot-flow-2026-12-11.png`（1800×1480，方便直接看）
+- `docs/00_pm/README.md` 更新圖表描述。
+- 無 firmware 改動。

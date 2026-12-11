@@ -1,226 +1,142 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1960" height="1702" viewBox="0 0 1960 1702" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">
-<rect x="0.0" y="0.0" width="1960.0" height="1702.0" rx="0" fill="#FBFAF6" stroke="#FBFAF6" stroke-width="0" opacity="1.0"/>
-<text x="40.0" y="52.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="25" font-weight="600" fill="#17191C" text-anchor="start">開機：11 個階段，每一階段做什麼、決定什麼、失敗會怎樣</text>
-<text x="40.0" y="78.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="12.5" font-weight="400" fill="#6E747B" text-anchor="start">每一行 = main.c stages[] 一行（順序即執行序）。永遠嘗試全部階段；FAIL 只記錄、缺 needs 就 SKIP，唔會中途 reboot。</text>
-<text x="1920.0" y="78.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#9AA0A6" text-anchor="end">決策點 ◇D#：完整條件／核落點見 boot-cores.svg</text>
-<rect x="40.0" y="124.0" width="1880.0" height="1372.0" rx="6" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="0.72"/>
-<text x="56.0" y="138.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5" font-weight="600" fill="#6E747B" text-anchor="start">① 階段（B01…；順序）</text>
-<text x="290.0" y="138.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5" font-weight="600" fill="#6E747B" text-anchor="start">② 做什麼（實際順序）</text>
-<text x="920.0" y="138.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5" font-weight="600" fill="#6E747B" text-anchor="start">③ 決定／分支</text>
-<text x="1380.0" y="138.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5" font-weight="600" fill="#6E747B" text-anchor="start">④ 產出／去哪裡</text>
-<text x="1660.0" y="138.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5" font-weight="600" fill="#6E747B" text-anchor="start">⑤ 失敗・跳過</text>
-<line x1="48.0" y1="148.0" x2="1912.0" y2="148.0" stroke="#DCD8CE" stroke-width="1"/>
-<rect x="48" y="156" width="4" height="104" rx="2" fill="#8A6A2F"/>
-<text x="56.0" y="172.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B01</text>
-<text x="90.0" y="172.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">banner+nvs</text>
-<text x="290.0" y="170.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">清 BOOT hold（rtc／gpio hold_dis）→ NVS init → 裝 log hook（最早）</text>
-<text x="290.0" y="187.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">印 IDF／chip／cores／PSRAM／頻率 banner</text>
-<text x="920.0" y="170.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D1 開機生命週期在 B02 才讀；本階段無分支</text>
-<text x="1380.0" y="170.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">ctx：nvs 可用</text>
-<text x="1380.0" y="185.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">log ring（RAM，consumer 等 B09）</text>
-<text x="1380.0" y="200.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_NVS</text>
-<text x="1660.0" y="170.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">NVS 失敗 → warning，log 退 console；唔阻開機</text>
-<line x1="60.0" y1="260.0" x2="1900.0" y2="260.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 254 L 64 264" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 260 L 64 264 L 67 260" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="274" width="4" height="104" rx="2" fill="#8A6A2F"/>
-<text x="56.0" y="290.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B02</text>
-<text x="90.0" y="290.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">storage+cfg</text>
-<text x="290.0" y="288.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_boot_init：讀 boot record（provisioned／format_pending／fw_hash）</text>
-<text x="290.0" y="305.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">◇D1 需要格式化？→ 抹 data 分區重建 FAT；否則掛載（first 掛唔上→格式化）</text>
-<text x="290.0" y="322.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">seed：缺檔才寫 F.preset（generated hardware ＋ build 揀的 project；冇→k_min）</text>
-<text x="290.0" y="339.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_cfg_boot：system／hardware／tasks → struct；network 由各模塊自己讀</text>
-<text x="290.0" y="356.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">cID（config 有就用；冇→MAC 推導並寫回）／SD／卷標／NVS frame_align</text>
-<text x="920.0" y="288.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D1 格式化？</text>
-<text x="920.0" y="305.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D2 config 缺／壞 → 預設</text>
-<text x="920.0" y="322.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D3 單核 merge 在 B03</text>
-<text x="1380.0" y="288.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">F.live：/data/config 檔案</text>
-<text x="1380.0" y="303.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">cID／SD 狀態</text>
-<text x="1380.0" y="318.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_STORAGE｜CONFIG</text>
-<text x="1660.0" y="288.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">storage 失敗：ERROR 但仍繼續（config 用預設）</text>
-<text x="1660.0" y="303.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">壞檔：整層用預設、degraded 標記，不改用戶檔</text>
-<line x1="60.0" y1="378.0" x2="1900.0" y2="378.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 372 L 64 382" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 378 L 64 382 L 67 378" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="392" width="4" height="104" rx="2" fill="#1F5F8B"/>
-<text x="56.0" y="408.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B03</text>
-<text x="90.0" y="408.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">capability</text>
-<text x="290.0" y="406.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_core_probe() → ctx.cores（1／2）</text>
-<text x="290.0" y="423.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">◇D3 單核：Routes decode1→decode0、tasks core1→core0（只改 RAM，唔寫檔）</text>
-<text x="290.0" y="440.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">usb_resolve()：links[] 找 enable 的 kind:"usb"（解析成 cdc／usb_jtag）；◇D4 決定 JTAG／OTG／NONE</text>
-<text x="290.0" y="457.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">log：JTAG 永遠開；MSC 只有 OTG＋link.msc=1；S3 兩者共用 PHY，OTG 時 console 要改 none／UART0</text>
-<text x="920.0" y="406.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D3 核數</text>
-<text x="920.0" y="423.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D4 USB 人格</text>
-<text x="920.0" y="440.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D5（ETH 在 B05）</text>
-<text x="1380.0" y="406.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">ctx：cores／usb_mode／usb_link</text>
-<text x="1380.0" y="421.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">usb_log／usb_msc／usb_core</text>
-<text x="1380.0" y="436.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_CORES｜USB</text>
-<text x="1660.0" y="406.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">links[] 冇 USB link → USB=NONE（0 B）</text>
-<text x="1660.0" y="421.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">kind 在這個 build 冇實作 → NONE＋ERROR</text>
-<line x1="60.0" y1="496.0" x2="1900.0" y2="496.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 490 L 64 500" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 496 L 64 500 L 67 496" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="510" width="4" height="104" rx="2" fill="#5A6169"/>
-<text x="56.0" y="526.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B04</text>
-<text x="90.0" y="526.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">hwcheck</text>
-<text x="290.0" y="524.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_hw_init()；由 typed hardware 收集 claim：</text>
-<text x="290.0" y="541.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">SDIO（clk／cmd／data）、ETH（mdc／mdio／ref_clk）、PIN、PWM、UART（tx／rx／en）</text>
-<text x="920.0" y="524.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">無分支：只稽核</text>
-<text x="1380.0" y="524.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">hw claim 帳本</text>
-<text x="1380.0" y="539.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">腳位衝突 → 開機即 log</text>
-<text x="1660.0" y="524.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">衝突只 log ERROR；仍然開機（相關 driver 會 fail）</text>
-<line x1="60.0" y1="614.0" x2="1900.0" y2="614.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 608 L 64 618" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 614 L 64 618 L 67 614" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="628" width="4" height="104" rx="2" fill="#5A6169"/>
-<text x="56.0" y="644.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B05</text>
-<text x="90.0" y="644.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">hardware</text>
-<text x="290.0" y="642.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">pwm_boot()：hardware PWM.list enable → LEDC install</text>
-<text x="290.0" y="659.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">◇D5 NC_HAS_ETH（晶片）＋ hardware ETH.enable＋腳位完整 → 起 netif／PHY；否則 s_eth_ok=0</text>
-<text x="290.0" y="676.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">router_from_cfg()：system.routes；◇D6 每行第一個 decodeN 定核（單核 clamp）</text>
-<text x="290.0" y="693.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">冇有效 routes → router_defaults()：USB→core0；ETH ok→TCP core0／UART core1；否則 UART core0</text>
-<text x="290.0" y="710.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">USB 線的組：ctx.usb_core = router_core(usb link)（可能 NONE）</text>
-<text x="920.0" y="642.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D5 ETH 起唔起</text>
-<text x="920.0" y="659.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D6 routes → 線→核</text>
-<text x="1380.0" y="642.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">ctx.usb_core</text>
-<text x="1380.0" y="657.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">router 表</text>
-<text x="1380.0" y="672.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">eth_ok／pwm</text>
-<text x="1380.0" y="687.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_ROUTER</text>
-<text x="1660.0" y="642.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">ETH 未編／enable=0／腳位缺 → 唔起 netif（唔阻其</text>
-<text x="1660.0" y="657.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">他通道）</text>
-<text x="1660.0" y="672.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">router 無效 → 用預設表＋warning</text>
-<line x1="60.0" y1="732.0" x2="1900.0" y2="732.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 726 L 64 736" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 732 L 64 736 L 67 732" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="746" width="4" height="104" rx="2" fill="#7A4E8C"/>
-<text x="56.0" y="762.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B06</text>
-<text x="90.0" y="762.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">declare</text>
-<text x="290.0" y="760.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">s_ndec = (cores&gt;1 且 router 有 core1 線) ? 2 : 1；每核建一個 decoder</text>
-<text x="290.0" y="777.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">套 cid／master_cid；actions_init（統計→一次配置→封存）</text>
-<text x="290.0" y="794.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">登記任務：nc4 L0、net L1、gpio L2；測試 build 另加 probe／ncm／rgb／hello／bench</text>
-<text x="290.0" y="811.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_task_declare_all()：讀 tasks.json level／affinity（◇D9），只計記憶體，未 malloc</text>
-<text x="920.0" y="760.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D9 任務 level／affinity</text>
-<text x="920.0" y="777.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">decoder 個數＝核數＋router</text>
-<text x="1380.0" y="760.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">decoder[] 物件</text>
-<text x="1380.0" y="775.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">plan 帳面（未 carve）</text>
-<text x="1380.0" y="790.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_DECLARED</text>
-<text x="1660.0" y="760.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">decoder0 建失敗 → 收不到任何指令</text>
-<line x1="60.0" y1="850.0" x2="1900.0" y2="850.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 844 L 64 854" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 850 L 64 854 L 67 850" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="864" width="4" height="104" rx="2" fill="#7A4E8C"/>
-<text x="56.0" y="880.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B07</text>
-<text x="90.0" y="880.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">commit</text>
-<text x="290.0" y="878.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">探測每 class 最大連續 → plan commit／carve（一次）</text>
-<text x="290.0" y="895.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">◇D7 managed net lines？有 → nc_net_lines_declare()：逐線 service claim、buffer、bus（◇D8）</text>
-<text x="290.0" y="912.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">之後才 nc_wifi_boot()：◇D10 編譯閘＋network.json wifi.enable；sta／ap；credentials</text>
-<text x="290.0" y="929.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">冇 managed line → legacy 路徑（nc4_line_net declare）</text>
-<text x="920.0" y="878.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D7 managed vs legacy</text>
-<text x="920.0" y="895.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D8 每條 line 建唔建</text>
-<text x="920.0" y="912.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D10 WiFi 起唔起</text>
-<text x="1380.0" y="878.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">plan：已 carve</text>
-<text x="1380.0" y="893.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">net lines 清單（核心已綁）</text>
-<text x="1380.0" y="908.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">WiFi 狀態</text>
-<text x="1380.0" y="923.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_PLAN</text>
-<text x="1660.0" y="878.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">單條 line 失敗 → 跳過該線，其他照起</text>
-<text x="1660.0" y="893.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">WiFi 唔起 → 仍可 ETH／USB</text>
-<line x1="60.0" y1="968.0" x2="1900.0" y2="968.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 962 L 64 972" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 968 L 64 972 L 67 968" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="982" width="4" height="104" rx="2" fill="#A8661B"/>
-<text x="56.0" y="998.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B08</text>
-<text x="90.0" y="998.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">start</text>
-<text x="290.0" y="996.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">nc_task_start_all()：gather 資源 → on_start → prepare loops（◇D9 決定開唔開）</text>
-<text x="290.0" y="1013.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">loop 未開；只建立 task 物件／資源／指令表</text>
-<text x="290.0" y="1030.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">測試 build：ncm 任務起咗 → 掃 /data/pixel/effects、/data/tasks 的 .nce attach（◇D11）</text>
-<text x="290.0" y="1047.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">WAMR 未接：`.nct` / `.nce` 只登記／驗證，未真正執行（NCM 下一步）</text>
-<text x="290.0" y="1064.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">印任務帳本</text>
-<text x="920.0" y="996.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D9 loop enabled</text>
-<text x="920.0" y="1013.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D11 `.nct` / `.nce` 只在測試 build 掃</text>
-<text x="1380.0" y="996.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">on_start 已跑、資源已派</text>
-<text x="1380.0" y="1011.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">tasks.json 補寫</text>
-<text x="1380.0" y="1026.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_TASKS</text>
-<text x="1660.0" y="996.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">on_start 失敗 → 任務唔 started，loop 唔開</text>
-<line x1="60.0" y1="1086.0" x2="1900.0" y2="1086.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 1080 L 64 1090" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 1086 L 64 1090 L 67 1086" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="1100" width="4" height="104" rx="2" fill="#2E6B4F"/>
-<text x="56.0" y="1116.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B09</text>
-<text x="90.0" y="1116.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">usb</text>
-<text x="290.0" y="1114.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">JTAG：nc_log_start() 走 USJ（NC4＋log 共用 TX）；/data 留 APP</text>
-<text x="290.0" y="1131.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">OTG：cdc_wanted＝link enable＋usb_core≠NONE；冇 CDC 又冇 MSC → 唔裝 TinyUSB</text>
-<text x="290.0" y="1148.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">usb_init() → CDC log（usb.cdc_log）／MSC（link.msc=1 → 交 FAT 給 host）</text>
-<text x="290.0" y="1165.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">NONE：冇 USB → 只 console；/data 留 APP</text>
-<text x="920.0" y="1114.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D4 的結果照做（冇 runtime 切換）</text>
-<text x="920.0" y="1131.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D12 MSC 交唔交碟</text>
-<text x="1380.0" y="1114.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">USB stack／log 出口</text>
-<text x="1380.0" y="1129.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">/data 歸屬（APP 或 host）</text>
-<text x="1660.0" y="1114.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">init 失敗 → /data 留 APP、ERROR；不重試</text>
-<line x1="60.0" y1="1204.0" x2="1900.0" y2="1204.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 1198 L 64 1208" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 1204 L 64 1208 L 67 1204" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="1218" width="4" height="104" rx="2" fill="#2E6B4F"/>
-<text x="56.0" y="1234.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B10</text>
-<text x="90.0" y="1234.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">channels</text>
-<text x="290.0" y="1232.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">managed：nc_net_lines_start()——HTTP→httpd（core0）、WS／TCP→listen＋task（core=ln）</text>
-<text x="290.0" y="1249.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">UDP→bind；legacy：WiFi line／ETH WS＋UDP／main tcp accept fallback</text>
-<text x="290.0" y="1266.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">建 USB bus（OTG PUSH＋cdc.rx；JTAG PULL；UART PUSH）／legacy TCP bus</text>
-<text x="290.0" y="1283.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">最後 nc_task_boot()：按 layer 開所有 enabled loop → decode 開始收幀</text>
-<text x="290.0" y="1300.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">uart.rx producer 最後才起（等 decode 的 owner_init 裝好 driver）</text>
-<text x="920.0" y="1232.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D7／D8 的結果照做</text>
-<text x="920.0" y="1249.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">◇D9 loop enabled 才開</text>
-<text x="1380.0" y="1232.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">listener／bus／producer</text>
-<text x="1380.0" y="1247.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">tasks loop 開跑</text>
-<text x="1380.0" y="1262.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">NC_CAP_CHANNELS</text>
-<text x="1660.0" y="1232.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">單線 bind／task 失敗 → log＋跳過；decode 照跑</text>
-<line x1="60.0" y1="1322.0" x2="1900.0" y2="1322.0" stroke="#DCD8CE" stroke-width="1"/>
-<path d="M 64 1316 L 64 1326" stroke="#9AA0A6" stroke-width="1.1"/>
-<path d="M 61 1322 L 64 1326 L 67 1322" fill="none" stroke="#9AA0A6" stroke-width="1.1"/>
-<rect x="48" y="1336" width="4" height="104" rx="2" fill="#2E6B4F"/>
-<text x="56.0" y="1352.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="10.5" font-weight="500" fill="#9AA0A6" text-anchor="start">B11</text>
-<text x="90.0" y="1352.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">account</text>
-<text x="290.0" y="1350.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">印內部／PSRAM：free ＋ 最大連續（兩個數字分開睇）</text>
-<text x="290.0" y="1367.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.6" font-weight="400" fill="#3D4247" text-anchor="start">之後 app_main 只剩 1 秒心跳（heap 快照）</text>
-<text x="920.0" y="1350.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#1F5F8B" text-anchor="start">無分支</text>
-<text x="1380.0" y="1350.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">開機帳</text>
-<text x="1380.0" y="1365.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.2" font-weight="400" fill="#3D4247" text-anchor="start">—</text>
-<text x="1660.0" y="1350.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.6" font-weight="400" fill="#6E747B" text-anchor="start">—</text>
-<rect x="40.0" y="1512.0" width="1880.0" height="150.0" rx="6" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="0.72"/>
-<text x="58.0" y="1538.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="12.5" font-weight="600" fill="#17191C" text-anchor="start">階段語義（boot.c 執行器）</text>
-<text x="58.0" y="1564.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11.5">
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">needs 缺失 → </tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#A04A3A" font-weight="600">SKIP</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">（寫明缺什麼）；</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">fn 失敗 → </tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#A04A3A" font-weight="600">FAIL</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">（記錄，不中斷）；optional 失敗 → </tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#A8661B" font-weight="600">WARN</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">。</tspan>
-</text>
-<text x="58.0" y="1586.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11">
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">能力位 0x03ff = </tspan>
-<tspan font-family="'Cascadia Mono','Consolas','SF Mono',monospace" fill="#3D4247" font-weight="400">NVS(1)｜STORAGE(2)｜CONFIG(4)｜CORES(8)｜USB(0x10)｜ROUTER(0x20)｜DECLARED(0x40)｜PLAN(0x80)｜TASKS(0x100)｜CHANNELS(0x200)</tspan>
-</text>
-<text x="58.0" y="1608.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11">
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">ctx（nc_boot_ctx）＝ </tspan>
-<tspan font-family="'Cascadia Mono','Consolas','SF Mono',monospace" fill="#3D4247" font-weight="400">cores｜usb_mode｜usb_link｜usb_log｜usb_msc｜usb_core｜ready</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">；跨階段只准經 ctx。</tspan>
-</text>
-<text x="58.0" y="1630.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11">
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#6E747B" font-weight="400">硬性次序：</tspan>
-<tspan font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" fill="#3D4247" font-weight="400">NVS→log hook；掛 FAT→讀 config；decode 起咗→才建 producer；line buffer carve→才開 Wi-Fi／listener。</tspan>
-</text>
-<text x="1902.0" y="1538.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#9AA0A6" text-anchor="end">來源：firmware/main/boot.c · main.c stages[] · boot.h</text>
-<rect x="48" y="1682" width="4" height="11" rx="2" fill="#8A6A2F"/>
-<text x="57.0" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">準備</text>
-<rect x="96.0" y="1682" width="4" height="11" rx="2" fill="#1F5F8B"/>
-<text x="105.0" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">能力</text>
-<rect x="144.0" y="1682" width="4" height="11" rx="2" fill="#5A6169"/>
-<text x="153.0" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">硬體</text>
-<rect x="192.0" y="1682" width="4" height="11" rx="2" fill="#7A4E8C"/>
-<text x="201.0" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">記憶體</text>
-<rect x="250.5" y="1682" width="4" height="11" rx="2" fill="#A8661B"/>
-<text x="259.5" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">任務</text>
-<rect x="298.5" y="1682" width="4" height="11" rx="2" fill="#2E6B4F"/>
-<text x="307.5" y="1690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="10.5" font-weight="400" fill="#6E747B" text-anchor="start">通道</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="1480" viewBox="0 0 1800 1480" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#6E747B"/></marker></defs>
+<rect x="0.0" y="0.0" width="1800.0" height="1480.0" rx="0" fill="#FBFAF6" stroke="#FBFAF6" stroke-width="0" opacity="1.0"/>
+<text x="80.0" y="50.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="28" font-weight="600" fill="#17191C" text-anchor="start">開機流程：系統階段 × State manager 資料層</text>
+<text x="80.0" y="80.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#6E747B" text-anchor="start">左：boot.c stages[] 的 B01–B11；右：資料層（S1–S3 唔係獨立 boot stage，係 B02／B08 內發生的資料工作）。</text>
+<text x="1760.0" y="80.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="12" font-weight="400" fill="#9AA0A6" text-anchor="end">2026-12-11 更新</text>
+<text x="24.0" y="178.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">準備</text>
+<line x1="24.0" y1="188.0" x2="24.0" y2="236.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="306.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">準備</text>
+<line x1="24.0" y1="316.0" x2="24.0" y2="386.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="434.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">資料</text>
+<line x1="24.0" y1="444.0" x2="24.0" y2="538.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="562.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">能力</text>
+<line x1="24.0" y1="572.0" x2="24.0" y2="642.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">記憶體</text>
+<line x1="24.0" y1="700.0" x2="24.0" y2="770.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="818.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">任務</text>
+<line x1="24.0" y1="828.0" x2="24.0" y2="934.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="946.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">通道</text>
+<line x1="24.0" y1="956.0" x2="24.0" y2="1004.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="1074.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">通道</text>
+<line x1="24.0" y1="1084.0" x2="24.0" y2="1154.0" stroke="#DCD8CE" stroke-width="1"/>
+<text x="24.0" y="1202.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="500" fill="#9AA0A6" text-anchor="start">收尾</text>
+<line x1="24.0" y1="1212.0" x2="24.0" y2="1282.0" stroke="#DCD8CE" stroke-width="1"/>
+<rect x="80.0" y="150.0" width="950.0" height="96.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="150" width="6" height="96" rx="3" fill="#8A6A2F"/>
+<text x="102.0" y="177.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#8A6A2F" text-anchor="start">B01</text>
+<text x="170.0" y="178.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">banner + NVS</text>
+<text x="102.0" y="206.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">reset hold → NVS init → 最早 log hook；印 chip／cores／PSRAM</text>
+<path d="M 555.0 246 L 555.0 266" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="278.0" width="950.0" height="118.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="278" width="6" height="118" rx="3" fill="#8A6A2F"/>
+<text x="102.0" y="305.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#8A6A2F" text-anchor="start">B02</text>
+<text x="170.0" y="306.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">storage + boot record + seed</text>
+<text x="102.0" y="334.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">掛 /data；format pending；seed config／pixel／ui 目錄＋registry</text>
+<text x="102.0" y="356.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">讀 boot record；cID／卷標；config 型別化</text>
+<path d="M 555.0 396 L 555.0 416" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="406.0" width="950.0" height="142.0" rx="8" fill="#FFFFFF" stroke="#6B4C9A" stroke-width="2" opacity="1.0"/>
+<rect x="80" y="406" width="6" height="142" rx="3" fill="#6B4C9A"/>
+<text x="102.0" y="433.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#6B4C9A" text-anchor="start">B02·S1</text>
+<text x="170.0" y="434.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">State manager boot：FAT metadata＋輕量 cache</text>
+<text x="102.0" y="462.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">load NCSTATE／NCSTORE；掃所有 resource metadata</text>
+<text x="102.0" y="484.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">index：path／kind／size／mtime＋gen（唔讀 payload／唔 hash／唔 parse）</text>
+<text x="102.0" y="506.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">local mode watcher（有檔→local，刪光→source none）</text>
+<path d="M 555.0 548 L 555.0 568" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="534.0" width="950.0" height="118.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="534" width="6" height="118" rx="3" fill="#1F5F8B"/>
+<text x="102.0" y="561.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#1F5F8B" text-anchor="start">B03–B05</text>
+<text x="170.0" y="562.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">capability + hwcheck + hardware</text>
+<text x="102.0" y="590.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">cores／USB 人格；hw claim；router；PWM／ETH</text>
+<text x="102.0" y="612.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">config 已型別化；state override 喺 hardware 之前套用</text>
+<path d="M 555.0 652 L 555.0 672" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="662.0" width="950.0" height="118.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="662" width="6" height="118" rx="3" fill="#7A4E8C"/>
+<text x="102.0" y="689.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#7A4E8C" text-anchor="start">B06–B07</text>
+<text x="170.0" y="690.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">declare + commit</text>
+<text x="102.0" y="718.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">decoders；tasks plan；route→core</text>
+<text x="102.0" y="740.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">plan carve；net lines 宣告；WiFi gate</text>
+<path d="M 555.0 780 L 555.0 800" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="790.0" width="950.0" height="154.0" rx="8" fill="#FFFFFF" stroke="#A8661B" stroke-width="2" opacity="1.0"/>
+<rect x="80" y="790" width="6" height="154" rx="3" fill="#A8661B"/>
+<text x="102.0" y="817.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#A8661B" text-anchor="start">B08·S2/S3</text>
+<text x="184.6" y="818.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">start＋JSON domains＋container 登記</text>
+<text x="102.0" y="846.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">JSON：config／UI／pixel／mode domain parse＋validate（cache 由 domain 決定）</text>
+<text x="102.0" y="868.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">.nce／.nct：effect／task manager 向 state manager 拿 path，load 時才驗 CRC／ABI</text>
+<text x="102.0" y="890.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">task on_start；pixel 任務；UI init</text>
+<path d="M 555.0 944 L 555.0 964" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="918.0" width="950.0" height="96.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="918" width="6" height="96" rx="3" fill="#2E6B4F"/>
+<text x="102.0" y="945.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#2E6B4F" text-anchor="start">B09</text>
+<text x="170.0" y="946.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">USB</text>
+<text x="102.0" y="974.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">JTAG／OTG；CDC／MSC；/data 歸屬（APP 或 host）</text>
+<path d="M 555.0 1014 L 555.0 1034" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="1046.0" width="950.0" height="118.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="1046" width="6" height="118" rx="3" fill="#2E6B4F"/>
+<text x="102.0" y="1073.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#2E6B4F" text-anchor="start">B10</text>
+<text x="170.0" y="1074.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">channels</text>
+<text x="102.0" y="1102.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">net lines、USB bus、decode loops</text>
+<text x="102.0" y="1124.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">HTTP／WS／TCP／UDP listener；tasks loop 開跑</text>
+<path d="M 555.0 1164 L 555.0 1184" fill="none" stroke="#6E747B" stroke-width="1.6" marker-end="url(#arrow)"/>
+<rect x="80.0" y="1174.0" width="950.0" height="118.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="80" y="1174" width="6" height="118" rx="3" fill="#2E6B4F"/>
+<text x="102.0" y="1201.0" font-family="'Cascadia Mono','Consolas','SF Mono',monospace" font-size="11.5" font-weight="600" fill="#2E6B4F" text-anchor="start">B11</text>
+<text x="170.0" y="1202.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="17" font-weight="600" fill="#17191C" text-anchor="start">UI start page + account</text>
+<text x="102.0" y="1230.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">/ui/start → ui.json.start → project.start</text>
+<text x="102.0" y="1252.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="14" font-weight="400" fill="#3D4247" text-anchor="start">first frame；heap／PSRAM 帳；app_main 只剩心跳</text>
+<text x="1110.0" y="128.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="15" font-weight="600" fill="#17191C" text-anchor="start">資料層（State manager 統一索引；domain 自己 parse／執行）</text>
+<rect x="1110.0" y="140.0" width="650.0" height="900.0" rx="10" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="0.55"/>
+<rect x="1128.0" y="158.0" width="614.0" height="246.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="1128" y="158" width="614" height="30" rx="8" fill="#6B4C9A"/>
+<rect x="1128" y="180" width="614" height="8" fill="#6B4C9A"/>
+<text x="1144.0" y="179.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="start">S1 · State manager</text>
+<text x="1144.0" y="212.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">開機掃 FAT metadata：path／kind／size／mtime</text>
+<text x="1144.0" y="233.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">唔讀 payload、唔 hash、唔 parse、唔存 handle</text>
+<text x="1144.0" y="254.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">file index＋gen；hot change 只係 gen++</text>
+<text x="1144.0" y="275.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">cache 最輕：冇 JSON／container／offset</text>
+<text x="1144.0" y="296.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">local mode watcher：有檔 local 贏；刪光 source none</text>
+<text x="1144.0" y="317.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">唔掃 /data/cache；但會讀自己的 index cache</text>
+<rect x="1128.0" y="424.0" width="614.0" height="196.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="1128" y="424" width="614" height="30" rx="8" fill="#1F5F8B"/>
+<rect x="1128" y="446" width="614" height="8" fill="#1F5F8B"/>
+<text x="1144.0" y="445.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="start">S2 · JSON domains</text>
+<text x="1144.0" y="478.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">config／UI／pixel／mode 各自 parse＋validate</text>
+<text x="1144.0" y="499.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">parsed cache 由 domain 決定，不由 state manager hash</text>
+<text x="1144.0" y="520.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">source token＝path／size／mtime 或 dir gen（統一套用）</text>
+<text x="1144.0" y="541.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">壞一筆跳過；domain fallback embedded／上次有效</text>
+<rect x="1128.0" y="640.0" width="614.0" height="210.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="1128" y="640" width="614" height="30" rx="8" fill="#A8661B"/>
+<rect x="1128" y="662" width="614" height="8" fill="#A8661B"/>
+<text x="1144.0" y="661.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="start">S3 · .nce／.nct containers</text>
+<text x="1144.0" y="694.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">state manager 只 index：path／kind／size／mtime</text>
+<text x="1144.0" y="715.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">effect／task manager 拿 path，自己 open／validate／load</text>
+<text x="1144.0" y="736.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">唔查 cache、唔比新舊、唔 hash；CRC／ABI 在 load 時驗</text>
+<text x="1144.0" y="757.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">runtime handle 留在 manager table，不進 state manager</text>
+<rect x="1128.0" y="870.0" width="614.0" height="150.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="1.0"/>
+<rect x="1128" y="870" width="614" height="30" rx="8" fill="#2E6B4F"/>
+<rect x="1128" y="892" width="614" height="8" fill="#2E6B4F"/>
+<text x="1144.0" y="891.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="15" font-weight="600" fill="#FFFFFF" text-anchor="start">Write-back／cache 邊界</text>
+<text x="1144.0" y="924.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">權威 state：state manager set→commit（NVS／FILE）</text>
+<text x="1144.0" y="945.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">resource 檔：file action／task manager 寫→notify state</text>
+<text x="1144.0" y="966.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.2" font-weight="400" fill="#3D4247" text-anchor="start">cache：domain 自己寫，key 用 source token；可重建</text>
+<path d="M 1030 456 L 1110 456" fill="none" stroke="#6B4C9A" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<path d="M 1030 840 L 1110 840" fill="none" stroke="#A8661B" stroke-width="1.5" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+<text x="1042.0" y="446.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="600" fill="#6B4C9A" text-anchor="start">index</text>
+<text x="1042.0" y="830.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="600" fill="#A8661B" text-anchor="start">query</text>
+<rect x="80.0" y="1310.0" width="1680.0" height="110.0" rx="8" fill="#FFFFFF" stroke="#DCD8CE" stroke-width="1" opacity="0.7"/>
+<text x="100.0" y="1340.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13" font-weight="600" fill="#17191C" text-anchor="start">一句話記住</text>
+<text x="100.0" y="1368.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.5" font-weight="400" fill="#3D4247" text-anchor="start">State manager 答「有咩檔、係咩 kind、幾時變」；domain 答「係咩、能唔能用」；effect／task manager 答「幾時 load／跑」。</text>
+<text x="100.0" y="1394.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="13.5" font-weight="400" fill="#6E747B" text-anchor="start">State manager 不讀 payload、不 hash、不 parse、不存 handle；cache 只存最輕 metadata。</text>
+<rect x="80" y="1448" width="5" height="11" rx="2" fill="#8A6A2F"/>
+<text x="90.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">準備</text>
+<rect x="132" y="1448" width="5" height="11" rx="2" fill="#6B4C9A"/>
+<text x="142.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">資料</text>
+<rect x="184" y="1448" width="5" height="11" rx="2" fill="#1F5F8B"/>
+<text x="194.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">能力</text>
+<rect x="236" y="1448" width="5" height="11" rx="2" fill="#7A4E8C"/>
+<text x="246.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">記憶體</text>
+<rect x="300" y="1448" width="5" height="11" rx="2" fill="#A8661B"/>
+<text x="310.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">任務</text>
+<rect x="352" y="1448" width="5" height="11" rx="2" fill="#2E6B4F"/>
+<text x="362.0" y="1456.0" font-family="'Segoe UI','Noto Sans TC','Microsoft JhengHei','PingFang TC',sans-serif" font-size="11" font-weight="400" fill="#6E747B" text-anchor="start">通道</text>
 </svg>
