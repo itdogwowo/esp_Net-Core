@@ -101,5 +101,7 @@ esp_err_t nc_state_files_notify(const char *path);   // NULL = rescan all
 - ✅ Phase 2b-2（2026-12-11）：pixel map／modes 也由 state index 的
   basename 清單提供（`nc_px_map_scan_names`／`nc_px_mode_scan_names`／
   `nc_px_layer_load_all_files`）；pixel_paint caller 已接三層。
-- ⏳ Phase 3：effect／task manager 用 `count_kind`／`at` 拿 `.nce`／`.nct`；
+- ✅ Phase 3a（2026-12-11）：`nc_mod_scan_paths()` 可由 caller 提供
+  `.nce`／`.nct` path 清單，ncm 不再自己 opendir；`mod_test` 已驗。
+- ⏳ Phase 3b：實際 boot caller 接線（ncm 目前 firmware 冇 active caller）；
   task manager 寫檔後 `nc_state_files_notify()`。

@@ -130,6 +130,9 @@ typedef struct {
 
 // 掃一個目錄，append 到 out（不 reset）。回傳成功加入的數量。
 int nc_mod_scan_dir(const char *dir, nc_mod_scan_t *out);
+// 由 caller 提供的絕對 path 清單 append 到 out；唔 opendir。
+// state index／task manager 用：自己決定要邊幾個 .nct／.nce，再交 ncm probe。
+int nc_mod_scan_paths(const char *const *paths, size_t n, nc_mod_scan_t *out);
 // 掃 /data/pixel/effects + /data/tasks，reset 後重新填。
 int nc_mod_scan_all(nc_mod_scan_t *out);
 // 分組掃描（2026-11-30：「任務管理器叫 ncm 掃 .nct；效果器叫 ncm 掃 .nce」）

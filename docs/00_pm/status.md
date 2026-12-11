@@ -23621,3 +23621,24 @@ basename 清單提供；pixel scan 只負責 parse。
 - CP-F tasks 冇 pixel task，effects／map／modes branch 未上板執行；board 仍跑
   Phase 2a image。真機 pixel image 要再驗。
 - Phase 3（effect／task manager 查 `.nce`／`.nct`、task 寫檔 notify）仍未做。
+
+
+### 7.782 2026-12-11（State index Phase 3a：ncm 接受 caller path 清單）
+
+**按計劃 Phase 3**：先做 API，不改變 boot 接線（ncm 目前 firmware 冇 active
+caller，屬 test-only 路徑）。
+
+- `nc_mod.h`／`nc_mod.c`：
+  - 新增 `nc_mod_scan_paths(const char *const *paths, size_t n, nc_mod_scan_t *out)`；
+  - 由 caller 提供 `.nce`／`.nct` 絕對 path，ncm 只做 suffix 檢查、長度檢查、
+    probe、stat bytes、append；**唔 opendir**；
+  - 與 `nc_mod_scan_dir()` 一樣 append 到 out，`bad` 計被拒。
+- Host `mod_test` 加 case：
+  - `scan_paths` 2 個 caller path → count=2、bad=0。
+- 全 host 測試通過；ModeTest／production／bare 建置 OK。
+- **未做**：firmware boot 仍然冇 `nc_mod_scan_tasks/effects` caller；effect／task
+  manager 未有真正接線。Phase 3b 要決定：
+  1. 接 ncm 上 boot（會影響 modules/tasks 啟動）；
+  2. 保持 test-only，等 task manager 真正建立再叫 `nc_mod_scan_paths()`。
+- `nc_state_files_notify()` 已可供 task manager 寫檔後使用；目前冇 task manager
+  寫檔路徑可接。

@@ -568,6 +568,15 @@ int main(void)
         memset(&scan, 0, sizeof(scan));
         CHECK(nc_mod_scan_dir(dir2, &scan) == 2, "scan_dir 找到 2 個");
         CHECK(scan.count == 2, "scan.count=2");
+
+        // Phase 3：caller（state index）給 path 清單，ncm 不再 opendir。
+        const char *paths[2] = { f1, f2 };
+        nc_mod_scan_t scan_paths;
+        memset(&scan_paths, 0, sizeof(scan_paths));
+        CHECK(nc_mod_scan_paths(paths, 2, &scan_paths) == 2,
+              "scan_paths 找到 2 個（caller paths）");
+        CHECK(scan_paths.count == 2 && scan_paths.bad == 0,
+              "scan_paths count=2 bad=0");
         CHECK(nc_mod_merge_cfg(&scan) == 2, "merge 處理 2 個");
         CHECK(scan.entries[0].enabled && scan.entries[1].enabled, "兩個都 enabled");
         CHECK(nc_mod_load_all(&scan) == 2, "load_all 載入 2 個");

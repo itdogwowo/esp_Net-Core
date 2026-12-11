@@ -926,6 +926,51 @@ int nc_mod_scan_dir(const char *dir, nc_mod_scan_t *out)
     return ok;
 }
 
+// state index／task manager 用：caller 已經有 path，ncm 只做 probe／預算，不再掃目錄。
+int nc_mod_scan_paths(const char *const *paths, size_t n, nc_mod_scan_t *out)
+{
+    if (out == NULL || (n > 0 && paths == NULL)) {
+        return 0;
+    }
+    int ok = 0, bad = 0;
+    for (size_t i = 0; i < n; i++) {
+        const char *path = paths[i];
+        if (path == NULL) {
+            continue;
+        }
+        const char *ext = strrchr(path, '.');
+        if (ext == NULL || (strcmp(ext, ".nct") != 0 && strcmp(ext, ".nce") != 0)) {
+            continue;
+        }
+        if (strlen(path) >= NC_MOD_PATH_MAX) {
+            ESP_LOGW(TAG, "路徑太長，跳過：%s", path);
+            bad++;
+            continue;
+        }
+        if (out->count >= NC_MOD_MAX_ENTRIES) {
+            ESP_LOGW(TAG, "掃描表滿了（%d）→ 跳過 %s", NC_MOD_MAX_ENTRIES, path);
+            bad++;
+            continue;
+        }
+        nc_mod_entry_t *ent = &out->entries[out->count];
+        memset(ent, 0, sizeof(*ent));
+        snprintf(ent->path, sizeof(ent->path), "%s", path);
+        if (nc_mod_probe(path, &ent->probe) == ESP_OK) {
+            struct stat st;
+            if (stat(path, &st) == 0 && st.st_size > 0) {
+                out->bytes += (size_t)st.st_size;
+            }
+            out->count++;
+            ok++;
+        } else {
+            bad++;
+        }
+    }
+    out->bad += bad;
+    ESP_LOGI(TAG, "scan_paths：%d 個可用、%d 個被拒", ok, bad);
+    return ok;
+}
+
 // arena 大小：掃到的檔案總大小 ＋ 每個模組 1 KB（header／manifest／對齊 slack），
 // 32 B 對齊，夾在 [MIN, MAX]。冇模組 → MIN：唔再無條件預留 512 KB。
 size_t nc_mod_arena_bytes(const nc_mod_scan_t *scan)
