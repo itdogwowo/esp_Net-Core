@@ -23524,3 +23524,32 @@ WebMaster 投喂 UI、master 自動轉發。
   - `docs/assets/boot-flow-2026-12-11.png`（1800×1480，方便直接看）
 - `docs/00_pm/README.md` 更新圖表描述。
 - 無 firmware 改動。
+
+
+### 7.778 2026-12-11（State manager FAT index Phase 1：統一 metadata／mode catalog 接入）
+
+**按計劃執行**（[state-file-plan.md](state-file-plan.md)）：先把 resource metadata
+掃描集中到 state manager，不再加 resource manager。
+
+- 新 `sys/state/nc_state_files.c`＋header：
+  - boot scan `/data/config`、`/data/ui`（top）、`/ui/pages`、`/ui/fonts`、
+    `/pixel`（top）、`/pixel/{effects,map,modes}`、`/tasks`、`pixel/registry.json`；
+  - entry 只存 `path`／`kind`／`size`／`mtime`（96 entries × 96 B path，fixed array）；
+  - 唔讀 payload、唔 hash、唔 parse、唔存 handle；`/data/cache` 不掃；
+  - tick 每 2 s 重掃，path 為 key；新增／修改／刪除才 `gen++`；
+  - API：`boot/tick/gen/count/at/find/count_kind/notify`。
+- `main` ph_storage：在 `nc_mode_catalog_boot()` 前 `nc_state_files_boot()`。
+- `file_action` tick：先 `nc_state_files_tick()`，再 `nc_mode_catalog_tick()`。
+- `mode catalog` local scan 改讀 state index 的 `/pixel/modes/*.json`，
+  不再自己 `opendir`／fingerprint；有檔 local、刪光 clear/source none、
+  remote feed 可再入的語義保持。
+- Host：新 `stateFiles_test`（boot 8 筆、新增→9、刪除→8、kind 統計）；
+  `modecat_test` 加 state include；host 全部通過。
+- 真機 CP-F 0x9830（WebMaster OTA 31.60s）：
+  - boot log `state files: 8（json=8 nce=0 nct=0 bin=0 other=0）`；
+  - 上傳 `lab.json`＋dummy `.nce`＋`.nct` → `11（json=9 nce=1 nct=1）`；
+    `0x3101` 回 `01 01 09 01`（local mode 0x0109）；
+  - 刪 lab.json → `0x3101` `01 00`；再 feed 2 筆 → `01 02 01 01 02 01`；
+  - 刪 dummy `.nce/.nct` → 回 `8`；全程冇 parse／load container。
+- 建置：ModeTest／production／bare OK；host 全部通過。
+- Phase 2／3 未做（UI registry／pixel effects／map 接入、effect/task manager 查 index）。

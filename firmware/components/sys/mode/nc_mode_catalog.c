@@ -13,6 +13,7 @@
 #include "cJSON.h"
 #include "esp_log.h"
 #include "esp_timer.h"
+#include "nc_state_files.h"
 
 static const char *TAG = "modecat";
 
@@ -37,11 +38,7 @@ static bool          s_dirty;
 static bool          s_loaded;
 static uint32_t      s_gen;            // 內容版本（每次寫入 +1）
 static int64_t       s_last_save_us;      // 節流：對上一次成功落盤
-#ifndef NC_MODE_DIR
-#define NC_MODE_DIR    "/data/pixel/modes"
-#endif
-#define MODE_DIR       NC_MODE_DIR
-#define MODE_SCAN_MS   2000
+#define MODE_DIR "/data/pixel/modes"
 
 // ── CRC32（同 Python zlib.crc32 一致）────────────────────────────
 static uint32_t crc32_update(uint32_t crc, const void *data, size_t n)
@@ -203,8 +200,6 @@ esp_err_t nc_mode_catalog_flush(bool force)
 // 呢個掃描只讀 metadata（id/name/maxF/index），唔需要 effects／map；steps
 // 先用 maxF 暫代，真正 pixel 掃描成功後會用實際 steps 覆蓋。
 #ifndef NC_MODE_NO_LOCAL_SCAN
-static uint32_t s_mode_fp;
-static int64_t  s_mode_scan_us;
 typedef struct {
     uint16_t id;
     uint16_t maxF;
@@ -214,44 +209,6 @@ typedef struct {
 } local_mode_t;
 
 static local_mode_t s_local_mode[NC_MODE_CAT_MAX];
-
-static uint32_t mode_dir_fingerprint(void)
-{
-    DIR *d = opendir(MODE_DIR);
-    if (d == NULL) {
-        return 0;
-    }
-    uint32_t h = 2166136261u;
-    uint32_t count = 0;
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        const size_t nl = strlen(de->d_name);
-        if (nl < 6 || strcasecmp(de->d_name + nl - 5, ".json") != 0) {
-            continue;
-        }
-        char path[160];
-        const int w = snprintf(path, sizeof path, "%s/%s", MODE_DIR, de->d_name);
-        if (w < 0 || (size_t)w >= sizeof path) {
-            continue;
-        }
-        struct stat st;
-        if (stat(path, &st) != 0) {
-            continue;
-        }
-        for (size_t i = 0; i < nl; i++) {
-            h ^= (uint8_t)de->d_name[i];
-            h *= 16777619u;
-        }
-        h ^= (uint32_t)st.st_size;
-        h *= 16777619u;
-        h ^= (uint32_t)st.st_mtime;
-        h *= 16777619u;
-        count++;
-    }
-    closedir(d);
-    h ^= count;
-    return (h != 0) ? h : 1u;
-}
 
 static void local_modes_sort(local_mode_t *a, uint32_t n)
 {
@@ -298,25 +255,27 @@ static bool read_text(const char *path, char **out, size_t *out_len)
 
 static uint32_t scan_local_modes(void)
 {
-    DIR *d = opendir(MODE_DIR);
-    if (d == NULL) {
-        return 0;
-    }
+    // 由 state manager 的 FAT index 拿 /pixel/modes/*.json；
+    // 唔再自己 opendir／fingerprint（單一目錄掃描 owner）。
+    const size_t total = nc_state_files_count();
     uint32_t n = 0;
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL && n < NC_MODE_CAT_MAX) {
-        const size_t nl = strlen(de->d_name);
-        if (nl < 6 || strcasecmp(de->d_name + nl - 5, ".json") != 0) {
+    const size_t prefix_len = strlen(MODE_DIR "/");
+    for (size_t i = 0; i < total && n < NC_MODE_CAT_MAX; i++) {
+        const nc_state_file_t *f = nc_state_files_at(i);
+        if (f == NULL || f->kind != NC_STATE_FILE_JSON) {
             continue;
         }
-        char path[160];
-        const int w = snprintf(path, sizeof path, "%s/%s", MODE_DIR, de->d_name);
-        if (w < 0 || (size_t)w >= sizeof path) {
+        if (strncmp(f->path, MODE_DIR "/", prefix_len) != 0) {
             continue;
         }
+        const char *base = strrchr(f->path, '/');
+        if (base == NULL) {
+            continue;
+        }
+        base++;
         char *txt = NULL;
         size_t len = 0;
-        if (!read_text(path, &txt, &len)) {
+        if (!read_text(f->path, &txt, &len)) {
             continue;
         }
         cJSON *root = cJSON_ParseWithLength(txt, len);
@@ -339,8 +298,8 @@ static uint32_t scan_local_modes(void)
             continue;
         }
         bool dup = false;
-        for (uint32_t i = 0; i < n; i++) {
-            if (s_local_mode[i].id == (uint16_t)(0x0100 | raw_id)) {
+        for (uint32_t k = 0; k < n; k++) {
+            if (s_local_mode[k].id == (uint16_t)(0x0100 | raw_id)) {
                 dup = true;
                 break;
             }
@@ -353,28 +312,29 @@ static uint32_t scan_local_modes(void)
         memset(m, 0, sizeof(*m));
         m->id = (uint16_t)(0x0100 | raw_id);
         m->maxF = cJSON_IsNumber(jmaxf) ? (uint16_t)jmaxf->valueint : 0;
-        m->steps = m->maxF;                  // 冇 effects 時先用 maxF 暫代
+        m->steps = m->maxF;
         m->index = cJSON_IsNumber(jindex) ? jindex->valueint : raw_id;
         if (cJSON_IsString(jname) && jname->valuestring != NULL) {
             snprintf(m->name, sizeof m->name, "%s", jname->valuestring);
         } else {
-            snprintf(m->name, sizeof m->name, "%.*s",
-                     (int)(nl - 5), de->d_name);
+            size_t bl = strlen(base);
+            if (bl > 5 && strcasecmp(base + bl - 5, ".json") == 0) bl -= 5;
+            snprintf(m->name, sizeof m->name, "%.*s", (int)bl, base);
         }
         cJSON_Delete(root);
         n++;
     }
-    closedir(d);
     return n;
 }
 
+static uint32_t s_mode_files_gen;
 static void local_modes_scan(bool force)
 {
-    const uint32_t fp = mode_dir_fingerprint();
-    if (!force && fp == s_mode_fp) {
+    const uint32_t gen = nc_state_files_gen();
+    if (!force && gen == s_mode_files_gen) {
         return;
     }
-    s_mode_fp = fp;
+    s_mode_files_gen = gen;
     const uint32_t n = scan_local_modes();
     if (n > 0) {
         local_modes_sort(s_local_mode, n);
@@ -405,12 +365,7 @@ void nc_mode_catalog_tick(void)
     if (!s_loaded) {
         return;
     }
-    const int64_t now = esp_timer_get_time();
-    if (s_mode_scan_us != 0 &&
-        (now - s_mode_scan_us) < (int64_t)MODE_SCAN_MS * 1000) {
-        return;
-    }
-    s_mode_scan_us = now;
+    // state manager 每 2 s 更新 file index；這裡只跟 gen，唔再自己 timer。
     local_modes_scan(false);
 #endif
 }
@@ -535,7 +490,6 @@ esp_err_t nc_mode_catalog_boot(void)
     // -DNC_MODE_NO_LOCAL_SCAN 關掉，專注 cache 語義。
 #ifndef NC_MODE_NO_LOCAL_SCAN
     local_modes_scan(true);
-    s_mode_scan_us = esp_timer_get_time();
 #endif
     return ESP_OK;
 }

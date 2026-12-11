@@ -53,7 +53,7 @@ if ! python3 "$ROOT/tools/ui_spec.py" check-baseline >/dev/null; then
     echo "—— ui_design baseline 漂移（確認改動後跑 python3 tools/ui_spec.py baseline）"
     exit 1
 fi
-TESTS="cfg_test cfgstruct_test panel_test tft_test i80_backend_test disp_stage_test enc_test ncd_test task_test router_test link_test mod_test pluginUnified_test nce_test status_test hub_test plan_test buf_test portgen_test ncm_test pixel_test pxEngine_test pxAsset_test nameDict_test pxProgram_test pxLayer_test pxShow_test pxScan_test catalog_test modecat_test pxLayout_test stateBlob_test stateFile_test stateSchema_test stateStore_test ncStore_test ncManif_test fpsclock_test identify_test sched_test hw_action_test"
+TESTS="cfg_test cfgstruct_test panel_test tft_test i80_backend_test disp_stage_test enc_test ncd_test task_test router_test link_test mod_test pluginUnified_test nce_test status_test hub_test plan_test buf_test portgen_test ncm_test pixel_test pxEngine_test pxAsset_test nameDict_test pxProgram_test pxLayer_test pxShow_test pxScan_test catalog_test modecat_test pxLayout_test stateBlob_test stateFiles_test stateFile_test stateSchema_test stateStore_test ncStore_test ncManif_test fpsclock_test identify_test sched_test hw_action_test"
 fail=0
 for t in $TESTS; do
     printf '%-12s ' "$t"

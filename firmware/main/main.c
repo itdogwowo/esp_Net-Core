@@ -149,6 +149,7 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_api.h"
 #include "nc_state_boot.h"
 #include "nc_cred.h"        // 權威 DB：WiFi 憑證（多組 SSID），開機一定讀
+#include "nc_state_files.h" // State manager FAT resource index（Phase 1）
 #include "nc_state_db.h"    // NCSTORE：權威 DB 的記錄數／generation（status cfg.db）
 #include "nc_mode_catalog.h" // 模式目錄（NCMODES）：全板唯一一本模式清單
 #include "nc_state_file.h"
@@ -4096,6 +4097,11 @@ static esp_err_t ph_storage(void)
                  nc_cred_count(), nc_cred_last_good(),
                  (derr == ESP_OK) ? "" : "［壞檔：唔會覆寫，等改動時才重生］",
                  (unsigned)s_cred_boot_us);
+    }
+    {
+        // State manager FAT index：開機掃 resource metadata（唔讀 payload／hash／parse）。
+        // mode catalog／UI registry／effect／task manager 之後只查這份 index。
+        (void)nc_state_files_boot();
     }
     {
         // 模式目錄（/data/cache/modes.ncst）：local 掃描同 remote 查詢都寫入這本，

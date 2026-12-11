@@ -17,6 +17,7 @@ mkdir -p "$DATA/pixel/modes" "$OUT"
 cc -std=c11 -w -I"$CJSON" -c "$CJSON/cJSON.c" -o "$OUT/cJSON.o"
 cc -std=c17 -Wall -Wextra -Werror -O2 -D_POSIX_C_SOURCE=200809L -D_DARWIN_C_SOURCE \
    -I"$ROOT/firmware/components/sys/mode/include" \
+   -I"$ROOT/firmware/components/sys/state/include" \
    -I"$T/include" \
    -I"$SHIM" \
    -I"$CJSON" \
