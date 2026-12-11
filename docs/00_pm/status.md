@@ -23688,3 +23688,31 @@ caller，屬 test-only 路徑）。
 - Phase 3b 的 ncm shape runtime 仍然**未驗證**；test image 要 `--full` 燒，
   或者用同一 partition layout 的 OTA。
 - 目前 firmware 係 ModeTest 非 tests image；ncm 未編。
+
+
+### 7.785 2026-12-11（Phase 2b 驗收：state index／mode 目錄 PASS；pixel reload 未達）
+
+**驗收環境**：CP-F 0x9830、ModeTest project（非 `--tests`）、display OK。
+
+上傳有效 fixture：
+- `/pixel/effects/effects.json`（3676 B）
+- `/pixel/map/matrix.json`
+- `/pixel/modes/demo_eyes.json`
+- `/pixel/registry.json`
+
+**PASS**：
+- state files：8 → 11（json=11），index 見到 effects／map／modes／registry；
+- mode catalog local：`0x3101` 回 1 筆 `0x0101`（demo_eyes），
+  log `local modes → 目錄：1 筆`；
+- UI 仍 launcher／12 pages／errors 0；board 冇 crash。
+
+**未達**：
+- `0xF06F` RELOAD 回 `{ok:1,queued:"reload"}`，但冇 `pixel 樹（state index）`
+  log、`effects=`／`mode 步數` 亦冇更新；
+- `display.mode.state=2`（stopped）；pixel paint/content reload 似乎冇 consume
+  queue。
+- 這是 ModeTest project 已知 paint 路徑問題（tasks.json 註解 2026-12-07：
+  paint 路徑會死／catalog 正常），唔係今次 state index 改動造成；state index／
+  mode catalog 部分已驗。
+- Phase 2b 真正 pixel named loader 未能在這塊板確認；要先用一個正常 pixel
+  paint 的 project／修好 reload 再驗。
