@@ -98,6 +98,8 @@ esp_err_t nc_state_files_notify(const char *path);   // NULL = rescan all
 - ✅ Phase 2b-1（2026-12-11）：pixel `effects` 清單由 state index 提供
   （`nc_px_asset_scan_names`／`nc_px_layer_load_all_effects`）；
   map／modes 仍然由 pixel scan 自己掃。
-- ⏳ Phase 2b-2：pixel map／modes 改讀同一份 index。
+- ✅ Phase 2b-2（2026-12-11）：pixel map／modes 也由 state index 的
+  basename 清單提供（`nc_px_map_scan_names`／`nc_px_mode_scan_names`／
+  `nc_px_layer_load_all_files`）；pixel_paint caller 已接三層。
 - ⏳ Phase 3：effect／task manager 用 `count_kind`／`at` 拿 `.nce`／`.nct`；
   task manager 寫檔後 `nc_state_files_notify()`。

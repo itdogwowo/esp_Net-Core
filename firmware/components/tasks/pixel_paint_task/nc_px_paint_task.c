@@ -1397,23 +1397,36 @@ static esp_err_t content_reload(void)
     if (xSemaphoreTake(s_plan_mtx, portMAX_DELAY) != pdTRUE) {
         return ESP_ERR_TIMEOUT;
     }
-    const char *names[NC_STATE_FILE_MAX];
-    size_t nn = 0;
-    const char *prefix = "/data/pixel/effects/";
-    const size_t pl = strlen(prefix);
-    for (size_t i = 0; i < nc_state_files_count() && nn < NC_STATE_FILE_MAX; i++) {
+    const char *effects[NC_STATE_FILE_MAX];
+    const char *maps[NC_STATE_FILE_MAX];
+    const char *modes[NC_STATE_FILE_MAX];
+    size_t ne = 0, nm = 0, nd = 0;
+    for (size_t i = 0; i < nc_state_files_count(); i++) {
         const nc_state_file_t *f = nc_state_files_at(i);
-        if (f == NULL || (f->kind != NC_STATE_FILE_JSON && f->kind != NC_STATE_FILE_NCE) ||
-            strncmp(f->path, prefix, pl) != 0) {
+        if (f == NULL) {
             continue;
         }
         const char *base = strrchr(f->path, '/');
-        if (base != NULL && base[1] != '\0') {
-            names[nn++] = base + 1;
+        if (base == NULL || base[1] == '\0') {
+            continue;
+        }
+        base++;
+        if ((f->kind == NC_STATE_FILE_JSON || f->kind == NC_STATE_FILE_NCE) &&
+            strncmp(f->path, "/data/pixel/effects/",
+                    strlen("/data/pixel/effects/")) == 0 && ne < NC_STATE_FILE_MAX) {
+            effects[ne++] = base;
+        } else if (f->kind == NC_STATE_FILE_JSON &&
+                   strncmp(f->path, "/data/pixel/map/",
+                           strlen("/data/pixel/map/")) == 0 && nm < NC_STATE_FILE_MAX) {
+            maps[nm++] = base;
+        } else if (f->kind == NC_STATE_FILE_JSON &&
+                   strncmp(f->path, "/data/pixel/modes/",
+                           strlen("/data/pixel/modes/")) == 0 && nd < NC_STATE_FILE_MAX) {
+            modes[nd++] = base;
         }
     }
-    const esp_err_t le = (nn > 0)
-        ? nc_px_layer_load_all_effects(s_content.pixel_dir, names, nn)
+    const esp_err_t le = (ne > 0 || nm > 0 || nd > 0)
+        ? nc_px_layer_load_all_files(s_content.pixel_dir, effects, ne, maps, nm, modes, nd)
         : nc_px_layer_load_all(s_content.pixel_dir);
     log_tree(s_content.pixel_dir);
     xSemaphoreGive(s_plan_mtx);

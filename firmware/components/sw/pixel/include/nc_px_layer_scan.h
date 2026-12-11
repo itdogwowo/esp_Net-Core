@@ -46,6 +46,13 @@ const nc_px_show_t         *nc_px_show(void);
 esp_err_t nc_px_layer_load_all(const char *base);
 // effects 的清單由 caller（state index）提供；map／modes／registry 仍然照舊掃。
 esp_err_t nc_px_layer_load_all_effects(const char *base, const char *const *names, size_t n);
+esp_err_t nc_px_map_scan_names(const char *dir, const char *const *names, size_t n);
+esp_err_t nc_px_mode_scan_names(const char *dir, const char *const *names, size_t n);
+// 四層都用 caller（state index）提供的 basename 清單；NULL／0 = 該層照舊掃。
+esp_err_t nc_px_layer_load_all_files(const char *base,
+                                     const char *const *effects, size_t n_effects,
+                                     const char *const *maps, size_t n_maps,
+                                     const char *const *modes, size_t n_modes);
 
 // 找 mapping／mode（name 或數字 id）；搵唔到回 NULL。
 const nc_px_map_t  *nc_px_map_find(const char *ref);

@@ -23598,3 +23598,26 @@ WebMaster 投喂 UI、master 自動轉發。
 - 今次冇上板：CP-F tasks 冇 pixel task，effects branch 唔會執行；board 仍跑
   Phase 2a image。真機 pixel branch 要喺 Show／有 pixel 任務的 image 驗證。
 - Phase 2b-2（map／modes）仍未接。
+
+
+### 7.781 2026-12-11（State index Phase 2b-2：pixel map／modes 接入）
+
+**按計劃完成 Phase 2b**：pixel effects／map／modes 三層都由 state index 的
+basename 清單提供；pixel scan 只負責 parse。
+
+- `nc_px_layer_scan.c`：
+  - 抽出 `map_scan_impl`／`mode_scan_impl`；
+  - 新增 `nc_px_map_scan_names(dir,names,n)`／`nc_px_mode_scan_names(...)`；
+  - 舊 `nc_px_map_scan`／`nc_px_mode_scan` 保留 readdir wrapper，行為不變；
+  - 新增 `nc_px_layer_load_all_files(base, effects,n, maps,n, modes,n)`：
+    每層有 names 用 named loader，冇就 fallback 舊 scan。
+- `pixel_paint_task` content_reload：
+  - 由 `nc_state_files` 收集 `/data/pixel/{effects,map,modes}` basename；
+  - 任何一層有清單 → `nc_px_layer_load_all_files()`；全部都冇 → 舊 `load_all()`。
+  - 修正 prefix 長度用 `strlen()`，唔再寫死 17／19。
+- Host `pxScan_test` 加 `load_all_files` case（6 effects／3 maps／2 modes）；
+  pxAsset／pxScan／全 host 測試通過。
+- ModeTest／production／bare 建置 OK。
+- CP-F tasks 冇 pixel task，effects／map／modes branch 未上板執行；board 仍跑
+  Phase 2a image。真機 pixel image 要再驗。
+- Phase 3（effect／task manager 查 `.nce`／`.nct`、task 寫檔 notify）仍未做。

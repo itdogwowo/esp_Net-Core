@@ -192,23 +192,13 @@ void nc_px_layer_clear(void)
     s_mode_pool_cap = 0;
 }
 
-esp_err_t nc_px_map_scan(const char *dir)
+static esp_err_t map_scan_impl(const char *dir, char (*names)[SCAN_NAME_LEN], uint32_t n)
 {
-    if (dir == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    DIR *d = opendir(dir);
-    if (d == NULL) {
-        ESP_LOGW(TAG, "掃唔到 %s（當作冇 mapping）", dir);
-        return ESP_ERR_NOT_FOUND;
-    }
-    closedir(d);
-    uint32_t n = 0;
-    char (*names)[SCAN_NAME_LEN] = scan_json_names(dir, &n);
+    (void)dir;
     if (n == 0) {
-        free(names);
         return ESP_OK;
     }
+
 
     // 表由檔案數決定；上限只剩 RAM。
     free(s_maps.item);
@@ -218,8 +208,7 @@ esp_err_t nc_px_map_scan(const char *dir)
     s_maps.rejected = 0;
     if (s_maps.item == NULL) {
         ESP_LOGW(TAG, "map 表配置失敗（%u 檔）", (unsigned)n);
-        free(names);
-        return ESP_ERR_NO_MEM;
+            return ESP_ERR_NO_MEM;
     }
 
     // ── pass 1：數容量（group／sel 由檔案決定，唔用固定陣列）──
@@ -300,27 +289,58 @@ esp_err_t nc_px_map_scan(const char *dir)
         ESP_LOGI(TAG, "mapping %u（%s）：%u group(s)", (unsigned)m.id,
                  nc_px_name_dict_global_str(m.name_id), (unsigned)m.ngroups);
     }
-    free(names);
     return ESP_OK;
 }
 
-esp_err_t nc_px_mode_scan(const char *dir)
+esp_err_t nc_px_map_scan_names(const char *dir, const char *const *names, size_t n)
+{
+    if (dir == NULL || (n > 0 && names == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (n == 0) {
+        return ESP_OK;
+    }
+    char (*copy)[SCAN_NAME_LEN] = malloc(n * sizeof(*copy));
+    if (copy == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    for (size_t i = 0; i < n; i++) {
+        memset(copy[i], 0, sizeof(copy[i]));
+        if (names[i] != NULL) {
+            snprintf(copy[i], sizeof(copy[i]), "%s", names[i]);
+        }
+    }
+    qsort(copy, n, sizeof(*copy), cmp_name);
+    const esp_err_t r = map_scan_impl(dir, copy, (uint32_t)n);
+    free(copy);
+    return r;
+}
+
+esp_err_t nc_px_map_scan(const char *dir)
 {
     if (dir == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
     DIR *d = opendir(dir);
     if (d == NULL) {
-        ESP_LOGW(TAG, "掃唔到 %s（當作冇 mode）", dir);
+        ESP_LOGW(TAG, "掃唔到 %s（當作冇 mapping）", dir);
         return ESP_ERR_NOT_FOUND;
     }
     closedir(d);
     uint32_t n = 0;
     char (*names)[SCAN_NAME_LEN] = scan_json_names(dir, &n);
+    const esp_err_t r = map_scan_impl(dir, names, n);
+    free(names);
+    return r;
+}
+
+static esp_err_t mode_scan_impl(const char *dir, char (*names)[SCAN_NAME_LEN], uint32_t n)
+{
+    (void)dir;
     if (n == 0) {
-        free(names);
         return ESP_OK;
     }
+
 
     // 表由檔案數決定；上限只剩 RAM。
     free(s_modes.item);
@@ -330,8 +350,7 @@ esp_err_t nc_px_mode_scan(const char *dir)
     s_modes.rejected = 0;
     if (s_modes.item == NULL) {
         ESP_LOGW(TAG, "mode 表配置失敗（%u 檔）", (unsigned)n);
-        free(names);
-        return ESP_ERR_NO_MEM;
+            return ESP_ERR_NO_MEM;
     }
 
     // ── pass 1：數 mode 條目（容量由檔案決定）──
@@ -416,9 +435,50 @@ esp_err_t nc_px_mode_scan(const char *dir)
         ESP_LOGI(TAG, "mode %u（%s）：%u 項", (unsigned)m.id,
                  nc_px_name_dict_global_str(m.name_id), (unsigned)m.nentry);
     }
-    free(names);
     qsort(s_modes.item, s_modes.n, sizeof(s_modes.item[0]), cmp_mode_index);
     return ESP_OK;
+}
+
+esp_err_t nc_px_mode_scan_names(const char *dir, const char *const *names, size_t n)
+{
+    if (dir == NULL || (n > 0 && names == NULL)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (n == 0) {
+        return ESP_OK;
+    }
+    char (*copy)[SCAN_NAME_LEN] = malloc(n * sizeof(*copy));
+    if (copy == NULL) {
+        return ESP_ERR_NO_MEM;
+    }
+    for (size_t i = 0; i < n; i++) {
+        memset(copy[i], 0, sizeof(copy[i]));
+        if (names[i] != NULL) {
+            snprintf(copy[i], sizeof(copy[i]), "%s", names[i]);
+        }
+    }
+    qsort(copy, n, sizeof(*copy), cmp_name);
+    const esp_err_t r = mode_scan_impl(dir, copy, (uint32_t)n);
+    free(copy);
+    return r;
+}
+
+esp_err_t nc_px_mode_scan(const char *dir)
+{
+    if (dir == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    DIR *d = opendir(dir);
+    if (d == NULL) {
+        ESP_LOGW(TAG, "掃唔到 %s（當作冇 mode）", dir);
+        return ESP_ERR_NOT_FOUND;
+    }
+    closedir(d);
+    uint32_t n = 0;
+    char (*names)[SCAN_NAME_LEN] = scan_json_names(dir, &n);
+    const esp_err_t r = mode_scan_impl(dir, names, n);
+    free(names);
+    return r;
 }
 
 esp_err_t nc_px_show_load(const char *path)
@@ -597,6 +657,51 @@ esp_err_t nc_px_layer_load_all_effects(const char *base, const char *const *name
         ESP_LOGW(TAG, "registry 讀唔到：%s", path);
     }
     ESP_LOGI(TAG, "pixel 樹（state effects）：effects=%d maps=%u modes=%u list=%u",
+             nc_px_asset_count(), (unsigned)s_maps.n, (unsigned)s_modes.n,
+             (unsigned)s_show.nlist);
+    names_save(base);
+    cleanup_legacy_pixel_cache(base);
+    return (nc_px_asset_count() > 0) ? ESP_OK : ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t nc_px_layer_load_all_files(const char *base,
+                                     const char *const *effects, size_t n_effects,
+                                     const char *const *maps, size_t n_maps,
+                                     const char *const *modes, size_t n_modes)
+{
+    if (base == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nc_px_layer_clear();
+    names_load(base);
+    char path[SCAN_PATH_LEN];
+
+    (void)snprintf(path, sizeof(path), "%s/effects", base);
+    const esp_err_t ee = (n_effects > 0)
+        ? nc_px_asset_scan_names(path, effects, n_effects)
+        : nc_px_asset_scan(path);
+    if (ee != ESP_OK) {
+        ESP_LOGW(TAG, "effects 載入唔到：%s（%s）", path, esp_err_to_name(ee));
+    }
+    (void)snprintf(path, sizeof(path), "%s/map", base);
+    const esp_err_t me = (n_maps > 0)
+        ? nc_px_map_scan_names(path, maps, n_maps)
+        : nc_px_map_scan(path);
+    if (me != ESP_OK) {
+        ESP_LOGW(TAG, "map 掃唔到：%s", path);
+    }
+    (void)snprintf(path, sizeof(path), "%s/modes", base);
+    const esp_err_t de = (n_modes > 0)
+        ? nc_px_mode_scan_names(path, modes, n_modes)
+        : nc_px_mode_scan(path);
+    if (de != ESP_OK) {
+        ESP_LOGW(TAG, "modes 掃唔到：%s", path);
+    }
+    (void)snprintf(path, sizeof(path), "%s/registry.json", base);
+    if (nc_px_show_load(path) != ESP_OK) {
+        ESP_LOGW(TAG, "registry 讀唔到：%s", path);
+    }
+    ESP_LOGI(TAG, "pixel 樹（state index）：effects=%d maps=%u modes=%u list=%u",
              nc_px_asset_count(), (unsigned)s_maps.n, (unsigned)s_modes.n,
              (unsigned)s_show.nlist);
     names_save(base);

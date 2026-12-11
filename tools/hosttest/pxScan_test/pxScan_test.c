@@ -86,6 +86,18 @@ int main(void)
               nc_px_mode_table()->n == 2,
               "load_all_effects：6 effects／3 maps／2 modes");
     }
+    {
+        static const char *const ef[] = { "effects.json" };
+        static const char *const mp[] = { "gundam.json", "matrix.json", "test.json" };
+        static const char *const md[] = { "demo_eyes.json", "motor_sine.json" };
+        nc_px_layer_clear();
+        nc_px_asset_clear();
+        check(nc_px_layer_load_all_files(FS, ef, 1, mp, 3, md, 2) == ESP_OK,
+              "load_all_files（三層 caller names）成功");
+        check(nc_px_asset_count() == 6 && nc_px_map_table()->n == 3 &&
+              nc_px_mode_table()->n == 2,
+              "load_all_files：6 effects／3 maps／2 modes");
+    }
 
     // 目錄唔存在
     check(nc_px_map_scan("tools/hosttest/pxScan_test/no_such") == ESP_ERR_NOT_FOUND,
