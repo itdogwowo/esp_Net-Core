@@ -23763,3 +23763,26 @@ Repo 乾淨。
 
 **結論**：GPIO3 16×16 矩陣未能在目前 render_task 啟動路徑上驗證；要先修
 render_task start（或確認 matrix 是否 WS2812／order），唔係 state index 問題。
+
+
+### 7.788 2026-12-12（no-display ModeTest：state-index 四層載入 PASS；GPIO3 RMT 仍 FAIL）
+
+**No-display ModeTest（display=false、fresh、mock driver）**：
+- render_task 成功起，rt 見到 `push`；paint／effect／encode 亦有；
+- 上傳 effects／map／modes／registry，`0x3101` = 1 筆；
+- `0xF06D payload=01` → `{"ok":1,"queued":1,"n":2,"mode":"demo_eyes"}`；
+  證明 modes／map（n=2 條 mapping）已由 state index 載入；
+- `0x3103` 仍回 mode_id=0（未 apply 到播放），但四層 enumeration／mode
+  catalog 已 PASS。
+- 這驗證 Phase 2b 的 state index → layer 載入路徑（至少 modes／map／effects
+  表有內容），唔再只係 host test。
+
+**GPIO3 16×16 RMT（同一 no-display build）**：
+- wiring RMT GPIO3、driver LED_WS2812 256px GRB、sdkconfig RMT pin3；
+- plan 有 `rmt.prd`（3264 B），但 `render_task` 仍 `start_err=-1`，
+  冇 `push`、冇 `px_start` log；
+- 即 RMT backend 令 render_task 起唔到，矩陣未有點亮；
+- 已全部 revert，full flash 恢復乾淨 ModeTest（display1／12 pages／errors0）。
+
+**下一步**：RMT render_task start 失敗要單獨查（backend setup／bind／task
+on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
