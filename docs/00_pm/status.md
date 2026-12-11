@@ -23738,3 +23738,28 @@ caller，屬 test-only 路徑）。
 - 修 ModeTest 的 task on_start／content_start 啟動路徑；或
 - 真正相容的 LED 板（Matrix／Zero／SuperMini）先可以驗 pixel paint。
 - 目前板上係乾淨 ModeTest，repo 乾淨，冇未 commit 實驗碼。
+
+
+### 7.787 2026-12-12（GPIO3 16×16 RMT 矩陣嘗試：render_task 起不來）
+
+**用家提供**：GPIO3 上有一個 16×16 矩陣（WS2812 假設）。
+
+嘗試：
+- CP-F wiring 加 `RMT` GPIO3（tx）；
+- ModeTest driver 改 `LED_WS2812`：bus=rmt index0、px=256、order=GRB；
+- sdkconfig 開 `CONFIG_NETCORE_PIXEL_RMT`、`RMT_PIN=3`、`PIXEL_LEDS=256`；
+- 先 build display=true，再 build display=false。
+
+結果（兩種都一樣）：
+- plan 見到 `rmt.prd` ring 資源（3264 B）；
+- 但 `tm: [render_task] 未啟動（start_err=-1, level=4 aff=0,1）`；
+- 加 instrumentation 後，`px_start`／`content_start` 都冇 log；
+- 即 render_task 在 `on_start` 之前／最早期就返回，pixel lane 冇起；
+- `0xF06F` 仍只 queued，mode state=2。
+
+已全部 revert（wiring／driver／sdkconfig／project.json／render instrumentation），
+並 full flash 恢復乾淨 ModeTest；板上 display=1、launcher、12 pages、errors0。
+Repo 乾淨。
+
+**結論**：GPIO3 16×16 矩陣未能在目前 render_task 啟動路徑上驗證；要先修
+render_task start（或確認 matrix 是否 WS2812／order），唔係 state index 問題。
