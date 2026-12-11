@@ -3108,32 +3108,16 @@ static int s_cp_to_x, s_cp_to_y, s_cp_to_w, s_cp_to_h;
 // stage 11 ms、SPI 10.8 ms、14.4 頁/s —— 即 260 ms 動畫大約 4 幀。
 // 直線版嘅 union 一樣係呢個大矩形（只係填色少啲），所以慳唔到運送量，
 // 索性保留圓角框：視覺同設計稿一致，成本差唔多。
-// 呼吸 = border_opa 每 16 ms 變一次 → 每次 invalidate 整個框 bbox（~61 KB）；
-// 閒置頁率由 4.3 升到 ~23 頁/s（2026-12-09 上板實測，drops/fail 0）。
-static void cp_frame_pulse_cb(void *v, int32_t o)
-{
-    lv_obj_set_style_border_opa((lv_obj_t *)v, (lv_opa_t)o, 0);
-}
-
+// 2026-12-12 用家：呼吸框會影響時間倒數的流暢度。
+// 呼吸 = border_opa 每 16 ms 變一次 → 每次 invalidate 整個框 bbox（~61 KB），
+// 會同計時 bar／倒數搶 LVGL 刷新週期。顯示屏以倒數為先，所以邊框改為靜態，
+// 保留圓角同顏色但不再做 opacity 呼吸動畫。
 static void cp_frame_pulse_start(void)
 {
     if (s_cp_frame == NULL) {
         return;
     }
-    if (lv_anim_get(s_cp_frame, cp_frame_pulse_cb) != NULL) {
-        return;                     // 已經呼吸緊：唔好中途重設相位
-    }
-    lv_anim_t a;
-    lv_anim_init(&a);
-    lv_anim_set_var(&a, s_cp_frame);
-    lv_anim_set_values(&a, 140, 255);
-    // 設計稿（wasm sim_main.c）：700 ms 去、700 ms 回、ease-in-out。
-    lv_anim_set_duration(&a, 700);
-    lv_anim_set_reverse_duration(&a, 700);
-    lv_anim_set_repeat_count(&a, LV_ANIM_REPEAT_INFINITE);
-    lv_anim_set_exec_cb(&a, cp_frame_pulse_cb);
-    lv_anim_set_path_cb(&a, lv_anim_path_ease_in_out);
-    lv_anim_start(&a);
+    lv_obj_set_style_border_opa(s_cp_frame, 220, 0);
 }
 
 static void cp_anim_progress(void *v, int32_t p)
