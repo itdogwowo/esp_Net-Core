@@ -23827,3 +23827,18 @@ on_start），或者確認 16×16 矩陣是否 WS2812／GRB。
 - 即 I80 輸出層通，但 paint 仍在 fallback／未 commit 真 frame；矩陣可能只出黑。
 
 已 revert 診斷／I80 設定，full flash 恢復乾淨 ModeTest（display1／12 pages／errors0）。
+
+
+### 7.791 2026-12-12（I80 白色 fallback 實驗；等視覺確認）
+
+為了隔離「content 未 apply」同「I80/GPIO3 硬件」：
+- 暫時把 pixel paint fallback 由黑改為 **全白**；
+- I80 GPIO3、256 px、display=true；
+- flash 後 render `frames` 持續上升（約 97+）；
+- 但 `0x3103` 仍 mode_id=0、`0xF06B` nodata，content 仍未 apply；
+- 未收到用家「矩陣是否全白」的視覺確認（呢個只有現場睇得到）；
+- 已 revert 白色 fallback，full flash 恢復乾淨 ModeTest（display1／12 pages／errors0）。
+
+**結論**：I80 輸出層有提交 frame；矩陣是否真的收到，仍要現場看白色測試。
+若全白 → 硬件路徑正常，只需修 content apply；若全黑 → 查 GPIO3 供電／接線；
+若亂色 → 調 px／order。
