@@ -584,6 +584,12 @@ void nc_content_step_done(void)
     if (!s_c.ready || s_c.fallback) {
         return;
     }
+    // paint 未 ready 時，進度由「假播放」用 wall clock 計；paint 的 fallback
+    // frame 仍然會叫 step_done，如果兩邊都加就會 2 倍速（320 步 3.2s）。
+    // 真 paint ready 後才由 paint 做唯一 step 來源。
+    if (!s_c.paint_ready) {
+        return;
+    }
     if (s_c.play_state != NC_CONTENT_PLAYING || s_c.holding) {
         return;
     }
