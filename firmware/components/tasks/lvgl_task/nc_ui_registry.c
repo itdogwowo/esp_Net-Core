@@ -1,7 +1,6 @@
 // nc_ui_registry.c — page 自動登記（embedded＋FAT），同 ui.json 全域設定。
 #include "nc_ui_registry.h"
 
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,12 +14,12 @@
 #endif
 #include "nc_ui_pages_gen.h"
 #include "nc_cache.h"
+#include "nc_state_files.h"
 
 static const char *TAG = "ui_reg";
 
 #define UI_CFG_PATH   "/data/ui/ui.json"
 #define UI_PAGES_DIR  "/data/ui/pages"
-#define UI_REG_SCAN_MS 1000u
 #define UI_PAGE_JSON_MAX (24u * 1024u)
 #define UI_REG_CACHE_PATH "/data/cache/ui_registry.ncr"
 #define UI_REG_CACHE_VER  2u
@@ -36,7 +35,7 @@ static char     s_filter[NC_UI_REG_ID_MAX];
 static uint32_t s_refresh_ms = 16;
 static uint32_t s_page_cache = 3;
 static uint32_t s_gen = 1;
-static uint32_t s_last_scan;
+static uint32_t s_files_gen;
 static bool     s_inited;
 static uint32_t s_src_hash;
 static uint32_t s_src_count;
@@ -228,32 +227,43 @@ static uint32_t fnv1a(uint32_t h, const void *data, size_t n)
     return h;
 }
 
-// fingerprint = 目錄內每個 .json 的 name/mtime/size ＋ ui.json（FAT 或 embedded）。
+// fingerprint = state index 內 /data/ui/pages/*.json 的 name/mtime/size ＋ ui.json。
+// 目錄掃描由 state manager 負責；呢度只讀 index，不再自己 opendir。
+static bool is_page_path(const char *path, const char **base_out)
+{
+    const size_t pl = strlen(UI_PAGES_DIR "/");
+    if (strncmp(path, UI_PAGES_DIR "/", pl) != 0) {
+        return false;
+    }
+    const char *base = path + pl;
+    if (strchr(base, '/') != NULL) {
+        return false;
+    }
+    const size_t bl = strlen(base);
+    if (bl < 6 || strcmp(base + bl - 5, ".json") != 0) {
+        return false;
+    }
+    if (base_out != NULL) {
+        *base_out = base;
+    }
+    return true;
+}
+
 static void compute_src_fingerprint(void)
 {
     uint32_t h = 2166136261u;
     uint32_t count = 0;
-    DIR *d = opendir(UI_PAGES_DIR);
-    if (d != NULL) {
-        struct dirent *de;
-        while ((de = readdir(d)) != NULL) {
-            const char *fn = de->d_name;
-            const size_t fl = strlen(fn);
-            if (fl < 6 || strcmp(fn + fl - 5, ".json") != 0) {
-                continue;
-            }
-            char path[192];
-            snprintf(path, sizeof(path), "%s/%s", UI_PAGES_DIR, fn);
-            struct stat st;
-            if (stat(path, &st) != 0) {
-                continue;
-            }
-            h = fnv1a(h, fn, fl);
-            h = fnv1a(h, &st.st_mtime, sizeof(st.st_mtime));
-            h = fnv1a(h, &st.st_size, sizeof(st.st_size));
-            count++;
+    for (size_t i = 0; i < nc_state_files_count(); i++) {
+        const nc_state_file_t *f = nc_state_files_at(i);
+        const char *base = NULL;
+        if (f == NULL || f->kind != NC_STATE_FILE_JSON ||
+            !is_page_path(f->path, &base)) {
+            continue;
         }
-        closedir(d);
+        h = fnv1a(h, base, strlen(base));
+        h = fnv1a(h, &f->mtime, sizeof(f->mtime));
+        h = fnv1a(h, &f->size, sizeof(f->size));
+        count++;
     }
     struct stat st;
     if (stat(UI_CFG_PATH, &st) == 0) {
@@ -431,31 +441,23 @@ static void add_or_replace(const nc_ui_reg_entry_t *ne, uint32_t mtime, long siz
 
 static void scan_fat(void)
 {
-    DIR *d = opendir(UI_PAGES_DIR);
-    if (d == NULL) {
-        return;
-    }
+    // 由 state manager 的 /data/ui/pages index 拿頁面；唔再 opendir。
     bool seen[NC_UI_REG_MAX] = {0};
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL) {
-        const char *fn = de->d_name;
-        const size_t fl = strlen(fn);
-        if (fl < 6 || strcmp(fn + fl - 5, ".json") != 0) {
+    for (size_t fi = 0; fi < nc_state_files_count(); fi++) {
+        const nc_state_file_t *f = nc_state_files_at(fi);
+        const char *fn = NULL;
+        if (f == NULL || f->kind != NC_STATE_FILE_JSON ||
+            !is_page_path(f->path, &fn)) {
             continue;
         }
         char id[NC_UI_REG_ID_MAX];
+        const size_t fl = strlen(fn);
         const size_t il = fl - 5;
         if (il == 0 || il >= sizeof(id)) {
             continue;
         }
         memcpy(id, fn, il);
         id[il] = '\0';
-        char path[192];
-        snprintf(path, sizeof(path), "%s/%s", UI_PAGES_DIR, fn);
-        struct stat st;
-        if (stat(path, &st) != 0) {
-            continue;
-        }
         nc_ui_reg_entry_t *old = find_mut(id);
         int seen_i = -1;
         for (int i = 0; i < s_n; i++) {
@@ -464,15 +466,15 @@ static void scan_fat(void)
                 break;
             }
         }
-        if (old != NULL && old->fat && old->mtime == (uint32_t)st.st_mtime &&
-            old->size == (long)st.st_size) {
+        if (old != NULL && old->fat && old->mtime == f->mtime &&
+            old->size == (long)f->size) {
             if (seen_i >= 0) {
                 seen[seen_i] = true;
             }
             continue;
         }
         nc_ui_reg_entry_t ne;
-        if (!parse_page_meta(id, path, &ne)) {
+        if (!parse_page_meta(id, f->path, &ne)) {
             // 壞檔：如果之前有 FAT override，移除（fallback embedded）。
             if (old != NULL && old->fat && old->mtime != 0) {
                 old->fat = false;
@@ -483,7 +485,7 @@ static void scan_fat(void)
             }
             continue;
         }
-        add_or_replace(&ne, (uint32_t)st.st_mtime, (long)st.st_size);
+        add_or_replace(&ne, f->mtime, (long)f->size);
         for (int i = 0; i < s_n; i++) {
             if (s_ent[i].valid && strcmp(s_ent[i].id, id) == 0) {
                 seen[i] = true;
@@ -491,7 +493,6 @@ static void scan_fat(void)
             }
         }
     }
-    closedir(d);
     // 移除已消失的 FAT 頁；embedded 同名頁要復活，所以由 embedded 表重抄。
     for (int i = 0; i < s_n; i++) {
         if (s_ent[i].fat && !seen[i]) {
@@ -536,10 +537,7 @@ static void scan_fat(void)
             w++;
         }
     }
-    if (w != s_n) {
-        s_n = w;
-        s_gen++;
-    }
+    s_n = w;
 }
 
 static void rebuild_categories(void)
@@ -584,10 +582,10 @@ void nc_ui_registry_init(void)
     s_ncat = 0;
     s_gen = 1;
     load_ui_cfg();
+    s_files_gen = nc_state_files_gen();
     compute_src_fingerprint();
     if (load_registry_cache()) {
         rebuild_categories();
-        s_last_scan = 0;
         s_inited = true;
         ESP_LOGI(TAG, "registry cache hit：%d page(s)、%d category（src %08x/%u）",
                  s_n, s_ncat, (unsigned)s_src_hash, (unsigned)s_src_count);
@@ -613,7 +611,6 @@ void nc_ui_registry_init(void)
     scan_fat();
     rebuild_categories();
     (void)save_registry_cache();
-    s_last_scan = 0;
     s_inited = true;
     ESP_LOGI(TAG, "registry：%d page(s)、%d category、gen=%u（FAT %s）",
              s_n, s_ncat, (unsigned)s_gen, UI_PAGES_DIR);
@@ -624,10 +621,12 @@ void nc_ui_registry_tick(uint32_t now_ms)
     if (!s_inited) {
         return;
     }
-    if (now_ms - s_last_scan < UI_REG_SCAN_MS) {
+    (void)now_ms;
+    const uint32_t fgen = nc_state_files_gen();
+    if (fgen == s_files_gen) {
         return;
     }
-    s_last_scan = now_ms;
+    s_files_gen = fgen;
     const uint32_t gen0 = s_gen;
     scan_fat();
     rebuild_categories();

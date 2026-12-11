@@ -93,6 +93,8 @@ esp_err_t nc_state_files_notify(const char *path);   // NULL = rescan all
 - ✅ Phase 1（2026-12-11）：`nc_state_files` boot/tick/gen/notify；
   mode catalog local scan 已改讀 index，不再自己 opendir／fingerprint；
   `.json`／`.nce`／`.nct` 都 index；host `stateFiles_test`。
-- ⏳ Phase 2：UI registry／pixel effects／map 改讀同一份 index。
+- ✅ Phase 2a（2026-12-11）：UI registry 改讀 state index；FAT page 熱加減
+  已由 state gen 推動（12→13→12）。pixel effects／map 仍然自己掃，未接。
+- ⏳ Phase 2b：pixel effects／map 改讀同一份 index。
 - ⏳ Phase 3：effect／task manager 用 `count_kind`／`at` 拿 `.nce`／`.nct`；
   task manager 寫檔後 `nc_state_files_notify()`。

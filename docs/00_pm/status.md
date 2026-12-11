@@ -23553,3 +23553,23 @@ WebMaster 投喂 UI、master 自動轉發。
   - 刪 dummy `.nce/.nct` → 回 `8`；全程冇 parse／load container。
 - 建置：ModeTest／production／bare OK；host 全部通過。
 - Phase 2／3 未做（UI registry／pixel effects／map 接入、effect/task manager 查 index）。
+
+
+### 7.779 2026-12-11（State index Phase 2a：UI registry 改讀 state index）
+
+**按計劃 Phase 2**：UI registry 不再自己掃 `/data/ui/pages`。
+
+- `nc_ui_registry.c`：
+  - `scan_fat()` 改由 `nc_state_files` 的 JSON entries 取
+    `/data/ui/pages/*.json`；`path`／`size`／`mtime` 由 index 提供；
+  - `compute_src_fingerprint()` 也由 index 取 name／mtime／size；
+  - `tick` 只跟 `nc_state_files_gen()`，唔再每 1 s `opendir`；
+  - 移除 `dirent.h`、`UI_REG_SCAN_MS`、`s_last_scan`。
+- 依賴：`lvgl_task` 原本已 PRIV_REQUIRES `state`；加 `nc_state_files.h`。
+- 真機 CP-F 0x9830（WebMaster OTA 31.98s）：
+  - boot：state files 8（json=8）、UI 12 pages；
+  - 上傳 `/ui/pages/lab.json` → state files 9 → **UI 13 pages、errors 0**；
+  - 刪除 → state files 8 → **UI 12 pages、errors 0**；
+  - log：`registry 更新：13 page(s)`／`12 page(s)`。
+- Host 全部通過；ModeTest／production／bare 建置 OK。
+- Phase 2b（pixel effects／map）仍未接 index。
