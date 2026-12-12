@@ -8,7 +8,7 @@
     "desc": "頻道 · 節點",
     "order": 6,
     "category": "network",
-    "accent": "primary"
+    "accent": "0x3DDC97"
   },
   "root": {
     "type": "screen",

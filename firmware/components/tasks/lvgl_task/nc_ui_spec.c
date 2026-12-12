@@ -197,6 +197,13 @@ static cJSON    *s_page;
 static char      s_page_id[24];
 static bool      s_loaded;
 static bool      s_from_fat;
+static bool      s_focus_color_set;
+static lv_color_t s_focus_color;
+static bool      s_use_list_frame;      // launcher：用一個移動 focus frame（同 control panel 手法）
+static lv_obj_t *s_list_frame;
+static bool      s_list_frame_shown;
+static int s_lf_from_x, s_lf_from_y, s_lf_from_w, s_lf_from_h;
+static int s_lf_to_x, s_lf_to_y, s_lf_to_w, s_lf_to_h;
 static bool      s_apply_guard;         // 程式改 state 時唔好觸發 action
 static lv_obj_t *s_widgets[UI_MAX_WIDGETS];
 static char      s_widget_ids[UI_MAX_WIDGETS][UI_ID_MAX];
@@ -1508,6 +1515,11 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         //   · flat     ：行本身透明、無邊框（由 list 容器做「玻璃面板」），focus 靠 outline
         const bool show_desc = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "show_desc"));
         const bool flat = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "flat"));
+        const bool icon_tile = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(node, "icon_tile"));
+        const int pad = jint(node, "pad", 0);
+        const int row_radius = jint(node, "row_radius", -1);
+        const int row_opa = jint(node, "row_opa", flat ? 0 : 255);
+        const char *c_row_bg = jstr(node, "row_bg");
         // 深色底頁（renderdock）：行內文字色可以由 spec 覆寫（唔跟 theme 的淺色系）。
         const char *c_text = jstr(node, "row_text");
         const char *c_desc = jstr(node, "row_desc");
@@ -1519,6 +1531,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
         apply_obj_style(box, node);
         const cJSON *scroll = cJSON_GetObjectItemCaseSensitive(node, "scroll");
         lv_obj_set_scrollable(box, cJSON_IsBool(scroll) && cJSON_IsTrue(scroll));
+        lv_obj_set_scrollbar_mode(box, LV_SCROLLBAR_MODE_OFF);   // 設計稿右側冇 scrollbar
         remember_widget(box, node);
         const cJSON *on_press = cJSON_GetObjectItemCaseSensitive(node, "on_press");
         for (int i = 0; i < nitems; i++) {
@@ -1526,37 +1539,65 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             if (!nc_ui_items_get(items_key, i, &it)) {
                 continue;
             }
+            const int rw = w - 2 * pad;
+            const int rh = row_h - 2;          // 2 px gap（設計稿 row stride 44／高 42）
             lv_obj_t *row = lv_obj_create(box);
-            lv_obj_set_pos(row, 0, i * row_h);
-            lv_obj_set_size(row, w, row_h - 2);
+            lv_obj_set_pos(row, pad, pad + i * row_h);
+            lv_obj_set_size(row, rw, rh);
             lv_obj_set_scrollable(row, false);
-            lv_obj_set_style_bg_color(row, resolve_color("surface", "surface"), 0);
-            lv_obj_set_style_bg_opa(row, flat ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+            lv_obj_set_style_bg_color(row,
+                resolve_color(c_row_bg != NULL ? c_row_bg : "surface", "surface"), 0);
+            lv_obj_set_style_bg_opa(row, (lv_opa_t)row_opa, 0);
             lv_obj_set_style_border_width(row, flat ? 0 : 1, 0);
             lv_obj_set_style_border_color(row, resolve_color("border", "border"), 0);
-            lv_obj_set_style_radius(row, resolve_radius("list", 3), 0);
+            lv_obj_set_style_radius(row,
+                row_radius >= 0 ? (lv_coord_t)row_radius : resolve_radius("list", 3), 0);
             lv_obj_set_style_pad_all(row, 0, 0);
             const uint32_t cp = icon_codepoint(it.icon);
-            if (cp != 0) {
+            const int text_x = icon_tile ? 46 : 32;
+            const int text_y = show_desc ? (rh >= 42 ? 6 : 0) : (rh - 19) / 2;
+            const lv_color_t acc = resolve_color(
+                it.accent[0] != '\0' ? it.accent : (c_icon != NULL ? c_icon : "primary"),
+                "primary");
+            if (cp != 0 && icon_tile) {
+                lv_obj_t *tile = lv_obj_create(row);
+                lv_obj_set_pos(tile, 6, (rh - 30) / 2);
+                lv_obj_set_size(tile, 30, 30);
+                lv_obj_set_scrollable(tile, false);
+                lv_obj_set_style_bg_color(tile, acc, 0);
+                lv_obj_set_style_bg_opa(tile, 24, 0);
+                lv_obj_set_style_radius(tile, 9, 0);
+                lv_obj_set_style_border_width(tile, 1, 0);
+                lv_obj_set_style_border_color(tile, acc, 0);
+                lv_obj_set_style_border_opa(tile, 60, 0);
+                lv_obj_set_style_pad_all(tile, 0, 0);
+                char utf8[8];
+                utf8_encode(cp, utf8, sizeof(utf8));
+                lv_obj_t *ic = lv_label_create(tile);
+                lv_label_set_text(ic, utf8);
+                lv_obj_set_style_text_font(ic, s_font_icon, 0);
+                lv_obj_set_style_text_color(ic, acc, 0);
+                lv_obj_center(ic);
+            } else if (cp != 0) {
                 char utf8[8];
                 utf8_encode(cp, utf8, sizeof(utf8));
                 lv_obj_t *ic = lv_label_create(row);
                 lv_label_set_text(ic, utf8);
                 lv_obj_set_style_text_font(ic, s_font_icon, 0);
                 lv_obj_set_style_text_color(ic, resolve_color(c_icon, "text2"), 0);
-                lv_obj_set_pos(ic, 8, show_desc ? (row_h - 2 - 18) / 2 : (row_h - 18) / 2);
+                lv_obj_set_pos(ic, 8, show_desc ? (rh - 18) / 2 : (rh - 18) / 2);
             }
             lv_obj_t *tt = lv_label_create(row);
             lv_label_set_text(tt, it.title);
             lv_obj_set_style_text_font(tt, s_font_zh, 0);
             lv_obj_set_style_text_color(tt, resolve_color(c_text, "text"), 0);
-            lv_obj_set_pos(tt, 32, show_desc ? 0 : (row_h - 19) / 2);
+            lv_obj_set_pos(tt, text_x, text_y);
             if (show_desc && it.desc[0] != '\0') {
                 lv_obj_t *ds = lv_label_create(row);
                 lv_label_set_text(ds, it.desc);
                 lv_obj_set_style_text_font(ds, resolve_font("zh_s"), 0);
                 lv_obj_set_style_text_color(ds, resolve_color(c_desc, "text3"), 0);
-                lv_obj_set_pos(ds, 32, 17);
+                lv_obj_set_pos(ds, text_x, rh >= 42 ? 25 : 17);
             }
             const uint32_t chev = icon_codepoint("chevron-right");
             if (chev != 0) {
@@ -1566,7 +1607,7 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
                 lv_label_set_text(ch, utf8);
                 lv_obj_set_style_text_font(ch, s_font_icon, 0);
                 lv_obj_set_style_text_color(ch, resolve_color(c_chev, "text3"), 0);
-                lv_obj_set_pos(ch, w - 26, (row_h - 18) / 2);
+                lv_obj_set_pos(ch, rw - 20, (rh - 18) / 2);
             }
             if (on_press != NULL) {
                 lv_obj_set_clickable(row, true);
@@ -1784,10 +1825,103 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
 
 // ───────────────────────── nav／focus ─────────────────────────
 
+// 選取框由 0 寬／0 pad 展開＋fade in；比直接切換柔和。
+static void focus_anim_cb(void *var, int32_t v)
+{
+    lv_obj_t *o = (lv_obj_t *)var;
+    const int32_t w = (v * s_focus_w) / 1000;
+    const int32_t p = (v * s_focus_pad) / 1000;
+    lv_obj_set_style_outline_width(o, (lv_coord_t)w, 0);
+    lv_obj_set_style_outline_pad(o, (lv_coord_t)p, 0);
+    lv_obj_set_style_outline_opa(o, (lv_opa_t)((v * 255) / 1000), 0);
+}
+
+static void focus_anim_start(lv_obj_t *o)
+{
+    lv_anim_delete(o, focus_anim_cb);
+    lv_obj_set_style_outline_width(o, 0, 0);
+    lv_obj_set_style_outline_pad(o, 0, 0);
+    lv_obj_set_style_outline_opa(o, 0, 0);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, o);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_time(&a, 150);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&a, focus_anim_cb);
+    lv_anim_start(&a);
+}
+
+static void list_frame_anim_cb(void *var, int32_t p)
+{
+    lv_obj_t *f = (lv_obj_t *)var;
+    const int x = s_lf_from_x + (s_lf_to_x - s_lf_from_x) * p / 1000;
+    const int y = s_lf_from_y + (s_lf_to_y - s_lf_from_y) * p / 1000;
+    const int w = s_lf_from_w + (s_lf_to_w - s_lf_from_w) * p / 1000;
+    const int h = s_lf_from_h + (s_lf_to_h - s_lf_from_h) * p / 1000;
+    lv_obj_set_pos(f, x, y);
+    lv_obj_set_size(f, w, h);
+}
+
+// 一個半透明圓角框由上一行滑去新一行；比每行自己 outline 展開更似
+// control_panel 的 focus frame。frame 係 list box 的 child，所以跟住 scroll。
+static void list_frame_place(lv_obj_t *row, bool animate)
+{
+    lv_obj_t *parent = lv_obj_get_parent(row);
+    if (parent == NULL) {
+        return;
+    }
+    if (s_list_frame == NULL || lv_obj_get_parent(s_list_frame) != parent) {
+        if (s_list_frame != NULL) {
+            lv_obj_delete(s_list_frame);
+            s_list_frame = NULL;
+        }
+        s_list_frame = lv_obj_create(parent);
+        lv_obj_remove_flag(s_list_frame, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_remove_flag(s_list_frame, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_set_style_bg_opa(s_list_frame, LV_OPA_TRANSP, 0);
+        lv_obj_set_style_border_width(s_list_frame, 2, 0);
+        lv_obj_set_style_border_opa(s_list_frame, LV_OPA_COVER, 0);
+        lv_obj_set_style_radius(s_list_frame, 12, 0);
+        lv_obj_set_style_pad_all(s_list_frame, 0, 0);
+        lv_obj_move_foreground(s_list_frame);
+        s_list_frame_shown = false;
+    }
+    lv_obj_set_style_border_color(s_list_frame,
+        s_focus_color_set ? s_focus_color : resolve_color("primary", "primary"), 0);
+    const int tx = lv_obj_get_x(row) - 2;
+    const int ty = lv_obj_get_y(row) - 2;
+    const int tw = lv_obj_get_width(row) + 4;
+    const int th = lv_obj_get_height(row) + 4;
+    if (!animate || !s_list_frame_shown) {
+        lv_anim_delete(s_list_frame, list_frame_anim_cb);
+        lv_obj_set_pos(s_list_frame, tx, ty);
+        lv_obj_set_size(s_list_frame, tw, th);
+        s_list_frame_shown = true;
+        return;
+    }
+    s_lf_from_x = lv_obj_get_x(s_list_frame);
+    s_lf_from_y = lv_obj_get_y(s_list_frame);
+    s_lf_from_w = lv_obj_get_width(s_list_frame);
+    s_lf_from_h = lv_obj_get_height(s_list_frame);
+    s_lf_to_x = tx; s_lf_to_y = ty; s_lf_to_w = tw; s_lf_to_h = th;
+    lv_anim_delete(s_list_frame, list_frame_anim_cb);
+    lv_anim_t a;
+    lv_anim_init(&a);
+    lv_anim_set_var(&a, s_list_frame);
+    lv_anim_set_values(&a, 0, 1000);
+    lv_anim_set_time(&a, 160);
+    lv_anim_set_path_cb(&a, lv_anim_path_ease_out);
+    lv_anim_set_exec_cb(&a, list_frame_anim_cb);
+    lv_anim_start(&a);
+}
+
 static void focus_apply(void)
 {
     for (int i = 0; i < s_nnav; i++) {
+        lv_anim_delete(s_nav[i], focus_anim_cb);
         lv_obj_set_style_outline_width(s_nav[i], 0, 0);
+        lv_obj_set_style_outline_opa(s_nav[i], 0, 0);
     }
     if (s_nnav <= 0) {
         return;
@@ -1799,12 +1933,20 @@ static void focus_apply(void)
         s_nav_focus = s_nnav - 1;
     }
     lv_obj_t *o = (s_edit_obj != NULL) ? s_edit_obj : s_nav[s_nav_focus];
-    lv_obj_set_style_outline_color(o, resolve_color(s_edit_obj ? "warning" : "primary",
-                                                    "primary"), 0);
-    lv_obj_set_style_outline_width(o, s_edit_obj ? s_focus_w + 1 : s_focus_w, 0);
-    lv_obj_set_style_outline_pad(o, s_focus_pad, 0);
+    if (s_use_list_frame && s_edit_obj == NULL) {
+        list_frame_place(o, true);
+        if (lv_obj_get_parent(o) != NULL) {
+            lv_obj_scroll_to_view(o, LV_ANIM_ON);
+        }
+        return;
+    }
+    lv_obj_set_style_outline_color(o,
+        s_edit_obj ? resolve_color("warning", "warning")
+                   : (s_focus_color_set ? s_focus_color
+                                        : resolve_color("primary", "primary")), 0);
+    focus_anim_start(o);
     if (lv_obj_get_parent(o) != NULL) {
-        lv_obj_scroll_to_view(o, LV_ANIM_OFF);   // list 滾動：焦點一定要見到
+        lv_obj_scroll_to_view(o, LV_ANIM_ON);    // 跟設計稿：focus 捲動有過場
     }
 }
 
@@ -1834,6 +1976,16 @@ static void load_nav(const cJSON *page)
 static void page_reset(void)
 {
     page_timers_stop();
+    if (s_list_frame != NULL) {
+        lv_anim_delete(s_list_frame, list_frame_anim_cb);
+        lv_obj_delete(s_list_frame);
+        s_list_frame = NULL;
+    }
+    s_list_frame_shown = false;
+    s_use_list_frame = false;
+    for (int i = 0; i < s_nnav; i++) {
+        lv_anim_delete(s_nav[i], focus_anim_cb);
+    }
     lv_obj_t *scr = lv_screen_active();
     lv_obj_clean(scr);
     s_nwidgets = 0;
@@ -1841,6 +1993,7 @@ static void page_reset(void)
     s_nnav = 0;
     s_nav_focus = 0;
     s_edit_obj = NULL;
+    s_focus_color_set = false;
     s_n_action_binds = 0;   // 舊 widget 已刪；action 綁定表可以重用（唔清會累積爆 24 條）
     s_n_cmd_binds = 0;
 }
@@ -1869,7 +2022,17 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
         return false;
     }
 
+    // Home 係單層清單：由 category 頁返回時要清 filter，否則會只剩該分類。
+    if (strcmp(pid, "launcher") == 0) {
+        nc_ui_registry_set_category("");
+    }
     page_reset();
+    s_use_list_frame = (strcmp(pid, "launcher") == 0);
+    const char *fc = jstr(page, "focus_color");
+    if (fc != NULL) {
+        s_focus_color = resolve_color(fc, "primary");
+        s_focus_color_set = true;
+    }
     const uint32_t err0 = s_errors;
     // screen style
     lv_obj_t *scr = lv_screen_active();
@@ -2434,8 +2597,18 @@ bool nc_ui_home(void)
 bool nc_ui_page_back(void)
 {
     if (s_cp_active) {
-        if (cp_back()) return true;
-        return false;
+        if (cp_back()) return true;          // 先退出 edit
+        if (s_history_n <= 0) {
+            // 開機直入 control_panel（冇 history）：back 要返 launcher，
+            // 唔可以卡死在控制面板。
+            const int n = nc_ui_load_page("launcher");
+            if (n > 0) {
+                ESP_LOGI(TAG, "CP back（無 history）→ launcher");
+                return true;
+            }
+            return false;
+        }
+        // 唔係 edit、有 history：fall through 去正常 page.back
     }
     if (s_history_n <= 0) {
         return false;
@@ -3358,8 +3531,8 @@ bool nc_ui_editing(void)
 
 bool nc_ui_exit(void)
 {
-    if (s_cp_active) {
-        return cp_back();
+    if (s_cp_active && cp_back()) {
+        return true;
     }
     if (s_edit_obj != NULL) {
         s_edit_obj = NULL;          // 返回鍵：先退出 edit，唔跳頁

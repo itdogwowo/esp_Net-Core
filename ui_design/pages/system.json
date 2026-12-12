@@ -4,7 +4,7 @@
     "title": "系統狀態",
     "desc": "heap · 節拍",
     "icon": "activity",
-    "accent": "success",
+    "accent": "0xB18CFF",
     "order": 9,
     "category": "system"
   },

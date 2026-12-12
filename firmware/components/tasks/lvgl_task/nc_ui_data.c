@@ -331,6 +331,7 @@ bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
         snprintf(out->title, sizeof(out->title), "%.*s", (int)sizeof(out->title) - 1, e->title);
         snprintf(out->desc, sizeof(out->desc), "%.*s", (int)sizeof(out->desc) - 1, e->desc);
         snprintf(out->icon, sizeof(out->icon), "%.*s", (int)sizeof(out->icon) - 1, e->icon);
+        snprintf(out->accent, sizeof(out->accent), "%.*s", (int)sizeof(out->accent) - 1, e->accent);
         return true;
     }
     if (strcmp(key, "ui.categories") == 0) {

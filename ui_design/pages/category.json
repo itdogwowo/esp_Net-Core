@@ -7,7 +7,8 @@
     "icon": "layout-dashboard",
     "desc": "分類內的頁面",
     "order": 1,
-    "category": "main"
+    "category": "main",
+    "accent": "0x3DDC97"
   },
   "root": {
     "type": "screen",

@@ -8,7 +8,7 @@
     "desc": "模式 · 設定",
     "order": 0,
     "category": "pixel",
-    "accent": "primary"
+    "accent": "0xF5A83C"
   },
   "root": {
     "type": "screen",

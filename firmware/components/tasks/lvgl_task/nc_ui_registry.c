@@ -23,8 +23,8 @@ static const char *TAG = "ui_reg";
 #define UI_REG_SCAN_MS 1000u
 #define UI_PAGE_JSON_MAX (24u * 1024u)
 #define UI_REG_CACHE_PATH "/data/cache/ui_registry.ncr"
-#define UI_REG_CACHE_VER  1u
-#define UI_REG_REC_BYTES  (NC_UI_REG_ID_MAX + NC_UI_REG_STR_MAX * 3 + \
+#define UI_REG_CACHE_VER  2u
+#define UI_REG_REC_BYTES  (NC_UI_REG_ID_MAX + NC_UI_REG_STR_MAX * 3 + 16 + \
                            NC_UI_REG_ID_MAX + 2 + 1 + 1 + 4 + 4)
 
 static nc_ui_reg_entry_t s_ent[NC_UI_REG_MAX];
@@ -115,11 +115,13 @@ static bool parse_page_meta(const char *id, const char *path, nc_ui_reg_entry_t 
     const cJSON *title = cJSON_GetObjectItemCaseSensitive(meta, "title");
     const cJSON *desc = cJSON_GetObjectItemCaseSensitive(meta, "desc");
     const cJSON *icon = cJSON_GetObjectItemCaseSensitive(meta, "icon");
+    const cJSON *accent = cJSON_GetObjectItemCaseSensitive(meta, "accent");
     const cJSON *cat = cJSON_GetObjectItemCaseSensitive(meta, "category");
     const cJSON *order = cJSON_GetObjectItemCaseSensitive(meta, "order");
     copy_s(e->title, sizeof(e->title), cJSON_IsString(title) ? title->valuestring : id);
     copy_s(e->desc, sizeof(e->desc), cJSON_IsString(desc) ? desc->valuestring : "");
     copy_s(e->icon, sizeof(e->icon), cJSON_IsString(icon) ? icon->valuestring : "layout-dashboard");
+    copy_s(e->accent, sizeof(e->accent), cJSON_IsString(accent) ? accent->valuestring : "primary");
     copy_s(e->category, sizeof(e->category), cJSON_IsString(cat) ? cat->valuestring : "system");
     e->order = cJSON_IsNumber(order) ? (uint16_t)order->valueint : 0;
     e->hidden = hidden_id(id);
@@ -305,6 +307,7 @@ static bool save_registry_cache(void)
         put_fixed(buf + off, e->title, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
         put_fixed(buf + off, e->desc, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
         put_fixed(buf + off, e->icon, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        put_fixed(buf + off, e->accent, 16); off += 16;
         put_fixed(buf + off, e->category, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
         buf[off++] = (uint8_t)(e->order & 0xFF);
         buf[off++] = (uint8_t)(e->order >> 8);
@@ -364,11 +367,13 @@ static bool load_registry_cache(void)
         memcpy(e->title, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
         memcpy(e->desc, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
         memcpy(e->icon, buf + off, NC_UI_REG_STR_MAX); off += NC_UI_REG_STR_MAX;
+        memcpy(e->accent, buf + off, 16); off += 16;
         memcpy(e->category, buf + off, NC_UI_REG_ID_MAX); off += NC_UI_REG_ID_MAX;
         e->id[sizeof(e->id) - 1] = '\0';
         e->title[sizeof(e->title) - 1] = '\0';
         e->desc[sizeof(e->desc) - 1] = '\0';
         e->icon[sizeof(e->icon) - 1] = '\0';
+        e->accent[sizeof(e->accent) - 1] = '\0';
         e->category[sizeof(e->category) - 1] = '\0';
         e->order = (uint16_t)(buf[off] | (buf[off + 1] << 8)); off += 2;
         e->fat = buf[off++] != 0;
@@ -403,6 +408,7 @@ static void add_or_replace(const nc_ui_reg_entry_t *ne, uint32_t mtime, long siz
         const bool changed = (strcmp(e->title, ne->title) != 0 ||
                               strcmp(e->desc, ne->desc) != 0 ||
                               strcmp(e->icon, ne->icon) != 0 ||
+                              strcmp(e->accent, ne->accent) != 0 ||
                               strcmp(e->category, ne->category) != 0 ||
                               e->order != ne->order || !e->fat ||
                               e->mtime != mtime || e->size != size);
@@ -515,6 +521,7 @@ static void scan_fat(void)
         copy_s(e->title, sizeof(e->title), em[i].title ? em[i].title : em[i].id);
         copy_s(e->desc, sizeof(e->desc), em[i].desc ? em[i].desc : "");
         copy_s(e->icon, sizeof(e->icon), em[i].icon ? em[i].icon : "layout-dashboard");
+        copy_s(e->accent, sizeof(e->accent), em[i].accent ? em[i].accent : "primary");
         copy_s(e->category, sizeof(e->category),
                em[i].category ? em[i].category : "system");
         e->order = em[i].order;
@@ -596,6 +603,7 @@ void nc_ui_registry_init(void)
         copy_s(e->title, sizeof(e->title), em[i].title ? em[i].title : em[i].id);
         copy_s(e->desc, sizeof(e->desc), em[i].desc ? em[i].desc : "");
         copy_s(e->icon, sizeof(e->icon), em[i].icon ? em[i].icon : "layout-dashboard");
+        copy_s(e->accent, sizeof(e->accent), em[i].accent ? em[i].accent : "primary");
         copy_s(e->category, sizeof(e->category),
                em[i].category ? em[i].category : "system");
         e->order = em[i].order;

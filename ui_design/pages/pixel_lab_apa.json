@@ -8,7 +8,7 @@
     "desc": "APA102 實驗",
     "order": 4,
     "category": "pixel",
-    "accent": "primary"
+    "accent": "0x6D5BD0"
   },
   "root": {
     "type": "screen",

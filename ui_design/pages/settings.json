@@ -8,7 +8,7 @@
     "desc": "網路 · 設定",
     "order": 7,
     "category": "system",
-    "accent": "primary"
+    "accent": "0xAEB6C4"
   },
   "root": {
     "type": "screen",

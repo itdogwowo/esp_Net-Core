@@ -27,6 +27,7 @@ typedef struct {
     char     title[NC_UI_REG_STR_MAX];
     char     desc[NC_UI_REG_STR_MAX];
     char     icon[24];
+    char     accent[16];
     char     category[NC_UI_REG_ID_MAX];
     uint16_t order;
     bool     fat;          // true = FAT 覆蓋／新增
