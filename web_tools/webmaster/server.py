@@ -1772,11 +1772,23 @@ def create_app(sim_root: str | Path | None = None,
             expect = body.get("expect")
             exp = {int(str(x), 0) for x in expect} if expect else None
             timeout = float(body.get("timeout", 5))
+            addr = body.get("addr")
+            addr = int(str(addr), 0) & 0xFFFF if addr not in (None, "", False) else None
+            no_ack = bool(body.get("no_ack"))
         except (ValueError, TypeError) as e:
             raise HTTPException(status_code=400, detail=f"參數錯：{e}")
         with state.lock:
+            if no_ack:
+                try:
+                    link.send_frame(cmd, payload, addr=addr)
+                except LinkError as e:
+                    raise HTTPException(status_code=504, detail=str(e))
+                state.activity(x_actor or "api", "NC4 send(no_ack)",
+                               cmd=f"0x{cmd:04X}", bytes=len(payload),
+                               addr=f"0x{(addr if addr is not None else link.addr):04X}", ok=True)
+                return {"ok": True, "cmd": f"0x{cmd:04X}", "no_ack": True, "len": 0}
             try:
-                rcmd, rsp = link.request(cmd, payload, expect=exp, timeout=timeout)
+                rcmd, rsp = link.request(cmd, payload, expect=exp, timeout=timeout, addr=addr)
             except LinkError as e:
                 # 0x3102／0x3108 投喂冇 ACK，timeout 係預期；但 cache/modes.ncst
                 # 已經寫入，順手叫一次 FILE_SCAN，令 WebMaster 檔案列表見到新檔。

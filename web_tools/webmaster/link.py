@@ -82,12 +82,17 @@ class BaseLink:
 
     def request(self, cmd: int, payload: bytes = b"",
                 expect: Iterable[int] | None = None,
-                timeout: float = 3.0) -> tuple[int, bytes]:
-        """送一幀並等回覆。expect=None = 任何幀都收。"""
+                timeout: float = 3.0,
+                addr: int | None = None) -> tuple[int, bytes]:
+        """送一幀並等回覆。expect=None = 任何幀都收。
+        addr=None 用 self.addr（連線時學到的 cid）；addr=0xFFFF 強制廣播。"""
         w = _Waiter(set(expect) if expect is not None else None)
         with self._req_lock:
             if not self.connected:
                 raise LinkError("not connected")
+            old_addr = self.addr
+            if addr is not None:
+                self.addr = int(addr) & 0xFFFF
             with self._waiters_lock:
                 self._waiters.append(w)
             try:
@@ -108,6 +113,21 @@ class BaseLink:
                 with self._waiters_lock:
                     if w in self._waiters:
                         self._waiters.remove(w)
+                self.addr = old_addr
+
+    def send_frame(self, cmd: int, payload: bytes = b"", addr: int | None = None) -> None:
+        """送一幀唔等回覆（廣播控制命令用：0x3105／0x3106 協議明定冇回覆）。
+        addr=None 用 self.addr；addr=0xFFFF 廣播。"""
+        with self._req_lock:
+            if not self.connected:
+                raise LinkError("not connected")
+            old_addr = self.addr
+            try:
+                if addr is not None:
+                    self.addr = int(addr) & 0xFFFF
+                self.send(cmd, payload)
+            finally:
+                self.addr = old_addr
 
 
 class SerialLink(BaseLink):
