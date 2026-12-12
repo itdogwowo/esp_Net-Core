@@ -47,13 +47,13 @@
   "fonts": {
     "zh": {
       "file": "zh_hant_16.bin",
-      "sha256": "f9af2bf5d453f5813836f7ae2f89e9abb089b182c6b8f454ed45d1fa093db4ab",
+      "sha256": "9e5b9a0942f5d750612c04c7e9242efe97d701c43cc3559f7554c1849ce48a82",
       "size": 16,
       "line_height": 19,
       "ascent": 15,
       "descent": -4,
       "bpp": 4,
-      "codepoints": 1213
+      "codepoints": 1216
     },
     "icon": {
       "file": "icons_16.bin",

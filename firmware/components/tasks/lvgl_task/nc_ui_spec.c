@@ -17,6 +17,7 @@
 #include "nc_ui_spec.h"
 #include "nc_mode_catalog.h"
 #include "nc_state_db.h"
+#include "esp_timer.h"
 
 // UI（控制面板）→ pixel 管線：產品冇 pixel 時呢兩個符號唔存在（weak → NULL），
 // 卡片就只顯示；有 pixel（Show／測試映像）就真係「選了就播」。
@@ -123,6 +124,11 @@ static uint32_t s_cp_timer_bar_w;    // 進度條目前寬度（px；滿 = track
 static uint32_t s_cp_timer_log_bar = 0xFFFFFFFFu;
 static bool     s_cp_timer_full_logged;   // 滿寬來源只 log 一次（版面／id 打錯要睇得出）
 static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
+
+// CP-F（display-only）冇 pixel 管線：計時卡用「目錄所選 mode 的長度」做 UI 預覽倒數。
+// 只影響顯示，唔會寫 content／paint 狀態。
+static uint16_t s_cp_preview_id;
+static uint32_t s_cp_preview_start_ms;
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
@@ -2656,25 +2662,63 @@ void nc_ui_request_reload(void)
 // 唔用 wall clock（fps 飄／環 drop 都唔會令倒數講錯）。模式多過一圈就每圈重新倒數。
 static void cp_update_timer(void)
 {
-    if (!s_cp_active || nc_px_paint_steps_played == NULL) {
+    if (!s_cp_active) {
         return;
     }
-    const uint32_t played = nc_px_paint_steps_played();
-    const uint32_t total = (nc_px_paint_steps_total != NULL)
-                               ? nc_px_paint_steps_total() : 0u;
-    const uint32_t fms = (nc_px_paint_interval_ms != NULL)
+    // CP-F 正式 project（display-only）冇 pixel 管線：weak symbol NULL。
+    // 呢種板嘅計時卡用「目錄所選 mode 的長度」做 UI 預覽倒數。
+    const bool has_paint = (nc_px_paint_steps_played != NULL);
+    const uint32_t played = has_paint ? nc_px_paint_steps_played() : 0u;
+    uint32_t total = (has_paint && nc_px_paint_steps_total != NULL)
+                         ? nc_px_paint_steps_total() : 0u;
+    const uint32_t fms = (has_paint && nc_px_paint_interval_ms != NULL)
                              ? nc_px_paint_interval_ms() : 20u;
-    const uint16_t cur = (nc_px_paint_current_mode != NULL)
-                             ? nc_px_paint_current_mode() : 0u;
-    const uint8_t ps = (nc_px_paint_play_state != NULL)
+    uint16_t cur = (has_paint && nc_px_paint_current_mode != NULL)
+                       ? nc_px_paint_current_mode() : 0u;
+    const uint8_t ps = (has_paint && nc_px_paint_play_state != NULL)
                            ? nc_px_paint_play_state() : 0u;
+    bool preview = false;
+    if (!has_paint) {
+        const uint32_t n = nc_mode_catalog_count();
+        if (n > 0) {
+            uint32_t idx = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
+            if (idx >= n) {
+                idx = n - 1;
+            }
+            const nc_mode_ent_t *e = nc_mode_catalog_at(idx);
+            if (e != NULL && e->id != 0) {
+                cur = e->id;
+                total = e->steps;
+                preview = true;
+            }
+        }
+    }
     int32_t state;          // 0 = 待機、1 = 倒數中、2 = 計時中（未知長度／無限）
     uint32_t secs;
     uint32_t pos;
-    if (cur == 0) {
+    if (cur == 0 || total == 0) {
+        // 冇所選模式（或長度未知）＝ 待機 00:00（用家 2026-12-12：預設應該係零）。
         state = 0;
         secs = 0;
         pos = 0;
+    } else if (preview) {
+        // UI 預覽倒數：wall clock 按所選 mode 總長 loop（同播放 loop 一致），
+        // 只改顯示，唔會令 content state 變 PLAYING。
+        const uint32_t total_ms = (uint32_t)((uint64_t)total * fms);
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000u);
+        if (s_cp_preview_id != cur || s_cp_preview_start_ms == 0u) {
+            s_cp_preview_id = cur;
+            s_cp_preview_start_ms = now_ms;
+        }
+        uint32_t elapsed = now_ms - s_cp_preview_start_ms;
+        if (elapsed >= total_ms) {
+            s_cp_preview_start_ms = now_ms;
+            elapsed = 0;
+        }
+        state = 1;
+        total = total_ms;          // 以下 bar／秒數用 ms 做單位
+        pos = elapsed;
+        secs = (total_ms - elapsed) / 1000u;
     } else if (total > 0) {
         state = 1;
         // 圈尾（played >= total）：pos 當 total → 剩 0、bar 0（唔好 wrap 返滿圈）。
@@ -2729,18 +2773,14 @@ static void cp_update_timer(void)
     char buf[12];
     snprintf(buf, sizeof buf, "%02u:%02u",
              (unsigned)(secs / 60u), (unsigned)(secs % 60u));
-    // chip 顯示**播放中的 mode 名**（唔係固定「倒數中」）——一眼睇到計時卡同模式
-    // 係同一件事；冇播就「待機」。
-    const nc_mode_ent_t *me = (cur != 0) ? nc_mode_catalog_find(cur) : NULL;
+    // chip 只顯示狀態（唔重複模式卡的名稱；用家 2026-12-11 指正）。
     const char *chip = (state == 0)
                            ? "待機"
                            : (ps == 2)
                                  ? "停止"
                                  : (ps == 1)
                                        ? "暫停"
-                                       : ((me != NULL && me->name[0] != '\0')
-                                              ? me->name
-                                              : ((state == 2) ? "計時中" : "倒數中"));
+                                       : (state == 2) ? "計時中" : "倒數中";
     if (text_changed) {
         s_cp_timer_seen = secs;
         s_cp_timer_state = state;
@@ -2768,11 +2808,17 @@ static void cp_update_timer(void)
     if (secs != s_cp_timer_log_s || bar_zero_edge || bar_full_edge) {
         s_cp_timer_log_s = secs;
         s_cp_timer_log_bar = bar_w;
-        ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/%u）",
-                 buf, (unsigned)played, (unsigned)total,
-                 (unsigned)fms, (unsigned)((uint64_t)total * fms),
-                 (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
-                 (unsigned)full);
+        if (preview) {
+            ESP_LOGI(TAG, "計時（預覽）：%s（mode 0x%04X、%u ms 一圈、state %u、bar %u/%u）",
+                     buf, (unsigned)cur, (unsigned)total, (unsigned)state,
+                     (unsigned)s_cp_timer_bar_w, (unsigned)full);
+        } else {
+            ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/%u）",
+                     buf, (unsigned)played, (unsigned)total,
+                     (unsigned)fms, (unsigned)((uint64_t)total * fms),
+                     (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
+                     (unsigned)full);
+        }
     }
 }
 
@@ -3377,9 +3423,14 @@ static void nc_cp_reset(void)
     s_cp_timer_track = NULL;
     s_cp_timer_seen = 0xFFFFFFFFu;
     s_cp_timer_state = -1;
+    s_cp_timer_ps = -1;
+    s_cp_timer_cur = 0;
+    s_cp_timer_bar_w = 0xFFFFFFFFu;
     s_cp_timer_log_s = 0xFFFFFFFFu;
     s_cp_timer_log_bar = 0xFFFFFFFFu;
     s_cp_timer_full_logged = false;
+    s_cp_preview_id = 0;
+    s_cp_preview_start_ms = 0;
 }
 
 static void nc_cp_on_page_loaded(const char *id)
