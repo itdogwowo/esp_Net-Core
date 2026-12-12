@@ -1,15 +1,16 @@
 {
   "version": 1,
   "_comment": [
-    "模式管線測試：四任務。⚠ 2026-12-07 在 CP-F＋mock 上 paint 路徑會死（空內容 IWDT／有內容 LoadProhibited）；catalog 本身正常。見 status §7.699。"
+    "模式管線測試：四任務。⚠ 2026-12-07 在 CP-F＋mock 上 paint 路徑會死（空內容 IWDT／有內容 LoadProhibited）；catalog 本身正常。見 status §7.699。",
+    "分核跟 2026-12-09 的 CPU 量測（docs/03_notes/cpu-profile-20261209.md）：lvgl_task→core0、render_task／encode／paint→core1、effect→core0。"
   ],
   "tasks": [
     {
       "name": "lvgl_task",
       "level": 4,
       "affinity": [
-        0,
-        1
+        1,
+        0
       ],
       "prio": 5
     },
