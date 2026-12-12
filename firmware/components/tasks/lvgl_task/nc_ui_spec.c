@@ -135,7 +135,7 @@ static uint32_t s_cp_preview_start_ms;
 static int8_t   s_cp_on_end = -1;        // -1=未設（當 loop）、0=loop、1=next、2=stop
 static uint32_t s_cp_on_end_mtime;
 static long     s_cp_on_end_size = -1;
-static int64_t  s_cp_on_end_check_us;
+static uint32_t s_cp_on_end_check_ms;
 static bool     s_cp_preview_stopped;    // on_end=stop：凍結 00:00，直到轉模式
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
@@ -2733,6 +2733,12 @@ static void cp_update_timer(void)
                            ? nc_px_paint_play_state() : 0u;
     bool preview = false;
     if (!has_paint) {
+        // display-only：UI 自己讀 registry.json on_end（1 s 節流；mtime 變先 parse）。
+        const uint32_t now_chk = (uint32_t)(esp_timer_get_time() / 1000u);
+        if ((now_chk - s_cp_on_end_check_ms) >= 1000u) {
+            s_cp_on_end_check_ms = now_chk;
+            cp_on_end_reload(false);
+        }
         const uint32_t n = nc_mode_catalog_count();
         if (n > 0) {
             uint32_t idx = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
@@ -3513,6 +3519,7 @@ static void nc_cp_on_page_loaded(const char *id)
 {
     nc_cp_reset();
     if (id == NULL || strcmp(id, "control_panel") != 0) return;
+    cp_on_end_reload(true);      // 入 CP 即刻讀 registry.json（on_end 可能改過）
     s_cp_mode_card = find_widget("mode_card");
     s_cp_bright_card = find_widget("bright_card");
     s_cp_label[0] = find_widget("mode_prev");
