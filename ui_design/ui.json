@@ -1,13 +1,33 @@
 {
   "_comment": "全域 LV／UI 設定（與 pages/*.json 的頁面設定分開）。FAT /data/ui/ui.json 可覆蓋；開機讀一次。",
   "version": 1,
-  "start": "launcher",
+  "start": "control_panel",
   "refresh_ms": 16,
   "page_cache": 3,
   "categories": [
-    { "id": "control", "title": "控制", "icon": "sliders-horizontal", "order": 10 },
-    { "id": "pixel", "title": "燈效", "icon": "lightbulb", "order": 20 },
-    { "id": "network", "title": "網絡", "icon": "wifi", "order": 30 },
-    { "id": "system", "title": "系統", "icon": "settings", "order": 40 }
+    {
+      "id": "control",
+      "title": "控制",
+      "icon": "sliders-horizontal",
+      "order": 10
+    },
+    {
+      "id": "pixel",
+      "title": "燈效",
+      "icon": "lightbulb",
+      "order": 20
+    },
+    {
+      "id": "network",
+      "title": "網絡",
+      "icon": "wifi",
+      "order": 30
+    },
+    {
+      "id": "system",
+      "title": "系統",
+      "icon": "settings",
+      "order": 40
+    }
   ]
 }
