@@ -9,24 +9,7 @@
     "category": "control",
     "accent": "0x42C2FF"
   },
-  "nav": [
-    {
-      "id": "mode_prev",
-      "kind": "button"
-    },
-    {
-      "id": "mode_cur",
-      "kind": "button"
-    },
-    {
-      "id": "mode_next",
-      "kind": "button"
-    },
-    {
-      "id": "bright_sl",
-      "kind": "slider"
-    }
-  ],
+  "nav": [],
   "root": {
     "type": "screen",
     "style": {
@@ -177,7 +160,7 @@
             "type": "label",
             "text": "Aurora",
             "id": "mode_prev",
-            "font": "numS",
+            "font": "zh",
             "color": "0x6F7A8C",
             "align": "center",
             "dy": -28
@@ -200,7 +183,7 @@
             "type": "label",
             "text": "Sweet Rain",
             "id": "mode_cur",
-            "font": "numM",
+            "font": "zh",
             "color": "0xE9EEF7",
             "align": "center",
             "dy": 6
@@ -223,7 +206,7 @@
             "type": "label",
             "text": "Ember",
             "id": "mode_next",
-            "font": "numS",
+            "font": "zh",
             "color": "0x6F7A8C",
             "align": "center",
             "dy": 36
@@ -737,7 +720,7 @@
                 "type": "label",
                 "text": "倒數中",
                 "id": "timer_chip",
-                "font": "zh_s",
+                "font": "zh",
                 "color": "0x42C2FF",
                 "align": "center"
               }
