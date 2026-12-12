@@ -129,6 +129,14 @@ static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 // 只影響顯示，唔會寫 content／paint 狀態。
 static uint16_t s_cp_preview_id;
 static uint32_t s_cp_preview_start_ms;
+// 圈尾行為（跟 pixel 板的 /data/pixel/registry.json `on_end`）：loop／next／stop。
+// display-only build（CP-F）冇 pixel 任務讀 registry，所以 UI 自己讀一份；
+// 檔案 mtime 一變就重讀（用 WebMaster 改完唔使 reboot）。
+static int8_t   s_cp_on_end = -1;        // -1=未設（當 loop）、0=loop、1=next、2=stop
+static uint32_t s_cp_on_end_mtime;
+static long     s_cp_on_end_size = -1;
+static int64_t  s_cp_on_end_check_us;
+static bool     s_cp_preview_stopped;    // on_end=stop：凍結 00:00，直到轉模式
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
@@ -2660,6 +2668,52 @@ void nc_ui_request_reload(void)
 // 計時卡：由 pixel 管線的「步數」推實際時間。
 // 效果一直係用步（視覺幀）定義 —— 實際時間 = 步數 × frame_interval_ms；
 // 唔用 wall clock（fps 飄／環 drop 都唔會令倒數講錯）。模式多過一圈就每圈重新倒數。
+#define UI_PIXEL_REGISTRY_PATH "/data/pixel/registry.json"
+
+// 讀 registry.json 的 on_end（同 pixel 板一樣語義：loop／next／stop）。
+// 只喺 CP 頁用；檔案細（<8 KB）而且 mtime 冇變就唔重讀。
+static void cp_on_end_reload(bool force)
+{
+    struct stat st;
+    const bool have = (stat(UI_PIXEL_REGISTRY_PATH, &st) == 0);
+    const uint32_t mtime = have ? (uint32_t)st.st_mtime : 0u;
+    const long size = have ? (long)st.st_size : -1;
+    if (!force && s_cp_on_end_size >= 0 && mtime == s_cp_on_end_mtime &&
+        size == s_cp_on_end_size) {
+        return;
+    }
+    s_cp_on_end_mtime = mtime;
+    s_cp_on_end_size = size;
+    s_cp_on_end = -1;
+    if (!have) {
+        return;
+    }
+    size_t len = 0;
+    char *buf = read_file(UI_PIXEL_REGISTRY_PATH, 8192, &len);
+    if (buf == NULL) {
+        return;
+    }
+    cJSON *root = cJSON_ParseWithLength(buf, len);
+    free(buf);
+    if (root == NULL) {
+        ESP_LOGW(TAG, "CP 倒數：%s parse 失敗（保持預設 loop）", UI_PIXEL_REGISTRY_PATH);
+        return;
+    }
+    const cJSON *oe = cJSON_GetObjectItemCaseSensitive(root, "on_end");
+    if (cJSON_IsString(oe) && oe->valuestring != NULL) {
+        if (strcmp(oe->valuestring, "next") == 0) {
+            s_cp_on_end = 1;
+        } else if (strcmp(oe->valuestring, "stop") == 0) {
+            s_cp_on_end = 2;
+        } else if (strcmp(oe->valuestring, "loop") == 0) {
+            s_cp_on_end = 0;
+        }
+        ESP_LOGI(TAG, "CP 倒數圈尾：on_end=%s（registry.json）",
+                 (s_cp_on_end == 1) ? "next" : (s_cp_on_end == 2) ? "stop" : "loop");
+    }
+    cJSON_Delete(root);
+}
+
 static void cp_update_timer(void)
 {
     if (!s_cp_active) {
@@ -2709,11 +2763,30 @@ static void cp_update_timer(void)
         if (s_cp_preview_id != cur || s_cp_preview_start_ms == 0u) {
             s_cp_preview_id = cur;
             s_cp_preview_start_ms = now_ms;
+            s_cp_preview_stopped = false;   // 轉模式 → 重新倒數
         }
         uint32_t elapsed = now_ms - s_cp_preview_start_ms;
-        if (elapsed >= total_ms) {
-            s_cp_preview_start_ms = now_ms;
-            elapsed = 0;
+        if (elapsed >= total_ms && !s_cp_preview_stopped) {
+            const uint32_t ncat = nc_mode_catalog_count();
+            if (s_cp_on_end == 2) {
+                // stop：凍結喺 00:00（同 pixel 板「停＝保持最後一格」一致）
+                s_cp_preview_stopped = true;
+                elapsed = total_ms;
+            } else if (s_cp_on_end == 1 && ncat > 1) {
+                // next：跳去目錄下一個 mode（wrap），由新模式長度重新倒數
+                uint32_t ci = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
+                if (ci >= ncat) {
+                    ci = ncat - 1;
+                }
+                s_cp_cursor = (int)((ci + 1u) % ncat);
+                cp_draw_wheel();
+                s_cp_preview_start_ms = now_ms;
+                elapsed = 0;
+            } else {
+                // loop（預設）：同一隻重頭倒數
+                s_cp_preview_start_ms = now_ms;
+                elapsed = 0;
+            }
         }
         state = 1;
         total = total_ms;          // 以下 bar／秒數用 ms 做單位
@@ -2765,7 +2838,8 @@ static void cp_update_timer(void)
     // 文字（秒數／狀態／mode 名）同進度條**分開判斷**：條每次 tick 都可能變 1 px，
     // 但 label 只會每秒變一次——唔好因為條變就每次都重畫文字（會令細字閃／多 dirty 區）。
     const bool text_changed = (secs != s_cp_timer_seen) || (state != s_cp_timer_state) ||
-                              (ps != s_cp_timer_ps) || (cur != s_cp_timer_cur);
+                              (ps != s_cp_timer_ps) || (cur != s_cp_timer_cur) ||
+                              (preview && s_cp_preview_stopped != (s_cp_timer_state == 3));
     const bool bar_changed = (bar_w != s_cp_timer_bar_w);
     if (!text_changed && !bar_changed) {
         return;
@@ -2774,16 +2848,18 @@ static void cp_update_timer(void)
     snprintf(buf, sizeof buf, "%02u:%02u",
              (unsigned)(secs / 60u), (unsigned)(secs % 60u));
     // chip 只顯示狀態（唔重複模式卡的名稱；用家 2026-12-11 指正）。
-    const char *chip = (state == 0)
-                           ? "待機"
-                           : (ps == 2)
-                                 ? "停止"
-                                 : (ps == 1)
-                                       ? "暫停"
-                                       : (state == 2) ? "計時中" : "倒數中";
+    const char *chip = (preview && s_cp_preview_stopped)
+                           ? "停止"
+                           : (state == 0)
+                                 ? "待機"
+                                 : (ps == 2)
+                                       ? "停止"
+                                       : (ps == 1)
+                                             ? "暫停"
+                                             : (state == 2) ? "計時中" : "倒數中";
     if (text_changed) {
         s_cp_timer_seen = secs;
-        s_cp_timer_state = state;
+        s_cp_timer_state = (preview && s_cp_preview_stopped) ? 3 : state;
         s_cp_timer_ps = ps;
         s_cp_timer_cur = cur;
         if (s_cp_timer_val != NULL) {
