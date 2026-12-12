@@ -2691,12 +2691,15 @@ static void cp_on_end_reload(bool force)
     size_t len = 0;
     char *buf = read_file(UI_PIXEL_REGISTRY_PATH, 8192, &len);
     if (buf == NULL) {
+        s_cp_on_end_size = -1;      // 讀唔到（FAT busy／未 ready）→ 下個 tick 再試
         return;
     }
     cJSON *root = cJSON_ParseWithLength(buf, len);
     free(buf);
     if (root == NULL) {
-        ESP_LOGW(TAG, "CP 倒數：%s parse 失敗（保持預設 loop）", UI_PIXEL_REGISTRY_PATH);
+        ESP_LOGW(TAG, "CP 倒數：%s parse 失敗（保持預設 loop，下個 tick 再試）",
+                 UI_PIXEL_REGISTRY_PATH);
+        s_cp_on_end_size = -1;
         return;
     }
     const cJSON *oe = cJSON_GetObjectItemCaseSensitive(root, "on_end");
