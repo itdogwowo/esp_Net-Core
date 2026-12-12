@@ -129,13 +129,7 @@ static uint32_t s_cp_timer_log_s = 0xFFFFFFFFu;
 // 只影響顯示，唔會寫 content／paint 狀態。
 static uint16_t s_cp_preview_id;
 static uint32_t s_cp_preview_start_ms;
-// 圈尾行為（跟 pixel 板的 /data/pixel/registry.json `on_end`）：loop／next／stop。
-// display-only build（CP-F）冇 pixel 任務讀 registry，所以 UI 自己讀一份；
-// 檔案 mtime 一變就重讀（用 WebMaster 改完唔使 reboot）。
-static int8_t   s_cp_on_end = -1;        // -1=未設（當 loop）、0=loop、1=next、2=stop
-static uint32_t s_cp_on_end_mtime;
-static long     s_cp_on_end_size = -1;
-static uint32_t s_cp_on_end_check_ms;
+// 圈尾行為（loop／next／stop）：跟 ui.json 的 `on_end`（nc_ui_registry 解析）。
 static bool     s_cp_preview_stopped;    // on_end=stop：凍結 00:00，直到轉模式
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
@@ -2668,55 +2662,6 @@ void nc_ui_request_reload(void)
 // 計時卡：由 pixel 管線的「步數」推實際時間。
 // 效果一直係用步（視覺幀）定義 —— 實際時間 = 步數 × frame_interval_ms；
 // 唔用 wall clock（fps 飄／環 drop 都唔會令倒數講錯）。模式多過一圈就每圈重新倒數。
-#define UI_PIXEL_REGISTRY_PATH "/data/pixel/registry.json"
-
-// 讀 registry.json 的 on_end（同 pixel 板一樣語義：loop／next／stop）。
-// 只喺 CP 頁用；檔案細（<8 KB）而且 mtime 冇變就唔重讀。
-static void cp_on_end_reload(bool force)
-{
-    struct stat st;
-    const bool have = (stat(UI_PIXEL_REGISTRY_PATH, &st) == 0);
-    const uint32_t mtime = have ? (uint32_t)st.st_mtime : 0u;
-    const long size = have ? (long)st.st_size : -1;
-    if (!force && s_cp_on_end_size >= 0 && mtime == s_cp_on_end_mtime &&
-        size == s_cp_on_end_size) {
-        return;
-    }
-    s_cp_on_end_mtime = mtime;
-    s_cp_on_end_size = size;
-    s_cp_on_end = -1;
-    if (!have) {
-        return;
-    }
-    size_t len = 0;
-    char *buf = read_file(UI_PIXEL_REGISTRY_PATH, 8192, &len);
-    if (buf == NULL) {
-        s_cp_on_end_size = -1;      // 讀唔到（FAT busy／未 ready）→ 下個 tick 再試
-        return;
-    }
-    cJSON *root = cJSON_ParseWithLength(buf, len);
-    free(buf);
-    if (root == NULL) {
-        ESP_LOGW(TAG, "CP 倒數：%s parse 失敗（保持預設 loop，下個 tick 再試）",
-                 UI_PIXEL_REGISTRY_PATH);
-        s_cp_on_end_size = -1;
-        return;
-    }
-    const cJSON *oe = cJSON_GetObjectItemCaseSensitive(root, "on_end");
-    if (cJSON_IsString(oe) && oe->valuestring != NULL) {
-        if (strcmp(oe->valuestring, "next") == 0) {
-            s_cp_on_end = 1;
-        } else if (strcmp(oe->valuestring, "stop") == 0) {
-            s_cp_on_end = 2;
-        } else if (strcmp(oe->valuestring, "loop") == 0) {
-            s_cp_on_end = 0;
-        }
-        ESP_LOGI(TAG, "CP 倒數圈尾：on_end=%s（registry.json）",
-                 (s_cp_on_end == 1) ? "next" : (s_cp_on_end == 2) ? "stop" : "loop");
-    }
-    cJSON_Delete(root);
-}
-
 static void cp_update_timer(void)
 {
     if (!s_cp_active) {
@@ -2736,11 +2681,6 @@ static void cp_update_timer(void)
                            ? nc_px_paint_play_state() : 0u;
     bool preview = false;
     if (!has_paint) {
-        // 開機時 page 可能早過 FAT seed／read 未 ready：未讀到之前每 tick 重試，
-        // 成功之後唔再掂 FAT（mtime 追蹤留俾下次入 CP 的 force read）。
-        if (s_cp_on_end_size < 0) {
-            cp_on_end_reload(false);
-        }
         const uint32_t n = nc_mode_catalog_count();
         if (n > 0) {
             uint32_t idx = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
@@ -2778,11 +2718,12 @@ static void cp_update_timer(void)
             elapsed = total_ms;          // on_end=stop：凍結 00:00／bar 0（唔好 underflow）
         } else if (elapsed >= total_ms) {
             const uint32_t ncat = nc_mode_catalog_count();
-            if (s_cp_on_end == 2) {
+            const int8_t cp_oe = nc_ui_registry_mode_on_end();   // ui.json on_end
+            if (cp_oe == 2) {
                 // stop：凍結喺 00:00（同 pixel 板「停＝保持最後一格」一致）
                 s_cp_preview_stopped = true;
                 elapsed = total_ms;
-            } else if (s_cp_on_end == 1 && ncat > 1) {
+            } else if (cp_oe == 1 && ncat > 1) {
                 // next：跳去目錄下一個 mode（wrap），由新模式長度重新倒數
                 uint32_t ci = (s_cp_cursor >= 0) ? (uint32_t)s_cp_cursor : 0u;
                 if (ci >= ncat) {
@@ -3525,7 +3466,11 @@ static void nc_cp_on_page_loaded(const char *id)
 {
     nc_cp_reset();
     if (id == NULL || strcmp(id, "control_panel") != 0) return;
-    cp_on_end_reload(true);      // 入 CP 即刻讀 registry.json（on_end 可能改過）
+    {
+        const int8_t oe = nc_ui_registry_mode_on_end();
+        ESP_LOGI(TAG, "CP 倒數圈尾：on_end=%s（ui.json）",
+                 (oe == 1) ? "next" : (oe == 2) ? "stop" : (oe == 0) ? "loop" : "default(loop)");
+    }
     s_cp_mode_card = find_widget("mode_card");
     s_cp_bright_card = find_widget("bright_card");
     s_cp_label[0] = find_widget("mode_prev");

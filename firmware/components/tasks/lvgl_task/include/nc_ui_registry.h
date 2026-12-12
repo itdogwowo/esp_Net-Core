@@ -67,6 +67,8 @@ const char *nc_ui_registry_get_category(void);
 
 // 全域 ui.json（LV settings）。
 const char *nc_ui_registry_start_page(void);
+// ui.json 的 on_end（-1 未設、0 loop、1 next、2 stop；CP-F display-only 預覽倒數用）
+int8_t nc_ui_registry_mode_on_end(void);
 uint32_t    nc_ui_registry_refresh_ms(void);
 uint32_t    nc_ui_registry_page_cache(void);
 

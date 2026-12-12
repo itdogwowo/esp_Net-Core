@@ -32,6 +32,7 @@ static int      s_n;
 static nc_ui_reg_cat_t s_cat[NC_UI_CAT_MAX];
 static int      s_ncat;
 static char     s_start[NC_UI_REG_ID_MAX];
+static int8_t   s_mode_on_end = -1;   // ui.json on_end
 static char     s_filter[NC_UI_REG_ID_MAX];
 static uint32_t s_refresh_ms = 16;
 static uint32_t s_page_cache = 3;
@@ -189,6 +190,16 @@ static void load_ui_cfg(void)
     const cJSON *cache = cJSON_GetObjectItemCaseSensitive(root, "page_cache");
     if (cJSON_IsNumber(cache) && cache->valueint >= 0 && cache->valueint <= 8) {
         s_page_cache = (uint32_t)cache->valueint;
+    }
+    const cJSON *on_end = cJSON_GetObjectItemCaseSensitive(root, "on_end");
+    if (cJSON_IsString(on_end) && on_end->valuestring != NULL) {
+        if (strcmp(on_end->valuestring, "next") == 0) {
+            s_mode_on_end = 1;
+        } else if (strcmp(on_end->valuestring, "stop") == 0) {
+            s_mode_on_end = 2;
+        } else if (strcmp(on_end->valuestring, "loop") == 0) {
+            s_mode_on_end = 0;
+        }
     }
     s_ncat = 0;
     const cJSON *cats = cJSON_GetObjectItemCaseSensitive(root, "categories");
@@ -716,6 +727,11 @@ void nc_ui_registry_set_category(const char *id)
 }
 
 const char *nc_ui_registry_get_category(void) { return s_filter; }
+
+int8_t nc_ui_registry_mode_on_end(void)
+{
+    return s_mode_on_end;
+}
 
 const char *nc_ui_registry_start_page(void)
 {

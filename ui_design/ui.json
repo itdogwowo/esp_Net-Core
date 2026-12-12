@@ -29,5 +29,6 @@
       "icon": "settings",
       "order": 40
     }
-  ]
+  ],
+  "on_end": "stop"
 }
