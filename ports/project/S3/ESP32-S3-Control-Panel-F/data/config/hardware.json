@@ -56,7 +56,7 @@
     ]
   },
   "I2C": {
-    "enable": 1,
+    "enable": 0,
     "list": [
       {
         "freq": 400000,
@@ -65,7 +65,8 @@
           "sda": 17
         }
       }
-    ]
+    ],
+    "_comment": "2026-12-13：CP-F 冇啟用中的 I2C 裝置（XL9555／PCA9685／GT1151Q／HUSB238 全部 enable=0）→ 關閉，GPIO17/18 讓俾 UART1 通訊接口。"
   },
   "I80": {
     "enable": 0,
@@ -79,20 +80,22 @@
     ]
   },
   "UART": {
-    "enable": 0,
+    "enable": 1,
     "list": [
       {
         "baudrate": 115200,
-        "rxbuf": 16384,
-        "txbuf": 16384,
+        "rxbuf": 8192,
+        "txbuf": 4096,
         "en_settle_ms": 1,
         "GPIO": {
-          "tx": -1,
-          "rx": -1,
+          "tx": 17,
+          "rx": 18,
           "en": -1
-        }
+        },
+        "id": 1
       }
-    ]
+    ],
+    "_comment": "2026-12-13：NC4 通訊接口 UART1（TX=GPIO17、RX=GPIO18、115200 8N1）；system.json nc4.links 加 uart0 就通。"
   },
   "I2S": {
     "enable": 0,
