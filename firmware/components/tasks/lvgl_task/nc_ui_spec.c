@@ -2772,7 +2772,9 @@ static void cp_update_timer(void)
             s_cp_preview_stopped = false;   // 轉模式 → 重新倒數
         }
         uint32_t elapsed = now_ms - s_cp_preview_start_ms;
-        if (elapsed >= total_ms && !s_cp_preview_stopped) {
+        if (s_cp_preview_stopped) {
+            elapsed = total_ms;          // on_end=stop：凍結 00:00／bar 0（唔好 underflow）
+        } else if (elapsed >= total_ms) {
             const uint32_t ncat = nc_mode_catalog_count();
             if (s_cp_on_end == 2) {
                 // stop：凍結喺 00:00（同 pixel 板「停＝保持最後一格」一致）
