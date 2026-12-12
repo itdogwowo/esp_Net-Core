@@ -2733,10 +2733,9 @@ static void cp_update_timer(void)
                            ? nc_px_paint_play_state() : 0u;
     bool preview = false;
     if (!has_paint) {
-        // display-only：UI 自己讀 registry.json on_end（1 s 節流；mtime 變先 parse）。
-        const uint32_t now_chk = (uint32_t)(esp_timer_get_time() / 1000u);
-        if ((now_chk - s_cp_on_end_check_ms) >= 1000u) {
-            s_cp_on_end_check_ms = now_chk;
+        // 開機時 page 可能早過 FAT seed／read 未 ready：未讀到之前每 tick 重試，
+        // 成功之後唔再掂 FAT（mtime 追蹤留俾下次入 CP 的 force read）。
+        if (s_cp_on_end_size < 0) {
             cp_on_end_reload(false);
         }
         const uint32_t n = nc_mode_catalog_count();
@@ -2889,7 +2888,9 @@ static void cp_update_timer(void)
     // 所以仍然睇得到「縮到 0 → 由滿開始」。
     const bool bar_zero_edge = (bar_w == 0) != (s_cp_timer_log_bar == 0);
     const bool bar_full_edge = (bar_w == full) != (s_cp_timer_log_bar == full);
-    if (secs != s_cp_timer_log_s || bar_zero_edge || bar_full_edge) {
+    const bool preview_log_tick = !preview || (secs % 5u) == 0u || secs <= 2u ||
+                                  (state != s_cp_timer_state);
+    if ((secs != s_cp_timer_log_s && preview_log_tick) || bar_zero_edge || bar_full_edge) {
         s_cp_timer_log_s = secs;
         s_cp_timer_log_bar = bar_w;
         if (preview) {
