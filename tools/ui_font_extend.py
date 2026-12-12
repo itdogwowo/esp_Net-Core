@@ -174,7 +174,9 @@ def build(f, glyphs_new, codes_new, out):
     rs=min(codes)
     new_data=b''.join(struct.pack('<H',c-rs) for c in codes)
     new_doff=12+16*n+16+orig_data_len
-    hdrs.append(struct.pack('<IIHHHBB',new_doff,rs,0,f.glyph_count,len(codes),3,0))
+    # sparse cmap 的 range_length 一定要係 span（LVGL 用 rcp<range_length 先入 lookup）
+    span=codes[-1]-rs+1
+    hdrs.append(struct.pack('<IIHHHBB',new_doff,rs,span,f.glyph_count,len(codes),3,0))
     cmap_payload=struct.pack('<I',n+1)+b''.join(hdrs)+bytes(b[data_region:data_region+orig_data_len])+new_data
     # 3) assemble
     head=bytes(b[:f.head_size])
