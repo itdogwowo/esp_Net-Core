@@ -11,5 +11,8 @@
       "role": "home",
       "file": "pages/page-1.html"
     }
-  ]
+  ],
+  "fw": {
+    "start": "page-1"
+  }
 }

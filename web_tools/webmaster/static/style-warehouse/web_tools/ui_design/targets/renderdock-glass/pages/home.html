@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><title>RenderDock · 主頁</title>
+<style>
+  html,body{margin:0;width:320px;height:240px;overflow:hidden}
+  *{box-sizing:border-box}
+  body{font-family:"PingFang TC","Noto Sans TC",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,monospace;font-variant-numeric:tabular-nums}
+  .row{display:flex;align-items:center}
+  .grow{flex:1}
+  .glass{background:#121722cc;border:1px solid #ffffff14;border-radius:12px;box-shadow:0 10px 26px -16px #000}
+  .chip{font-size:9px;border-radius:999px;padding:1px 7px;border:1px solid transparent;white-space:nowrap;flex:0 0 auto}
+  /* 滾動選單：一屏 4 行（44px），其餘 scroll；真機＝旋鈕捲動 */
+  .list{overflow-y:auto;scrollbar-width:none;display:flex;flex-direction:column;gap:2px;
+        padding:6px;scroll-padding:8px 6px}
+  .list::-webkit-scrollbar{width:0;height:0}
+  .item{display:flex;align-items:center;gap:10px;padding:5px 8px;border-radius:10px;
+        background:#ffffff07;border:1px solid #ffffff0a;flex:0 0 auto;min-height:42px;
+        scroll-margin:8px 6px}
+  .ico{width:30px;height:30px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;font-size:13px}
+  .txt{line-height:1.16;min-width:0}
+  .t{font-size:13px;font-weight:600;white-space:nowrap}
+  .d{font-size:8.5px;color:#8b95a8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:158px}
+  .ch{color:#5f6b7f;font-size:12px;flex:0 0 auto}
+</style></head><body>
+<div style="width:320px;height:240px;padding:8px;display:flex;flex-direction:column;gap:6px;background:radial-gradient(130% 100% at 10% -20%,#4b3a7d80,transparent 55%),radial-gradient(110% 90% at 95% 120%,#1f7a6370,transparent 60%),#07080c;color:#e9eef7">
+  <div class="row" style="gap:8px;flex:0 0 auto">
+    <div class="mono" style="width:28px;height:28px;border-radius:50%;border:2px solid #3ddc97;
+      display:grid;place-items:center;font-size:12px;font-weight:700">7</div>
+    <div style="line-height:1.15">
+      <div style="font-size:14px;font-weight:700">控制台</div>
+      <div style="font-size:8px;color:#8b95a8">7 個功能頁 · 旋鈕選頁</div>
+    </div>
+  </div>
+
+  <div class="glass" style="flex:1;min-height:0;padding:0;display:flex">
+    <div class="list" style="flex:1;min-height:0">
+    <div class="item" data-page="pixel_controller" data-nav>
+      <div class="ico" style="background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⚙</div>
+      <div class="txt">
+        <div class="t">Pixel 控制</div>
+        <div class="d">模式 · 亮度 · 計時</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="pixel_lab_pca" data-nav>
+      <div class="ico" style="background:#d9770626;border:1px solid #d9770640;color:#f0b35a">◉</div>
+      <div class="txt">
+        <div class="t">PixelLab PWM</div>
+        <div class="d">PCA9685 16 通道</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="pixel_lab_rgb" data-nav>
+      <div class="ico" style="background:#3ddc9726;border:1px solid #3ddc9740;color:#8ff0c6">✦</div>
+      <div class="txt">
+        <div class="t">PixelLab RGB</div>
+        <div class="d">WS2812 實驗</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="pixel_lab_apa" data-nav>
+      <div class="ico" style="background:#b18cff26;border:1px solid #b18cff40;color:#d3c2ff">◉</div>
+      <div class="txt">
+        <div class="t">PixelLab APA</div>
+        <div class="d">APA102 實驗</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="remote" data-nav>
+      <div class="ico" style="background:#42c2ff26;border:1px solid #42c2ff40;color:#9fdcff">⇄</div>
+      <div class="txt">
+        <div class="t">遠端遙控</div>
+        <div class="d">link 狀態 · 配對</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="now_setting" data-nav>
+      <div class="ico" style="background:#3ddc9726;border:1px solid #3ddc9740;color:#8ff0c6">⌁</div>
+      <div class="txt">
+        <div class="t">ESP-NOW 設定</div>
+        <div class="d">頻道 · 節點</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    <div class="item" data-page="settings" data-nav>
+      <div class="ico" style="background:#aeb6c426;border:1px solid #aeb6c440;color:#aeb6c4">☰</div>
+      <div class="txt">
+        <div class="t">系統設定</div>
+        <div class="d">網路 · 設定</div>
+      </div>
+      <div class="grow"></div>
+      <span class="ch">›</span>
+    </div>
+    </div>
+  </div>
+</div>
+</body></html>

@@ -29,6 +29,14 @@ def _sources():
         yield str(p.relative_to(ROOT)), f"assets/ui-style-warehouse-lvgl/{p.name}"
     for p in sorted((ROOT / "web_tools/ui_design/targets").glob("s[0-9][0-9]-*/pages/home.html")):
         yield str(p.relative_to(ROOT)), str(p.relative_to(ROOT))
+    # 已收納 4 個原本 target 的起始 HTML 源稿
+    for rel in (
+        "web_tools/ui_design/targets/renderdock-glass/pages/home.html",
+        "web_tools/ui_design/targets/ashare-amoled/pages/home.html",
+        "web_tools/ui_design/targets/dumpling-jade/pages/home.html",
+        "web_tools/ui_design/targets/設計目標/pages/page-1.html",
+    ):
+        yield rel, rel
 
 
 def main():

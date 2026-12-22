@@ -3,12 +3,13 @@
 > **工具工作區（`web_tools/ui_design/`）**：呢度係 WebMaster 設計側，獨立於 firmware；
 > firmware 正式版本喺 `firmware/components/ui/lvgl/`（build 唯一來源）。呢度嘅改動**唔會自動入 build**。
 
-> **風格倉庫 `s01`–`s16`（2026-12-22）**：16 個真 LVGL 風格 target（`s01-signal-mono` …
-> `s16-bauhaus-blocks`）。每個都係 `pages/home.html`（320×240 HTML 設計源稿）＋
-> `fw/home.json`（真 LVGL wasm 復現；只用 obj／label／slider／bar，`nav:[]` 靜態樣板）。
-> 可展示目錄 → [`docs/00_pm/ui-style-warehouse.html`](../../../docs/00_pm/ui-style-warehouse.html)；
-> 直接開 `#lvgl?t=s01-signal-mono`。真 LVGL wasm 截圖 →
-> `docs/assets/ui-style-warehouse-lvgl/`。呢批係工具側 target，未入 firmware snapshot。
+> **風格倉庫 20 個（2026-12-23）**：16 個新方向 `s01`–`s16`＋已收納 4 個原本 target
+> （`renderdock-glass`、`ashare-amoled`、`dumpling-jade`、`設計目標`）。`s01`–`s16` 每個
+> `pages/home.html`（320×240 HTML 設計源稿）＋`fw/home.json`（真 LVGL wasm 復現；只用
+> obj／label／slider／bar，`nav:[]` 靜態樣板）。2026-12-23 新增 `dumpling-jade/fw/home.json`
+> 及 `設計目標/fw/page-1.json`；`renderdock-glass` 8 頁、`ashare-amoled` home 已有 fw。
+> 展示目錄 → [`docs/00_pm/ui-style-warehouse.html`](../../../docs/00_pm/ui-style-warehouse.html)：
+> 撳開即場載入真 LVGL wasm。直接開 `#lvgl?t=s01-signal-mono`。呢批係工具側 target，未入 firmware snapshot。
 
 WebMaster「LVGL」view 的左右兩邊都跟住**同一個設計項目**：
 

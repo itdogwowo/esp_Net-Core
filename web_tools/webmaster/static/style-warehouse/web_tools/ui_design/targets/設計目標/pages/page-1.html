@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>設計目標</title>
+<style>
+  html, body { margin: 0; width: 320px; height: 240px; overflow: hidden; }
+  body { font-family: "PingFang TC", "Noto Sans TC", system-ui, sans-serif;
+         background: #f2f5fa; color: #1f2937; }
+  .screen { width: 320px; height: 240px; box-sizing: border-box;
+            padding: 14px; display: flex; flex-direction: column; gap: 8px; }
+  h1 { margin: 0; font-size: 18px; }
+  .hint { margin: 0; color: #6b7280; font-size: 11px; line-height: 1.5; }
+  .card { background: #fff; border: 1px solid #d7dee8; border-radius: 10px;
+          padding: 8px 10px; display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .card b { font-weight: 600; }
+  .card .sub { color: #6b7280; font-size: 11px; margin-left: auto; }
+  .row { display: flex; gap: 8px; }
+  .btn { flex: 1; background: #2f7cf6; color: #fff; border-radius: 8px;
+         padding: 8px 10px; font-size: 13px; text-align: center; }
+  .btn.ghost { background: #fff; color: #1f2937; border: 1px solid #d7dee8; }
+  ol { margin: 0; padding-left: 18px; color: #374151; font-size: 12px; line-height: 1.6; }
+</style>
+</head>
+<body>
+  <div class="screen">
+    <h1>設計目標</h1>
+    <p class="hint">用 HTML／CSS 直接畫 320×240 的畫面；傾好之後 agent 會照稿轉成
+      LVGL JSON（ui_design/pages）。</p>
+    <div class="card"><b>項目</b><span class="sub">每個項目可以有多個分頁</span></div>
+    <div class="card"><b>分頁</b><span class="sub">上面 tabs 切換</span></div>
+    <div class="row"><div class="btn">主要按鈕</div><div class="btn ghost">次要</div></div>
+    <ol><li>改 HTML／CSS</li><li>預覽即時更新</li><li>自動儲存到 ui_design/targets/</li></ol>
+  </div>
+</body>
+</html>

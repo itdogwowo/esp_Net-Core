@@ -19,6 +19,9 @@ SLUGS = [
     "s13-dot-matrix", "s14-blueprint", "s15-node-map", "s16-bauhaus-blocks",
 ]
 ALLOWED_TYPES = {"screen", "obj", "label", "slider", "bar"}
+HELD_SLUGS = ["renderdock-glass", "ashare-amoled", "dumpling-jade", "設計目標"]
+HELD_START = {"renderdock-glass": "home", "ashare-amoled": "home",
+              "dumpling-jade": "home", "設計目標": "page-1"}
 
 
 def _walk(node):
@@ -80,8 +83,11 @@ def test_style_warehouse_wasm_docs_have_all_glyphs():
         "zh_s": BinFont(REPO / "web_tools" / "ui_design" / "fonts" / "zh_hant_12.bin"),
     }
     missing = {}
-    for slug in SLUGS:
-        doc = json.loads((TARGETS / slug / "fw" / "home.json").read_text(encoding="utf-8"))
+    docs = [TARGETS / slug / "fw" / "home.json" for slug in SLUGS]
+    docs += [TARGETS / "dumpling-jade" / "fw" / "home.json",
+             TARGETS / "設計目標" / "fw" / "page-1.json"]
+    for doc_path in docs:
+        doc = json.loads(doc_path.read_text(encoding="utf-8"))
         for n in _walk(doc["root"]):
             if n.get("type") != "label":
                 continue
@@ -115,3 +121,26 @@ def test_webmaster_lvgl_nav_link_and_static_mirror():
         assert (mirror / "assets" / "ui-style-warehouse-lvgl" / f"{slug}.png").read_bytes() == (
             REPO / "docs" / "assets" / "ui-style-warehouse-lvgl" / f"{slug}.png").read_bytes()
         assert (mirror / "web_tools" / "ui_design" / "targets" / slug / "pages" / "home.html").is_file()
+
+
+def test_held_four_originals_have_lvgl_fw_and_are_in_showcase():
+    """原本 4 個 target 要收納入 catalog，而且每個有起始 fw 頁做真 wasm 模擬。"""
+    demo = (REPO / "docs" / "00_pm" / "ui-style-warehouse.html").read_text(encoding="utf-8")
+    assert "全部 20" in demo and "已收納 4" in demo
+    for sid in ("H01", "H02", "H03", "H04"):
+        assert f'"id": "{sid}"' in demo
+    missing = []
+    for slug in HELD_SLUGS:
+        d = TARGETS / slug
+        page = HELD_START[slug]
+        if not (d / "fw" / f"{page}.json").is_file():
+            missing.append(slug)
+        assert slug in demo, slug
+    assert not missing, missing
+
+    for slug in ("dumpling-jade", "設計目標"):
+        d = TARGETS / slug
+        doc = json.loads((d / "fw" / f"{HELD_START[slug]}.json").read_text(encoding="utf-8"))
+        assert doc["root"]["type"] == "screen"
+        for n in _walk(doc["root"]):
+            assert n["type"] in ALLOWED_TYPES, (slug, n.get("type"))

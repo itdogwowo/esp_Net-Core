@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.928）
+# status · 第 10 頁 / 共 10 頁（§7.901–§7.929）
 
 > **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：28　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-22 – 2026-12-23　｜　**節數**：29　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -818,6 +818,28 @@
 - 驗證：Playwright 撳 `#lvglWarehouseLink` → popup URL 正確、title、16 cards、真 LVGL 截圖；
   static 頁 16 lvshot 全 load、0 page error（favicon 404 忽略）；pytest 426→427 passed／1 skipped；
   hosttest 47/47、ui_spec 8 頁 PASS、status_pages OK。未改 firmware snapshot／build／baseline。
+- 未 push。
+
+<a id="7-929"></a>
+
+### 7.929 2026-12-23（展示頁改真 LVGL wasm 即場模擬；收納原本 4 個 target → 20 風格）
+
+- 用家：唔用截圖，要真 wasm 模擬；亦要收納現有 4 個 target。
+- 展示頁 `docs/00_pm/ui-style-warehouse.html`：卡片唔再用 320×240 截圖，改 palette「真 LVGL」launch tile；
+  click → stage 內共用 `#simFrame`（`/static/wasm/lvgl/index_20261220c.html`）真實 wasm。用
+  `/api/lvgl/targets/<slug>/fw` 讀 doc，寫入 `/data/pages/wh_<id>_<page>.json` 再 `sim_load_page`；
+  ← →／下一個風格只重新 inject，唔 reload 整頁。Stage 顯示 page／focus count，有 nav 嘅頁（如
+  renderdock-glass）出 ◀旋鈕／旋鈕▶／確認／返回＋focus；message `dsh-lvgl` 的 `page.enter` 做基本頁內導讀。
+- 收納 4 個現有 target 入 STYLES：H01 `renderdock-glass`、H02 `ashare-amoled`、H03 `dumpling-jade`、
+  H04 `設計目標`（template）；加 filter「已收納 4」，全部 20；hero／tab／section／footer count 20；
+  TARGET_SLUGS 20；H04 startPage=page-1。
+- 新增真 fw：`dumpling-jade/fw/home.json`（青玉／奶油金／金圈、320×240 橫向）＋
+  `設計目標/fw/page-1.json`（白卡藍掣 template）；`project.json` 補 `fw.start`（ashare-amoled 亦補）。
+  `renderdock-glass` 8 頁、`ashare-amoled` home 原有 fw 照用。
+- 更新 sync script（加 4 個起始 pages）→ static mirror 43 files（42 sync＋README）；test 加 held／glyph 測試（4 tests PASS）。
+- 驗證：Playwright 20 cards、0 `<img>`、held filter=4；S01 stage live wasm；H01 confirm→pixel_controller
+  →back→home（focus 7→4→7）；H02／H03／H04 全部真 wasm 載入；arrow wrap S01；pytest 428 passed
+  1 skipped；hosttest 47/47、ui_spec 8 頁 PASS、status_pages OK。未改 firmware snapshot／build／baseline。
 - 未 push。
 
 ---

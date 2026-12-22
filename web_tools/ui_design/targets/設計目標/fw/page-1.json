@@ -1,0 +1,178 @@
+{
+  "_comment": "原本 4 個風格 — WebMaster wasm 可畫嘅 obj/label/bar 復現（2026-12-23 新增）",
+  "version": 1,
+  "meta": {
+    "id": "page-1",
+    "title": "H04 · 設計目標 通用淺色",
+    "desc": "白卡、藍掣、圓角 10；通用後台 baseline（工具 template）。"
+  },
+  "nav": [],
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0xF2F5FA"
+    },
+    "children": [
+      {
+        "type": "label",
+        "text": "設計目標",
+        "font": "zh",
+        "color": "0x1F2937",
+        "x": 16,
+        "y": 10
+      },
+      {
+        "type": "label",
+        "text": "用 HTML／CSS 畫 320×240。",
+        "font": "zh",
+        "color": "0x6B7280",
+        "x": 16,
+        "y": 31
+      },
+      {
+        "type": "label",
+        "text": "改好之後轉成 LVGL JSON。",
+        "font": "zh",
+        "color": "0x6B7280",
+        "x": 16,
+        "y": 48
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 255,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xD7DEE8"
+        },
+        "w": 292,
+        "h": 28,
+        "x": 14,
+        "y": 70,
+        "children": [
+          {
+            "type": "label",
+            "text": "項目",
+            "font": "zh",
+            "color": "0x1F2937",
+            "x": 10,
+            "y": 5
+          },
+          {
+            "type": "label",
+            "text": "每個項目可以有多個分頁",
+            "font": "zh",
+            "color": "0x6B7280",
+            "x": 106,
+            "y": 5
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 255,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xD7DEE8"
+        },
+        "w": 292,
+        "h": 28,
+        "x": 14,
+        "y": 103,
+        "children": [
+          {
+            "type": "label",
+            "text": "分頁",
+            "font": "zh",
+            "color": "0x1F2937",
+            "x": 10,
+            "y": 5
+          },
+          {
+            "type": "label",
+            "text": "上面 tabs 切換",
+            "font": "zh",
+            "color": "0x6B7280",
+            "x": 180,
+            "y": 5
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x2F7CF6",
+          "opa": 255,
+          "radius": 8
+        },
+        "w": 140,
+        "h": 30,
+        "x": 14,
+        "y": 138,
+        "children": [
+          {
+            "type": "label",
+            "text": "主要按鈕",
+            "font": "zh",
+            "color": "0xFFFFFF",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0xFFFFFF",
+          "opa": 255,
+          "radius": 8,
+          "border": 1,
+          "border_color": "0xD7DEE8"
+        },
+        "w": 146,
+        "h": 30,
+        "x": 160,
+        "y": 138,
+        "children": [
+          {
+            "type": "label",
+            "text": "次要",
+            "font": "zh",
+            "color": "0x1F2937",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "label",
+        "text": "1  改 HTML／CSS",
+        "font": "zh",
+        "color": "0x374151",
+        "x": 16,
+        "y": 177
+      },
+      {
+        "type": "label",
+        "text": "2  預覽即時更新",
+        "font": "zh",
+        "color": "0x374151",
+        "x": 16,
+        "y": 197
+      },
+      {
+        "type": "label",
+        "text": "3  自動儲存到 ui_design/targets/",
+        "font": "zh",
+        "color": "0x374151",
+        "x": 16,
+        "y": 217
+      }
+    ]
+  }
+}

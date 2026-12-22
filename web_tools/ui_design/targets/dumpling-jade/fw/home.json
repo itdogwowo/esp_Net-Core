@@ -1,0 +1,336 @@
+{
+  "_comment": "原本 4 個風格 — WebMaster wasm 可畫嘅 obj/label/bar 復現（2026-12-23 新增）",
+  "version": 1,
+  "meta": {
+    "id": "home",
+    "title": "H03 · 餃子游 青玉金",
+    "desc": "青玉底、奶油金大掣；原 466×466 圓屏設計 → 320×240 橫向復現。"
+  },
+  "nav": [],
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x040605"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x132A24",
+          "opa": 255,
+          "radius": 11,
+          "border": 1,
+          "border_color": "0x2C4A40"
+        },
+        "w": 82,
+        "h": 22,
+        "x": 10,
+        "y": 5,
+        "children": [
+          {
+            "type": "label",
+            "text": "● 已連接",
+            "font": "zh",
+            "color": "0xCFE3D3",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x101713",
+          "opa": 255,
+          "radius": 13,
+          "border": 1,
+          "border_color": "0xD5B46A"
+        },
+        "w": 26,
+        "h": 26,
+        "x": 147,
+        "y": 3,
+        "children": [
+          {
+            "type": "label",
+            "text": "金",
+            "font": "zh",
+            "color": "0xF2E2B8",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x132A24",
+          "opa": 255,
+          "radius": 11,
+          "border": 1,
+          "border_color": "0x2C4A40"
+        },
+        "w": 64,
+        "h": 22,
+        "x": 246,
+        "y": 5,
+        "children": [
+          {
+            "type": "label",
+            "text": "78%",
+            "font": "zh_s",
+            "color": "0xE9D9A8",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x1C352C",
+          "opa": 255,
+          "radius": 18,
+          "border": 1,
+          "border_color": "0x2F5246",
+          "bg2": "0x14251F",
+          "grad": "ver",
+          "shadow": 18,
+          "shadow_color": "0x000000",
+          "shadow_opa": 110,
+          "shadow_y": 8
+        },
+        "w": 288,
+        "h": 134,
+        "x": 16,
+        "y": 34,
+        "children": [
+          {
+            "type": "obj",
+            "style": {
+              "bg": "0x0F1F19",
+              "opa": 255,
+              "radius": 10,
+              "border": 1,
+              "border_color": "0x2A473D"
+            },
+            "w": 150,
+            "h": 30,
+            "x": 10,
+            "y": 10,
+            "children": [
+              {
+                "type": "label",
+                "text": "燈鏈",
+                "font": "zh",
+                "color": "0xF2EAD6",
+                "x": 8,
+                "y": 5
+              },
+              {
+                "type": "label",
+                "text": "16×600",
+                "font": "zh_s",
+                "color": "0xE9D9A8",
+                "x": 97,
+                "y": 8
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "style": {
+              "bg": "0x0F1F19",
+              "opa": 255,
+              "radius": 10,
+              "border": 1,
+              "border_color": "0x2A473D"
+            },
+            "w": 150,
+            "h": 30,
+            "x": 10,
+            "y": 48,
+            "children": [
+              {
+                "type": "label",
+                "text": "效果",
+                "font": "zh",
+                "color": "0xF2EAD6",
+                "x": 8,
+                "y": 5
+              },
+              {
+                "type": "label",
+                "text": "Zone",
+                "font": "zh_s",
+                "color": "0xE9D9A8",
+                "x": 114,
+                "y": 8
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "style": {
+              "bg": "0x0F1F19",
+              "opa": 255,
+              "radius": 10,
+              "border": 1,
+              "border_color": "0x2A473D"
+            },
+            "w": 150,
+            "h": 30,
+            "x": 10,
+            "y": 86,
+            "children": [
+              {
+                "type": "label",
+                "text": "亮度",
+                "font": "zh",
+                "color": "0xF2EAD6",
+                "x": 8,
+                "y": 5
+              },
+              {
+                "type": "label",
+                "text": "65%",
+                "font": "zh_s",
+                "color": "0xE9D9A8",
+                "x": 118,
+                "y": 8
+              }
+            ]
+          },
+          {
+            "type": "obj",
+            "style": {
+              "bg": "0xF4E7C4",
+              "opa": 255,
+              "radius": 16,
+              "border": 1,
+              "border_color": "0xD5B46A",
+              "bg2": "0xE6D3A4",
+              "grad": "ver"
+            },
+            "w": 110,
+            "h": 116,
+            "x": 168,
+            "y": 8,
+            "children": [
+              {
+                "type": "obj",
+                "style": {
+                  "bg": "0x1D3B32",
+                  "opa": 255,
+                  "radius": 22
+                },
+                "w": 44,
+                "h": 44,
+                "x": 33,
+                "y": 14,
+                "children": [
+                  {
+                    "type": "label",
+                    "text": "▶",
+                    "font": "zh",
+                    "color": "0xF4E7C4",
+                    "align": "center",
+                    "dx": 0,
+                    "dy": 0
+                  }
+                ]
+              },
+              {
+                "type": "label",
+                "text": "實時渲染",
+                "font": "zh",
+                "color": "0x2A3A33",
+                "align": "center",
+                "dx": 0,
+                "dy": 15
+              },
+              {
+                "type": "label",
+                "text": "長按預覽",
+                "font": "zh",
+                "color": "0x2A3A33",
+                "align": "center",
+                "dx": 0,
+                "dy": 36
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x0F1F19",
+          "opa": 255,
+          "radius": 14,
+          "border": 1,
+          "border_color": "0x2A473D"
+        },
+        "w": 142,
+        "h": 28,
+        "x": 16,
+        "y": 178,
+        "children": [
+          {
+            "type": "label",
+            "text": "時鐘",
+            "font": "zh",
+            "color": "0xF2EAD6",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "style": {
+          "bg": "0x1D3B32",
+          "opa": 255,
+          "radius": 14,
+          "border": 1,
+          "border_color": "0x3C6557"
+        },
+        "w": 142,
+        "h": 28,
+        "x": 162,
+        "y": 178,
+        "children": [
+          {
+            "type": "label",
+            "text": "設定",
+            "font": "zh",
+            "color": "0xF2EAD6",
+            "align": "center",
+            "dx": 0,
+            "dy": 0
+          }
+        ]
+      },
+      {
+        "type": "label",
+        "text": "DUMPLING · JADE",
+        "font": "zh_s",
+        "color": "0x9FB8A8",
+        "x": 16,
+        "y": 218
+      },
+      {
+        "type": "label",
+        "text": "320 × 240",
+        "font": "zh_s",
+        "color": "0x9FB8A8",
+        "x": 246,
+        "y": 218
+      }
+    ]
+  }
+}

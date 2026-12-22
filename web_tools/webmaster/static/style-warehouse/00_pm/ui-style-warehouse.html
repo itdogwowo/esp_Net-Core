@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light">
-<title>LVGL UI 風格倉庫 — 16 方向・22 零件・70 同類開源</title>
+<title>LVGL UI 風格倉庫 — 20 風格・22 零件・70 同類開源</title>
 <style>
 /* LVGL UI 風格倉庫 — specimen-book stylesheet (self-contained, no external fonts) */
 :root {
@@ -186,6 +186,14 @@ h2 { margin: 0; font-size: clamp(2.3rem, 5.2vw, 5.4rem); line-height: .96; lette
 .screen-fit { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; background: #090909; }
 .screen-inner { position: absolute; top: 0; left: 0; width: 320px; height: 240px; transform-origin: 0 0; overflow: hidden; }
 .screen-fit .lvshot { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.sim-launch { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: flex-start; justify-content: space-between; padding: 18px 20px 16px; text-align: left; }
+.sim-launch::before { content: ""; position: absolute; inset: 0 0 auto; height: 5px; background: var(--sl-accent); }
+.sim-launch::after { content: ""; position: absolute; z-index: -1; right: -45px; bottom: -80px; width: 190px; height: 190px; border: 1px solid currentColor; border-radius: 50%; opacity: .2; }
+.sim-launch-kicker { font: 600 10px/1 var(--mono); letter-spacing: .15em; opacity: .68; }
+.sim-launch-id { font: 900 clamp(3.2rem, 5vw, 5.5rem)/.8 var(--sans); letter-spacing: -.08em; }
+.sim-launch-play { position: absolute; right: 19px; top: 50%; width: 58px; height: 58px; display: grid; place-items: center; border-radius: 50%; background: var(--sl-accent); color: var(--sl-accent-fg); font-size: 22px; transform: translateY(-50%); transition: transform .18s ease; }
+.style-card:hover .sim-launch-play { transform: translateY(-50%) scale(1.08); }
+.sim-launch-cta { font: 600 11px/1.2 var(--sans); letter-spacing: .08em; opacity: .85; }
 
 /* ── stage / slides ─────────────────────────────────────── */
 dialog.stage {
@@ -226,6 +234,19 @@ dialog.stage::backdrop { background: rgba(10, 9, 7, .82); backdrop-filter: blur(
 .stage-visual { align-self: center; }
 .stage-screen-fit { width: 100%; }
 .stage-caption { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font: 500 10px/1.4 var(--mono); color: #8e8674; }
+.sim-frame { display: block; width: 100%; height: 100%; border: 0; background: #07080c; }
+.sim-overlay { position: absolute; inset: 0; z-index: 2; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; background: #0c0e11; color: #d8d0bd; text-align: center; font: 500 11px/1.6 var(--mono); }
+.sim-overlay[hidden] { display: none; }
+.sim-overlay.is-error { color: #ffb89c; }
+.sim-overlay .sim-msg { max-width: 280px; }
+.sim-spinner { width: 22px; height: 22px; border: 2px solid #3e3a30; border-top-color: #f1865d; border-radius: 50%; animation: simspin .8s linear infinite; }
+@keyframes simspin { to { transform: rotate(360deg); } }
+.sim-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.sim-controls[hidden] { display: none; }
+.sim-controls .sim-label { margin-right: 3px; font: 600 9px/1 var(--mono); letter-spacing: .14em; color: #8e8674; }
+.sim-btn { border: 1px solid #5b574a; background: transparent; color: #ddd3bf; padding: 5px 9px; font-size: 11px; cursor: pointer; }
+.sim-btn:hover { border-color: #f1865d; color: #f1865d; }
+.sim-focus { margin-left: auto; font: 500 10px/1 var(--mono); color: #8e8674; }
 .stage-foot { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid #3a382f; flex: none; }
 .stage-nav { background: transparent; border: 1px solid #5b574a; color: var(--paper); padding: 9px 14px; cursor: pointer; font-size: 13px; }
 .stage-nav:hover { border-color: var(--orange); background: var(--orange); color: #fff; }
@@ -630,9 +651,9 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
         <h1><span class="h1-en">LVGL UI</span><span class="h1-zh">風格倉庫</span></h1>
       </div>
       <div class="hero-copy">
-        <p class="hero-lede">由你原本嘅 <strong>RenderDock 玻璃</strong>、<strong>A股 AMOLED</strong>、<strong>餃子游青玉金</strong>出發，再掃多一輪同類開源設計：<strong>16 個新方向</strong>、<strong>22 件可砌零件</strong>、<strong>70 個同類開源</strong>。全部用 320×240 旋鈕機把尺去量。<br><strong>16 個預覽係真 LVGL wasm 輸出</strong>；撳卡睇詳情，再跳去 WebMaster 真模擬器行。</p>
+        <p class="hero-lede">由你原本嘅 <strong>RenderDock 玻璃</strong>、<strong>A股 AMOLED</strong>、<strong>餃子游青玉金</strong>出發，再掃多一輪同類開源設計：<strong>16 個新方向</strong>、<strong>22 件可砌零件</strong>、<strong>70 個同類開源</strong>。全部用 320×240 旋鈕機把尺去量。<br><strong>原本 4 個 target 已收納</strong>：連 16 個新方向共 <strong>20 個</strong>，撳開每款都係<strong>真 LVGL wasm 模擬</strong>，唔用截圖。</p>
         <div class="hero-stats" aria-label="目錄統計">
-          <div class="hero-stat"><b>16</b><span>個未試過嘅<br>方向</span></div>
+          <div class="hero-stat"><b>20</b><span>個風格方向<br>16 新＋4 收納</span></div>
           <div class="hero-stat"><b>22</b><span>件可組合<br>零件</span></div>
           <div class="hero-stat"><b>70</b><span>個同類<br>開源</span></div>
           <div class="hero-stat"><b>4</b><span>個起點<br>reference</span></div>
@@ -645,11 +666,11 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
       </div>
     </div>
 
-    <div class="palette-strip" id="paletteStrip" aria-label="16 個方向嘅色盤捷徑"></div>
+    <div class="palette-strip" id="paletteStrip" aria-label="20 個風格方向嘅色盤捷徑"></div>
 
     <nav class="tabs" role="tablist" aria-label="倉庫目錄">
       <button class="tab" role="tab" id="tab-styles" aria-controls="view-styles" aria-selected="true" data-view="styles">
-        <span class="num">01</span><span class="tab-label">風格方向</span><span class="tab-count">16</span>
+        <span class="num">01</span><span class="tab-label">風格方向</span><span class="tab-count">20</span>
       </button>
       <button class="tab" role="tab" id="tab-sources" aria-controls="view-sources" aria-selected="false" data-view="sources">
         <span class="num">02</span><span class="tab-label">同類開源</span><span class="tab-count">70</span>
@@ -671,18 +692,19 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
     <div class="section-head">
       <div>
         <p class="kicker">01 / DIRECTIONS</p>
-        <h2>16 個未試過嘅方向</h2>
+        <h2>20 個風格方向</h2>
       </div>
-      <p class="section-note">由極黑儀表到紙本編輯，四組各有 4 個。卡片預覽係<strong>真 LVGL wasm 輸出</strong>（2026-12-22 由 WebMaster 真模擬器截）；點開睇色盤、招牌零件、LVGL 落法，再開 <strong>WebMaster 真 LVGL 模擬器</strong>。<strong>← →</strong> 可逐個展示。</p>
+      <p class="section-note">16 個新方向分四組（每組 4 個）＋ 4 個已收納原本 target。卡片唔再放截圖：撳開任何一款，就會喺真 LVGL wasm 模擬器即場載入同一份 fw JSON；<strong>← →</strong> 可逐個展示。</p>
     </div>
 
     <div class="toolbar" aria-label="風格篩選">
       <div class="chips" id="styleChips" role="group" aria-label="方向類別">
-        <button class="chip" data-filter="all" aria-pressed="true">全部 16</button>
+        <button class="chip" data-filter="all" aria-pressed="true">全部 20</button>
         <button class="chip" data-filter="instrument" aria-pressed="false">儀器系 4</button>
         <button class="chip" data-filter="digital" aria-pressed="false">數碼系 4</button>
         <button class="chip" data-filter="print" aria-pressed="false">平面系 4</button>
         <button class="chip" data-filter="diagram" aria-pressed="false">圖解系 4</button>
+        <button class="chip" data-filter="held" aria-pressed="false">已收納 4</button>
         <button class="chip" data-filter="ready" aria-pressed="false">★★★ 今日直用</button>
       </div>
       <label class="search"><span>SEARCH</span><input id="styleSearch" type="search" placeholder="方向、零件、關鍵字…" autocomplete="off"></label>
@@ -690,7 +712,7 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
     </div>
 
     <div class="style-grid" id="styleGrid"></div>
-    <p class="footnote">真 LVGL 模擬器只支援 obj／label／slider／bar；16 頁 LVGL 復現全部用呢四類（arc／chart 用 ring／bar 近似）。HTML 設計源稿另存喺 <code>web_tools/ui_design/targets/</code>。</p>
+    <p class="footnote">20 個 style 都有真 wasm 復現（新 16 個 S01–S16；已收納 4 個 renderdock-glass／ashare-amoled／dumpling-jade／設計目標）。wasm 只支援 obj／label／slider／bar；arc／chart 用 ring／bar 近似。HTML 設計源稿另存喺 <code>web_tools/ui_design/targets/</code>。</p>
     <p class="footnote" id="styleCount" aria-live="polite"></p>
   </section>
 
@@ -785,8 +807,8 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
       </div>
       <div>
         <h3>來源同授權</h3>
-        <p>呢頁只整理連結同觀察。MIT／Apache／GPL／AGPL／source-available／未標 licence 全部有；<strong>要 copy code、字型、圖之前逐個核</strong>。只借配色、版面、零件想法唔受版權限制；檔案受。所有 16 個預覽係由 WebMaster 真 LVGL wasm 模擬器輸出（2026-12-22 截圖），唔係 CSS 畫、唔係抄來源截圖；每套亦有一個真 LVGL target 可以即場行。</p>
-        <p class="footnote">已新增 16 個真 LVGL 風格 target：<code>web_tools/ui_design/targets/s01-signal-mono</code> … <code>s16-bauhaus-blocks</code>；每個有 <code>pages/home.html</code>（HTML 設計源稿）＋<code>fw/home.json</code>（真 LVGL 復現）。WebMaster → LVGL → 設計項目揀 <b>S01…S16</b>，或開 <code>#lvgl?t=&lt;slug&gt;</code>。</p>
+        <p>呢頁只整理連結同觀察。MIT／Apache／GPL／AGPL／source-available／未標 licence 全部有；<strong>要 copy code、字型、圖之前逐個核</strong>。只借配色、版面、零件想法唔受版權限制；檔案受。20 個風格都唔用截圖：撳開即時由真 LVGL wasm 模擬器畫（同一份 target fw JSON，WebMaster 內同源）。16 個新方向同 4 個已收納 target 都有真 LVGL fw。</p>
+        <p class="footnote">16 個新風格 target：<code>web_tools/ui_design/targets/s01-signal-mono</code> … <code>s16-bauhaus-blocks</code>；再加已收納 4 個：<code>renderdock-glass</code>／<code>ashare-amoled</code>／<code>dumpling-jade</code>／<code>設計目標</code>。每個有 <code>pages/home.html</code>（HTML 設計源稿）＋<code>fw/home.json</code>（真 LVGL 復現）。WebMaster → LVGL → 設計項目揀，或開 <code>#lvgl?t=&lt;slug&gt;</code>。</p>
         <div class="about-links">
           <a class="btn" href="../03_notes/ui-style-warehouse-deepdive-2026-12-22.md">文字版來源深挖</a>
           <a class="btn" href="../03_notes/ui-style-warehouse-2026-12-22.md">第一份 59 源報告</a>
@@ -801,14 +823,14 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
 
 <footer class="colophon frame">
   <span>ESP_NET-CORE / UI STYLE WAREHOUSE / 2026.12.22</span>
-  <span>16 方向・22 零件・70 同類開源・4 起點 — 純文件，未改 firmware</span>
+  <span>20 風格・22 零件・70 同類開源・4 起點 — 真 LVGL wasm，未改 firmware</span>
   <span><a href="#top">返上面 ↑</a></span>
 </footer>
 
 <dialog class="stage" id="stage" aria-labelledby="stageHeading">
   <div class="stage-inner">
     <div class="stage-head">
-      <span class="stage-pos" id="stagePos">S01 / 16</span>
+      <span class="stage-pos" id="stagePos">S01 / 20</span>
       <span class="stage-title-small">LVGL UI 風格倉庫 — 展示模式</span>
       <button class="stage-close" id="stageClose" type="button" aria-label="關閉展示模式">×</button>
     </div>
@@ -816,7 +838,15 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
       <div class="stage-copy" id="stageCopy"></div>
       <div class="stage-visual">
         <div class="screen-fit stage-screen-fit" id="stageFit"></div>
-        <div class="stage-caption"><span>320 × 240 · 真機比例</span><span>← → 切換 · ESC 關閉</span></div>
+        <div class="stage-caption"><span id="stageSimState">真 LVGL wasm · 320×240</span><span>← → 切換 · ESC 關閉</span></div>
+        <div class="sim-controls" id="simControls" hidden>
+          <span class="sim-label">真 LVGL 操作</span>
+          <button class="sim-btn" type="button" data-simop="rot-">◀ 旋鈕</button>
+          <button class="sim-btn" type="button" data-simop="rot+">旋鈕 ▶</button>
+          <button class="sim-btn" type="button" data-simop="confirm">確認</button>
+          <button class="sim-btn" type="button" data-simop="back">返回</button>
+          <span class="sim-focus" id="simFocusInfo"></span>
+        </div>
       </div>
     </div>
     <div class="stage-foot">
@@ -1196,6 +1226,12 @@ const STYLES = [
 </div>`
 }
 ];
+STYLES.push(...[
+{"id": "H01", "en": "RenderDock Glass", "zh": "玻璃膠囊（原 RenderDock）", "family": "held", "cost": "已收納", "line": "深色玻璃卡、薄荷綠狀態、macOS 浮動 panel；原有 8 頁。", "note": "原本已收納嘅 RenderDock 玻璃風格：深色玻璃卡、1px 淡邊、薄荷綠／琥珀／藍狀態、分段 pip、底部系統指標。", "lvgl": "真 LVGL 復現：8 頁 full flow（home、pixel_controller、pixel_lab_pca／rgb／apa、remote、now_setting、settings）。呢個係原本已收納 target；wasm 只支援 obj／label／slider／bar。", "pages": "8 頁", "parts": ["K01", "K04", "K05", "K06", "K07", "K14", "K18"], "caution": "呢套係已收納原件：改稿請去原 target（renderdock-glass），唔好另起 s 系列。", "refs": [["JarnoNiu/RenderDock", "https://github.com/JarnoNiu/RenderDock"]], "colors": [["bg", "#07080C"], ["glass", "#121722"], ["text", "#E9EEF7"], ["muted", "#8B95A8"], ["green", "#3DDC97"], ["blue", "#42C2FF"], ["amber", "#F5A83C"], ["purple", "#B18CFF"]]},
+{"id": "H02", "en": "A-Share AMOLED", "zh": "A股行情看板", "family": "held", "cost": "已收納", "line": "480×480 純黑行情：紅漲綠跌、大號等寬數字、mini sparkline。", "note": "原本已收納嘅 A股 AMOLED：純黑底、高對比白字、紅漲綠跌大數字；主頁行情 fw 已入，settings 只有 HTML 稿。", "lvgl": "真 LVGL 復現：home（主頁行情）。原本仲有 settings HTML 設計稿，未有 fw。原始 480×480 縮成 320×240 展示。", "pages": "1 頁有 fw", "parts": ["K02", "K04", "K05", "K07", "K12", "K18"], "caution": "原始係 480×480 AMOLED；320×240 係縮小展示，紅綠語義唔好倒轉。", "refs": [["Hunter-Han-SF/ESP32-S3-Touch-AMOLED-A-TradingView", "https://github.com/Hunter-Han-SF/ESP32-S3-Touch-AMOLED-A-TradingView"]], "colors": [["bg", "#000000"], ["text", "#F2F4F6"], ["muted", "#8B929C"], ["red", "#FF5A6E"], ["green", "#35C98B"], ["info", "#8FC9FF"], ["group", "#A78BFA"], ["amber", "#F0B35A"]]},
+{"id": "H03", "en": "Dumpling Jade", "zh": "餃子游 青玉金", "family": "held", "cost": "已收納", "line": "青玉面板、奶油金大掣、餃字護符；原 466×466 圓屏。", "note": "原本已收納嘅餃子游青玉金：墨黑底、青玉綠面板、奶油金操作鍵、金圈護符、底部時鐘／設定 pills。", "lvgl": "真 LVGL 復現：home（今次新增）。原 466×466 圓屏設計壓成 320×240 橫向版；一些圖示／缺字用字庫內文字替代，只做近似。", "pages": "1 頁有 fw", "parts": ["K04", "K05", "K07", "K13", "K18", "K21"], "caution": "原設計 466×466 圓屏、有漸層同圖示；wasm 版係近似，唔係像素級復刻。", "refs": [["alvin-whn/dumpling-go", "https://github.com/alvin-whn/dumpling-go"]], "colors": [["bg", "#040605"], ["jade", "#1C352C"], ["text", "#F2EAD6"], ["muted", "#9FB8A8"], ["cream", "#F4E7C4"], ["gold", "#D5B46A"], ["panel", "#14251F"]]},
+{"id": "H04", "en": "Design Template", "zh": "設計目標 · 通用淺色", "family": "held", "cost": "已收納", "startPage": "page-1", "line": "白卡、藍掣、圓角 10：乾淨通用後台 baseline。", "note": "原本「設計目標」工具 template：用 HTML／CSS 直接畫嘅起點，白卡、藍掣、兩張範例卡＋三步提示。唔係第 21 個新方向。", "lvgl": "真 LVGL 復現：page-1（今次新增）— 白卡、藍掣、清單 baseline。呢格係工具起點 template，唔係華麗風格。", "pages": "1 頁", "parts": ["K05", "K06", "K07", "K18"], "caution": "呢格係 template，唔係新風格；要試新方向請用 S01–S16。", "refs": [], "colors": [["bg", "#F2F5FA"], ["card", "#FFFFFF"], ["blue", "#2F7CF6"], ["text", "#1F2937"], ["muted", "#6B7280"], ["line", "#D7DEE8"]]}
+]);
 
 const PARTS = [
 {id:"K01", name:"Focus 框", state:"ok", stateText:"✅ 8 頁已用；每頁可設顏色", desc:"nav 次序＋focus_color；focus.width／pad；可加左側 4px accent 條。"},
@@ -1317,7 +1353,7 @@ const FAMILIES = [
   id: "template", no: "04", accent: "#4C8DF6",
   name: "通用模板系", en: "設計目標 → UI systems",
   subtitle: "空白模板 → tokens、元件、design system",
-  intro: "第四格 <code>設計目標</code> 係工具模板，唔係真風格；我當佢係「通用、乾淨、tokens 化」嘅一系去搵。呢度係成套 UI 系統、design system、theme editor、LVGL component kit：<strong>幫你將上面 16 個方向真正砌成 pages</strong>。最有用的：shadcn／tweakcn 嘅 token 同 state；LVGL Pro／Brookesia／100ask 嘅 component；DSH Design Studio、TACTILE 嘅嵌入式 HMI 分類。",
+  intro: "第四格 <code>設計目標</code> 係工具模板，唔係真風格；我當佢係「通用、乾淨、tokens 化」嘅一系去搵。呢度係成套 UI 系統、design system、theme editor、LVGL component kit：<strong>幫你將上面 20 個風格真正砌成 pages</strong>。最有用的：shadcn／tweakcn 嘅 token 同 state；LVGL Pro／Brookesia／100ask 嘅 component；DSH Design Studio、TACTILE 嘅嵌入式 HMI 分類。",
   noteTitle: "可以偷落 320×240 嘅零件",
   note: "全部 22 件：token 名、state 定義、variant、可重用 theme／元件規則。呢個 family 唔係視覺風格，係工程方法。",
   query: "lvgl ui kit · lvgl component library · lvgl theme · shadcn / tweakcn",
@@ -1354,10 +1390,10 @@ const FAMILIES = [
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const STYLE_BY_ID = Object.fromEntries(STYLES.map((s) => [s.id, s]));
-  const TARGET_SLUGS = ["s01-signal-mono","s02-rack-panel","s03-avionics-cluster","s04-cyber-hud","s05-tty-phosphor","s06-pixel-handheld","s07-metro-tiles","s08-bento-grid","s09-editorial-almanac","s10-swiss-grid","s11-eink-broadsheet","s12-neo-brutalist","s13-dot-matrix","s14-blueprint","s15-node-map","s16-bauhaus-blocks"];
-  STYLES.forEach((s, i) => { s.slug = TARGET_SLUGS[i]; s.shot = "../assets/ui-style-warehouse-lvgl/" + s.slug + ".png"; });
+  const TARGET_SLUGS = ["s01-signal-mono","s02-rack-panel","s03-avionics-cluster","s04-cyber-hud","s05-tty-phosphor","s06-pixel-handheld","s07-metro-tiles","s08-bento-grid","s09-editorial-almanac","s10-swiss-grid","s11-eink-broadsheet","s12-neo-brutalist","s13-dot-matrix","s14-blueprint","s15-node-map","s16-bauhaus-blocks","renderdock-glass","ashare-amoled","dumpling-jade","設計目標"];
+  STYLES.forEach((s, i) => { s.slug = TARGET_SLUGS[i]; });
   const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p]));
-  const FAMILY_LABEL = { instrument: "A · 儀器系", digital: "B · 數碼系", print: "C · 平面系", diagram: "D · 圖解系" };
+  const FAMILY_LABEL = { instrument: "A · 儀器系", digital: "B · 數碼系", print: "C · 平面系", diagram: "D · 圖解系", held: "H · 已收納" };
 
   function fmtStars(n) {
     if (n === null || n === undefined) return "—";
@@ -1409,8 +1445,13 @@ const FAMILIES = [
 
   function styleCard(s) {
     const sw = s.colors.slice(0, 7).map((c) => '<span style="background:' + c[1] + '" title="' + esc(c[0]) + ' ' + c[1] + '"></span>').join("");
-    return '<button class="style-card" type="button" data-id="' + s.id + '" aria-label="' + esc("睇 " + s.id + " " + s.en + " " + s.zh + " 詳情") + '">'
-      + '<div class="screen-fit" role="img" aria-label="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '"><img class="lvshot" src="' + s.shot + '" alt="" loading="lazy" draggable="false"></div>'
+    return '<button class="style-card" type="button" data-id="' + s.id + '" aria-label="' + esc("開 " + s.id + " " + s.en + " " + s.zh + " 真 LVGL 模擬器") + '">'
+      + '<div class="screen-fit sim-launch" aria-hidden="true" style="background:' + s.colors[0][1] + ';color:' + (luminance(s.colors[0][1]) > .38 ? "#111" : "#fff") + ';--sl-accent:' + paletteOf(s) + ';--sl-accent-fg:' + (luminance(paletteOf(s)) > .38 ? "#111" : "#fff") + '">'
+      + '<span class="sim-launch-kicker">REAL LVGL · WASM</span>'
+      + '<span class="sim-launch-id">' + s.id + '</span>'
+      + '<span class="sim-launch-play" aria-hidden="true">▶</span>'
+      + '<span class="sim-launch-cta">撳開真 LVGL 模擬</span>'
+      + '</div>'
       + '<div class="card-body">'
       + '<div class="card-topline"><span class="sn">' + s.id + ' · ' + FAMILY_LABEL[s.family] + '</span><span class="cost" title="今日 spec 成本">' + s.cost + '</span></div>'
       + '<h3>' + esc(s.en) + '</h3><p class="zh-name">' + esc(s.zh) + '</p>'
@@ -1433,10 +1474,10 @@ const FAMILIES = [
     });
     visibleStyleIds = list.map((s) => s.id);
     const grid = $("#styleGrid");
-    grid.innerHTML = list.length ? list.map(styleCard).join("") : '<p class="footnote" style="grid-column:1/-1;padding:40px 0;font-family:var(--serif);font-size:22px">冇匹配。試下另一個字，或者撳「全部 16」。</p>';
+    grid.innerHTML = list.length ? list.map(styleCard).join("") : '<p class="footnote" style="grid-column:1/-1;padding:40px 0;font-family:var(--serif);font-size:22px">冇匹配。試下另一個字，或者撳「全部 " + STYLES.length + "」。</p>';
     $("#styleCount").textContent = list.length
-      ? "顯示 " + list.length + " / 16 個方向（真 LVGL 預覽）。點卡片睇詳情；展示模式可以 ← → 逐個睇。"
-      : "顯示 0 / 16。";
+      ? "顯示 " + list.length + " / " + STYLES.length + " 個風格（真 LVGL wasm 即場模擬）。點卡片開真模擬；展示模式可以 ← → 逐個睇。"
+      : "顯示 0 / " + STYLES.length + "。";
     fitScreens(grid);
   }
 
@@ -1457,41 +1498,260 @@ const FAMILIES = [
     openStage(first);
   });
 
+  /* ── real LVGL wasm: shared stage iframe (no screenshot) ─── */
+  const SIM = { frame: null, ready: null, overlay: null, seq: 0, style: null, fw: null, pageId: null, stack: [] };
+  const fwCache = new Map();
+
+  function simWaitReady(frame) {
+    return new Promise((resolve, reject) => {
+      let tries = 0;
+      const tick = () => {
+        let w = null;
+        try { w = frame.contentWindow; } catch (e) { /* not ready */ }
+        if (w && w.__lvready === true) { resolve(w); return; }
+        if (++tries > 600) { reject(new Error("LVGL wasm 未 ready")); return; }
+        setTimeout(tick, 50);
+      };
+      tick();
+    });
+  }
+
+  function simStyleFrame(w) {
+    try {
+      const d = w.document;
+      if (!d.getElementById("wh-sim-css")) {
+        const st = d.createElement("style");
+        st.id = "wh-sim-css";
+        st.textContent = "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#07080C}" +
+          "body{display:block}" +
+          "#canvas{display:block!important;width:100vw!important;height:100vh!important;image-rendering:pixelated!important}";
+        d.head.appendChild(st);
+      }
+      if (!SIM.keyBound) {
+        SIM.keyBound = true;
+        d.addEventListener("keydown", (ev) => {
+          if (ev.key === "ArrowRight") { ev.preventDefault(); renderStage(stageIndex + 1); }
+          else if (ev.key === "ArrowLeft") { ev.preventDefault(); renderStage(stageIndex - 1); }
+          else if (ev.key === "Escape") { ev.preventDefault(); closeStage(); }
+          else if (ev.key === "Enter") { ev.preventDefault(); simCall("sim_confirm"); }
+          else if (ev.key === "Backspace") { ev.preventDefault(); simCall("sim_back"); }
+        });
+      }
+    } catch (e) { /* cross-origin / not ready */ }
+  }
+
+  function simShowOverlay(text, isError) {
+    if (!SIM.overlay) {
+      const host = $("#stageFit");
+      if (!host) return;
+      const ov = document.createElement("div");
+      ov.className = "sim-overlay";
+      ov.id = "simOverlay";
+      ov.setAttribute("role", "status");
+      host.appendChild(ov);
+      SIM.overlay = ov;
+    }
+    SIM.overlay.hidden = false;
+    SIM.overlay.classList.toggle("is-error", !!isError);
+    SIM.overlay.innerHTML = isError
+      ? '<span class="sim-msg">' + esc(text) + '</span>'
+      : '<span class="sim-spinner" aria-hidden="true"></span><span class="sim-msg">' + esc(text) + '</span>';
+  }
+
+  function simEnsure() {
+    if (SIM.frame) return SIM.ready;
+    if (location.protocol === "file:") {
+      return Promise.reject(new Error("要用 WebMaster 嘅 http URL 開先有真 LVGL wasm"));
+    }
+    const host = $("#stageFit");
+    const frame = document.createElement("iframe");
+    frame.id = "simFrame";
+    frame.className = "sim-frame";
+    frame.title = "真 LVGL wasm 模擬器";
+    frame.src = "/static/wasm/lvgl/index_20261220c.html?w=320&h=240";
+    frame.setAttribute("tabindex", "0");
+    host.appendChild(frame);
+    const overlay = document.createElement("div");
+    overlay.className = "sim-overlay";
+    overlay.id = "simOverlay";
+    overlay.setAttribute("role", "status");
+    host.appendChild(overlay);
+    SIM.frame = frame;
+    SIM.overlay = overlay;
+    SIM.ready = simWaitReady(frame).then((w) => { simStyleFrame(w); return w; });
+    return SIM.ready;
+  }
+
+  function loadStyleFw(slug) {
+    if (!fwCache.has(slug)) {
+      fwCache.set(slug, fetch("/api/lvgl/targets/" + encodeURIComponent(slug) + "/fw")
+        .then((r) => r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status)))
+        .then((j) => { if (!j.ok || !j.fw) throw new Error("呢個 target 未有 LVGL 復現"); return j.fw; })
+        .catch((e) => { fwCache.delete(slug); throw e; }));
+    }
+    return fwCache.get(slug);
+  }
+
+  function simCall(name, args) {
+    try {
+      const w = SIM.frame && SIM.frame.contentWindow;
+      if (!w || w.__lvready !== true || !w.Module || typeof w.Module.ccall !== "function") return false;
+      const a = args || [];
+      w.Module.ccall(name, "number", a.map(() => "number"), a);
+      return true;
+    } catch (e) { return false; }
+  }
+
+  function simInjectPage(s, page) {
+    try {
+      const w = SIM.frame.contentWindow;
+      if (!w || w.__lvready !== true || !w.Module || typeof w.Module.FS_createDataFile !== "function") return null;
+      const M = w.Module;
+      const dir = "/data/pages";
+      try { M.FS_createPath("/", "data/pages", true, true); } catch (e) { /* exists */ }
+      let name = ("wh_" + s.id + "_" + page.id).toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      let path = dir + "/" + name + ".json";
+      try { M.FS_unlink(path); } catch (e) { try { M.FS_unlink(dir, name + ".json"); } catch (e2) { /* absent */ } }
+      const bytes = new TextEncoder().encode(JSON.stringify(page.doc));
+      try { M.FS_createDataFile(dir, name + ".json", bytes, true, true); }
+      catch (e) {
+        name += "_" + Date.now().toString(36);
+        try { M.FS_createDataFile(dir, name + ".json", bytes, true, true); } catch (e2) { return null; }
+      }
+      const rc = w.Module.ccall("sim_load_page", "number", ["string"], [name]);
+      return rc === 0 ? name : null;
+    } catch (e) { return null; }
+  }
+
+  function simSetMeta(page, isError) {
+    const st = $("#stageSimState"), c = $("#simControls"), f = $("#simFocusInfo");
+    if (!st) return;
+    if (isError) { st.textContent = "真 LVGL wasm 未載入"; if (c) c.hidden = true; if (f) f.textContent = ""; return; }
+    if (!page) { st.textContent = "真 LVGL wasm · 320×240"; if (c) c.hidden = true; if (f) f.textContent = ""; return; }
+    const n = page.doc && page.doc.nav ? page.doc.nav.length : 0;
+    st.textContent = "真 LVGL wasm · " + page.id + " · " + (n ? n + " 個 focus 項" : "靜態樣板");
+    if (c) c.hidden = !n;
+    if (f) f.textContent = n ? "focus 1 / " + n : "";
+  }
+
+  function simFocus(index, count) {
+    const f = $("#simFocusInfo");
+    if (f) f.textContent = count ? "focus " + (index + 1) + " / " + count : "";
+  }
+
+  function simGoPage(pageId, push) {
+    if (!SIM.fw || !SIM.style) return false;
+    const p = (SIM.fw.pages || []).find((x) => x.id === pageId);
+    if (!p) return false;
+    if (!simInjectPage(SIM.style, p)) return false;
+    if (push !== false) SIM.stack.push(pageId);
+    SIM.pageId = pageId;
+    simSetMeta(p);
+    return true;
+  }
+
+  function simBack() {
+    if (SIM.stack.length > 1) {
+      SIM.stack.pop();
+      simGoPage(SIM.stack[SIM.stack.length - 1], false);
+      return;
+    }
+    simCall("sim_back");
+  }
+
+  async function loadStageSim(s, seq) {
+    SIM.style = s;
+    SIM.fw = null;
+    SIM.pageId = null;
+    SIM.stack = [];
+    simSetMeta(null);
+    try {
+      await simEnsure();
+      if (seq !== SIM.seq) return;
+      simShowOverlay("正在載入真 LVGL wasm（" + s.id + "）…");
+      await SIM.ready;
+      if (seq !== SIM.seq) return;
+      const fw = await loadStyleFw(s.slug);
+      if (seq !== SIM.seq) return;
+      const want = s.startPage || fw.start || (fw.pages[0] && fw.pages[0].id);
+      const page = (fw.pages || []).find((p) => p.id === want) || fw.pages[0];
+      if (!page) throw new Error("呢個 target 冇 fw 頁");
+      simShowOverlay("正在寫入 wasm 記憶體…");
+      if (!simInjectPage(s, page)) throw new Error("寫入 wasm 失敗");
+      if (seq !== SIM.seq) return;
+      SIM.fw = fw; SIM.pageId = page.id; SIM.stack = [page.id];
+      if (SIM.overlay) SIM.overlay.hidden = true;
+      simSetMeta(page);
+    } catch (e) {
+      if (seq !== SIM.seq) return;
+      simShowOverlay("真 LVGL 載入失敗：" + e.message + "。請用 WebMaster 嘅 http URL 開呢頁。", true);
+      simSetMeta(null, true);
+    }
+  }
+
+  $("#simControls").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-simop]");
+    if (!b) return;
+    if (b.dataset.simop === "rot-") simCall("sim_rotary", [-1]);
+    else if (b.dataset.simop === "rot+") simCall("sim_rotary", [1]);
+    else if (b.dataset.simop === "confirm") simCall("sim_confirm");
+    else if (b.dataset.simop === "back") simBack();
+  });
+
+  window.addEventListener("message", (ev) => {
+    const d = ev.data;
+    if (!d || d.type !== "dsh-lvgl" || !SIM.frame || ev.source !== SIM.frame.contentWindow) return;
+    if (d.kind === "focus") { simFocus(d.index || 0, d.count || 0); return; }
+    if (d.kind === "action") {
+      if (d.action === "page.enter" && d.arg) {
+        if (!simGoPage(d.arg, true)) {
+          const st = $("#stageSimState");
+          if (st) st.textContent = "LVGL action: " + d.action + " → " + d.arg + "（去 WebMaster 完整版）";
+        }
+      } else {
+        const st = $("#stageSimState");
+        if (st) st.textContent = "LVGL action: " + d.action + "（完整 flow 去 WebMaster）";
+      }
+    }
+  });
+
   /* ── stage (slideshow dialog) ─────────────────────────────── */
   const stage = $("#stage");
   let stageIndex = 0;
 
   function stageMarkup(s) {
     const fam = FAMILY_LABEL[s.family];
-    const simHref = "http://127.0.0.1:8011/#lvgl?t=" + encodeURIComponent(s.slug) + "&p=home";
-    const htmlHref = "../../web_tools/ui_design/targets/" + s.slug + "/pages/home.html";
+    const pageId = s.startPage || "home";
+    const simHref = "http://127.0.0.1:8011/#lvgl?t=" + encodeURIComponent(s.slug) + "&p=" + encodeURIComponent(pageId);
+    const htmlHref = "../../web_tools/ui_design/targets/" + s.slug + "/pages/" + pageId + ".html";
     const parts = s.parts.map((id) => {
       const p = PART_BY_ID[id];
       return '<span class="stage-part" title="' + esc(p ? p.desc : "") + '">' + id + (p ? " " + esc(p.name) : "") + '</span>';
     }).join(" · ");
     const pal = s.colors.map((c) => '<span class="stage-pal"><i style="background:' + c[1] + '"></i><b>' + esc(c[0]) + '</b> ' + esc(c[1]) + '</span>').join("");
     const refs = s.refs.map((r) => '<li><a href="' + esc(r[1]) + '" target="_blank" rel="noreferrer">' + esc(r[0]) + ' ↗</a></li>').join("");
-    return '<p class="kicker">' + s.id + " / " + fam + " / " + s.cost + '</p>'
+    const refsHtml = refs ? '<ul class="stage-refs">' + refs + '</ul>' : '<p>工具 template，冇外部 reference。</p>';
+    return '<p class="kicker">' + s.id + " / " + fam + (s.family === "held" ? "" : " / " + s.cost) + '</p>'
       + '<h2 id="stageHeading">' + esc(s.en) + '</h2>'
       + '<div class="stage-zh">' + esc(s.zh) + '　' + esc(s.line) + '</div>'
       + '<p class="stage-lead">' + esc(s.note) + '</p>'
-      + '<div class="stage-actions"><a class="stage-cta" href="' + simHref + '" target="_blank" rel="noreferrer">▶ 真 LVGL 模擬器（WebMaster）↗</a><a class="stage-cta stage-cta-ghost" href="' + htmlHref + '" target="_blank">HTML 設計源稿 ↗</a></div>'
-      + '<p class="stage-simnote">真模擬器要 WebMaster 開住（預設 127.0.0.1:8011）。呢頁 320×240 預覽係由佢嘅 wasm 輸出截出嚟；wasm 只用 obj／label／slider／bar。</p>'
+      + '<div class="stage-actions"><a class="stage-cta" href="' + simHref + '" target="_blank" rel="noreferrer">▶ 完整 WebMaster LVGL 頁 ↗</a><a class="stage-cta stage-cta-ghost" href="' + htmlHref + '" target="_blank">HTML 設計源稿 ↗</a></div>'
+      + '<p class="stage-simnote">右邊係真 LVGL wasm（同一份 target fw JSON）即時畫，唔係截圖。wasm 只用 obj／label／slider／bar。已收納風格嘅 JS flow（掃描、設定）要撳上面去 WebMaster 玩；呢度可做基本 focus／頁內導覽。</p>'
       + '<div class="stage-block"><h4>LVGL 落法</h4><p>' + esc(s.lvgl) + '</p></div>'
       + '<div class="stage-block"><h4>色盤</h4><div class="stage-palette">' + pal + '</div></div>'
       + '<div class="stage-block"><h4>招牌零件</h4><div class="stage-parts">' + parts + '</div></div>'
-      + '<div class="stage-block"><h4>適合頁 · 成本</h4><p>' + esc(s.pages) + ' · ' + esc(s.cost) + ' · 今日 spec 評級</p></div>'
+      + '<div class="stage-block"><h4>適合頁 · 成本</h4><p>' + esc(s.pages) + ' · ' + esc(s.cost) + (s.family === "held" ? ' · 原有已收納' : ' · 今日 spec 評級') + '</p></div>'
       + '<div class="stage-block"><h4>唔好咁做</h4><p class="stage-warn">' + esc(s.caution) + '</p></div>'
-      + '<div class="stage-block"><h4>參考</h4><ul class="stage-refs">' + refs + '</ul></div>';
+      + '<div class="stage-block"><h4>參考</h4>' + refsHtml + '</div>';
   }
 
   function renderStage(i) {
     stageIndex = (i + STYLES.length) % STYLES.length;
     const s = STYLES[stageIndex];
-    $("#stagePos").textContent = s.id + " / 16";
+    $("#stagePos").textContent = s.id + " / " + STYLES.length;
     $("#stageBar").style.width = ((stageIndex + 1) / STYLES.length * 100) + "%";
     $("#stageCopy").innerHTML = stageMarkup(s);
-    $("#stageFit").innerHTML = '<img class="lvshot" src="' + s.shot + '" alt="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '">';
+    loadStageSim(s, ++SIM.seq);
   }
 
   function openStage(i) {

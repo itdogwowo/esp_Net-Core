@@ -15,6 +15,10 @@
 > 16 個方向已落成真 LVGL target（`s01`–`s16`；每個 `pages/home.html`＋`fw/home.json`）；
 > 展示頁改用真 LVGL wasm 截圖＋WebMaster 真模擬器 link。
 >
+> **2026-12-23 第四輪（即場真 wasm）**：展示頁唔再用截圖；撳開每款，用同一個真 LVGL wasm
+> iframe 現場載入 `fw` JSON。原本 4 個 target 收納為 H01–H04（RenderDock、A股、餃子游、
+> 設計目標 template）；新增 `dumpling-jade/fw/home.json`、`設計目標/fw/page-1.json`，共 **20 個風格**。
+>
 > 所有風格只係**借語彙**（配色、排版、節奏、零件角色）；**唔好直接抄**人哋嘅圖片、字型、
 > 版面或程式碼。要採用時，照 `web_tools/ui_design/targets/<名>/` 個格式自己重畫
 > 320×240 HTML＋`fw/*.json`，用家揀咗才抄去 firmware。

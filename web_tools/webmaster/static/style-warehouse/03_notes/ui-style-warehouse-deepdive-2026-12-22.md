@@ -1,7 +1,7 @@
 # LVGL UI 風格倉庫 — 同類開源深挖（2026-12-22）
 
 > **呢份係咩**：第一份 [ui-style-warehouse-2026-12-22.md](ui-style-warehouse-2026-12-22.md) 係「16 個新方向＋22 件零件」；呢份係第二輪：由你原先 4 個 target 出發，搵網上真正同類嘅開源設計／UI 套件。**可展示版** → [`../00_pm/ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html)。
-> 第三輪（2026-12-22）：16 個方向已變真 LVGL wasm targets（`s01`–`s16`）；展示頁預覽改由 WebMaster wasm 截出，唔係 CSS 畫。未改 `firmware/components/ui/lvgl/`、build 或 baseline。
+> 第三、四輪（2026-12-22／23）：16 個新方向＋已收納 4 個 target（合共 20 個風格）都有真 LVGL wasm 復現；展示頁而家即場載入真 wasm，唔用截圖。未改 `firmware/components/ui/lvgl/`、build 或 baseline。
 
 ![風格倉庫展示頁封面](../assets/ui-style-warehouse-2026-12-22.jpg)
 
@@ -143,7 +143,7 @@ ESP32-S3 圓屏翻譯掛件：中英日韓雙向語音翻譯，BLE 連接手機�
 
 ## 04. 通用模板系 — 設計目標 → UI systems
 
-第四格 <code>設計目標</code> 係工具模板，唔係真風格；我當佢係「通用、乾淨、tokens 化」嘅一系去搵。呢度係成套 UI 系統、design system、theme editor、LVGL component kit：<strong>幫你將上面 16 個方向真正砌成 pages</strong>。最有用的：shadcn／tweakcn 嘅 token 同 state；LVGL Pro／Brookesia／100ask 嘅 component；DSH Design Studio、TACTILE 嘅嵌入式 HMI 分類。
+第四格 <code>設計目標</code> 係工具模板，唔係真風格；我當佢係「通用、乾淨、tokens 化」嘅一系去搵。呢度係成套 UI 系統、design system、theme editor、LVGL component kit：<strong>幫你將上面 20 個風格真正砌成 pages</strong>。最有用的：shadcn／tweakcn 嘅 token 同 state；LVGL Pro／Brookesia／100ask 嘅 component；DSH Design Studio、TACTILE 嘅嵌入式 HMI 分類。
 
 **Origin**：[設計目標（local template）](<../../web_tools/ui_design/targets/設計目標/pages/page-1.html>) — target：web_tools/ui_design/targets/設計目標
 
@@ -190,11 +190,11 @@ ESP32-S3 圓屏翻譯掛件：中英日韓雙向語音翻譯，BLE 連接手機�
 
 ## 3. 授權提醒
 
-全部來源係公開 repo，但 licence 唔同：MIT／Apache-2.0／GPL-3.0／AGPL-3.0／source-available／未標 licence 都有。**要 copy code／asset／font 之前逐個核 LICENSE**；只借配色／排版／零件想法就唔受版權限制。展示頁 16 個預覽已換成 WebMaster 真 LVGL wasm 輸出（320×240 截圖）；LVGL 版用 obj／label／bar 近似（wasm 限制），唔再靠 CSS 扮 LVGL。
+全部來源係公開 repo，但 licence 唔同：MIT／Apache-2.0／GPL-3.0／AGPL-3.0／source-available／未標 licence 都有。**要 copy code／asset／font 之前逐個核 LICENSE**；只借配色／排版／零件想法就唔受版權限制。展示頁 20 個風格都改咗用真 LVGL wasm 即場模擬（同一份 target fw JSON；唔用截圖）；LVGL 版用 obj／label／bar 近似（wasm 限制），唔再靠 CSS 扮 LVGL。
 
 ## 4. 下一步
 
 1. 開 [`ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html) 嘅「同類開源」tab，有搜尋。
-2. 揀 family → 看「最接近」幾條 → 再返回 16 個方向對照。
+2. 揀 family → 看「最接近」幾條 → 再返回 20 個風格對照。
 3. 16 個方向已落成真 LVGL target：`web_tools/ui_design/targets/s01-…`–`s16-…`。WebMaster → LVGL → 設計項目揀 S01…S16，或開 `#lvgl?t=s01-signal-mono`。每個 `pages/home.html`＋`fw/home.json`（wasm 只用 obj／label／slider／bar）。
 4. 想再開新 project：喺 `web_tools/ui_design/targets/` 開一個新項目，做一頁 320×240 HTML＋`fw/*.json`；`ui_spec.py check --ui-dir web_tools/ui_design`。

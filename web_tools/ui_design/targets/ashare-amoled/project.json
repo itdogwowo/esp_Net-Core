@@ -17,5 +17,8 @@
       "role": "page",
       "file": "pages/settings.html"
     }
-  ]
+  ],
+  "fw": {
+    "start": "home"
+  }
 }
