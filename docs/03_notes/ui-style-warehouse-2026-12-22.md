@@ -5,6 +5,10 @@
 > 之前試過嘅 RenderDock 玻璃／A股 AMOLED／餃子游青玉金（`ui-style-directions-2026-12-06.md`）
 > 唔再重複；呢份集中搵**未試過、又落到 320×240 旋鈕機**嘅方向。
 >
+> **2026-12-22 第二輪深挖**：由原本 4 個 target 出發，補咗 **70 個同類開源**（4 family）
+> → 可展示頁 [`../00_pm/ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html)
+> ／文字版 [`ui-style-warehouse-deepdive-2026-12-22.md`](ui-style-warehouse-deepdive-2026-12-22.md)。
+>
 > 所有風格只係**借語彙**（配色、排版、節奏、零件角色）；**唔好直接抄**人哋嘅圖片、字型、
 > 版面或程式碼。要採用時，照 `web_tools/ui_design/targets/<名>/` 個格式自己重畫
 > 320×240 HTML＋`fw/*.json`，用家揀咗才抄去 firmware。

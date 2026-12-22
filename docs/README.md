@@ -16,7 +16,7 @@
 > cache 流程（`tft.ncst`／NCTFT／字典 `tft`）→ [`03_notes/cache-files.md`](03_notes/cache-files.md) §2.12；
 > 驗證數字＋未上板聲明 → [`00_pm/status.md`](00_pm/status.md) §7.789（ST7789 真機 USB 驗證）；§7.788（cache 流程 host／build）、§7.787（FAT-only 來源版）、§7.786（首版 embedded）係歷史。
 >
-> **UI 設計（2026-12-17 工具／firmware 分家）入口**：firmware 正式版本 snapshot → [`firmware/components/ui/lvgl/`](../firmware/components/ui/lvgl/README.md)（build 唯一來源；冇 targets／variants）；WebMaster 工具工作區 → [`web_tools/ui_design/`](../web_tools/ui_design/README.md)（targets／variants／工具 pages；獨立、唔自動入 build）；指南 → [`02_guides/ui-design.md`](02_guides/ui-design.md)、[`02_guides/lvgl-studio.md`](02_guides/lvgl-studio.md)；現況 → [`00_pm/status.md`](00_pm/status.md) §7.791；流程＝工具揀 `targets/<name>/fw/*.json` → 抄去 `firmware/components/ui/lvgl/pages/` → `ui_spec.py check` → build。
+> **UI 設計（2026-12-17 工具／firmware 分家）入口**：firmware 正式版本 snapshot → [`firmware/components/ui/lvgl/`](../firmware/components/ui/lvgl/README.md)（build 唯一來源；冇 targets／variants）；WebMaster 工具工作區 → [`web_tools/ui_design/`](../web_tools/ui_design/README.md)（targets／variants／工具 pages；獨立、唔自動入 build）；指南 → [`02_guides/ui-design.md`](02_guides/ui-design.md)、[`02_guides/lvgl-studio.md`](02_guides/lvgl-studio.md)；現況 → [`00_pm/status.md`](00_pm/status.md) §7.791；流程＝工具揀 `targets/<name>/fw/*.json` → 抄去 `firmware/components/ui/lvgl/pages/` → `ui_spec.py check` → build。 風格目錄／展示頁 → [`00_pm/ui-style-warehouse.html`](00_pm/ui-style-warehouse.html)（16 方向・22 零件・70 同類開源）；深挖 → [`03_notes/ui-style-warehouse-deepdive-2026-12-22.md`](03_notes/ui-style-warehouse-deepdive-2026-12-22.md)。
 
 ## 五個分類怎麼選
 
@@ -51,6 +51,7 @@
 | [handoff-2026-11-04.md](00_pm/handoff-2026-11-04.md) | **交接單**：當時的系統全貌、五個未解問題、下一步建議（歷史文件，結論已併入 status／next-steps） |
 | [disposition.md](00_pm/disposition.md) | **死碼與文件處置表**：哪些留、哪些刪、哪些標為歷史（B2b／B3／B4／B5／B6） |
 | [config-state-flow.html](00_pm/config-state-flow.html) | **動畫解釋頁（19 步）**：config → state（NCSTATE／schema）→ pixel JSON（sel／runs／flat6／NCLAYOUT）→ 緩衝／管理器／工具，逐步講「做咩、點做、數字」；瀏覽器直接開，←／→ 切換、空白暫停 |
+| [ui-style-warehouse.html](00_pm/ui-style-warehouse.html) | **LVGL UI 風格倉庫展示頁（2026-12-22）**：16 個方向 × 320×240 CSS 預覽（click 打開展示模式 ← →）；70 個同類開源（4 family＋搜尋）；22 件零件；設計邊界／方法；單檔離線開 |
 | [README.md](00_pm/README.md) | 這一層放什麼、不放什麼（判準） |
 
 ## 01_protocol — 協議層
@@ -97,6 +98,7 @@
 | [file-placement.md](03_notes/file-placement.md) | **檔案歸類指南（逐檔）**：`driver/`＝ESP32 內建周邊／匯流排；`exdriver/`＝外部硬件 protocol driver（`drv_pca9685`、`drv_enc`、`drv_ws2812`、`drv_apa102`）；`sw/pixel`＝buffer＋**共用 codec base**＋engine；`sw/effects`＝效果實作；`render_task`＝渲染 flow；每個檔咩意思＋決策樹＋邊界例子 |
 | [ui-style-directions-2026-12-06.md](03_notes/ui-style-directions-2026-12-06.md) | **UI 風格提案（2026-12-06；已選 RenderDock 玻璃膠囊）**：RenderDock／A股 AMOLED／餃子游三系，各 2 頁 320×240 HTML 設計稿（歷史；設計稿現喺工具工作區 `web_tools/ui_design/targets/`）＋色板／節奏／LVGL 落地需求 |
 | [ui-style-warehouse-2026-12-22.md](03_notes/ui-style-warehouse-2026-12-22.md) | **LVGL UI 風格倉庫＋零件目錄（2026-12-22 網上調研）**：16 個新風格方向（Signal Mono／Rack Panel／Avionics／Pixel／Bento／E-Ink Broadsheet 等）＋22 個可砌零件（K01–K22，對照今日 spec 支援）＋59 條來源・字型／授權提醒；**只係揀款目錄，未實作** |
+| [ui-style-warehouse-deepdive-2026-12-22.md](03_notes/ui-style-warehouse-deepdive-2026-12-22.md) | **LVGL UI 風格倉庫 — 同類開源深挖（2026-12-22）**：由 4 個 target 出發，4 family × 70 個同類／相關來源（RenderDock→玻璃浮艙、A股→黑底行情、餃子游→青玉金圓屏、設計目標→通用模板系）；逐個核存在／license／★；附查詢方法的深挖紀錄（另見展示頁） |
 | [hw-ownership.md](03_notes/hw-ownership.md) | **硬體門面 `nc_hw`（owner／command／snapshot）**：中央只做目錄＋命令入口＋最新 snapshot；真正寫硬體的是 owner task；UI／NC4 只讀 snapshot 或送 command；GPIO owner 已上板、`ph_hwcheck` 第一版、claim／保留腳位 |
 | [hw-pwm-uart.md](03_notes/hw-pwm-uart.md) | **PWM／UART／PIN 硬體設定與驅動**：舊專案 config 風格、typed `hardware.json`、LEDC PWM、UART／RS485 DE、`0xF039`–`0xF03B`；A 板上板結果 |
 | [led-controller-plan.md](03_notes/led-controller-plan.md) | **LED Controller 規劃（C 版，無 OOP）**：`nc_led` struct＋ops、frame／dStay、I80/SPI/PCA9685 backend、50 FPS 閘門；**尚未實作，等硬件** |

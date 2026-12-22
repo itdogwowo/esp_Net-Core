@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.925）
+# status · 第 10 頁 / 共 10 頁（§7.901–§7.926）
 
 > **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：25　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：26　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -761,6 +761,25 @@
   value、無 letter_space／text_align、無 line／image widget。
 - **只係調研文件**：冇改 firmware UI／`web_tools/ui_design/`／build／baseline；未實作任何方向。
 - 驗證：`status_pages check` OK；`ui_spec.py check` 8 頁 0 error 0 warning、`check-baseline` OK。
+
+<a id="7-926"></a>
+
+### 7.926 2026-12-22（風格倉庫展示頁＋同類開源深挖：4 family × 70 來源）
+
+- 用家第二輪：想要「方便展示嘅頁面」，並指出上次由原本 4 個風格出發應該搵到更多同類開源。
+- 新增 [`docs/00_pm/ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html)：單檔離線展示頁。
+  4 個 tab：16 個方向（320×240 CSS preview、filter/search、`▶ 展示模式` dialog ← →／ESC、
+  色盤／招牌零件／LVGL 落法／來源）、70 個同類開源（4 family＋搜尋）、22 件零件、
+  設計邊界＋方法。純 HTML/CSS/JS，無外部依賴；唔係 firmware UI。
+- 新增 [`docs/03_notes/ui-style-warehouse-deepdive-2026-12-22.md`](../03_notes/ui-style-warehouse-deepdive-2026-12-22.md)：
+  由 RenderDock／A股 AMOLED／餃子游＋`設計目標` 模板出發，4 family 70 個同類（RD 20／AS 17／
+  DG 17／TPL 16）；逐個核存在、license、★、語言；記查詢方法同「最值得先開」。
+- 澄清：repo 只記錄 3 個真 reference；第 4 格 `設計目標` 係工具模板。已喺頁面同 note 明示。
+- 第一份 59 源報告加第二輪 link、docs index 加入 HTML／deepdive 兩行。
+- 驗證：Playwright headless Chrome — 16 cards、ready filter 7、search、dialog ArrowRight
+  S01→S02、Esc 關閉、70 sources、search `round` 5、22 parts、390px 無 horizontal overflow、
+  0 console error；HTTP 連結核對；`status_pages check` OK、`ui_spec check` 8 頁 PASS、hosttest 47/47。
+- 純 docs；未改 firmware UI／targets／build／baseline。
 
 ---
 
