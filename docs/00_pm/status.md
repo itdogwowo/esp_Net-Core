@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.917 2026-12-22（文件大掃除：`status.md` 分頁系統）](status/page-10.md#7-917)
 - [7.918 2026-12-22（`example/matrix-dvd8` 完整範例；`modules/lab` 一次性 lab 大掃除）](status/page-10.md#7-918)
 - [7.919 2026-12-22（AGENTS.md 重整：326 KB → 86 KB；刪歷史堆疊、更新現況、§0.7 方向）](status/page-10.md#7-919)
 - [7.920 2026-12-22（§0.7 澄清：build 唔讀 `tasks.json`；NCE 要連 `test_ncm_action` 一齊搬）](status/page-10.md#7-920)
@@ -21,6 +20,7 @@
 - [7.922 2026-12-22（v0.1.0 release prep：fresh-clone host tests、status gate、script mode、入口文件）](status/page-10.md#7-922)
 - [7.923 2026-12-22（用家定案：雙 decoder shared-static 列 v0.1.0 known limitation；先發第一版）](status/page-10.md#7-923)
 - [7.924 2026-12-22（v0.1.0 真・第一版：default 全部 decode0；雙 decoder 留 future／opt-in）](status/page-10.md#7-924)
+- [7.925 2026-12-22（LVGL UI 風格倉庫＋零件目錄：網上調研，16 個方向／22 件零件）](status/page-10.md#7-925)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.924 | 2026-12-22 – 2026-12-22 | 24 | 55 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.925 | 2026-12-22 – 2026-12-22 | 25 | 57 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.924**
+**page-10.md · §7.901–§7.925**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -983,6 +983,7 @@
 - [7.922 2026-12-22（v0.1.0 release prep：fresh-clone host tests、status gate、script mode、入口文件）](status/page-10.md#7-922)
 - [7.923 2026-12-22（用家定案：雙 decoder shared-static 列 v0.1.0 known limitation；先發第一版）](status/page-10.md#7-923)
 - [7.924 2026-12-22（v0.1.0 真・第一版：default 全部 decode0；雙 decoder 留 future／opt-in）](status/page-10.md#7-924)
+- [7.925 2026-12-22（LVGL UI 風格倉庫＋零件目錄：網上調研，16 個方向／22 件零件）](status/page-10.md#7-925)
 
 ---
 

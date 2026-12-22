@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.924）
+# status · 第 10 頁 / 共 10 頁（§7.901–§7.925）
 
 > **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：24　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：25　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -743,6 +743,24 @@
   自行開 decode1 嘅情況。
 - `v0.1.0` tag 移到新 commit 並重建 release artifact（SHA／app／size 見 GitHub Release）。
   原 release assets 已替換；main 仍係唯一 branch。
+
+<a id="7-925"></a>
+
+### 7.925 2026-12-22（LVGL UI 風格倉庫＋零件目錄：網上調研，16 個方向／22 件零件）
+
+- 用家：項目試過好多 LVGL UI 風格，想上網搜多啲設計風格／零件，擴充「倉庫」揀款。
+- 新增 [`docs/03_notes/ui-style-warehouse-2026-12-22.md`](../03_notes/ui-style-warehouse-2026-12-22.md)：
+  16 個未試過嘅方向（S01 Signal Mono／S02 Rack Panel／S03 Avionics Cluster／S04 Cyber HUD／
+  S05 TTY／S06 Pixel Handheld／S07 Metro Tiles／S08 Bento Grid／S09 Editorial Almanac／
+  S10 Swiss Grid／S11 E-Ink Broadsheet／S12 Neo-Brutalist／S13 Dot Matrix／S14 Blueprint／
+  S15 Node Map／S16 Bauhaus Blocks）＋22 件零件（K01–K22，標明今日 spec 做唔做到）＋
+  頁×風格揀款表＋59 條來源（LVGL demos／lvgl_theme_shadcn／HelixScreen／Passport OS／
+  HomeTiles／SimpleVescDisplay／Pixel Handheld 等）＋字型／授權提醒。
+- 現況盤點：8 頁 315 節點＝156 obj／150 label／1 slider／8 screen；7 種 widget 未用；
+  RenderDock 稿每頁 43–74 個寫死 hex → 淨換 `theme.json` 唔會換到風格。瓶頸：arc／bar 未綁
+  value、無 letter_space／text_align、無 line／image widget。
+- **只係調研文件**：冇改 firmware UI／`web_tools/ui_design/`／build／baseline；未實作任何方向。
+- 驗證：`status_pages check` OK；`ui_spec.py check` 8 頁 0 error 0 warning、`check-baseline` OK。
 
 ---
 
