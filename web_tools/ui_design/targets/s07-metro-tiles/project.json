@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s07-metro-tiles",
+  "name": "S07 · Metro Tiles 動態磚",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S07 · Metro Tiles 動態磚",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

@@ -1,0 +1,212 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S07 · Metro Tiles 動態磚",
+  "desc": "彩色大磚，一磚一頁。",
+  "order": 7
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x000000"
+  },
+  "children": [
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x006CBE",
+     "opa": 255
+    },
+    "w": 136,
+    "h": 224,
+    "x": 8,
+    "y": 8,
+    "children": [
+     {
+      "type": "label",
+      "text": "控制台",
+      "font": "zh",
+      "color": "0xFFFFFF",
+      "x": 10,
+      "y": 8
+     },
+     {
+      "type": "label",
+      "text": "7",
+      "font": "numXL",
+      "color": "0xFFFFFF",
+      "x": 10,
+      "y": 40
+     },
+     {
+      "type": "label",
+      "text": "個功能頁",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 10,
+      "y": 196
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x4D7A00",
+     "opa": 255
+    },
+    "w": 80,
+    "h": 110,
+    "x": 148,
+    "y": 8,
+    "children": [
+     {
+      "type": "label",
+      "text": "PIXEL",
+      "font": "numL",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 26
+     },
+     {
+      "type": "label",
+      "text": "LED 16",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 52
+     },
+     {
+      "type": "label",
+      "text": ">",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 62,
+      "y": 82
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xB33C00",
+     "opa": 255
+    },
+    "w": 80,
+    "h": 110,
+    "x": 232,
+    "y": 8,
+    "children": [
+     {
+      "type": "label",
+      "text": "BRIGHT",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 8
+     },
+     {
+      "type": "label",
+      "text": "72",
+      "font": "numXL",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 27
+     },
+     {
+      "type": "label",
+      "text": "%",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 62,
+      "y": 80
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x8A6A00",
+     "opa": 255
+    },
+    "w": 80,
+    "h": 110,
+    "x": 148,
+    "y": 122,
+    "children": [
+     {
+      "type": "label",
+      "text": "LAB",
+      "font": "numL",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 22
+     },
+     {
+      "type": "label",
+      "text": "PWM / RGB",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 62
+     },
+     {
+      "type": "label",
+      "text": "/ APA",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 78
+     },
+     {
+      "type": "label",
+      "text": "->",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 62,
+      "y": 84
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x8C0078",
+     "opa": 255
+    },
+    "w": 80,
+    "h": 110,
+    "x": 232,
+    "y": 122,
+    "children": [
+     {
+      "type": "label",
+      "text": "NC4",
+      "font": "numL",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 22
+     },
+     {
+      "type": "label",
+      "text": "LINK OK",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 8,
+      "y": 62
+     },
+     {
+      "type": "label",
+      "text": "●",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 62,
+      "y": 84
+     }
+    ]
+   }
+  ]
+ }
+}

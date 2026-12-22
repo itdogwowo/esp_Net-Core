@@ -1,13 +1,19 @@
 # LVGL UI 風格倉庫＋零件目錄（2026-12-22 網上調研）
 
-> **呢份係咩**：揀款用嘅「設計風格目錄」＋「零件目錄」＋來源清單。**未實作新 UI**；
-> 冇改 `firmware/components/ui/lvgl/`、`web_tools/ui_design/`、build 或 baseline。
+> **呢份係咩**：揀款用嘅「設計風格目錄」＋「零件目錄」＋來源清單。第一、二輪係調研；
+> 第三輪（2026-12-22）已將 16 個方向做成 **真 LVGL wasm targets**
+> （`web_tools/ui_design/targets/s01…s16`：`pages/home.html`＋`fw/home.json`）。
+> 冇改 `firmware/components/ui/lvgl/`、build 或 baseline。
 > 之前試過嘅 RenderDock 玻璃／A股 AMOLED／餃子游青玉金（`ui-style-directions-2026-12-06.md`）
 > 唔再重複；呢份集中搵**未試過、又落到 320×240 旋鈕機**嘅方向。
 >
 > **2026-12-22 第二輪深挖**：由原本 4 個 target 出發，補咗 **70 個同類開源**（4 family）
 > → 可展示頁 [`../00_pm/ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html)
 > ／文字版 [`ui-style-warehouse-deepdive-2026-12-22.md`](ui-style-warehouse-deepdive-2026-12-22.md)。
+>
+> **2026-12-22 第三輪（真 LVGL）**：用家指出展示頁第一版只係 HTML／CSS 預覽、唔係真 LVGL。
+> 16 個方向已落成真 LVGL target（`s01`–`s16`；每個 `pages/home.html`＋`fw/home.json`）；
+> 展示頁改用真 LVGL wasm 截圖＋WebMaster 真模擬器 link。
 >
 > 所有風格只係**借語彙**（配色、排版、節奏、零件角色）；**唔好直接抄**人哋嘅圖片、字型、
 > 版面或程式碼。要採用時，照 `web_tools/ui_design/targets/<名>/` 個格式自己重畫

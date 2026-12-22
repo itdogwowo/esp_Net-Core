@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s12-neo-brutalist",
+  "name": "S12 · Neo-Brutalist 新粗野",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S12 · Neo-Brutalist 新粗野",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

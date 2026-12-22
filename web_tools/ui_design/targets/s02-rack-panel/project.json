@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s02-rack-panel",
+  "name": "S02 · Rack Panel 機架面板",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S02 · Rack Panel 機架面板",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

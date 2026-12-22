@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s01-signal-mono",
+  "name": "S01 · Signal Mono 信號儀",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S01 · Signal Mono 信號儀",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

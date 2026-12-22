@@ -1,0 +1,496 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S04 · Cyber HUD 科幻儀表",
+  "desc": "弧形、角括號、掃描感。",
+  "order": 4
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x030A12"
+  },
+  "children": [
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 20,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 48,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 76,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 104,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 132,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 160,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 188,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 216,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 244,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 272,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 300,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 20
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 48
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 76
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 104
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 132
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 160
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 188
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0C2431",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 216
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 1,
+     "border_color": "0x14384A"
+    },
+    "w": 300,
+    "h": 220,
+    "x": 10,
+    "y": 10
+   },
+   {
+    "type": "label",
+    "text": "NEXUS // LINK 0x9830",
+    "font": "zh_s",
+    "color": "0x29E3FF",
+    "x": 20,
+    "y": 16
+   },
+   {
+    "type": "label",
+    "text": "● ● ●",
+    "font": "zh_s",
+    "color": "0xFF336E",
+    "x": 252,
+    "y": 16
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "radius": 67,
+     "border": 1,
+     "border_color": "0x29E3FF"
+    },
+    "w": 134,
+    "h": 134,
+    "x": 93,
+    "y": 49
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 70
+    },
+    "w": 1,
+    "h": 138,
+    "x": 159,
+    "y": 47
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 120
+    },
+    "w": 136,
+    "h": 1,
+    "x": 92,
+    "y": 115
+   },
+   {
+    "type": "label",
+    "text": "ONLINE",
+    "font": "numL",
+    "color": "0xFFFFFF",
+    "x": 119,
+    "y": 98
+   },
+   {
+    "type": "label",
+    "text": "NC4 / LOCAL",
+    "font": "zh_s",
+    "color": "0x29E3FF",
+    "x": 126,
+    "y": 125
+   },
+   {
+    "type": "label",
+    "text": "NODE",
+    "font": "zh_s",
+    "color": "0x6F90A0",
+    "x": 20,
+    "y": 60
+   },
+   {
+    "type": "label",
+    "text": "9830",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 20,
+    "y": 74
+   },
+   {
+    "type": "label",
+    "text": "ROUTE",
+    "font": "zh_s",
+    "color": "0x6F90A0",
+    "x": 20,
+    "y": 98
+   },
+   {
+    "type": "label",
+    "text": "decode0",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 20,
+    "y": 112
+   },
+   {
+    "type": "label",
+    "text": "MODE",
+    "font": "zh_s",
+    "color": "0x6F90A0",
+    "x": 266,
+    "y": 60
+   },
+   {
+    "type": "label",
+    "text": "DVD8",
+    "font": "zh_s",
+    "color": "0xFFB000",
+    "x": 266,
+    "y": 74
+   },
+   {
+    "type": "label",
+    "text": "LINK",
+    "font": "zh_s",
+    "color": "0x6F90A0",
+    "x": 266,
+    "y": 98
+   },
+   {
+    "type": "label",
+    "text": "TCP",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 266,
+    "y": 112
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x14384A",
+     "opa": 255
+    },
+    "w": 280,
+    "h": 1,
+    "x": 20,
+    "y": 206
+   },
+   {
+    "type": "label",
+    "text": "FPS 50",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 20,
+    "y": 214
+   },
+   {
+    "type": "label",
+    "text": "TICK 20ms",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 124,
+    "y": 214
+   },
+   {
+    "type": "label",
+    "text": "HEAP 81K",
+    "font": "zh_s",
+    "color": "0xD9F2FF",
+    "x": 242,
+    "y": 214
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 25,
+    "h": 2,
+    "x": 10,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 2,
+    "h": 25,
+    "x": 10,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 25,
+    "h": 2,
+    "x": 286,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 2,
+    "h": 25,
+    "x": 309,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 25,
+    "h": 2,
+    "x": 10,
+    "y": 229
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 2,
+    "h": 25,
+    "x": 10,
+    "y": 206
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 25,
+    "h": 2,
+    "x": 286,
+    "y": 229
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x29E3FF",
+     "opa": 255
+    },
+    "w": 2,
+    "h": 25,
+    "x": 309,
+    "y": 206
+   }
+  ]
+ }
+}

@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s13-dot-matrix",
+  "name": "S13 · Dot Matrix 點陣",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S13 · Dot Matrix 點陣",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

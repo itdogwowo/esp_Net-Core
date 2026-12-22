@@ -1,0 +1,124 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S10 · Swiss Grid 瑞士網格",
+  "desc": "嚴格網格、粗黑線、原色。",
+  "order": 10
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0xF6F4EE"
+  },
+  "children": [
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 292,
+    "h": 3,
+    "x": 14,
+    "y": 10
+   },
+   {
+    "type": "label",
+    "text": "INTERNATIONAL / UI",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 14,
+    "y": 15
+   },
+   {
+    "type": "label",
+    "text": "NO. 16",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 276,
+    "y": 15
+   },
+   {
+    "type": "label",
+    "text": "16.",
+    "font": "numXL",
+    "color": "0x111111",
+    "x": 14,
+    "y": 34
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xE5383B",
+     "opa": 255
+    },
+    "w": 120,
+    "h": 13,
+    "x": 14,
+    "y": 124
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 55,
+    "h": 13,
+    "x": 14,
+    "y": 141
+   },
+   {
+    "type": "label",
+    "text": "PIXEL / CONTROL",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 197,
+    "y": 130
+   },
+   {
+    "type": "label",
+    "text": "16 格光度",
+    "font": "zh",
+    "color": "0x111111",
+    "x": 197,
+    "y": 146
+   },
+   {
+    "type": "label",
+    "text": "一個專注位",
+    "font": "zh",
+    "color": "0x111111",
+    "x": 197,
+    "y": 166
+   },
+   {
+    "type": "label",
+    "text": "1 秒 50 格",
+    "font": "zh",
+    "color": "0x111111",
+    "x": 197,
+    "y": 186
+   },
+   {
+    "type": "label",
+    "text": "SWISS GRID",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 14,
+    "y": 216
+   },
+   {
+    "type": "label",
+    "text": "1970 / 2026",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 239,
+    "y": 216
+   }
+  ]
+ }
+}

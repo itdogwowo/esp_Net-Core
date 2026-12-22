@@ -1,0 +1,134 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S01 · Signal Mono 信號儀",
+  "desc": "黑底一色，數字為王。",
+  "order": 1
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x000000"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "PIXEL / 01",
+    "font": "zh_s",
+    "color": "0x8CFF9E",
+    "x": 14,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "● LIVE",
+    "font": "zh_s",
+    "color": "0x8CFF9E",
+    "x": 266,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "FRAME TIME",
+    "font": "zh_s",
+    "color": "0x7C8C80",
+    "x": 16,
+    "y": 47
+   },
+   {
+    "type": "label",
+    "text": "12.4",
+    "font": "numXL",
+    "color": "0xE7F2E9",
+    "x": 12,
+    "y": 62
+   },
+   {
+    "type": "label",
+    "text": "fps",
+    "font": "zh_s",
+    "color": "0x8CFF9E",
+    "x": 123,
+    "y": 94
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x1C2A20",
+     "opa": 255
+    },
+    "w": 288,
+    "h": 1,
+    "x": 16,
+    "y": 167
+   },
+   {
+    "type": "label",
+    "text": "81K",
+    "font": "numL",
+    "color": "0xE7F2E9",
+    "x": 16,
+    "y": 173
+   },
+   {
+    "type": "label",
+    "text": "5.9M",
+    "font": "numL",
+    "color": "0xE7F2E9",
+    "x": 118,
+    "y": 173
+   },
+   {
+    "type": "label",
+    "text": "20ms",
+    "font": "numL",
+    "color": "0xE7F2E9",
+    "x": 220,
+    "y": 173
+   },
+   {
+    "type": "label",
+    "text": "HEAP",
+    "font": "zh_s",
+    "color": "0x7C8C80",
+    "x": 16,
+    "y": 199
+   },
+   {
+    "type": "label",
+    "text": "PSRAM",
+    "font": "zh_s",
+    "color": "0x7C8C80",
+    "x": 118,
+    "y": 199
+   },
+   {
+    "type": "label",
+    "text": "TICK",
+    "font": "zh_s",
+    "color": "0x7C8C80",
+    "x": 220,
+    "y": 199
+   },
+   {
+    "type": "label",
+    "text": "03 / 08",
+    "font": "zh_s",
+    "color": "0x7C8C80",
+    "x": 16,
+    "y": 216
+   },
+   {
+    "type": "label",
+    "text": "NCE · RUN",
+    "font": "zh_s",
+    "color": "0x8CFF9E",
+    "x": 242,
+    "y": 216
+   }
+  ]
+ }
+}

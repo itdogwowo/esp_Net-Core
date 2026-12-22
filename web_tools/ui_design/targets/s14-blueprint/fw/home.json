@@ -1,0 +1,561 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S14 · Blueprint 藍圖",
+  "desc": "網格底、標註、工程感。",
+  "order": 14
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x0A2647"
+  },
+  "children": [
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 20,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 40,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 60,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 80,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 100,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 120,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 140,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 160,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 180,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 200,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 220,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 240,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 260,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 280,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 240,
+    "x": 300,
+    "y": 0
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 20
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 40
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 60
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 80
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 120
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 140
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 160
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 180
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 200
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x173B63",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 220
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 1,
+     "border_color": "0x9EC5FF"
+    },
+    "w": 304,
+    "h": 224,
+    "x": 8,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "SYSTEM BLUEPRINT / REV. 04",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 18,
+    "y": 14
+   },
+   {
+    "type": "label",
+    "text": "NC4 / 0x9830",
+    "font": "zh_s",
+    "color": "0xFFC857",
+    "x": 242,
+    "y": 14
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0A2647",
+     "opa": 255,
+     "border": 1,
+     "border_color": "0xFFC857"
+    },
+    "w": 66,
+    "h": 42,
+    "x": 22,
+    "y": 86,
+    "children": [
+     {
+      "type": "label",
+      "text": "IN",
+      "font": "zh_s",
+      "color": "0xFFC857",
+      "x": 6,
+      "y": 4
+     },
+     {
+      "type": "label",
+      "text": "0x9830",
+      "font": "zh_s",
+      "color": "0xFFC857",
+      "x": 6,
+      "y": 21
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0A2647",
+     "opa": 255,
+     "border": 1,
+     "border_color": "0x9EC5FF"
+    },
+    "w": 78,
+    "h": 42,
+    "x": 112,
+    "y": 86,
+    "children": [
+     {
+      "type": "label",
+      "text": "decode0",
+      "font": "zh_s",
+      "color": "0xEAF2FF",
+      "x": 6,
+      "y": 4
+     },
+     {
+      "type": "label",
+      "text": "NC4 route",
+      "font": "zh_s",
+      "color": "0x9EC5FF",
+      "x": 6,
+      "y": 21
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0A2647",
+     "opa": 255,
+     "border": 1,
+     "border_color": "0x9EC5FF"
+    },
+    "w": 76,
+    "h": 44,
+    "x": 230,
+    "y": 54,
+    "children": [
+     {
+      "type": "label",
+      "text": "render",
+      "font": "zh_s",
+      "color": "0xEAF2FF",
+      "x": 6,
+      "y": 5
+     },
+     {
+      "type": "label",
+      "text": "output",
+      "font": "zh_s",
+      "color": "0x9EC5FF",
+      "x": 6,
+      "y": 23
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x0A2647",
+     "opa": 255,
+     "border": 1,
+     "border_color": "0x9EC5FF"
+    },
+    "w": 76,
+    "h": 44,
+    "x": 230,
+    "y": 124,
+    "children": [
+     {
+      "type": "label",
+      "text": "pixel",
+      "font": "zh_s",
+      "color": "0xEAF2FF",
+      "x": 6,
+      "y": 5
+     },
+     {
+      "type": "label",
+      "text": "layers",
+      "font": "zh_s",
+      "color": "0x9EC5FF",
+      "x": 6,
+      "y": 23
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9EC5FF",
+     "opa": 255
+    },
+    "w": 24,
+    "h": 1,
+    "x": 88,
+    "y": 106
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9EC5FF",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 22,
+    "x": 210,
+    "y": 76
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9EC5FF",
+     "opa": 255
+    },
+    "w": 20,
+    "h": 1,
+    "x": 210,
+    "y": 75
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9EC5FF",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 40,
+    "x": 210,
+    "y": 106
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9EC5FF",
+     "opa": 255
+    },
+    "w": 20,
+    "h": 1,
+    "x": 210,
+    "y": 145
+   },
+   {
+    "type": "label",
+    "text": ">",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 90,
+    "y": 97
+   },
+   {
+    "type": "label",
+    "text": ">",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 212,
+    "y": 67
+   },
+   {
+    "type": "label",
+    "text": ">",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 212,
+    "y": 136
+   },
+   {
+    "type": "label",
+    "text": "NOTE 01 - decode0 -> render / pixel",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 18,
+    "y": 183
+   },
+   {
+    "type": "label",
+    "text": "NOTE 02 - 16x600, 24 ms per frame budget",
+    "font": "zh_s",
+    "color": "0x9EC5FF",
+    "x": 18,
+    "y": 199
+   },
+   {
+    "type": "label",
+    "text": "32",
+    "font": "numL",
+    "color": "0xFFC857",
+    "x": 277,
+    "y": 190
+   }
+  ]
+ }
+}

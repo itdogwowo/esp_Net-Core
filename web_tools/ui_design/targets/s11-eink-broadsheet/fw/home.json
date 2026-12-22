@@ -1,0 +1,169 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S11 · E-Ink Broadsheet 電子紙報",
+  "desc": "純黑白、大數字、粗線。",
+  "order": 11
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0xFFFFFF"
+  },
+  "children": [
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 24,
+    "x": 0,
+    "y": 0,
+    "children": [
+     {
+      "type": "label",
+      "text": "THE BROADSHEET",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 12,
+      "y": 5
+     },
+     {
+      "type": "label",
+      "text": "FINAL EDITION",
+      "font": "zh_s",
+      "color": "0xFFFFFF",
+      "x": 232,
+      "y": 5
+     }
+    ]
+   },
+   {
+    "type": "label",
+    "text": "每秒 50 格，剛好。",
+    "font": "zh",
+    "color": "0x000000",
+    "x": 13,
+    "y": 32
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 255
+    },
+    "w": 294,
+    "h": 2,
+    "x": 13,
+    "y": 58
+   },
+   {
+    "type": "label",
+    "text": "50",
+    "font": "numXL",
+    "color": "0x000000",
+    "x": 13,
+    "y": 62
+   },
+   {
+    "type": "label",
+    "text": "FPS",
+    "font": "zh_s",
+    "color": "0x000000",
+    "x": 65,
+    "y": 98
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 255
+    },
+    "w": 1,
+    "h": 114,
+    "x": 196,
+    "y": 62
+   },
+   {
+    "type": "label",
+    "text": "HEAP",
+    "font": "zh_s",
+    "color": "0x595959",
+    "x": 208,
+    "y": 62
+   },
+   {
+    "type": "label",
+    "text": "81 K",
+    "font": "zh",
+    "color": "0x000000",
+    "x": 208,
+    "y": 79
+   },
+   {
+    "type": "label",
+    "text": "PSRAM",
+    "font": "zh_s",
+    "color": "0x595959",
+    "x": 208,
+    "y": 103
+   },
+   {
+    "type": "label",
+    "text": "5.9 M",
+    "font": "zh",
+    "color": "0x000000",
+    "x": 208,
+    "y": 120
+   },
+   {
+    "type": "label",
+    "text": "TICK",
+    "font": "zh_s",
+    "color": "0x595959",
+    "x": 208,
+    "y": 144
+   },
+   {
+    "type": "label",
+    "text": "20 ms",
+    "font": "zh",
+    "color": "0x000000",
+    "x": 208,
+    "y": 160
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 255
+    },
+    "w": 294,
+    "h": 2,
+    "x": 13,
+    "y": 206
+   },
+   {
+    "type": "label",
+    "text": "VOL. II / PIXEL DESK",
+    "font": "zh_s",
+    "color": "0x000000",
+    "x": 13,
+    "y": 216
+   },
+   {
+    "type": "label",
+    "text": "● LIVE / 2026",
+    "font": "zh_s",
+    "color": "0xC62828",
+    "x": 232,
+    "y": 216
+   }
+  ]
+ }
+}

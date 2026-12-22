@@ -1,0 +1,97 @@
+"""風格倉庫 s01–s16：真 LVGL wasm 復現頁（HTML target ＋ fw JSON）的護欄。
+
+呢批 targets 係畀 WebMaster 嘅真 LVGL wasm 模擬器用，唔係 firmware snapshot。
+每個 target 一頁 home.html ＋ 一頁同 id 嘅 fw/home.json；wasm interpreter 只支援
+obj/label/slider/bar（唔支援 icon／switch／arc／chart），所以復現稿亦只准用呢四類。
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[3]
+TARGETS = REPO / "web_tools" / "ui_design" / "targets"
+SLUGS = [
+    "s01-signal-mono", "s02-rack-panel", "s03-avionics-cluster", "s04-cyber-hud",
+    "s05-tty-phosphor", "s06-pixel-handheld", "s07-metro-tiles", "s08-bento-grid",
+    "s09-editorial-almanac", "s10-swiss-grid", "s11-eink-broadsheet", "s12-neo-brutalist",
+    "s13-dot-matrix", "s14-blueprint", "s15-node-map", "s16-bauhaus-blocks",
+]
+ALLOWED_TYPES = {"screen", "obj", "label", "slider", "bar"}
+
+
+def _walk(node):
+    if not isinstance(node, dict):
+        return
+    yield node
+    for child in node.get("children") or []:
+        yield from _walk(child)
+
+
+def test_style_warehouse_targets_exist_and_cover_html():
+    found = sorted(p.name for p in TARGETS.iterdir()
+                   if p.is_dir() and re.fullmatch(r"s\d\d-.+", p.name))
+    assert found == SLUGS
+
+    for slug in SLUGS:
+        d = TARGETS / slug
+        proj = json.loads((d / "project.json").read_text(encoding="utf-8"))
+        assert proj["id"] == slug
+        assert proj["home"] == "home"
+        assert [p["id"] for p in proj["pages"]] == ["home"]
+        assert (d / "pages" / "home.html").is_file()
+        assert (d / "fw" / "home.json").is_file()
+        assert (proj.get("fw") or {}).get("start") == "home"
+
+        html = (d / "pages" / "home.html").read_text(encoding="utf-8")
+        assert "width:320px;height:240px" in html
+        assert 'class="scr ' in html
+
+        doc = json.loads((d / "fw" / "home.json").read_text(encoding="utf-8"))
+        assert doc["root"]["type"] == "screen"
+        ids = set()
+        for n in _walk(doc["root"]):
+            assert n["type"] in ALLOWED_TYPES, (slug, n.get("type"))
+            if n.get("id"):
+                assert n["id"] not in ids, (slug, n["id"])
+                ids.add(n["id"])
+            if n["type"] in {"obj", "screen"}:
+                st = n.get("style") or {}
+                for key in ("bg", "bg2", "border_color", "shadow_color"):
+                    v = st.get(key)
+                    if v is not None:
+                        assert isinstance(v, str) and v.startswith("0x"), (slug, key, v)
+            if n["type"] == "label":
+                assert n.get("color", "").startswith("0x"), (slug, n.get("text"))
+        for nav in doc.get("nav") or []:
+            assert nav.get("id") in ids, (slug, nav.get("id"))
+
+
+def test_style_warehouse_wasm_docs_have_all_glyphs():
+    """wasm 用嘅字型係子集字庫，冇 fallback：缺字會變豆腐。"""
+    tools = str(REPO / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from ui_fontbin import BinFont
+
+    fonts = {
+        "zh": BinFont(REPO / "web_tools" / "ui_design" / "fonts" / "zh_hant_16.bin"),
+        "zh_s": BinFont(REPO / "web_tools" / "ui_design" / "fonts" / "zh_hant_12.bin"),
+    }
+    missing = {}
+    for slug in SLUGS:
+        doc = json.loads((TARGETS / slug / "fw" / "home.json").read_text(encoding="utf-8"))
+        for n in _walk(doc["root"]):
+            if n.get("type") != "label":
+                continue
+            font = n.get("font") or "zh"
+            if font not in fonts:          # numL / numXL / icon → Montserrat / icon font
+                continue
+            bf = fonts[font]
+            for ch in n.get("text") or "":
+                if ch in "\n\r\t":
+                    continue
+                if not bf.has_char(ch):
+                    missing.setdefault(font, set()).add(ch)
+    assert not missing, {k: "".join(sorted(v)) for k, v in missing.items()}

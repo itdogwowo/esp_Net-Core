@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s04-cyber-hud",
+  "name": "S04 · Cyber HUD 科幻儀表",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S04 · Cyber HUD 科幻儀表",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

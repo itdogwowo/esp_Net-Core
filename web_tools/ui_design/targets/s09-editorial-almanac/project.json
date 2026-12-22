@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s09-editorial-almanac",
+  "name": "S09 · Editorial Almanac 紙本編輯",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S09 · Editorial Almanac 紙本編輯",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

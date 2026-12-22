@@ -1,0 +1,147 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S03 · Avionics Cluster 航電儀表",
+  "desc": "弧表＋刻度＋ amber/cyan 讀數。",
+  "order": 3
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x080B0E"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "PIXEL / FLIGHT DECK",
+    "font": "zh_s",
+    "color": "0x7A8995",
+    "x": 14,
+    "y": 7
+   },
+   {
+    "type": "label",
+    "text": "MODE 03",
+    "font": "zh_s",
+    "color": "0xF5B942",
+    "x": 250,
+    "y": 7
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x11171C",
+     "opa": 255,
+     "radius": 68,
+     "border": 8,
+     "border_color": "0xF5B942"
+    },
+    "w": 136,
+    "h": 136,
+    "x": 8,
+    "y": 43
+   },
+   {
+    "type": "label",
+    "text": "72",
+    "font": "numXL",
+    "color": "0xE9F0F5",
+    "x": 45,
+    "y": 67
+   },
+   {
+    "type": "label",
+    "text": "BRIGHT %",
+    "font": "zh_s",
+    "color": "0x7A8995",
+    "x": 51,
+    "y": 122
+   },
+   {
+    "type": "bar",
+    "x": 47,
+    "y": 143,
+    "w": 58,
+    "h": 4,
+    "value": 72,
+    "color": "0xF5B942",
+    "track": "0x27333C"
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x11171C",
+     "opa": 255,
+     "radius": 68,
+     "border": 8,
+     "border_color": "0x6FD3FF"
+    },
+    "w": 136,
+    "h": 136,
+    "x": 176,
+    "y": 43
+   },
+   {
+    "type": "label",
+    "text": "50",
+    "font": "numXL",
+    "color": "0xE9F0F5",
+    "x": 214,
+    "y": 67
+   },
+   {
+    "type": "label",
+    "text": "FPS",
+    "font": "zh_s",
+    "color": "0x7A8995",
+    "x": 229,
+    "y": 122
+   },
+   {
+    "type": "bar",
+    "x": 215,
+    "y": 143,
+    "w": 58,
+    "h": 4,
+    "value": 50,
+    "color": "0x6FD3FF",
+    "track": "0x27333C"
+   },
+   {
+    "type": "label",
+    "text": "RUN",
+    "font": "zh_s",
+    "color": "0xF5B942",
+    "x": 150,
+    "y": 93
+   },
+   {
+    "type": "label",
+    "text": "20ms",
+    "font": "zh_s",
+    "color": "0x7A8995",
+    "x": 146,
+    "y": 108
+   },
+   {
+    "type": "label",
+    "text": "● LINK OK",
+    "font": "zh_s",
+    "color": "0x6FD3FF",
+    "x": 14,
+    "y": 217
+   },
+   {
+    "type": "label",
+    "text": "ENC / FOCUS 03",
+    "font": "zh_s",
+    "color": "0x7A8995",
+    "x": 218,
+    "y": 217
+   }
+  ]
+ }
+}

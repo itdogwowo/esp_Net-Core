@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s08-bento-grid",
+  "name": "S08 · Bento Grid 便當盒",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S08 · Bento Grid 便當盒",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

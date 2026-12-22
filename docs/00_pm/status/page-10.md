@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.926）
+# status · 第 10 頁 / 共 10 頁（§7.901–§7.927）
 
 > **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：26　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：27　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -780,6 +780,26 @@
   S01→S02、Esc 關閉、70 sources、search `round` 5、22 parts、390px 無 horizontal overflow、
   0 console error；HTTP 連結核對；`status_pages check` OK、`ui_spec check` 8 頁 PASS、hosttest 47/47。
 - 純 docs；未改 firmware UI／targets／build／baseline。
+
+<a id="7-927"></a>
+
+### 7.927 2026-12-22（用家：展示頁要真 LVGL 模擬，唔要 HTML 風格；16 個風格 target 落 wasm）
+
+- 用家：之前展示頁只係 HTML／CSS 預覽，唔係網頁工具嗰個真 LVGL 模擬器。處理：把 16 個方向
+  全部做成 `web_tools/ui_design/targets/s01-signal-mono` … `s16-bauhaus-blocks` 真 LVGL targets。
+- 每個 target：`project.json`（S01…S16 名稱／home）、`pages/home.html`（320×240 HTML 設計源稿）＋
+  `fw/home.json`（**真 LVGL wasm 復現**；只可用 obj／label／slider／bar，arc／chart 用 ring／bar
+  近似）。`#lvgl?t=<slug>&p=home` 直接去真 sim。
+- 展示頁 `docs/00_pm/ui-style-warehouse.html`：16 張卡改晒用 WebMaster 真 LVGL wasm 輸出的
+  320×240 截圖（`docs/assets/ui-style-warehouse-lvgl/*.png`）；stage 加「▶ 真 LVGL 模擬器（WebMaster）」
+  link 同 HTML 源稿 link、`wasm 只用 4 類 widget` 註；文案／about 更新。舊 CSS mock 留作 HTML 源稿，
+  唔再係預覽。
+- 新 `web_tools/webmaster/tests/test_lvgl_style_warehouse.py`：16 targets 齊／HTML↔fw 覆蓋／
+  只用 wasm widget／hex、id、nav、字型 glyph 全 PASS（2 tests）。
+- 驗證：WebMaster wasm 16 個 target 實 render；Playwright 16 張 `.lvshot`、click stage、← →、
+  filter=7、stage link、0 console error；hosttest 47/47、`ui_spec check` 8 頁 PASS、
+  `status_pages check` OK。純工具工作區，不改 firmware snapshot／build／baseline。
+- 未 push。
 
 ---
 

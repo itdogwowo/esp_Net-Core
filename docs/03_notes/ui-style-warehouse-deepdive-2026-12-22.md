@@ -1,9 +1,11 @@
 # LVGL UI 風格倉庫 — 同類開源深挖（2026-12-22）
 
 > **呢份係咩**：第一份 [ui-style-warehouse-2026-12-22.md](ui-style-warehouse-2026-12-22.md) 係「16 個新方向＋22 件零件」；呢份係第二輪：由你原先 4 個 target 出發，搵網上真正同類嘅開源設計／UI 套件。**可展示版** → [`../00_pm/ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html)。
-> 純調研，未改 `firmware/components/ui/lvgl/`、`web_tools/ui_design/`、build 或 baseline。
+> 第三輪（2026-12-22）：16 個方向已變真 LVGL wasm targets（`s01`–`s16`）；展示頁預覽改由 WebMaster wasm 截出，唔係 CSS 畫。未改 `firmware/components/ui/lvgl/`、build 或 baseline。
 
 ![風格倉庫展示頁封面](../assets/ui-style-warehouse-2026-12-22.jpg)
+
+![16 個方向 — WebMaster 真 LVGL wasm 輸出（3× zoom 拼圖）](../assets/ui-style-warehouse-lvgl-contact-2026-12-22.png)
 
 ## 0. 「4 個」係邊 4 個？
 
@@ -188,10 +190,11 @@ ESP32-S3 圓屏翻譯掛件：中英日韓雙向語音翻譯，BLE 連接手機�
 
 ## 3. 授權提醒
 
-全部來源係公開 repo，但 licence 唔同：MIT／Apache-2.0／GPL-3.0／AGPL-3.0／source-available／未標 licence 都有。**要 copy code／asset／font 之前逐個核 LICENSE**；只借配色／排版／零件想法就唔受版權限制。Demo preview 係我用 CSS 重畫，唔係抄截圖。
+全部來源係公開 repo，但 licence 唔同：MIT／Apache-2.0／GPL-3.0／AGPL-3.0／source-available／未標 licence 都有。**要 copy code／asset／font 之前逐個核 LICENSE**；只借配色／排版／零件想法就唔受版權限制。展示頁 16 個預覽已換成 WebMaster 真 LVGL wasm 輸出（320×240 截圖）；LVGL 版用 obj／label／bar 近似（wasm 限制），唔再靠 CSS 扮 LVGL。
 
 ## 4. 下一步
 
 1. 開 [`ui-style-warehouse.html`](../00_pm/ui-style-warehouse.html) 嘅「同類開源」tab，有搜尋。
 2. 揀 family → 看「最接近」幾條 → 再返回 16 個方向對照。
-3. 想試：喺 `web_tools/ui_design/targets/` 開一個新項目，做一頁 320×240 HTML＋`fw/*.json`；`ui_spec.py check --ui-dir web_tools/ui_design`。
+3. 16 個方向已落成真 LVGL target：`web_tools/ui_design/targets/s01-…`–`s16-…`。WebMaster → LVGL → 設計項目揀 S01…S16，或開 `#lvgl?t=s01-signal-mono`。每個 `pages/home.html`＋`fw/home.json`（wasm 只用 obj／label／slider／bar）。
+4. 想再開新 project：喺 `web_tools/ui_design/targets/` 開一個新項目，做一頁 320×240 HTML＋`fw/*.json`；`ui_spec.py check --ui-dir web_tools/ui_design`。

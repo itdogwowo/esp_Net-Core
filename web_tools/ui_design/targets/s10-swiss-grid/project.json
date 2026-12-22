@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s10-swiss-grid",
+  "name": "S10 · Swiss Grid 瑞士網格",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S10 · Swiss Grid 瑞士網格",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

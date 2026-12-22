@@ -1,0 +1,161 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S09 · Editorial Almanac 紙本編輯",
+  "desc": "米白紙、襯線大標、細線。",
+  "order": 9
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0xF4EFE4"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "THE PIXEL ALMANAC",
+    "font": "zh_s",
+    "color": "0x1D1B18",
+    "x": 17,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "VOL. 04 / 2026",
+    "font": "zh_s",
+    "color": "0x1D1B18",
+    "x": 240,
+    "y": 8
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x1D1B18",
+     "opa": 255
+    },
+    "w": 286,
+    "h": 1,
+    "x": 17,
+    "y": 23
+   },
+   {
+    "type": "label",
+    "text": "NOTE 04",
+    "font": "zh_s",
+    "color": "0xB6442A",
+    "x": 17,
+    "y": 31
+   },
+   {
+    "type": "label",
+    "text": "ALMANAC",
+    "font": "numXL",
+    "color": "0x1D1B18",
+    "x": 17,
+    "y": 50
+   },
+   {
+    "type": "label",
+    "text": "光嘅節奏",
+    "font": "zh",
+    "color": "0x1D1B18",
+    "x": 17,
+    "y": 110
+   },
+   {
+    "type": "label",
+    "text": "NO. 04 / A STORY OF LIGHT, SPEED AND TIME",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 17,
+    "y": 134
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xB6442A",
+     "opa": 255
+    },
+    "w": 286,
+    "h": 1,
+    "x": 17,
+    "y": 159
+   },
+   {
+    "type": "label",
+    "text": "每秒 50 格",
+    "font": "zh",
+    "color": "0x1D1B18",
+    "x": 17,
+    "y": 166
+   },
+   {
+    "type": "label",
+    "text": "16 x 600",
+    "font": "numL",
+    "color": "0x1D1B18",
+    "x": 110,
+    "y": 166
+   },
+   {
+    "type": "label",
+    "text": "20 ms",
+    "font": "numL",
+    "color": "0x1D1B18",
+    "x": 214,
+    "y": 166
+   },
+   {
+    "type": "label",
+    "text": "FRAME",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 17,
+    "y": 192
+   },
+   {
+    "type": "label",
+    "text": "EFFECT > PAIR",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 17,
+    "y": 211
+   },
+   {
+    "type": "label",
+    "text": "PIXEL LENGTH",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 110,
+    "y": 192
+   },
+   {
+    "type": "label",
+    "text": "16 x 600 / LED",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 110,
+    "y": 211
+   },
+   {
+    "type": "label",
+    "text": "TICK / FRAME",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 214,
+    "y": 192
+   },
+   {
+    "type": "label",
+    "text": "EVERY 20 ms",
+    "font": "zh_s",
+    "color": "0x6B6256",
+    "x": 214,
+    "y": 211
+   }
+  ]
+ }
+}

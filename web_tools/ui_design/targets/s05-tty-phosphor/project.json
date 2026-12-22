@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s05-tty-phosphor",
+  "name": "S05 · TTY Phosphor 螢光終端",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S05 · TTY Phosphor 螢光終端",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

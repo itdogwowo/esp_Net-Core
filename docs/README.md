@@ -16,7 +16,7 @@
 > cache 流程（`tft.ncst`／NCTFT／字典 `tft`）→ [`03_notes/cache-files.md`](03_notes/cache-files.md) §2.12；
 > 驗證數字＋未上板聲明 → [`00_pm/status.md`](00_pm/status.md) §7.789（ST7789 真機 USB 驗證）；§7.788（cache 流程 host／build）、§7.787（FAT-only 來源版）、§7.786（首版 embedded）係歷史。
 >
-> **UI 設計（2026-12-17 工具／firmware 分家）入口**：firmware 正式版本 snapshot → [`firmware/components/ui/lvgl/`](../firmware/components/ui/lvgl/README.md)（build 唯一來源；冇 targets／variants）；WebMaster 工具工作區 → [`web_tools/ui_design/`](../web_tools/ui_design/README.md)（targets／variants／工具 pages；獨立、唔自動入 build）；指南 → [`02_guides/ui-design.md`](02_guides/ui-design.md)、[`02_guides/lvgl-studio.md`](02_guides/lvgl-studio.md)；現況 → [`00_pm/status.md`](00_pm/status.md) §7.791；流程＝工具揀 `targets/<name>/fw/*.json` → 抄去 `firmware/components/ui/lvgl/pages/` → `ui_spec.py check` → build。 風格目錄／展示頁 → [`00_pm/ui-style-warehouse.html`](00_pm/ui-style-warehouse.html)（16 方向・22 零件・70 同類開源）；深挖 → [`03_notes/ui-style-warehouse-deepdive-2026-12-22.md`](03_notes/ui-style-warehouse-deepdive-2026-12-22.md)。
+> **UI 設計（2026-12-17 工具／firmware 分家）入口**：firmware 正式版本 snapshot → [`firmware/components/ui/lvgl/`](../firmware/components/ui/lvgl/README.md)（build 唯一來源；冇 targets／variants）；WebMaster 工具工作區 → [`web_tools/ui_design/`](../web_tools/ui_design/README.md)（targets／variants／工具 pages；獨立、唔自動入 build）；指南 → [`02_guides/ui-design.md`](02_guides/ui-design.md)、[`02_guides/lvgl-studio.md`](02_guides/lvgl-studio.md)；現況 → [`00_pm/status.md`](00_pm/status.md) §7.791；流程＝工具揀 `targets/<name>/fw/*.json` → 抄去 `firmware/components/ui/lvgl/pages/` → `ui_spec.py check` → build。 風格目錄／展示頁 → [`00_pm/ui-style-warehouse.html`](00_pm/ui-style-warehouse.html)（16 方向・22 零件・70 同類開源）；深挖 → [`03_notes/ui-style-warehouse-deepdive-2026-12-22.md`](03_notes/ui-style-warehouse-deepdive-2026-12-22.md)；16 個真 LVGL 風格 target → `web_tools/ui_design/targets/s01-signal-mono` … `s16-bauhaus-blocks`（WebMaster → LVGL 揀 S01–S16）。
 
 ## 五個分類怎麼選
 
@@ -51,7 +51,7 @@
 | [handoff-2026-11-04.md](00_pm/handoff-2026-11-04.md) | **交接單**：當時的系統全貌、五個未解問題、下一步建議（歷史文件，結論已併入 status／next-steps） |
 | [disposition.md](00_pm/disposition.md) | **死碼與文件處置表**：哪些留、哪些刪、哪些標為歷史（B2b／B3／B4／B5／B6） |
 | [config-state-flow.html](00_pm/config-state-flow.html) | **動畫解釋頁（19 步）**：config → state（NCSTATE／schema）→ pixel JSON（sel／runs／flat6／NCLAYOUT）→ 緩衝／管理器／工具，逐步講「做咩、點做、數字」；瀏覽器直接開，←／→ 切換、空白暫停 |
-| [ui-style-warehouse.html](00_pm/ui-style-warehouse.html) | **LVGL UI 風格倉庫展示頁（2026-12-22）**：16 個方向 × 320×240 CSS 預覽（click 打開展示模式 ← →）；70 個同類開源（4 family＋搜尋）；22 件零件；設計邊界／方法；單檔離線開 |
+| [ui-style-warehouse.html](00_pm/ui-style-warehouse.html) | **LVGL UI 風格倉庫展示頁（2026-12-22）**：16 個方向 × 320×240 **真 LVGL wasm 預覽**（WebMaster 截圖；click 展示模式 ← →）；70 個同類開源（4 family＋搜尋）；22 件零件；設計邊界／方法；16 個真 LVGL targets（s01–s16） |
 | [README.md](00_pm/README.md) | 這一層放什麼、不放什麼（判準） |
 
 ## 01_protocol — 協議層

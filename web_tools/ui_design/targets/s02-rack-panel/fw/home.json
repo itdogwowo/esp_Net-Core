@@ -1,0 +1,382 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S02 · Rack Panel 機架面板",
+  "desc": "音響面板嘅硬體感。",
+  "order": 2
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x141618"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "PIXEL / MODE",
+    "font": "zh_s",
+    "color": "0x8D9398",
+    "x": 13,
+    "y": 6
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x7EE787",
+     "opa": 255,
+     "radius": 3
+    },
+    "w": 5,
+    "h": 5,
+    "x": 286,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xE4C948",
+     "opa": 255,
+     "radius": 3
+    },
+    "w": 5,
+    "h": 5,
+    "x": 294,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A3F44",
+     "opa": 255,
+     "radius": 3
+    },
+    "w": 5,
+    "h": 5,
+    "x": 302,
+    "y": 10
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A3F44",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 1,
+    "x": 0,
+    "y": 25
+   },
+   {
+    "type": "label",
+    "text": "MASTER LEVEL",
+    "font": "zh_s",
+    "color": "0xE4C948",
+    "x": 14,
+    "y": 38
+   },
+   {
+    "type": "label",
+    "text": "72",
+    "font": "numXL",
+    "color": "0xE8E4D8",
+    "x": 14,
+    "y": 51
+   },
+   {
+    "type": "label",
+    "text": "/ 100",
+    "font": "zh_s",
+    "color": "0x8D9398",
+    "x": 78,
+    "y": 81
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 14,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 38,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 62,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 86,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 110,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 134,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 158,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 182,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xF06A2D",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 206,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xE4C948",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 230,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xE4C948",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 254,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x2A2E32",
+     "opa": 255
+    },
+    "w": 21,
+    "h": 15,
+    "x": 278,
+    "y": 100
+   },
+   {
+    "type": "label",
+    "text": "SPEED",
+    "font": "zh_s",
+    "color": "0x8D9398",
+    "x": 14,
+    "y": 124
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A3F44",
+     "opa": 255
+    },
+    "w": 206,
+    "h": 1,
+    "x": 55,
+    "y": 138
+   },
+   {
+    "type": "label",
+    "text": "48",
+    "font": "numL",
+    "color": "0xE8E4D8",
+    "x": 264,
+    "y": 124
+   },
+   {
+    "type": "label",
+    "text": "DITHER",
+    "font": "zh_s",
+    "color": "0x8D9398",
+    "x": 14,
+    "y": 153
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A3F44",
+     "opa": 255
+    },
+    "w": 207,
+    "h": 1,
+    "x": 55,
+    "y": 166
+   },
+   {
+    "type": "label",
+    "text": "8 bit",
+    "font": "zh_s",
+    "color": "0xE8E4D8",
+    "x": 252,
+    "y": 151
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A3F44",
+     "opa": 255,
+     "radius": 7
+    },
+    "w": 30,
+    "h": 15,
+    "x": 280,
+    "y": 157,
+    "children": [
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x7EE787",
+       "opa": 255,
+       "radius": 6
+      },
+      "w": 11,
+      "h": 11,
+      "x": 17,
+      "y": 2
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 1,
+     "border_color": "0xF06A2D"
+    },
+    "w": 92,
+    "h": 22,
+    "x": 14,
+    "y": 209,
+    "children": [
+     {
+      "type": "label",
+      "text": "EDIT",
+      "font": "zh_s",
+      "color": "0xF06A2D",
+      "align": "center",
+      "dx": 0,
+      "dy": 0
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 1,
+     "border_color": "0x3A3F44"
+    },
+    "w": 92,
+    "h": 22,
+    "x": 113,
+    "y": 209,
+    "children": [
+     {
+      "type": "label",
+      "text": "MODE",
+      "font": "zh_s",
+      "color": "0xE8E4D8",
+      "align": "center",
+      "dx": 0,
+      "dy": 0
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 1,
+     "border_color": "0x3A3F44"
+    },
+    "w": 92,
+    "h": 22,
+    "x": 212,
+    "y": 209,
+    "children": [
+     {
+      "type": "label",
+      "text": "BACK",
+      "font": "zh_s",
+      "color": "0xE8E4D8",
+      "align": "center",
+      "dx": 0,
+      "dy": 0
+     }
+    ]
+   }
+  ]
+ }
+}

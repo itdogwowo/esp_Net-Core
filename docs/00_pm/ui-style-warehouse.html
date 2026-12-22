@@ -185,6 +185,7 @@ h2 { margin: 0; font-size: clamp(2.3rem, 5.2vw, 5.4rem); line-height: .96; lette
 
 .screen-fit { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; background: #090909; }
 .screen-inner { position: absolute; top: 0; left: 0; width: 320px; height: 240px; transform-origin: 0 0; overflow: hidden; }
+.screen-fit .lvshot { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
 
 /* ── stage / slides ─────────────────────────────────────── */
 dialog.stage {
@@ -217,6 +218,11 @@ dialog.stage::backdrop { background: rgba(10, 9, 7, .82); backdrop-filter: blur(
 .stage-refs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
 .stage-refs a { color: #f5b58d; }
 .stage-warn { color: #e3ad8e !important; }
+.stage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+.stage-cta { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; background: #f2eadd; border: 1px solid #f2eadd; color: #111; text-decoration: none; font-size: 13px; font-weight: 600; }
+.stage-cta:hover { background: var(--orange); border-color: var(--orange); color: #fff; }
+.stage-cta-ghost { background: transparent; color: #d8d0bd; border-color: #5b574a; }
+.stage-simnote { color: #918873 !important; font-size: 11px !important; line-height: 1.5 !important; margin: 0 !important; }
 .stage-visual { align-self: center; }
 .stage-screen-fit { width: 100%; }
 .stage-caption { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font: 500 10px/1.4 var(--mono); color: #8e8674; }
@@ -624,7 +630,7 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
         <h1><span class="h1-en">LVGL UI</span><span class="h1-zh">風格倉庫</span></h1>
       </div>
       <div class="hero-copy">
-        <p class="hero-lede">由你原本嘅 <strong>RenderDock 玻璃</strong>、<strong>A股 AMOLED</strong>、<strong>餃子游青玉金</strong>出發，再掃多一輪同類開源設計：<strong>16 個新方向</strong>、<strong>22 件可砌零件</strong>、<strong>70 個同類開源</strong>。全部用 320×240 旋鈕機把尺去量。</p>
+        <p class="hero-lede">由你原本嘅 <strong>RenderDock 玻璃</strong>、<strong>A股 AMOLED</strong>、<strong>餃子游青玉金</strong>出發，再掃多一輪同類開源設計：<strong>16 個新方向</strong>、<strong>22 件可砌零件</strong>、<strong>70 個同類開源</strong>。全部用 320×240 旋鈕機把尺去量。<br><strong>16 個預覽係真 LVGL wasm 輸出</strong>；撳卡睇詳情，再跳去 WebMaster 真模擬器行。</p>
         <div class="hero-stats" aria-label="目錄統計">
           <div class="hero-stat"><b>16</b><span>個未試過嘅<br>方向</span></div>
           <div class="hero-stat"><b>22</b><span>件可組合<br>零件</span></div>
@@ -633,8 +639,8 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
         </div>
         <div class="hero-cta">
           <a class="btn btn-solid" href="#styles">打開風格目錄 ↓</a>
+          <a class="btn" href="http://127.0.0.1:8011/#lvgl?t=s01-signal-mono" target="_blank" rel="noreferrer">真 LVGL 模擬器 ↗</a>
           <a class="btn" href="../03_notes/ui-style-warehouse-deepdive-2026-12-22.md">文字版深挖</a>
-          <a class="btn" href="../03_notes/ui-style-warehouse-2026-12-22.md">第一份報告</a>
         </div>
       </div>
     </div>
@@ -667,7 +673,7 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
         <p class="kicker">01 / DIRECTIONS</p>
         <h2>16 個未試過嘅方向</h2>
       </div>
-      <p class="section-note">由極黑儀表到紙本編輯，四組各有 4 個。卡片上面嘅預覽係 <strong>320×240</strong> 真比例；點開睇色盤、招牌零件、LVGL 落法同來源。<strong>← →</strong> 可逐個展示。</p>
+      <p class="section-note">由極黑儀表到紙本編輯，四組各有 4 個。卡片預覽係<strong>真 LVGL wasm 輸出</strong>（2026-12-22 由 WebMaster 真模擬器截）；點開睇色盤、招牌零件、LVGL 落法，再開 <strong>WebMaster 真 LVGL 模擬器</strong>。<strong>← →</strong> 可逐個展示。</p>
     </div>
 
     <div class="toolbar" aria-label="風格篩選">
@@ -684,6 +690,7 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
     </div>
 
     <div class="style-grid" id="styleGrid"></div>
+    <p class="footnote">真 LVGL 模擬器只支援 obj／label／slider／bar；16 頁 LVGL 復現全部用呢四類（arc／chart 用 ring／bar 近似）。HTML 設計源稿另存喺 <code>web_tools/ui_design/targets/</code>。</p>
     <p class="footnote" id="styleCount" aria-live="polite"></p>
   </section>
 
@@ -778,7 +785,8 @@ footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 
       </div>
       <div>
         <h3>來源同授權</h3>
-        <p>呢頁只整理連結同觀察。MIT／Apache／GPL／AGPL／source-available／未標 licence 全部有；<strong>要 copy code、字型、圖之前逐個核</strong>。只借配色、版面、零件想法唔受版權限制；檔案受。所有 demo 預覽係我用 CSS 重畫，唔係抄人哋嘅截圖。</p>
+        <p>呢頁只整理連結同觀察。MIT／Apache／GPL／AGPL／source-available／未標 licence 全部有；<strong>要 copy code、字型、圖之前逐個核</strong>。只借配色、版面、零件想法唔受版權限制；檔案受。所有 16 個預覽係由 WebMaster 真 LVGL wasm 模擬器輸出（2026-12-22 截圖），唔係 CSS 畫、唔係抄來源截圖；每套亦有一個真 LVGL target 可以即場行。</p>
+        <p class="footnote">已新增 16 個真 LVGL 風格 target：<code>web_tools/ui_design/targets/s01-signal-mono</code> … <code>s16-bauhaus-blocks</code>；每個有 <code>pages/home.html</code>（HTML 設計源稿）＋<code>fw/home.json</code>（真 LVGL 復現）。WebMaster → LVGL → 設計項目揀 <b>S01…S16</b>，或開 <code>#lvgl?t=&lt;slug&gt;</code>。</p>
         <div class="about-links">
           <a class="btn" href="../03_notes/ui-style-warehouse-deepdive-2026-12-22.md">文字版來源深挖</a>
           <a class="btn" href="../03_notes/ui-style-warehouse-2026-12-22.md">第一份 59 源報告</a>
@@ -1346,6 +1354,8 @@ const FAMILIES = [
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
   const STYLE_BY_ID = Object.fromEntries(STYLES.map((s) => [s.id, s]));
+  const TARGET_SLUGS = ["s01-signal-mono","s02-rack-panel","s03-avionics-cluster","s04-cyber-hud","s05-tty-phosphor","s06-pixel-handheld","s07-metro-tiles","s08-bento-grid","s09-editorial-almanac","s10-swiss-grid","s11-eink-broadsheet","s12-neo-brutalist","s13-dot-matrix","s14-blueprint","s15-node-map","s16-bauhaus-blocks"];
+  STYLES.forEach((s, i) => { s.slug = TARGET_SLUGS[i]; s.shot = "../assets/ui-style-warehouse-lvgl/" + s.slug + ".png"; });
   const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p]));
   const FAMILY_LABEL = { instrument: "A · 儀器系", digital: "B · 數碼系", print: "C · 平面系", diagram: "D · 圖解系" };
 
@@ -1400,7 +1410,7 @@ const FAMILIES = [
   function styleCard(s) {
     const sw = s.colors.slice(0, 7).map((c) => '<span style="background:' + c[1] + '" title="' + esc(c[0]) + ' ' + c[1] + '"></span>').join("");
     return '<button class="style-card" type="button" data-id="' + s.id + '" aria-label="' + esc("睇 " + s.id + " " + s.en + " " + s.zh + " 詳情") + '">'
-      + '<div class="screen-fit" role="img" aria-label="' + esc(s.id + " " + s.en + " 320×240 預覽") + '"><div class="screen-inner">' + s.mock + '</div></div>'
+      + '<div class="screen-fit" role="img" aria-label="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '"><img class="lvshot" src="' + s.shot + '" alt="" loading="lazy" draggable="false"></div>'
       + '<div class="card-body">'
       + '<div class="card-topline"><span class="sn">' + s.id + ' · ' + FAMILY_LABEL[s.family] + '</span><span class="cost" title="今日 spec 成本">' + s.cost + '</span></div>'
       + '<h3>' + esc(s.en) + '</h3><p class="zh-name">' + esc(s.zh) + '</p>'
@@ -1425,7 +1435,7 @@ const FAMILIES = [
     const grid = $("#styleGrid");
     grid.innerHTML = list.length ? list.map(styleCard).join("") : '<p class="footnote" style="grid-column:1/-1;padding:40px 0;font-family:var(--serif);font-size:22px">冇匹配。試下另一個字，或者撳「全部 16」。</p>';
     $("#styleCount").textContent = list.length
-      ? "顯示 " + list.length + " / 16 個方向。點卡片睇詳情；展示模式可以 ← → 逐個睇。"
+      ? "顯示 " + list.length + " / 16 個方向（真 LVGL 預覽）。點卡片睇詳情；展示模式可以 ← → 逐個睇。"
       : "顯示 0 / 16。";
     fitScreens(grid);
   }
@@ -1453,6 +1463,8 @@ const FAMILIES = [
 
   function stageMarkup(s) {
     const fam = FAMILY_LABEL[s.family];
+    const simHref = "http://127.0.0.1:8011/#lvgl?t=" + encodeURIComponent(s.slug) + "&p=home";
+    const htmlHref = "../../web_tools/ui_design/targets/" + s.slug + "/pages/home.html";
     const parts = s.parts.map((id) => {
       const p = PART_BY_ID[id];
       return '<span class="stage-part" title="' + esc(p ? p.desc : "") + '">' + id + (p ? " " + esc(p.name) : "") + '</span>';
@@ -1463,6 +1475,8 @@ const FAMILIES = [
       + '<h2 id="stageHeading">' + esc(s.en) + '</h2>'
       + '<div class="stage-zh">' + esc(s.zh) + '　' + esc(s.line) + '</div>'
       + '<p class="stage-lead">' + esc(s.note) + '</p>'
+      + '<div class="stage-actions"><a class="stage-cta" href="' + simHref + '" target="_blank" rel="noreferrer">▶ 真 LVGL 模擬器（WebMaster）↗</a><a class="stage-cta stage-cta-ghost" href="' + htmlHref + '" target="_blank">HTML 設計源稿 ↗</a></div>'
+      + '<p class="stage-simnote">真模擬器要 WebMaster 開住（預設 127.0.0.1:8011）。呢頁 320×240 預覽係由佢嘅 wasm 輸出截出嚟；wasm 只用 obj／label／slider／bar。</p>'
       + '<div class="stage-block"><h4>LVGL 落法</h4><p>' + esc(s.lvgl) + '</p></div>'
       + '<div class="stage-block"><h4>色盤</h4><div class="stage-palette">' + pal + '</div></div>'
       + '<div class="stage-block"><h4>招牌零件</h4><div class="stage-parts">' + parts + '</div></div>'
@@ -1477,8 +1491,7 @@ const FAMILIES = [
     $("#stagePos").textContent = s.id + " / 16";
     $("#stageBar").style.width = ((stageIndex + 1) / STYLES.length * 100) + "%";
     $("#stageCopy").innerHTML = stageMarkup(s);
-    $("#stageFit").innerHTML = '<div class="screen-inner">' + s.mock + '</div>';
-    fitScreen($("#stageFit"));
+    $("#stageFit").innerHTML = '<img class="lvshot" src="' + s.shot + '" alt="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '">';
   }
 
   function openStage(i) {

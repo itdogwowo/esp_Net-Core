@@ -1,0 +1,303 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S08 · Bento Grid 便當盒",
+  "desc": "大細卡片，每張一個重點。",
+  "order": 8
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x0F1115"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "PIXEL LAB / NOW",
+    "font": "zh_s",
+    "color": "0x8B98A8",
+    "x": 10,
+    "y": 6
+   },
+   {
+    "type": "label",
+    "text": "03 · LIVE",
+    "font": "zh_s",
+    "color": "0x8B98A8",
+    "x": 262,
+    "y": 6
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x171B22",
+     "opa": 255,
+     "radius": 13,
+     "border": 1,
+     "border_color": "0x2A303B"
+    },
+    "w": 183,
+    "h": 204,
+    "x": 8,
+    "y": 28,
+    "children": [
+     {
+      "type": "label",
+      "text": "FRAME RATE",
+      "font": "zh_s",
+      "color": "0x8B98A8",
+      "x": 12,
+      "y": 9
+     },
+     {
+      "type": "label",
+      "text": "50.0",
+      "font": "numXL",
+      "color": "0xE6EDF3",
+      "x": 12,
+      "y": 28
+     },
+     {
+      "type": "label",
+      "text": "FPS",
+      "font": "zh_s",
+      "color": "0x63E6BE",
+      "x": 12,
+      "y": 88
+     },
+     {
+      "type": "label",
+      "text": "20 ms / FRAME",
+      "font": "zh_s",
+      "color": "0x8B98A8",
+      "x": 12,
+      "y": 184
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 14,
+      "x": 12,
+      "y": 152
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 30,
+      "x": 25,
+      "y": 136
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x63E6BE",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 22,
+      "x": 38,
+      "y": 144
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 40,
+      "x": 51,
+      "y": 126
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 28,
+      "x": 64,
+      "y": 138
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x63E6BE",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 46,
+      "x": 77,
+      "y": 120
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 24,
+      "x": 90,
+      "y": 142
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 56,
+      "x": 103,
+      "y": 110
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x63E6BE",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 36,
+      "x": 116,
+      "y": 130
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 60,
+      "x": 129,
+      "y": 106
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x21392F",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 40,
+      "x": 142,
+      "y": 126
+     },
+     {
+      "type": "obj",
+      "style": {
+       "bg": "0x63E6BE",
+       "opa": 255
+      },
+      "w": 10,
+      "h": 70,
+      "x": 155,
+      "y": 96
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x171B22",
+     "opa": 255,
+     "radius": 13,
+     "border": 1,
+     "border_color": "0x2A303B"
+    },
+    "w": 114,
+    "h": 98,
+    "x": 198,
+    "y": 28,
+    "children": [
+     {
+      "type": "label",
+      "text": "BRIGHTNESS",
+      "font": "zh_s",
+      "color": "0x8B98A8",
+      "x": 8,
+      "y": 8
+     },
+     {
+      "type": "label",
+      "text": "72",
+      "font": "numL",
+      "color": "0xE6EDF3",
+      "x": 8,
+      "y": 30
+     },
+     {
+      "type": "label",
+      "text": "%",
+      "font": "zh_s",
+      "color": "0x63E6BE",
+      "x": 42,
+      "y": 38
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x171B22",
+     "opa": 255,
+     "radius": 13,
+     "border": 1,
+     "border_color": "0x2A303B"
+    },
+    "w": 114,
+    "h": 99,
+    "x": 198,
+    "y": 133,
+    "children": [
+     {
+      "type": "label",
+      "text": "HEAP",
+      "font": "zh_s",
+      "color": "0x8B98A8",
+      "x": 8,
+      "y": 8
+     },
+     {
+      "type": "label",
+      "text": "81",
+      "font": "numL",
+      "color": "0xE6EDF3",
+      "x": 8,
+      "y": 40
+     },
+     {
+      "type": "label",
+      "text": "K",
+      "font": "zh_s",
+      "color": "0xE6EDF3",
+      "x": 42,
+      "y": 48
+     },
+     {
+      "type": "label",
+      "text": "PSRAM 5.9 M",
+      "font": "zh_s",
+      "color": "0x8B98A8",
+      "x": 8,
+      "y": 74
+     }
+    ]
+   }
+  ]
+ }
+}

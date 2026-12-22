@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s16-bauhaus-blocks",
+  "name": "S16 · Bauhaus Blocks 包浩斯",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S16 · Bauhaus Blocks 包浩斯",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

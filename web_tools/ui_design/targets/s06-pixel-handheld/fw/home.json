@@ -1,0 +1,261 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S06 · Pixel Handheld 像素掌機",
+  "desc": "方角粗邊、pixel font、硬陰影。",
+  "order": 6
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x0D1321"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "PIXEL PILOT",
+    "font": "zh_s",
+    "color": "0xFFD23F",
+    "x": 10,
+    "y": 7
+   },
+   {
+    "type": "label",
+    "text": "CH 03",
+    "font": "zh_s",
+    "color": "0xFFD23F",
+    "x": 274,
+    "y": 7
+   },
+   {
+    "type": "label",
+    "text": "PIXEL",
+    "font": "numXL",
+    "color": "0xEF476F",
+    "x": 14,
+    "y": 26
+   },
+   {
+    "type": "label",
+    "text": "PIXEL",
+    "font": "numXL",
+    "color": "0xFFF1D6",
+    "x": 10,
+    "y": 23
+   },
+   {
+    "type": "label",
+    "text": "MODE: DVD8 / 16 LED",
+    "font": "zh_s",
+    "color": "0xA9B2C0",
+    "x": 14,
+    "y": 82
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x2EC4B6",
+     "opa": 255,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 24,
+    "h": 24,
+    "x": 258,
+    "y": 24
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xFFD23F",
+     "opa": 255,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 24,
+    "h": 24,
+    "x": 286,
+    "y": 24
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xEF476F",
+     "opa": 255,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 24,
+    "h": 24,
+    "x": 258,
+    "y": 52
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A4961",
+     "opa": 255,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 24,
+    "h": 24,
+    "x": 286,
+    "y": 52
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xEF476F",
+     "opa": 255
+    },
+    "w": 125,
+    "h": 32,
+    "x": 18,
+    "y": 117
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xFFD23F",
+     "opa": 255,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 125,
+    "h": 32,
+    "x": 14,
+    "y": 113,
+    "children": [
+     {
+      "type": "label",
+      "text": "RUN",
+      "font": "zh",
+      "color": "0x0D1321",
+      "align": "center",
+      "dx": 0,
+      "dy": 0
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 84,
+    "h": 32,
+    "x": 157,
+    "y": 113,
+    "children": [
+     {
+      "type": "label",
+      "text": "EDIT",
+      "font": "zh_s",
+      "color": "0xFFF1D6",
+      "align": "center",
+      "dx": 0,
+      "dy": 0
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x3A4961",
+     "opa": 255
+    },
+    "w": 292,
+    "h": 1,
+    "x": 14,
+    "y": 153
+   },
+   {
+    "type": "label",
+    "text": "BRIGHT",
+    "font": "zh_s",
+    "color": "0xA9B2C0",
+    "x": 14,
+    "y": 160
+   },
+   {
+    "type": "label",
+    "text": "72%",
+    "font": "zh_s",
+    "color": "0xFFF1D6",
+    "x": 274,
+    "y": 160
+   },
+   {
+    "type": "label",
+    "text": "SPEED",
+    "font": "zh_s",
+    "color": "0xA9B2C0",
+    "x": 14,
+    "y": 181
+   },
+   {
+    "type": "label",
+    "text": "48",
+    "font": "zh_s",
+    "color": "0xFFF1D6",
+    "x": 286,
+    "y": 181
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xFFF1D6",
+     "opa": 255
+    },
+    "w": 320,
+    "h": 22,
+    "x": 0,
+    "y": 218
+   },
+   {
+    "type": "label",
+    "text": "L / R",
+    "font": "zh_s",
+    "color": "0x0D1321",
+    "x": 13,
+    "y": 221
+   },
+   {
+    "type": "label",
+    "text": "A / B",
+    "font": "zh_s",
+    "color": "0x0D1321",
+    "x": 144,
+    "y": 221
+   },
+   {
+    "type": "label",
+    "text": "MENU",
+    "font": "zh_s",
+    "color": "0x0D1321",
+    "x": 272,
+    "y": 221
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 2,
+     "border_color": "0xFFF1D6"
+    },
+    "w": 320,
+    "h": 240,
+    "x": 0,
+    "y": 0
+   }
+  ]
+ }
+}

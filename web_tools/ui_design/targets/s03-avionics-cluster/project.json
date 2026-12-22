@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s03-avionics-cluster",
+  "name": "S03 · Avionics Cluster 航電儀表",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S03 · Avionics Cluster 航電儀表",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

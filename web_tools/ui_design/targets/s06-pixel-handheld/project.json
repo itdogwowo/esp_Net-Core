@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s06-pixel-handheld",
+  "name": "S06 · Pixel Handheld 像素掌機",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S06 · Pixel Handheld 像素掌機",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

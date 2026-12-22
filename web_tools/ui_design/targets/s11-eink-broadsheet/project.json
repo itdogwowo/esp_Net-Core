@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s11-eink-broadsheet",
+  "name": "S11 · E-Ink Broadsheet 電子紙報",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S11 · E-Ink Broadsheet 電子紙報",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

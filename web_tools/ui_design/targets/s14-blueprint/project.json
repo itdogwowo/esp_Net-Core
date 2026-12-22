@@ -1,0 +1,18 @@
+{
+  "version": 2,
+  "id": "s14-blueprint",
+  "name": "S14 · Blueprint 藍圖",
+  "home": "home",
+  "updated_at": 1797954669,
+  "fw": {
+    "start": "home"
+  },
+  "pages": [
+    {
+      "id": "home",
+      "title": "S14 · Blueprint 藍圖",
+      "role": "home",
+      "file": "pages/home.html"
+    }
+  ]
+}

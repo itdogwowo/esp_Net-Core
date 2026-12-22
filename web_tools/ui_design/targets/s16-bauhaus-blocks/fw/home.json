@@ -1,0 +1,194 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S16 · Bauhaus Blocks 包浩斯",
+  "desc": "圓／方／原色幾何構成。",
+  "order": 16
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0xEFE9DC"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "BAUHAUS / FORM",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 14,
+    "y": 9
+   },
+   {
+    "type": "label",
+    "text": "NO. 16",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 260,
+    "y": 9
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 86,
+    "h": 5,
+    "x": 14,
+    "y": 39
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xC92A2A",
+     "opa": 255,
+     "radius": 88
+    },
+    "w": 175,
+    "h": 175,
+    "x": -32,
+    "y": 42
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x1D4E89",
+     "opa": 255
+    },
+    "w": 100,
+    "h": 31,
+    "x": 206,
+    "y": 36
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 70,
+    "h": 11,
+    "x": 232,
+    "y": 78
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 60,
+    "h": 11,
+    "x": 237,
+    "y": 89
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 50,
+    "h": 11,
+    "x": 242,
+    "y": 100
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 40,
+    "h": 11,
+    "x": 247,
+    "y": 111
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 30,
+    "h": 11,
+    "x": 252,
+    "y": 122
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xD9A400",
+     "opa": 255
+    },
+    "w": 20,
+    "h": 11,
+    "x": 257,
+    "y": 133
+   },
+   {
+    "type": "label",
+    "text": "16",
+    "font": "numXL",
+    "color": "0xEFE9DC",
+    "x": 17,
+    "y": 88
+   },
+   {
+    "type": "label",
+    "text": "form",
+    "font": "numL",
+    "color": "0x111111",
+    "x": 211,
+    "y": 103
+   },
+   {
+    "type": "label",
+    "text": "follows",
+    "font": "numL",
+    "color": "0x111111",
+    "x": 182,
+    "y": 129
+   },
+   {
+    "type": "label",
+    "text": "light",
+    "font": "numL",
+    "color": "0x111111",
+    "x": 222,
+    "y": 155
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 292,
+    "h": 3,
+    "x": 14,
+    "y": 205
+   },
+   {
+    "type": "label",
+    "text": "PIXEL · 1920 -> 2026",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 14,
+    "y": 216
+   },
+   {
+    "type": "label",
+    "text": "DESS / KNOB",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 230,
+    "y": 216
+   }
+  ]
+ }
+}

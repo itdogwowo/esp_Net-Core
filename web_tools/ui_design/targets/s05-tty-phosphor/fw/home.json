@@ -1,0 +1,121 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S05 · TTY Phosphor 螢光終端",
+  "desc": "等寬字、反白 focus、終端日誌。",
+  "order": 5
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0x020604"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "nc4@pixel:~$ status",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "------------------------------------------------",
+    "font": "zh_s",
+    "color": "0x5D865D",
+    "x": 13,
+    "y": 25
+   },
+   {
+    "type": "label",
+    "text": "link0    TCP   ok",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 42
+   },
+   {
+    "type": "label",
+    "text": "route    decode0 -> render",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 59
+   },
+   {
+    "type": "label",
+    "text": "mode     dvd8  /  step 12 / 40",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 76
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9BFF9B",
+     "opa": 255
+    },
+    "w": 304,
+    "h": 17,
+    "x": 8,
+    "y": 95
+   },
+   {
+    "type": "label",
+    "text": "> brightness.set 72",
+    "font": "zh_s",
+    "color": "0x020604",
+    "x": 13,
+    "y": 97
+   },
+   {
+    "type": "label",
+    "text": "bar      [#######---] 72%",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 114
+   },
+   {
+    "type": "label",
+    "text": "heap     81K    psram 5.9M",
+    "font": "zh_s",
+    "color": "0xC8F5C8",
+    "x": 13,
+    "y": 131
+   },
+   {
+    "type": "label",
+    "text": "focus    link / route / mode",
+    "font": "zh_s",
+    "color": "0x5D865D",
+    "x": 13,
+    "y": 148
+   },
+   {
+    "type": "label",
+    "text": "$",
+    "font": "zh_s",
+    "color": "0x9BFF9B",
+    "x": 13,
+    "y": 170
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x9BFF9B",
+     "opa": 255
+    },
+    "w": 7,
+    "h": 13,
+    "x": 25,
+    "y": 171
+   }
+  ]
+ }
+}

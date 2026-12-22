@@ -1,0 +1,222 @@
+{
+ "_comment": "風格倉庫真 LVGL wasm 復現；只用 wasm 支援嘅 obj/label/bar （arc/chart/switch/icon 唔喺 wasm）。未入 firmware snapshot。",
+ "version": 1,
+ "meta": {
+  "id": "home",
+  "title": "S12 · Neo-Brutalist 新粗野",
+  "desc": "粗黑邊、硬陰影、螢光撞色。",
+  "order": 12
+ },
+ "nav": [],
+ "root": {
+  "type": "screen",
+  "style": {
+   "bg": "0xFFF6E5"
+  },
+  "children": [
+   {
+    "type": "label",
+    "text": "CONTROL / 03",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 11,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "● READY",
+    "font": "zh_s",
+    "color": "0x111111",
+    "x": 266,
+    "y": 8
+   },
+   {
+    "type": "label",
+    "text": "PIXEL",
+    "font": "numXL",
+    "color": "0x111111",
+    "x": 11,
+    "y": 30
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 88,
+    "h": 70,
+    "x": 213,
+    "y": 35
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xFFD400",
+     "opa": 255,
+     "border": 3,
+     "border_color": "0x111111"
+    },
+    "w": 88,
+    "h": 70,
+    "x": 209,
+    "y": 31,
+    "children": [
+     {
+      "type": "label",
+      "text": "72%",
+      "font": "numL",
+      "color": "0x111111",
+      "x": 6,
+      "y": 12
+     },
+     {
+      "type": "label",
+      "text": "BRIGHT",
+      "font": "zh_s",
+      "color": "0x111111",
+      "x": 6,
+      "y": 46
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 145,
+    "h": 62,
+    "x": 15,
+    "y": 128
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x4CE0FF",
+     "opa": 255,
+     "border": 3,
+     "border_color": "0x111111"
+    },
+    "w": 145,
+    "h": 62,
+    "x": 11,
+    "y": 124,
+    "children": [
+     {
+      "type": "label",
+      "text": "16 CH",
+      "font": "numL",
+      "color": "0x111111",
+      "x": 7,
+      "y": 6
+     },
+     {
+      "type": "label",
+      "text": "PWM OUTPUT",
+      "font": "zh_s",
+      "color": "0x111111",
+      "x": 7,
+      "y": 40
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 145,
+    "h": 62,
+    "x": 168,
+    "y": 128
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0xFF4F9A",
+     "opa": 255,
+     "border": 3,
+     "border_color": "0x111111"
+    },
+    "w": 145,
+    "h": 62,
+    "x": 164,
+    "y": 124,
+    "children": [
+     {
+      "type": "label",
+      "text": "LAB",
+      "font": "numL",
+      "color": "0x111111",
+      "x": 7,
+      "y": 6
+     },
+     {
+      "type": "label",
+      "text": "RGB / APA",
+      "font": "zh_s",
+      "color": "0x111111",
+      "x": 7,
+      "y": 40
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x8B5CF6",
+     "opa": 255
+    },
+    "w": 298,
+    "h": 28,
+    "x": 15,
+    "y": 204
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x111111",
+     "opa": 255
+    },
+    "w": 298,
+    "h": 28,
+    "x": 11,
+    "y": 200,
+    "children": [
+     {
+      "type": "label",
+      "text": "START >",
+      "font": "zh_s",
+      "color": "0xFFF6E5",
+      "x": 10,
+      "y": 5
+     },
+     {
+      "type": "label",
+      "text": "ENTER",
+      "font": "zh_s",
+      "color": "0xFFF6E5",
+      "x": 252,
+      "y": 5
+     }
+    ]
+   },
+   {
+    "type": "obj",
+    "style": {
+     "bg": "0x000000",
+     "opa": 0,
+     "border": 3,
+     "border_color": "0x111111"
+    },
+    "w": 320,
+    "h": 240,
+    "x": 0,
+    "y": 0
+   }
+  ]
+ }
+}
