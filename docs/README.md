@@ -51,7 +51,7 @@
 | [handoff-2026-11-04.md](00_pm/handoff-2026-11-04.md) | **交接單**：當時的系統全貌、五個未解問題、下一步建議（歷史文件，結論已併入 status／next-steps） |
 | [disposition.md](00_pm/disposition.md) | **死碼與文件處置表**：哪些留、哪些刪、哪些標為歷史（B2b／B3／B4／B5／B6） |
 | [config-state-flow.html](00_pm/config-state-flow.html) | **動畫解釋頁（19 步）**：config → state（NCSTATE／schema）→ pixel JSON（sel／runs／flat6／NCLAYOUT）→ 緩衝／管理器／工具，逐步講「做咩、點做、數字」；瀏覽器直接開，←／→ 切換、空白暫停 |
-| [ui-style-warehouse.html](00_pm/ui-style-warehouse.html) | **LVGL UI 風格倉庫展示頁（2026-12-22）**：16 個方向 × 320×240 **真 LVGL wasm 預覽**（WebMaster 截圖；click 展示模式 ← →）；70 個同類開源（4 family＋搜尋）；22 件零件；設計邊界／方法；16 個真 LVGL targets（s01–s16） |
+| [ui-style-warehouse.html](00_pm/ui-style-warehouse.html) | **LVGL UI 風格倉庫展示頁（2026-12-22）**：16 個方向 × 320×240 **真 LVGL wasm 預覽**（WebMaster 截圖；click 展示模式 ← →）；70 個同類開源（4 family＋搜尋）；22 件零件；設計邊界／方法；16 個真 LVGL targets（s01–s16）；WebMaster LVGL 頂部「風格倉庫 ↗」↗ /static/style-warehouse/00_pm/ui-style-warehouse.html |
 | [README.md](00_pm/README.md) | 這一層放什麼、不放什麼（判準） |
 
 ## 01_protocol — 協議層

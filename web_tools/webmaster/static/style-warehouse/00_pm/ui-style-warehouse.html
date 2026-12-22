@@ -1,0 +1,1639 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>LVGL UI 風格倉庫 — 16 方向・22 零件・70 同類開源</title>
+<style>
+/* LVGL UI 風格倉庫 — specimen-book stylesheet (self-contained, no external fonts) */
+:root {
+  --paper: #f0ede3;
+  --paper-2: #faf7ee;
+  --paper-3: #e5dfd0;
+  --ink: #15140f;
+  --muted: #6f6859;
+  --line: #c9c1ad;
+  --line-2: #9e9581;
+  --orange: #dd4b21;
+  --green: #0e4b3d;
+  --blue: #2165a3;
+  --sans: "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", "Helvetica Neue", Arial, sans-serif;
+  --serif: "Songti TC", "Noto Serif TC", "Noto Serif CJK TC", "STSong", Georgia, serif;
+  --mono: "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
+  --shadow: 9px 9px 0 var(--ink);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+html.modal-open { overflow: hidden; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 16px;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+body::before {
+  content: "";
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    linear-gradient(90deg, rgba(21,20,15,.045) 1px, transparent 1px),
+    linear-gradient(rgba(21,20,15,.045) 1px, transparent 1px);
+  background-size: 96px 96px;
+  mask-image: linear-gradient(to bottom, #000 0, rgba(0,0,0,.38) 55%, transparent 92%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 0, rgba(0,0,0,.38) 55%, transparent 92%);
+}
+::selection { background: var(--ink); color: var(--paper); }
+:focus-visible { outline: 2px solid var(--orange); outline-offset: 4px; }
+button { font: inherit; color: inherit; }
+a { color: inherit; text-underline-offset: 3px; text-decoration-thickness: 1px; }
+a:hover { color: var(--orange); }
+img, svg { max-width: 100%; }
+[hidden] { display: none !important; }
+.skip { position: fixed; left: 12px; top: -80px; z-index: 99; background: var(--ink); color: var(--paper); padding: 10px 14px; }
+.skip:focus { top: 12px; }
+.frame { width: min(1320px, calc(100% - 48px)); margin-inline: auto; }
+
+/* ── masthead ─────────────────────────────────────────────── */
+.masthead { border-bottom: 1px solid var(--ink); }
+.eyebrow-row {
+  display: flex; justify-content: space-between; gap: 16px;
+  border-top: 4px solid var(--ink); margin-top: 20px; padding-top: 10px;
+  font: 600 10px/1.3 var(--mono); letter-spacing: .17em; text-transform: uppercase;
+}
+.eyebrow-row span:last-child { text-align: right; }
+.hero {
+  display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(290px, .72fr);
+  gap: clamp(24px, 5vw, 72px); align-items: end; padding: 42px 0 25px;
+}
+.hero-kicker {
+  margin: 0 0 16px; font: 600 11px/1.4 var(--mono);
+  letter-spacing: .14em; text-transform: uppercase; color: var(--muted);
+}
+.hero h1 {
+  margin: 0; font-size: clamp(4.3rem, 12.2vw, 12rem); line-height: .80;
+  letter-spacing: -.075em; font-weight: 900; white-space: nowrap;
+}
+.hero h1 .h1-en { display: block; font-size: .45em; letter-spacing: -.045em; line-height: .9; margin-bottom: .08em; }
+.hero h1 .h1-zh { display: block; color: var(--orange); }
+.hero-copy { max-width: 31em; }
+.hero-lede { margin: 0; font-size: clamp(1rem, 1.45vw, 1.23rem); line-height: 1.72; }
+.hero-lede strong { font-weight: 700; }
+.hero-stats {
+  display: grid; grid-template-columns: 1fr 1fr; margin-top: 26px;
+  border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink);
+}
+.hero-stat { display: flex; align-items: baseline; gap: 10px; padding: 12px 0; }
+.hero-stat:nth-child(odd) { border-right: 1px solid var(--line); }
+.hero-stat:nth-child(even) { padding-left: 16px; }
+.hero-stat:nth-child(n+3) { border-top: 1px solid var(--line); }
+.hero-stat b { font-family: var(--serif); font-size: clamp(2rem, 3.2vw, 3rem); line-height: 1; font-weight: 600; }
+.hero-stat span { font-size: 12px; line-height: 1.3; color: var(--muted); }
+.hero-cta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+.btn {
+  display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 11px 15px; border: 1px solid var(--ink); background: transparent;
+  font-size: 13px; font-weight: 600; text-decoration: none; transition: .16s ease;
+}
+.btn:hover { background: var(--ink); color: var(--paper); }
+.btn-solid { background: var(--ink); color: var(--paper); }
+.btn-solid:hover { background: var(--orange); border-color: var(--orange); color: #fff; }
+.palette-strip { display: flex; height: 22px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--ink); margin-bottom: 0; }
+.palette-strip button { flex: 1; border: 0; border-right: 1px solid rgba(21,20,15,.4); cursor: pointer; padding: 0; min-width: 0; transition: flex .25s ease; }
+.palette-strip button:last-child { border-right: 0; }
+.palette-strip button:hover, .palette-strip button:focus-visible { flex: 2.4; }
+.palette-strip button .ps-label { display: none; font: 600 9px/1 var(--mono); color: #fff; }
+.palette-strip button:hover .ps-label { display: inline; }
+
+/* ── tabs ─────────────────────────────────────────────────── */
+.tabs {
+  display: flex; position: sticky; top: 0; z-index: 25;
+  background: color-mix(in srgb, var(--paper) 93%, transparent);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--ink);
+}
+.tab {
+  flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0;
+  border: 0; border-right: 1px solid var(--line); background: transparent;
+  padding: 15px 16px; text-align: left; cursor: pointer; font-size: 14px; font-weight: 600;
+  transition: background .15s ease, color .15s ease;
+}
+.tab:last-child { border-right: 0; }
+.tab .num { font: 500 10px/1 var(--mono); opacity: .55; }
+.tab .tab-label { white-space: nowrap; }
+.tab .tab-count { margin-left: auto; font: 500 11px/1 var(--mono); color: var(--muted); }
+.tab:hover { background: var(--paper-3); }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+.tab[aria-selected="true"] .tab-count { color: #b9b19e; }
+
+/* ── views / headings ────────────────────────────────────── */
+main { display: block; }
+.view { padding: 64px 0 120px; scroll-margin-top: 58px; }
+.section-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 30em);
+  gap: 24px 48px; align-items: end; margin-bottom: 28px;
+}
+.kicker { margin: 0 0 12px; font: 600 11px/1.3 var(--mono); letter-spacing: .16em; text-transform: uppercase; color: var(--orange); }
+h2 { margin: 0; font-size: clamp(2.3rem, 5.2vw, 5.4rem); line-height: .96; letter-spacing: -.055em; font-weight: 800; }
+.section-note { margin: 0; font-size: 15px; line-height: 1.7; color: var(--muted); }
+.section-note strong { color: var(--ink); }
+.rule { height: 1px; background: var(--line); margin: 28px 0; border: 0; }
+.footnote { color: var(--muted); font-size: 12px; line-height: 1.6; }
+
+/* ── styles toolbar & cards ──────────────────────────────── */
+.toolbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px 18px;
+  padding: 14px 0; margin: 0 0 28px; border-top: 1px solid var(--ink); border-bottom: 1px solid var(--line);
+}
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip {
+  border: 1px solid var(--line-2); background: transparent; border-radius: 999px;
+  padding: 7px 12px; cursor: pointer; font-size: 12px; line-height: 1; white-space: nowrap;
+  transition: .15s ease;
+}
+.chip:hover { border-color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+.search { display: flex; align-items: center; gap: 8px; margin-left: auto; min-width: 210px; }
+.search label { font: 500 10px/1 var(--mono); color: var(--muted); letter-spacing: .1em; }
+.search input {
+  border: 0; border-bottom: 1px solid var(--ink); background: transparent; padding: 7px 2px;
+  min-width: 0; width: 160px; font: inherit; font-size: 13px; color: var(--ink);
+}
+.search input::placeholder { color: var(--line-2); }
+.btn-stage { margin-left: 4px; }
+.style-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 30px 22px; }
+.style-card {
+  display: flex; flex-direction: column; text-align: left; padding: 0; cursor: pointer;
+  background: var(--paper-2); border: 1px solid var(--line); transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease;
+}
+.style-card:hover { transform: translate(-3px, -3px); border-color: var(--ink); box-shadow: var(--shadow); }
+.style-card .screen-fit { border-bottom: 1px solid var(--line); }
+.style-card .card-body { padding: 13px 15px 16px; display: flex; flex-direction: column; gap: 9px; flex: 1; }
+.card-topline { display: flex; align-items: center; justify-content: space-between; gap: 10px; font: 500 10px/1.3 var(--mono); letter-spacing: .08em; }
+.sn { font-weight: 700; }
+.cost { color: var(--orange); letter-spacing: .08em; white-space: nowrap; }
+.style-card h3 { margin: 0; font-size: clamp(1.24rem, 1.6vw, 1.65rem); line-height: 1.05; letter-spacing: -.035em; font-weight: 800; }
+.style-card .zh-name { margin: -4px 0 0; font-size: 13px; color: var(--muted); font-family: var(--serif); }
+.style-card p.card-line { margin: 0; font-size: 13px; line-height: 1.55; color: var(--muted); }
+.card-foot { display: flex; align-items: center; justify-content: space-between; margin-top: auto; padding-top: 6px; }
+.card-foot .tag { font-size: 11px; color: var(--muted); }
+.swatches { display: flex; height: 7px; gap: 2px; width: 100%; }
+.swatches span { flex: 1; min-width: 0; }
+.style-card .card-foot .arrow { font-size: 17px; line-height: 1; }
+
+.screen-fit { position: relative; width: 100%; aspect-ratio: 4 / 3; overflow: hidden; background: #090909; }
+.screen-inner { position: absolute; top: 0; left: 0; width: 320px; height: 240px; transform-origin: 0 0; overflow: hidden; }
+.screen-fit .lvshot { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+
+/* ── stage / slides ─────────────────────────────────────── */
+dialog.stage {
+  padding: 0; border: 0; width: min(1240px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px); background: #11110d; color: var(--paper);
+  box-shadow: 0 40px 100px rgba(0,0,0,.55); overflow: hidden;
+}
+dialog.stage::backdrop { background: rgba(10, 9, 7, .82); backdrop-filter: blur(5px); }
+.stage-inner { display: flex; flex-direction: column; max-height: calc(100vh - 28px); }
+.stage-head { display: flex; align-items: center; gap: 16px; padding: 14px 20px; border-bottom: 1px solid #3a382f; flex: none; }
+.stage-pos { font: 500 11px/1 var(--mono); letter-spacing: .13em; color: #a39a86; }
+.stage-title-small { font-size: 13px; color: #ddd3bf; }
+.stage-close { margin-left: auto; width: 40px; height: 40px; background: transparent; color: #ddd3bf; border: 1px solid #5b574a; cursor: pointer; font-size: 22px; line-height: 1; }
+.stage-close:hover { background: var(--orange); border-color: var(--orange); color: #fff; }
+.stage-body { display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: clamp(20px, 4vw, 56px); padding: clamp(22px, 4vw, 48px); overflow-y: auto; align-items: center; }
+.stage-copy .kicker { color: #f1865d; }
+.stage-copy h2 { font-size: clamp(2rem, 4vw, 4rem); line-height: .94; letter-spacing: -.05em; color: var(--paper); }
+.stage-copy .stage-zh { font-family: var(--serif); font-size: clamp(1.1rem, 1.6vw, 1.5rem); color: #c9c0aa; margin: 6px 0 22px; }
+.stage-copy p { line-height: 1.75; color: #d8d0bd; font-size: 15px; }
+.stage-copy .stage-lead { font-size: 17px; color: var(--paper); }
+.stage-block { border-top: 1px solid #4d493d; padding: 13px 0; }
+.stage-block h4 { margin: 0 0 8px; font: 600 10px/1 var(--mono); letter-spacing: .15em; text-transform: uppercase; color: #9e9581; }
+.stage-block p { margin: 0; }
+.stage-palette { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.stage-pal { display: flex; align-items: center; gap: 6px; font: 10px/1.2 var(--mono); color: #bac; }
+.stage-pal i { display: block; width: 24px; height: 16px; border: 1px solid rgba(255,255,255,.25); }
+.stage-pal b { font-weight: 500; color: #eee5d2; }
+.stage-parts { display: flex; flex-wrap: wrap; gap: 5px 8px; }
+.stage-part { font-size: 12px; color: #d8d0bd; border-bottom: 1px dotted #6d6859; }
+.stage-refs { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 5px; font-size: 13px; }
+.stage-refs a { color: #f5b58d; }
+.stage-warn { color: #e3ad8e !important; }
+.stage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 8px; }
+.stage-cta { display: inline-flex; align-items: center; gap: 7px; padding: 10px 13px; background: #f2eadd; border: 1px solid #f2eadd; color: #111; text-decoration: none; font-size: 13px; font-weight: 600; }
+.stage-cta:hover { background: var(--orange); border-color: var(--orange); color: #fff; }
+.stage-cta-ghost { background: transparent; color: #d8d0bd; border-color: #5b574a; }
+.stage-simnote { color: #918873 !important; font-size: 11px !important; line-height: 1.5 !important; margin: 0 !important; }
+.stage-visual { align-self: center; }
+.stage-screen-fit { width: 100%; }
+.stage-caption { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; font: 500 10px/1.4 var(--mono); color: #8e8674; }
+.stage-foot { display: flex; align-items: center; gap: 14px; padding: 14px 20px; border-top: 1px solid #3a382f; flex: none; }
+.stage-nav { background: transparent; border: 1px solid #5b574a; color: var(--paper); padding: 9px 14px; cursor: pointer; font-size: 13px; }
+.stage-nav:hover { border-color: var(--orange); background: var(--orange); color: #fff; }
+.stage-progress { flex: 1; height: 1px; background: #3a382f; position: relative; }
+.stage-progress i { display: block; height: 1px; background: var(--orange); width: 0; transition: width .2s; }
+.stage-hint { font: 10px/1.3 var(--mono); color: #827a69; letter-spacing: .05em; }
+
+/* ── sources view ────────────────────────────────────────── */
+.family { border-top: 2px solid var(--ink); padding-top: 38px; margin-top: 64px; }
+.family:first-child { margin-top: 0; }
+.family-head { display: grid; grid-template-columns: minmax(0, 1fr) minmax(270px, 30em); gap: 24px 48px; align-items: end; }
+.family-no { display: inline-block; font: 700 11px/1 var(--mono); letter-spacing: .16em; color: var(--orange); margin-bottom: 13px; }
+.family h3 { margin: 0; font-size: clamp(2rem, 3.6vw, 3.8rem); line-height: .95; letter-spacing: -.05em; font-weight: 800; }
+.family h3 small { display: block; font-family: var(--serif); font-size: .35em; line-height: 1.3; letter-spacing: 0; font-weight: 400; color: var(--muted); margin-top: 8px; }
+.family-intro { font-size: 14px; line-height: 1.7; color: var(--muted); }
+.family-intro strong { color: var(--ink); }
+.family-accent { display: inline-block; width: 44px; height: 5px; background: var(--family-accent, var(--orange)); margin-bottom: 12px; }
+.origin {
+  display: grid; grid-template-columns: 90px minmax(0, 1fr) auto; gap: 18px; align-items: start;
+  border: 1px solid var(--ink); background: var(--paper-2); padding: 18px 20px; margin: 26px 0 28px;
+}
+.origin .o-mark { font: 700 11px/1.5 var(--mono); letter-spacing: .08em; color: var(--muted); }
+.origin h4 { margin: 0 0 4px; font-size: 1.35rem; letter-spacing: -.02em; }
+.origin .o-meta { display: block; font: 500 10px/1.5 var(--mono); color: var(--muted); }
+.origin p { margin: 8px 0 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
+.origin .o-link { white-space: nowrap; }
+.origin .o-link a { font-size: 12px; }
+.source-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 38px; }
+.source-item { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 9px; padding: 13px 0; border-top: 1px solid var(--line); }
+.source-item .s-dot { width: 7px; height: 7px; background: var(--line-2); margin-top: 7px; }
+.source-item.is-close .s-dot { background: var(--family-accent, var(--orange)); }
+.source-item .s-top { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.source-item .s-name { font-weight: 700; font-size: 14px; letter-spacing: -.01em; }
+.source-item .s-stars { font: 500 11px/1 var(--mono); color: var(--orange); white-space: nowrap; }
+.source-item .s-badge { font-size: 10px; border: 1px solid var(--line-2); padding: 2px 5px; color: var(--muted); }
+.source-item p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.source-item .s-meta { margin-top: 4px; font: 10px/1.4 var(--mono); color: #9b927f; display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.source-tools { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; margin: 20px 0 0; padding: 14px 0; border-top: 1px solid var(--line); }
+.source-tools .search { margin-left: 0; }
+.source-empty { padding: 30px 0; font-family: var(--serif); font-size: 20px; color: var(--muted); display: none; }
+.family[hidden] { display: none !important; }
+.family-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 24px; }
+.family-note { border-left: 3px solid var(--family-accent, var(--orange)); padding: 2px 0 2px 14px; font-size: 13px; line-height: 1.65; color: var(--muted); }
+.family-note b { color: var(--ink); }
+
+/* ── parts view ─────────────────────────────────────────── */
+.parts-summary { display: flex; flex-wrap: wrap; gap: 10px 22px; font-size: 13px; }
+.parts-summary b { font-family: var(--serif); font-size: 1.8rem; line-height: 1; margin-right: 5px; }
+.parts-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 12px 0 24px; font-size: 12px; color: var(--muted); }
+.status-ok, .status-warn, .status-no { font-weight: 700; }
+.status-ok { color: var(--green); }
+.status-warn { color: #a56b00; }
+.status-no { color: #b33522; }
+.parts-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 32px; }
+.part { border-top: 1px solid var(--ink); padding: 14px 0 18px; display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 10px; }
+.part-id { font: 700 11px/1.5 var(--mono); color: var(--orange); }
+.part h3 { margin: 0 0 5px; font-size: 1.12rem; line-height: 1.2; }
+.part .p-desc { margin: 0; font-size: 12.5px; line-height: 1.6; color: var(--muted); }
+.part .p-state { display: inline-block; margin-top: 7px; font-size: 11px; }
+.parts-next { margin-top: 52px; border-top: 2px solid var(--ink); padding-top: 22px; }
+.parts-next h3 { font-size: clamp(1.5rem, 2.4vw, 2.4rem); margin: 0 0 14px; letter-spacing: -.04em; }
+.parts-next ol { margin: 0; padding-left: 21px; columns: 2; column-gap: 42px; }
+.parts-next li { break-inside: avoid; padding: 7px 0; font-size: 13px; line-height: 1.65; color: var(--muted); }
+.parts-next li b { color: var(--ink); }
+
+/* ── about / boundary ──────────────────────────────────── */
+.about-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 34px 56px; }
+.boundary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 22px; margin-top: 8px; border-top: 1px solid var(--ink); }
+.boundary div { border-bottom: 1px solid var(--line); padding: 16px 0; }
+.boundary b { display: block; font-family: var(--serif); font-size: 2.6rem; line-height: 1; margin-bottom: 6px; }
+.boundary span { font-size: 12px; line-height: 1.5; color: var(--muted); }
+.about-grid h3 { margin: 0 0 10px; font-size: 1.6rem; letter-spacing: -.03em; }
+.about-grid p, .about-grid li { font-size: 13.5px; line-height: 1.7; color: var(--muted); }
+.about-grid ul { margin: 0; padding-left: 18px; }
+.about-grid code { font-family: var(--mono); font-size: .9em; background: var(--paper-3); padding: 1px 4px; }
+.about-quote { font-family: var(--serif); font-size: clamp(1.4rem, 2.4vw, 2.3rem); line-height: 1.35; border-left: 4px solid var(--orange); padding-left: 18px; margin: 32px 0 0; }
+.about-links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+
+footer.colophon { border-top: 1px solid var(--ink); padding: 24px 0 50px; font: 500 10px/1.5 var(--mono); color: var(--muted); letter-spacing: .06em; display: flex; flex-wrap: wrap; gap: 8px 30px; justify-content: space-between; }
+
+/* ── screen mockups: 320 × 240. Placed inside .screen-inner ── */
+.scr { position: relative; width: 320px; height: 240px; overflow: hidden; }
+.scr * { box-sizing: border-box; }
+
+/* S01 Signal Mono */
+.scr-s01 { background:#000; color:#E7F2E9; font-family:var(--mono); }
+.s01-top { position:absolute; top:11px; left:14px; right:14px; display:flex; justify-content:space-between; align-items:center; font-size:9px; letter-spacing:.15em; color:#8CFF9E; }
+.s01-top .right { display:flex; align-items:center; gap:6px; }
+.s01-dot { width:6px; height:6px; border-radius:50%; background:#8CFF9E; display:inline-block; }
+.s01-kicker { position:absolute; top:49px; left:16px; font-size:10px; letter-spacing:.18em; color:#7C8C80; }
+.s01-big { position:absolute; top:64px; left:12px; right:14px; display:flex; align-items:baseline; }
+.s01-big strong { font-family:var(--sans); font-weight:600; font-size:92px; letter-spacing:-.07em; line-height:.9; }
+.s01-big em { font-family:var(--mono); font-style:normal; color:#8CFF9E; font-size:14px; margin-left:8px; letter-spacing:.05em; }
+.s01-stats { position:absolute; left:16px; right:16px; bottom:35px; display:grid; grid-template-columns:repeat(3,1fr); gap:12px; border-top:1px solid #1C2A20; padding-top:10px; }
+.s01-stats b { display:block; font-family:var(--sans); font-size:20px; font-weight:500; letter-spacing:-.02em; }
+.s01-stats span { font-size:8px; letter-spacing:.16em; color:#7C8C80; }
+.s01-foot { position:absolute; left:16px; right:16px; bottom:11px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.14em; color:#7C8C80; }
+
+/* S02 Rack Panel */
+.scr-s02 { background:#141618; color:#E8E4D8; font-family:var(--mono); }
+.s02-top { position:absolute; left:0; right:0; top:0; height:25px; padding:0 13px; display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #3A3F44; font-size:8px; letter-spacing:.15em; color:#8D9398; }
+.s02-top .leds { display:flex; gap:5px; }
+.s02-top i { display:block; width:5px; height:5px; border-radius:50%; background:#7EE787; }
+.s02-top i:nth-child(2) { background:#E4C948; }
+.s02-top i:nth-child(3) { background:#3A3F44; }
+.s02-k { position:absolute; left:14px; top:38px; font-size:9px; letter-spacing:.16em; color:#E4C948; }
+.s02-h { position:absolute; left:14px; top:52px; font-size:34px; font-weight:700; letter-spacing:-.03em; line-height:1; font-family:var(--sans); }
+.s02-h span { font-size:12px; color:#8D9398; letter-spacing:.08em; font-family:var(--mono); margin-left:6px; font-weight:400; }
+.s02-seg { position:absolute; left:14px; right:14px; top:100px; display:flex; gap:3px; }
+.s02-seg i { flex:1; height:15px; background:#2A2E32; }
+.s02-seg i.on { background:#F06A2D; }
+.s02-seg i.yel { background:#E4C948; }
+.s02-row { position:absolute; left:14px; right:14px; display:flex; align-items:center; gap:8px; font-size:8px; letter-spacing:.11em; color:#8D9398; }
+.s02-row:nth-of-type(1) { top:132px; }
+.s02-row:nth-of-type(2) { top:156px; }
+.s02-row .rl { flex:1; border-bottom:1px dotted #3A3F44; }
+.s02-row b { color:#E8E4D8; font-size:11px; font-family:var(--sans); font-weight:500; }
+.s02-row .sw { width:34px; height:19px; border-radius:10px; background:#3A3F44; position:relative; }
+.s02-row .sw::after { content:""; position:absolute; top:2px; right:2px; width:15px; height:15px; border-radius:50%; background:#7EE787; }
+.s02-btn { position:absolute; left:14px; right:14px; bottom:12px; display:flex; gap:7px; }
+.s02-btn span { flex:1; border:1px solid #3A3F44; text-align:center; padding:6px 0; font-size:8px; letter-spacing:.12em; color:#E8E4D8; }
+.s02-btn span:first-child { border-color:#F06A2D; color:#F06A2D; }
+
+/* S03 Avionics */
+.scr-s03 { background:#080B0E; color:#E9F0F5; font-family:var(--mono); }
+.s03-head { position:absolute; top:9px; left:14px; right:14px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.15em; color:#7A8995; }
+.s03-head b { color:#F5B942; font-weight:500; }
+.s03-gauge { position:absolute; top:43px; width:142px; height:142px; border-radius:50%; }
+.s03-gauge.left { left:-7px; }
+.s03-gauge.right { right:-7px; }
+.s03-gauge .ring { position:absolute; inset:7px; border-radius:50%; background:conic-gradient(from 180deg, var(--g) 0 var(--v), #27333C var(--v) 75%, transparent 75%); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 8px)); mask: radial-gradient(farthest-side, transparent calc(100% - 9px), #000 calc(100% - 8px)); }
+.s03-gauge .core { position:absolute; inset:38px; border-radius:50%; border:1px solid #27333C; display:flex; flex-direction:column; justify-content:center; align-items:center; }
+.s03-gauge .core b { font-family:var(--sans); font-size:34px; font-weight:500; line-height:1; }
+.s03-gauge .core span { font-size:8px; color:#7A8995; letter-spacing:.12em; margin-top:5px; }
+.s03-mid { position:absolute; left:124px; right:124px; top:100px; text-align:center; }
+.s03-mid b { display:block; font-size:10px; color:#F5B942; letter-spacing:.1em; }
+.s03-mid span { display:block; font-size:8px; color:#7A8995; margin-top:4px; }
+.s03-foot { position:absolute; left:14px; right:14px; bottom:10px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.12em; color:#7A8995; }
+.s03-foot .ok { color:#6FD3FF; }
+.s03-scale { position:absolute; top:185px; left:110px; right:110px; display:flex; justify-content:space-between; font-size:7px; color:#4b5a64; }
+
+/* S04 Cyber HUD */
+.scr-s04 { background:#030A12; color:#D9F2FF; font-family:var(--mono); }
+.s04-grid { position:absolute; inset:0; background-image:linear-gradient(#0c2431 1px,transparent 1px),linear-gradient(90deg,#0c2431 1px,transparent 1px); background-size:26px 26px; opacity:.55; }
+.s04-frame { position:absolute; inset:10px; border:1px solid #14384A; }
+.s04-corner { position:absolute; width:25px; height:25px; border-color:#29E3FF; border-style:solid; }
+.s04-corner.tl { top:10px; left:10px; border-width:2px 0 0 2px; }
+.s04-corner.tr { top:10px; right:10px; border-width:2px 2px 0 0; }
+.s04-corner.bl { bottom:10px; left:10px; border-width:0 0 2px 2px; }
+.s04-corner.br { bottom:10px; right:10px; border-width:0 2px 2px 0; }
+.s04-head { position:absolute; top:17px; left:20px; right:20px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.14em; color:#29E3FF; }
+.s04-head span:last-child { color:#FF336E; }
+.s04-core { position:absolute; width:134px; height:134px; left:93px; top:49px; border-radius:50%; border:1px solid #29E3FF; box-shadow:0 0 0 9px rgba(41,227,255,.05), inset 0 0 24px rgba(41,227,255,.11); }
+.s04-core::before { content:""; position:absolute; left:50%; top:-26px; bottom:-26px; width:1px; background:linear-gradient(transparent,#29E3FF,transparent); }
+.s04-core::after { content:""; position:absolute; top:50%; left:-26px; right:-26px; height:1px; background:linear-gradient(90deg,transparent,#29E3FF,transparent); }
+.s04-core b { position:absolute; left:0; right:0; top:49px; text-align:center; font-family:var(--sans); font-size:24px; letter-spacing:.04em; font-weight:500; color:#fff; }
+.s04-core span { position:absolute; left:0; right:0; top:78px; text-align:center; font-size:7px; letter-spacing:.18em; color:#29E3FF; }
+.s04-side { position:absolute; font-size:7px; color:#6F90A0; line-height:1.7; letter-spacing:.07em; }
+.s04-side.l { left:21px; top:60px; }
+.s04-side.r { right:21px; top:60px; text-align:right; }
+.s04-side b { color:#FFB000; font-weight:500; }
+.s04-bottom { position:absolute; left:20px; right:20px; bottom:18px; display:flex; justify-content:space-between; border-top:1px solid #14384A; padding-top:7px; font-size:8px; letter-spacing:.11em; color:#6F90A0; }
+.s04-bottom b { color:#D9F2FF; font-weight:500; }
+.s04-arc { position:absolute; left:116px; top:72px; width:88px; height:88px; border-radius:50%; border:2px solid transparent; border-top-color:#29E3FF; border-right-color:#29E3FF; transform:rotate(22deg); opacity:.6; }
+
+/* S05 TTY */
+.scr-s05 { background:#020604; color:#C8F5C8; font-family:var(--mono); font-size:11px; line-height:1.5; }
+.s05-body { position:absolute; left:13px; right:13px; top:9px; }
+.s05-bar { color:#4A7A4A; letter-spacing:-.09em; white-space:nowrap; overflow:hidden; }
+.s05-line { white-space:pre; }
+.s05-dim { color:#5D865D; }
+.s05-hi { color:#9BFF9B; }
+.s05-inverse { background:#9BFF9B; color:#020604; margin:0 -5px; padding:0 5px; font-weight:700; }
+.s05-cursor { display:inline-block; width:7px; height:13px; background:#9BFF9B; vertical-align:-2px; margin-left:2px; }
+
+/* S06 Pixel Handheld */
+.scr-s06 { background:#0D1321; color:#FFF1D6; font-family:var(--mono); box-shadow:inset 0 0 0 2px #FFF1D6; }
+.s06-top { position:absolute; top:8px; left:10px; right:10px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.13em; color:#FFD23F; }
+.s06-title { position:absolute; left:11px; top:27px; font-size:57px; line-height:.92; font-weight:800; letter-spacing:-.07em; text-shadow:4px 4px 0 #EF476F; }
+.s06-sub { position:absolute; left:14px; top:92px; font-size:9px; letter-spacing:.12em; color:#A9B2C0; }
+.s06-tiles { position:absolute; right:12px; top:30px; display:grid; grid-template-columns:24px 24px; gap:4px; }
+.s06-tiles i { display:block; width:24px; height:24px; background:#2EC4B6; border:2px solid #FFF1D6; }
+.s06-tiles i:nth-child(2) { background:#FFD23F; }
+.s06-tiles i:nth-child(3) { background:#EF476F; }
+.s06-tiles i:nth-child(4) { background:#3A4961; }
+.s06-run { position:absolute; left:14px; top:123px; width:125px; height:32px; border:2px solid #FFF1D6; background:#FFD23F; color:#0D1321; display:flex; align-items:center; justify-content:center; font-size:13px; font-weight:800; box-shadow:4px 4px 0 #EF476F; letter-spacing:.06em; }
+.s06-edit { position:absolute; left:157px; top:123px; width:84px; height:32px; border:2px solid #FFF1D6; display:flex; align-items:center; justify-content:center; font-size:11px; letter-spacing:.08em; }
+.s06-list { position:absolute; left:14px; right:14px; bottom:35px; border-top:2px solid #3A4961; padding-top:7px; display:flex; flex-direction:column; gap:7px; font-size:10px; }
+.s06-list div { display:flex; justify-content:space-between; color:#A9B2C0; }
+.s06-list div b { color:#FFF1D6; font-weight:500; }
+.s06-foot { position:absolute; left:0; right:0; bottom:0; height:22px; background:#FFF1D6; color:#0D1321; display:flex; align-items:center; justify-content:space-between; padding:0 13px; font-size:9px; font-weight:800; letter-spacing:.12em; }
+
+/* S07 Metro Tiles */
+.scr-s07 { background:#000; color:#fff; font-family:var(--sans); padding:7px; }
+.s07-grid { display:grid; grid-template-columns:1.35fr .9fr .9fr; grid-template-rows:1fr 1fr; gap:4px; height:100%; }
+.s07-tile { padding:9px 10px; overflow:hidden; position:relative; }
+.s07-tile.blue { background:#006CBE; grid-row:span 2; }
+.s07-tile.green { background:#4D7A00; }
+.s07-tile.orange { background:#B33C00; }
+.s07-tile.yellow { background:#8A6A00; }
+.s07-tile.magenta { background:#8C0078; }
+.s07-tile b { display:block; font-size:43px; line-height:.9; font-weight:700; letter-spacing:-.04em; }
+.s07-tile.blue b { font-size:70px; margin-top:18px; }
+.s07-tile span { font-size:10px; line-height:1.35; display:block; margin-top:5px; }
+.s07-tile em { position:absolute; right:9px; bottom:7px; font-style:normal; font-size:9px; opacity:.8; }
+.s07-tile.green b { font-size:20px; letter-spacing:-.04em; margin-top:14px; }
+.s07-tile.yellow b { font-size:34px; }
+.s07-tile.magenta b { font-size:31px; letter-spacing:-.04em; }
+.s07-num { position:absolute; left:10px; right:10px; bottom:8px; font-size:11px; color:rgba(255,255,255,.75); }
+
+/* S08 Bento Grid */
+.scr-s08 { background:#0F1115; color:#E6EDF3; font-family:var(--sans); padding:8px; }
+.s08-head { height:20px; display:flex; justify-content:space-between; align-items:center; font-family:var(--mono); font-size:8px; letter-spacing:.14em; color:#8B98A8; padding:0 2px; }
+.s08-grid { height:calc(100% - 20px); display:grid; grid-template-columns:1.58fr 1fr; grid-template-rows:1.1fr 1fr; gap:7px; }
+.s08-card { background:#171B22; border:1px solid #2A303B; border-radius:13px; padding:11px 12px; position:relative; overflow:hidden; }
+.s08-card.s08-hero-card { grid-row:span 2; }
+.s08-label { font-family:var(--mono); font-size:7px; color:#8B98A8; letter-spacing:.13em; }
+.s08-hero { font-size:45px; font-weight:600; letter-spacing:-.05em; line-height:1; margin-top:21px; }
+.s08-hero span { display:block; font-family:var(--mono); font-size:9px; letter-spacing:.05em; color:#63E6BE; margin:4px 0 0; font-weight:400; }
+.s08-bars { display:flex; align-items:flex-end; gap:3px; height:39px; margin-top:17px; }
+.s08-bars i { flex:1; background:#21392f; }
+.s08-bars i:nth-child(3n) { background:#63E6BE; }
+.s08-small { display:flex; flex-direction:column; justify-content:space-between; }
+.s08-small b { font-size:23px; font-weight:600; letter-spacing:-.03em; margin-top:10px; }
+.s08-small .unit { font-family:var(--mono); font-size:8px; color:#8B98A8; font-weight:400; margin-left:4px; }
+.s08-mini-bars { display:flex; gap:2px; align-items:end; height:17px; }
+.s08-mini-bars i { width:5px; background:#5DA9FF; }
+.s08-bars i:nth-child(1){height:24%}.s08-bars i:nth-child(2){height:42%}.s08-bars i:nth-child(3){height:33%}.s08-bars i:nth-child(4){height:67%}.s08-bars i:nth-child(5){height:52%}.s08-bars i:nth-child(6){height:75%}.s08-bars i:nth-child(7){height:48%}.s08-bars i:nth-child(8){height:88%}.s08-bars i:nth-child(9){height:64%}.s08-bars i:nth-child(10){height:94%}.s08-bars i:nth-child(11){height:70%}.s08-bars i:nth-child(12){height:100%}
+.s08-mini-bars i:nth-child(1){height:32%}.s08-mini-bars i:nth-child(2){height:48%}.s08-mini-bars i:nth-child(3){height:57%}.s08-mini-bars i:nth-child(4){height:42%}.s08-mini-bars i:nth-child(5){height:70%}.s08-mini-bars i:nth-child(6){height:78%}.s08-mini-bars i:nth-child(7){height:90%}.s08-mini-bars i:nth-child(8){height:100%}
+.s08-foot { position:absolute; bottom:8px; left:12px; font-family:var(--mono); font-size:7px; color:#8B98A8; letter-spacing:.09em; }
+
+/* S09 Editorial */
+.scr-s09 { background:#F4EFE4; color:#1D1B18; font-family:var(--serif); }
+.s09-top { position:absolute; top:10px; left:17px; right:17px; display:flex; justify-content:space-between; padding-bottom:6px; border-bottom:1px solid #1D1B18; font-family:var(--mono); font-size:8px; letter-spacing:.12em; }
+.s09-main { position:absolute; top:39px; left:17px; right:17px; display:grid; grid-template-columns:18px 1fr; gap:11px; }
+.s09-no { writing-mode:vertical-rl; font-family:var(--mono); font-size:8px; letter-spacing:.13em; color:#B6442A; }
+.s09-title { margin:0; font-size:58px; line-height:.93; letter-spacing:-.06em; font-weight:700; }
+.s09-title span { color:#B6442A; }
+.s09-sub { font-size:12px; margin-top:9px; font-style:italic; color:#6B6256; }
+.s09-cols { position:absolute; left:17px; right:17px; bottom:20px; display:grid; grid-template-columns:1fr 1fr 1fr; border-top:1px solid #B6442A; padding-top:6px; gap:14px; font-family:var(--mono); font-size:8px; line-height:1.55; color:#6B6256; }
+.s09-cols b { display:block; font-family:var(--sans); font-size:13px; color:#1D1B18; font-weight:500; margin-bottom:2px; }
+.s09-drop { float:left; font-size:30px; line-height:.8; margin:4px 4px 0 0; color:#B6442A; }
+
+/* S10 Swiss */
+.scr-s10 { background:#F6F4EE; color:#111111; font-family:var(--sans); }
+.s10-top { position:absolute; top:9px; left:14px; right:14px; display:flex; justify-content:space-between; border-top:3px solid #111; padding-top:5px; font:600 8px/1 var(--mono); letter-spacing:.11em; }
+.s10-main { position:absolute; left:14px; top:35px; right:14px; }
+.s10-title { margin:0; font-size:85px; line-height:.8; font-weight:900; letter-spacing:-.085em; }
+.s10-title span { color:#E5383B; }
+.s10-line { position:absolute; right:0; top:0; width:1px; height:100%; background:#111; }
+.s10-side { position:absolute; right:26px; top:132px; left:194px; font-size:10px; line-height:1.45; font-weight:600; }
+.s10-side b { display:block; margin-bottom:5px; font-size:7px; font-family:var(--mono); letter-spacing:.1em; font-weight:500; color:#6A6964; }
+.s10-red { position:absolute; left:14px; top:129px; width:120px; height:13px; background:#E5383B; }
+.s10-yellow { position:absolute; left:14px; top:146px; width:55px; height:13px; background:#D9A400; }
+.s10-foot { position:absolute; left:14px; right:14px; bottom:10px; display:flex; justify-content:space-between; font:600 7px/1 var(--mono); letter-spacing:.12em; }
+.s10-foot span { background:#111; color:#F6F4EE; padding:4px 6px; }
+
+/* S11 E-Ink */
+.scr-s11 { background:#fff; color:#000; font-family:var(--serif); }
+.s11-band { position:absolute; left:0; right:0; top:0; height:24px; background:#000; color:#fff; display:flex; align-items:center; justify-content:space-between; padding:0 12px; font:600 8px/1 var(--mono); letter-spacing:.15em; }
+.s11-main { position:absolute; left:13px; right:13px; top:35px; }
+.s11-h { margin:0; font-size:29px; line-height:1; letter-spacing:-.04em; font-family:var(--sans); font-weight:800; }
+.s11-rule { height:2px; background:#000; margin:8px 0; }
+.s11-cols { display:grid; grid-template-columns:1.26fr .85fr; gap:12px; }
+.s11-big { font-family:var(--sans); font-size:82px; line-height:.8; font-weight:900; letter-spacing:-.07em; }
+.s11-big small { font-family:var(--mono); font-size:10px; letter-spacing:.08em; font-weight:500; margin-left:3px; }
+.s11-list { border-left:1px solid #000; padding-left:10px; font-family:var(--mono); font-size:8px; line-height:1.9; }
+.s11-list b { display:block; font-family:var(--sans); font-size:14px; line-height:1.2; font-weight:700; }
+.s11-list div { border-bottom:1px solid #ccc; padding:4px 0; }
+.s11-foot { position:absolute; left:13px; right:13px; bottom:10px; border-top:2px solid #000; padding-top:5px; display:flex; justify-content:space-between; font:500 7px/1 var(--mono); letter-spacing:.1em; }
+.s11-foot em { color:#C62828; font-style:normal; }
+
+/* S12 Neo-Brutalist */
+.scr-s12 { background:#FFF6E5; color:#111; font-family:var(--sans); box-shadow:inset 0 0 0 3px #111; }
+.s12-top { position:absolute; top:9px; left:11px; right:11px; display:flex; justify-content:space-between; font:800 8px/1 var(--mono); letter-spacing:.1em; }
+.s12-title { position:absolute; left:11px; top:32px; margin:0; font-size:63px; line-height:.83; font-weight:900; letter-spacing:-.07em; }
+.s12-title em { font-style:normal; color:#FF4F9A; }
+.s12-card { position:absolute; right:11px; top:31px; width:86px; height:70px; background:#FFD400; border:3px solid #111; box-shadow:4px 4px 0 #111; padding:5px 7px; }
+.s12-card b { display:block; font-size:28px; line-height:1; font-weight:900; letter-spacing:-.04em; }
+.s12-card span { font:600 7px/1.2 var(--mono); letter-spacing:.05em; }
+.s12-row { position:absolute; left:11px; right:11px; top:131px; display:flex; gap:8px; align-items:stretch; }
+.s12-cyan { flex:1; border:3px solid #111; background:#4CE0FF; box-shadow:4px 4px 0 #111; padding:7px 8px; }
+.s12-cyan b { display:block; font-size:21px; line-height:1; font-weight:900; }
+.s12-cyan span { font:600 7px/1.2 var(--mono); letter-spacing:.05em; }
+.s12-btn { position:absolute; left:11px; right:11px; bottom:10px; padding:8px 10px; border:3px solid #111; background:#111; color:#FFF6E5; box-shadow:4px 4px 0 #8B5CF6; font:900 12px/1 var(--mono); letter-spacing:.14em; display:flex; justify-content:space-between; }
+
+/* S13 Dot Matrix */
+.scr-s13 { background:#000; color:#fff; font-family:var(--mono); }
+.s13-dots { position:absolute; inset:0; background-image:radial-gradient(circle, #242424 1px, transparent 1.3px); background-size:5px 5px; opacity:.7; }
+.s13-top { position:absolute; top:13px; left:15px; right:15px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.19em; color:#8A8A8A; }
+.s13-top b { color:#fff; font-weight:500; }
+.s13-top i { display:inline-block; width:6px; height:6px; border-radius:50%; background:#E60012; margin-left:5px; }
+.s13-digit { position:absolute; top:52px; left:11px; font-family:var(--sans); font-size:125px; line-height:.86; font-weight:700; letter-spacing:-.07em; color:transparent; background-image:radial-gradient(circle, #fff 1.55px, transparent 1.9px); background-size:7px 7px; -webkit-background-clip:text; background-clip:text; }
+.s13-caption { position:absolute; left:16px; bottom:47px; font-size:8px; letter-spacing:.18em; color:#8A8A8A; }
+.s13-bars { position:absolute; left:16px; right:16px; bottom:15px; display:flex; gap:3px; align-items:flex-end; height:19px; }
+.s13-bars i { flex:1; height:100%; background:#333; }
+.s13-bars i.on { background:#fff; }
+.s13-right { position:absolute; right:16px; top:62px; text-align:right; font-size:8px; line-height:1.9; color:#8A8A8A; }
+.s13-right b { display:block; font-family:var(--sans); font-size:19px; color:#fff; font-weight:500; }
+
+/* S14 Blueprint */
+.scr-s14 { background-color:#0A2647; background-image:linear-gradient(#173B63 1px, transparent 1px),linear-gradient(90deg,#173B63 1px, transparent 1px); background-size:20px 20px; color:#EAF2FF; font-family:var(--mono); }
+.s14-frame { position:absolute; inset:8px; border:1px solid #9EC5FF; }
+.s14-head { position:absolute; top:14px; left:17px; right:17px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.15em; color:#9EC5FF; }
+.s14-head b { color:#FFC857; font-weight:500; }
+.s14-flow { position:absolute; left:17px; top:56px; right:17px; height:122px; }
+.s14-node { position:absolute; border:1px solid #9EC5FF; padding:4px 6px; background:rgba(10,38,71,.84); font-size:7px; line-height:1.35; color:#9EC5FF; }
+.s14-node b { display:block; color:#EAF2FF; font-size:10px; font-weight:500; }
+.s14-node.hot { border-color:#FFC857; color:#FFC857; }
+.s14-node.hot b { color:#FFC857; }
+.s14-flow svg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+.s14-note { position:absolute; left:17px; top:188px; font-size:7px; color:#9EC5FF; letter-spacing:.06em; line-height:1.65; }
+.s14-num { position:absolute; right:17px; bottom:14px; font-size:38px; color:#FFC857; letter-spacing:-.05em; font-weight:500; }
+
+/* S15 Node Map */
+.scr-s15 { background:#0A1220; color:#E3EDF8; font-family:var(--mono); }
+.s15-head { position:absolute; top:10px; left:14px; right:14px; display:flex; justify-content:space-between; font-size:8px; letter-spacing:.14em; color:#8EA6BF; }
+.s15-head b { color:#5AD8FF; font-weight:500; }
+.s15-canvas { position:absolute; left:0; top:0; width:320px; height:240px; }
+.s15-node { position:absolute; background:#132033; border:1px solid #263B58; border-radius:5px; padding:5px 7px; font-size:8px; line-height:1.2; }
+.s15-node b { display:block; font-family:var(--sans); font-size:11px; font-weight:600; }
+.s15-node span { font-size:7px; color:#8EA6BF; }
+.s15-node.hub { border-color:#5AD8FF; box-shadow:0 0 0 4px rgba(90,216,255,.08); }
+.s15-live { display:inline-block; width:5px; height:5px; border-radius:50%; background:#64F0B0; margin-right:3px; }
+.s15-foot { position:absolute; left:14px; right:14px; bottom:10px; border-top:1px solid #263B58; padding-top:6px; display:flex; justify-content:space-between; font-size:7px; color:#8EA6BF; letter-spacing:.06em; }
+
+/* S16 Bauhaus */
+.scr-s16 { background:#EFE9DC; color:#111; font-family:var(--sans); }
+.s16-top { position:absolute; top:11px; left:14px; right:14px; display:flex; justify-content:space-between; font:700 8px/1 var(--mono); letter-spacing:.14em; }
+.s16-circle { position:absolute; left:-32px; top:42px; width:175px; height:175px; border-radius:50%; background:#C92A2A; }
+.s16-blue { position:absolute; right:14px; top:36px; width:100px; height:31px; background:#1D4E89; }
+.s16-yellow { position:absolute; right:16px; top:78px; width:0; height:0; border-left:49px solid transparent; border-bottom:85px solid #D9A400; }
+.s16-text { position:absolute; right:15px; top:105px; width:104px; text-align:right; font-size:37px; line-height:.9; font-weight:900; letter-spacing:-.07em; }
+.s16-bottom { position:absolute; left:14px; right:14px; bottom:13px; border-top:3px solid #111; padding-top:6px; display:flex; justify-content:space-between; font:700 8px/1 var(--mono); letter-spacing:.1em; }
+.s16-num { position:absolute; left:19px; top:92px; font-size:48px; font-weight:900; letter-spacing:-.07em; color:#EFE9DC; }
+.s16-bar { position:absolute; left:14px; top:39px; width:86px; height:5px; background:#111; }
+
+/* ── responsive ─────────────────────────────────────────── */
+@media (max-width: 1100px) {
+  .style-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .parts-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-body { grid-template-columns: 1fr 1fr; gap: 26px; }
+}
+@media (max-width: 860px) {
+  .frame { width: min(100% - 30px, 1320px); }
+  .hero { grid-template-columns: 1fr; gap: 22px; padding-top: 28px; }
+  .hero h1 { white-space: normal; }
+  .section-head, .family-head { grid-template-columns: 1fr; gap: 14px; }
+  .style-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
+  .tabs { overflow-x: auto; }
+  .tab { flex: 0 0 auto; padding: 12px 13px; }
+  .tab .tab-count { margin-left: 6px; }
+  .source-list { grid-template-columns: 1fr; gap: 0; }
+  .stage-body { grid-template-columns: 1fr; }
+  .stage-copy h2 { font-size: 2.4rem; }
+  .stage-visual { order: -1; }
+  .about-grid { grid-template-columns: 1fr; }
+  .boundary { grid-template-columns: 1fr 1fr; }
+  .origin { grid-template-columns: 1fr; gap: 8px; }
+  .family-foot { grid-template-columns: 1fr; }
+  .parts-next ol { columns: 1; }
+  .search { margin-left: 0; }
+}
+@media (max-width: 520px) {
+  .style-grid { grid-template-columns: 1fr; }
+  .parts-grid { grid-template-columns: 1fr; }
+  .hero-stats { grid-template-columns: 1fr 1fr; }
+  .eyebrow-row { font-size: 8px; }
+  .hero h1 { font-size: clamp(3.4rem, 19vw, 5.5rem); }
+  .boundary { grid-template-columns: 1fr; }
+  .stage-copy h2 { font-size: 2rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+@media print {
+  body { background: #fff; }
+  body::before, .tabs, .toolbar, .hero-cta, .palette-strip, .stage, .screen-fit { display: none !important; }
+  .view[hidden] { display: block !important; }
+  .view { padding: 28px 0; break-before: page; }
+  .style-grid { grid-template-columns: repeat(2, 1fr); }
+  .style-card { break-inside: avoid; box-shadow: none !important; transform: none !important; }
+  .source-list { grid-template-columns: 1fr 1fr; }
+}
+
+</style>
+</head>
+<body id="top">
+<a class="skip" href="#main">跳去主要內容</a>
+
+<header class="masthead">
+  <div class="frame">
+    <div class="eyebrow-row">
+      <span>ESP_NET-CORE · DESIGN ARCHIVE · VOL. 02</span>
+      <span>2026.12.22 · 320×240 · KNOB-FIRST</span>
+    </div>
+
+    <div class="hero">
+      <div class="hero-title">
+        <p class="hero-kicker">UI specimen book / 揀款用嘅風格倉庫</p>
+        <h1><span class="h1-en">LVGL UI</span><span class="h1-zh">風格倉庫</span></h1>
+      </div>
+      <div class="hero-copy">
+        <p class="hero-lede">由你原本嘅 <strong>RenderDock 玻璃</strong>、<strong>A股 AMOLED</strong>、<strong>餃子游青玉金</strong>出發，再掃多一輪同類開源設計：<strong>16 個新方向</strong>、<strong>22 件可砌零件</strong>、<strong>70 個同類開源</strong>。全部用 320×240 旋鈕機把尺去量。<br><strong>16 個預覽係真 LVGL wasm 輸出</strong>；撳卡睇詳情，再跳去 WebMaster 真模擬器行。</p>
+        <div class="hero-stats" aria-label="目錄統計">
+          <div class="hero-stat"><b>16</b><span>個未試過嘅<br>方向</span></div>
+          <div class="hero-stat"><b>22</b><span>件可組合<br>零件</span></div>
+          <div class="hero-stat"><b>70</b><span>個同類<br>開源</span></div>
+          <div class="hero-stat"><b>4</b><span>個起點<br>reference</span></div>
+        </div>
+        <div class="hero-cta">
+          <a class="btn btn-solid" href="#styles">打開風格目錄 ↓</a>
+          <a class="btn" href="http://127.0.0.1:8011/#lvgl?t=s01-signal-mono" target="_blank" rel="noreferrer">真 LVGL 模擬器 ↗</a>
+          <a class="btn" href="../03_notes/ui-style-warehouse-deepdive-2026-12-22.md">文字版深挖</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="palette-strip" id="paletteStrip" aria-label="16 個方向嘅色盤捷徑"></div>
+
+    <nav class="tabs" role="tablist" aria-label="倉庫目錄">
+      <button class="tab" role="tab" id="tab-styles" aria-controls="view-styles" aria-selected="true" data-view="styles">
+        <span class="num">01</span><span class="tab-label">風格方向</span><span class="tab-count">16</span>
+      </button>
+      <button class="tab" role="tab" id="tab-sources" aria-controls="view-sources" aria-selected="false" data-view="sources">
+        <span class="num">02</span><span class="tab-label">同類開源</span><span class="tab-count">70</span>
+      </button>
+      <button class="tab" role="tab" id="tab-parts" aria-controls="view-parts" aria-selected="false" data-view="parts">
+        <span class="num">03</span><span class="tab-label">零件目錄</span><span class="tab-count">22</span>
+      </button>
+      <button class="tab" role="tab" id="tab-about" aria-controls="view-about" aria-selected="false" data-view="about">
+        <span class="num">04</span><span class="tab-label">邊界・方法</span><span class="tab-count">↗</span>
+      </button>
+    </nav>
+  </div>
+</header>
+
+<main id="main" class="frame">
+
+  <!-- 01 styles -->
+  <section class="view" id="view-styles" role="tabpanel" aria-labelledby="tab-styles">
+    <div class="section-head">
+      <div>
+        <p class="kicker">01 / DIRECTIONS</p>
+        <h2>16 個未試過嘅方向</h2>
+      </div>
+      <p class="section-note">由極黑儀表到紙本編輯，四組各有 4 個。卡片預覽係<strong>真 LVGL wasm 輸出</strong>（2026-12-22 由 WebMaster 真模擬器截）；點開睇色盤、招牌零件、LVGL 落法，再開 <strong>WebMaster 真 LVGL 模擬器</strong>。<strong>← →</strong> 可逐個展示。</p>
+    </div>
+
+    <div class="toolbar" aria-label="風格篩選">
+      <div class="chips" id="styleChips" role="group" aria-label="方向類別">
+        <button class="chip" data-filter="all" aria-pressed="true">全部 16</button>
+        <button class="chip" data-filter="instrument" aria-pressed="false">儀器系 4</button>
+        <button class="chip" data-filter="digital" aria-pressed="false">數碼系 4</button>
+        <button class="chip" data-filter="print" aria-pressed="false">平面系 4</button>
+        <button class="chip" data-filter="diagram" aria-pressed="false">圖解系 4</button>
+        <button class="chip" data-filter="ready" aria-pressed="false">★★★ 今日直用</button>
+      </div>
+      <label class="search"><span>SEARCH</span><input id="styleSearch" type="search" placeholder="方向、零件、關鍵字…" autocomplete="off"></label>
+      <button class="btn btn-stage" id="openStage" type="button">▶ 展示模式</button>
+    </div>
+
+    <div class="style-grid" id="styleGrid"></div>
+    <p class="footnote">真 LVGL 模擬器只支援 obj／label／slider／bar；16 頁 LVGL 復現全部用呢四類（arc／chart 用 ring／bar 近似）。HTML 設計源稿另存喺 <code>web_tools/ui_design/targets/</code>。</p>
+    <p class="footnote" id="styleCount" aria-live="polite"></p>
+  </section>
+
+  <!-- 02 sources -->
+  <section class="view" id="view-sources" role="tabpanel" aria-labelledby="tab-sources" hidden>
+    <div class="section-head">
+      <div>
+        <p class="kicker">02 / OPEN-SOURCE FIELD NOTES</p>
+        <h2>你嗰 4 個起點，<br>網上嘅同類</h2>
+      </div>
+      <p class="section-note">Repo 記錄嘅真 reference 係 <strong>RenderDock／A股 AMOLED／餃子游</strong>；第四個 <code>設計目標</code> 係空模板。我照呢三系＋通用 UI 套件去搵：<strong>4 個 family、70 個同類開源／相關來源</strong>。全部 2026-12-22 核過存在；★ 同 licence 以當時 repo 為準。</p>
+    </div>
+
+    <div class="source-tools">
+      <label class="search"><span>FILTER 70</span><input id="sourceSearch" type="search" placeholder="repo、作者、語言、用途…" autocomplete="off"></label>
+      <span class="footnote">例：<code>round</code>、<code>LVGL</code>、<code>glass</code>、<code>GPL</code></span>
+    </div>
+
+    <div id="families"></div>
+    <p class="footnote" id="sourceCount" aria-live="polite"></p>
+  </section>
+
+  <!-- 03 parts -->
+  <section class="view" id="view-parts" role="tabpanel" aria-labelledby="tab-parts" hidden>
+    <div class="section-head">
+      <div>
+        <p class="kicker">03 / PARTS</p>
+        <h2>22 件可砌零件</h2>
+      </div>
+      <div>
+        <p class="section-note">每張風格卡嘅「招牌零件」都指返呢度。狀態係對 <strong>2026-12-22 嘅 nc_ui_spec.c／ui_spec.py</strong>：今日 spec 砌唔砌到、要補邊個欄位。</p>
+        <div class="parts-summary" id="partsSummary"></div>
+      </div>
+    </div>
+    <div class="parts-grid" id="partsGrid"></div>
+
+    <div class="parts-next">
+      <h3>想做大個「零件倉」，最抵補嘅 5 樣</h3>
+      <ol>
+        <li><b>bar／arc 的 bind.value＋弧的起止角</b> → 解鎖弧表、進度、環形亮度。</li>
+        <li><b>label 的 letter_space、text_align、可設闊度</b> → editorial、swiss、terminal 必備。</li>
+        <li><b>line／polyline widget</b> → 網絡拓撲、blueprint、圖表標線。</li>
+        <li><b>1-bit pixel 字型＋pixel icon font</b> → Pixel Handheld、Dot Matrix；LVGL 內建 unscii_16。</li>
+        <li><b>圖案背景／image／canvas</b> → dot matrix、grid、藍圖底。</li>
+      </ol>
+      <p class="footnote">以上全部未做；呢頁係設計目錄，唔係 firmware 改動。</p>
+    </div>
+  </section>
+
+  <!-- 04 about -->
+  <section class="view" id="view-about" role="tabpanel" aria-labelledby="tab-about" hidden>
+    <div class="section-head">
+      <div>
+        <p class="kicker">04 / BOUNDS & METHOD</p>
+        <h2>先定死界線，<br>再講揀款</h2>
+      </div>
+      <p class="section-note">呢部機唔係手機：<strong>320×240</strong>、8 頁、旋鈕 focus、冇 hover。以下數字係 2026-12-22 直接數自 <code>firmware/components/ui/lvgl/</code>。</p>
+    </div>
+
+    <div class="boundary" aria-label="現狀數字">
+      <div><b>320×240</b><span>畫布；8 頁：launcher／pixel_controller／pixel_lab ×3／remote／now_setting／settings</span></div>
+      <div><b>315</b><span>節點＝156 obj／150 label／1 slider／8 screen</span></div>
+      <div><b>7 / 11</b><span>widget 類別完全未用：icon、switch、bar、arc、button、list、chart</span></div>
+      <div><b>43–74</b><span>RenderDock 每頁寫死 <code>0x…</code> 色值 → 淨換 theme.json 換唔到風格</span></div>
+      <div><b>3</b><span>arc／bar 未綁 value；chart 色由 theme 決定</span></div>
+      <div><b>18 / 3 / 1</b><span>22 件零件：18 ✅ 現成、3 ⚠ 加細欄位、1 ❌ 未有</span></div>
+    </div>
+
+    <div class="about-grid" style="margin-top:44px">
+      <div>
+        <h3>五條底線</h3>
+        <ul>
+          <li><strong>Focus 大過裝飾</strong>：旋鈕轉到邊，一眼要見到（框／反白／左側 bar）。</li>
+          <li><strong>唔好只靠顏色</strong>：狀態點要配文字或圖示。</li>
+          <li><strong>16px 正文、12px 次要</strong>；48px 只作大數字。</li>
+          <li><strong>一屏一個主角</strong>：320×240 只夠一個 hero number。</li>
+          <li><strong>效果有價</strong>：冇 backdrop blur；gradient 只兩色直線；shadcn LVGL 主題示範咗平色＋1px 邊都夠靚。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>我點樣深挖</h3>
+        <ul>
+          <li>由 3 個 reference 的 README／topics 找同題材、同作者、同產業。</li>
+          <li>用 <a href="https://github.com/aptumfr/awesome-lvgl" target="_blank" rel="noreferrer">awesome-lvgl</a> 嘅 Components／Projects／GUI editors 清單逐段掃。</li>
+          <li>GitHub search 多輪：<code>lvgl ui</code>、<code>lvgl dashboard</code>、<code>round display lvgl esp32</code>、<code>m5dial lvgl</code>、<code>esp32 stock ticker</code>、<code>macos system monitor swiftui</code>、<code>dynamic island macos</code>、<code>lvgl theme</code>。</li>
+          <li>逐個核 README、license、星數、解像度、係唔係真 LVGL；websites／純概念圖分開標。</li>
+        </ul>
+      </div>
+      <div>
+        <h3>第四個「風格」</h3>
+        <p>Repo 的 <code>web_tools/ui_design/targets/</code> 有 4 格：<b>renderdock-glass</b>、<b>ashare-amoled</b>、<b>dumpling-jade</b>、同 <b>設計目標</b>。前三個有真 reference；第四格係工具模板（藍色按鈕白卡），唔算一個風格。所以第 04 個 family 我用「通用 UI 系統」去歸類：shadcn／tokens／LVGL 套件。如果你記憶中第四個係另一個名，話我知即刻加。</p>
+      </div>
+      <div>
+        <h3>來源同授權</h3>
+        <p>呢頁只整理連結同觀察。MIT／Apache／GPL／AGPL／source-available／未標 licence 全部有；<strong>要 copy code、字型、圖之前逐個核</strong>。只借配色、版面、零件想法唔受版權限制；檔案受。所有 16 個預覽係由 WebMaster 真 LVGL wasm 模擬器輸出（2026-12-22 截圖），唔係 CSS 畫、唔係抄來源截圖；每套亦有一個真 LVGL target 可以即場行。</p>
+        <p class="footnote">已新增 16 個真 LVGL 風格 target：<code>web_tools/ui_design/targets/s01-signal-mono</code> … <code>s16-bauhaus-blocks</code>；每個有 <code>pages/home.html</code>（HTML 設計源稿）＋<code>fw/home.json</code>（真 LVGL 復現）。WebMaster → LVGL → 設計項目揀 <b>S01…S16</b>，或開 <code>#lvgl?t=&lt;slug&gt;</code>。</p>
+        <div class="about-links">
+          <a class="btn" href="../03_notes/ui-style-warehouse-deepdive-2026-12-22.md">文字版來源深挖</a>
+          <a class="btn" href="../03_notes/ui-style-warehouse-2026-12-22.md">第一份 59 源報告</a>
+          <a class="btn" href="../../web_tools/ui_design/targets/README.md">targets 規格</a>
+        </div>
+      </div>
+    </div>
+
+    <blockquote class="about-quote">「一套風格＝一套 pages＋一套零件用法，唔係淨係換 13 個 token。」</blockquote>
+  </section>
+</main>
+
+<footer class="colophon frame">
+  <span>ESP_NET-CORE / UI STYLE WAREHOUSE / 2026.12.22</span>
+  <span>16 方向・22 零件・70 同類開源・4 起點 — 純文件，未改 firmware</span>
+  <span><a href="#top">返上面 ↑</a></span>
+</footer>
+
+<dialog class="stage" id="stage" aria-labelledby="stageHeading">
+  <div class="stage-inner">
+    <div class="stage-head">
+      <span class="stage-pos" id="stagePos">S01 / 16</span>
+      <span class="stage-title-small">LVGL UI 風格倉庫 — 展示模式</span>
+      <button class="stage-close" id="stageClose" type="button" aria-label="關閉展示模式">×</button>
+    </div>
+    <div class="stage-body" id="stageBody">
+      <div class="stage-copy" id="stageCopy"></div>
+      <div class="stage-visual">
+        <div class="screen-fit stage-screen-fit" id="stageFit"></div>
+        <div class="stage-caption"><span>320 × 240 · 真機比例</span><span>← → 切換 · ESC 關閉</span></div>
+      </div>
+    </div>
+    <div class="stage-foot">
+      <button class="stage-nav" id="stagePrev" type="button" aria-label="上一個方向">← 上一個</button>
+      <div class="stage-progress" aria-hidden="true"><i id="stageBar"></i></div>
+      <span class="stage-hint">← → 切換 · ESC 關閉</span>
+      <button class="stage-nav" id="stageNext" type="button" aria-label="下一個方向">下一個 →</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+/* ── warehouse data: styles, parts, deep-dive families ───────────── */
+
+const STYLES = [
+{
+  id: "S01", en: "Signal Mono", zh: "信號儀", family: "instrument", cost: "★★★", fit: 3,
+  line: "黑底一色，數字為王。",
+  note: "純黑底、一個信號綠；大數字＋細線；冇卡片、冇陰影。似精密儀器讀數。",
+  lvgl: "直接。radius 0–4；分隔用 1px obj；focus＝2px accent 邊＋左 4px accent 條；唔用 shadow。文字 zh 16／zh_s 12；數字 numXL 48。",
+  pages: "全頁",
+  parts: ["K02", "K03", "K04", "K14", "K16"],
+  caution: "全部字都上 accent；7 個色一齊出。每個 screen 只留 1 accent＋1 warn。",
+  refs: [["Passport OS（240×320，Design Spec）", "https://github.com/iCurrer/Passport-OS"], ["InfiniTime", "https://github.com/InfiniTimeOrg/InfiniTime"]],
+  colors: [["bg", "#000000"], ["surface", "#0B0F0C"], ["text", "#E7F2E9"], ["muted", "#7C8C80"], ["accent", "#8CFF9E"], ["warn", "#FFB454"], ["danger", "#FF5D5D"], ["line", "#1C2A20"]],
+  mock: `
+<div class="scr scr-s01">
+  <div class="s01-top"><span>PIXEL / 01</span><span class="right"><i class="s01-dot"></i>LIVE</span></div>
+  <div class="s01-kicker">FRAME TIME</div>
+  <div class="s01-big"><strong>12.4</strong><em>fps</em></div>
+  <div class="s01-stats"><div><b>81K</b><span>HEAP</span></div><div><b>5.9M</b><span>PSRAM</span></div><div><b>20ms</b><span>TICK</span></div></div>
+  <div class="s01-foot"><span>03 / 08</span><span>NCE · RUN</span></div>
+</div>`
+},
+{
+  id: "S02", en: "Rack Panel", zh: "機架面板", family: "instrument", cost: "★★★", fit: 3,
+  line: "音響面板嘅硬體感。",
+  note: "似 90 年代音響／合成器／OP-1：深灰面板、方角、1px 絲印、橙色同黃色小燈。",
+  lvgl: "直接。radius 0–2；1px border；label 貼左上（小標）＋下面 16px 中文；開關用 switch、滑桿用 slider。鍵帽可以 button 或 obj 底邊高光。",
+  pages: "控制／Lab／設定",
+  parts: ["K09", "K10", "K11", "K18", "K12", "K04"],
+  caution: "一版太多橙色；彩燈只做狀態，唔好當 decoration。",
+  refs: [["Teenage Engineering OP-1 field guide", "https://teenage.engineering/guides/op-1"], ["OP-1 field 產品頁", "https://teenage.engineering/store/op-1-field"]],
+  colors: [["bg", "#141618"], ["panel", "#202326"], ["text", "#E8E4D8"], ["muted", "#8D9398"], ["orange", "#F06A2D"], ["yellow", "#E4C948"], ["green", "#7EE787"], ["line", "#3A3F44"]],
+  mock: `
+<div class="scr scr-s02">
+  <div class="s02-top"><span>PIXEL / MODE</span><span class="leds"><i></i><i></i><i></i></span></div>
+  <div class="s02-k">MASTER LEVEL</div>
+  <div class="s02-h">72<span>/ 100</span></div>
+  <div class="s02-seg"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="yel"></i><i class="yel"></i><i></i></div>
+  <div class="s02-row" style="top:132px"><span>SPEED</span><span class="rl"></span><b>48</b><span class="sw"></span></div>
+  <div class="s02-row" style="top:158px"><span>DITHER</span><span class="rl"></span><b>8 bit</b></div>
+  <div class="s02-btn"><span>EDIT</span><span>MODE</span><span>BACK</span></div>
+</div>`
+},
+{
+  id: "S03", en: "Avionics Cluster", zh: "航電儀表", family: "instrument", cost: "★★☆", fit: 2,
+  line: "弧表＋刻度＋ amber/cyan 讀數。",
+  note: "半圓弧表、刻度、對齊嘅數字讀數；像汽車／飛機儀表板。",
+  lvgl: "要加 arc bind.value／起止角；刻度用 8–16 條小 obj。唔好做指針動畫，直接大數字＋弧就夠。兩個弧並排最平衡。",
+  pages: "控制／Lab",
+  parts: ["K13", "K02", "K04", "K12", "K10", "K17"],
+  caution: "齒輪感太重；320×240 只放得落 1–2 個主要 gauge。速度嗰啲裝飾刻度會變雜訊。",
+  refs: [["SimpleVescDisplay", "https://github.com/NetworkDir/SimpleVescDisplay"], ["esp32-car-dashboard（466×466）", "https://github.com/Pan-wh/esp32-car-dashboard"], ["Car-Dashboard-ESP32-CYD", "https://github.com/muki01/Car-Dashboard-ESP32-CYD"]],
+  colors: [["bg", "#080B0E"], ["panel", "#11171C"], ["text", "#E9F0F5"], ["muted", "#7A8995"], ["amber", "#F5B942"], ["cyan", "#6FD3FF"], ["danger", "#FF6565"], ["line", "#27333C"]],
+  mock: `
+<div class="scr scr-s03">
+  <div class="s03-head"><span>PIXEL / FLIGHT DECK</span><b>MODE 03</b></div>
+  <div class="s03-gauge left"><div class="ring" style="--g:#F5B942;--v:61%"></div><div class="core"><b>72</b><span>BRIGHT %</span></div></div>
+  <div class="s03-gauge right"><div class="ring" style="--g:#6FD3FF;--v:43%"></div><div class="core"><b>50</b><span>FPS</span></div></div>
+  <div class="s03-mid"><b>RUN</b><span>20 ms</span></div>
+  <div class="s03-foot"><span class="ok">● LINK OK</span><span>ENC · FOCUS 03</span></div>
+</div>`
+},
+{
+  id: "S04", en: "Cyber HUD", zh: "科幻儀表", family: "instrument", cost: "★★☆", fit: 2,
+  line: "弧形、角括號、掃描感。",
+  note: "深藍黑、cyan／amber 線條、角括號、十字線、layered 註解。最強世界觀、最易過火。",
+  lvgl: "arc＋obj 邊框＋label；用 1px 線做角括號，唔好靠 blur glow。做完先睇 LVGL 重繪係咪仲順。全套同一套 HUD 才可以。",
+  pages: "Lab／控制",
+  parts: ["K13", "K14", "K16", "K02", "K04"],
+  caution: "7 個色一齊閃；全部 label 都大寫加角括號（好快累）。",
+  refs: [["fbiego/jarvis-lvgl-esp32", "https://github.com/fbiego/jarvis-lvgl-esp32"], ["Cyberpunk Nexus（source-available）", "https://github.com/RTechAI/esp32-p4-cyberpunk-nexus-ui-boilerplate"], ["LVGL-AI-Studio", "https://github.com/dazeb/LVGL-AI-Studio"]],
+  colors: [["bg", "#030A12"], ["surface", "#071825"], ["text", "#D9F2FF"], ["muted", "#6F90A0"], ["cyan", "#29E3FF"], ["amber", "#FFB000"], ["magenta", "#FF336E"], ["green", "#7CFF8A"]],
+  mock: `
+<div class="scr scr-s04">
+  <div class="s04-grid"></div><div class="s04-frame"></div>
+  <i class="s04-corner tl"></i><i class="s04-corner tr"></i><i class="s04-corner bl"></i><i class="s04-corner br"></i>
+  <div class="s04-head"><span>NEXUS // LINK 0x9830</span><span>● ● ●</span></div>
+  <div class="s04-arc"></div>
+  <div class="s04-core"><b>ONLINE</b><span>NC4 / LOCAL</span></div>
+  <div class="s04-side l">NODE<br><b>9830</b><br>ROUTE<br><b>decode0</b></div>
+  <div class="s04-side r">MODE<br><b>DVD8</b><br>LINK<br><b>TCP</b></div>
+  <div class="s04-bottom"><span>FPS <b>50</b></span><span>TICK <b>20ms</b></span><span>HEAP <b>81K</b></span></div>
+</div>`
+},
+{
+  id: "S05", en: "TTY Phosphor", zh: "螢光終端", family: "digital", cost: "★★☆", fit: 2,
+  line: "等寬字、反白 focus、終端日誌。",
+  note: "綠／琥珀 phosphor、等寬字、命令提示 >、方塊 cursor、反白 focus 行、ASCII 進度。",
+  lvgl: "要新等寬字型（LVGL unscii_16／Sarasa Mono TC 等）。焦點用反白 obj（亮底黑字）。中文 16px 保持 zh；唔好強求中文也等寬。",
+  pages: "網絡／設定",
+  parts: ["K17", "K03", "K12", "K02", "K01"],
+  caution: "三句唔埋就 [OK]；所有頁都開足 16 種綠。",
+  refs: [["btop（終端 UI 配色／密度）", "https://github.com/aristocratos/btop"]],
+  colors: [["bg", "#020604"], ["surface", "#06100A"], ["text", "#C8F5C8"], ["muted", "#5D865D"], ["accent", "#9BFF9B"], ["amber", "#FFD166"], ["danger", "#FF6B6B"], ["line", "#18311D"]],
+  mock: `
+<div class="scr scr-s05">
+  <div class="s05-body">
+    <div class="s05-line"><span class="s05-hi">nc4@pixel</span>:<span class="s05-dim">~</span>$ status</div>
+    <div class="s05-bar">────────────────────────────────</div>
+    <div class="s05-line">link0    TCP   <span class="s05-hi">ok</span></div>
+    <div class="s05-line">route    decode0 → render</div>
+    <div class="s05-line">mode     dvd8  ·  step 12 / 40</div>
+    <div class="s05-line s05-inverse">&gt; brightness.set 72</div>
+    <div class="s05-line">bar      <span class="s05-hi">███████</span><span class="s05-dim">░░░</span> 72%</div>
+    <div class="s05-line">heap     81K     psram 5.9M</div>
+    <div class="s05-line s05-dim">focus    link → route → mode</div>
+    <div class="s05-line"><span class="s05-hi">$</span> <span class="s05-cursor"></span></div>
+  </div>
+</div>`
+},
+{
+  id: "S06", en: "Pixel Handheld", zh: "像素掌機", family: "digital", cost: "★★☆", fit: 2,
+  line: "方角粗邊、pixel font、硬陰影。",
+  note: "似 8-bit 掌機：方角、2px 邊框、硬陰影（offset 實色）、pixel font、有限色板、dither。",
+  lvgl: "radius 0；2px border；硬陰影用另一塊錯位實色 obj（唔好用 LVGL shadow，佢會 blur）。字型要 pixel（unscii_16；中文可考慮 OFL Fusion Pixel／Cubic 11）；圖示都要 pixel 一套。",
+  pages: "全頁",
+  parts: ["K02", "K07", "K08", "K12", "K18", "K15"],
+  caution: "anti-alias 字＋pixel 字一齊；太多 1px 線會糊。",
+  refs: [["esp_pomodoro_timer（unscii_16）", "https://github.com/khlebobul/esp_pomodoro_timer"], ["FoloToy/ai-passport（240×320）", "https://github.com/FoloToy/ai-passport"], ["Playdate 設計指南", "https://help.play.date/developer/designing-for-playdate/"]],
+  colors: [["bg", "#0D1321"], ["panel", "#1B2433"], ["text", "#FFF1D6"], ["muted", "#A9B2C0"], ["yellow", "#FFD23F"], ["red", "#EF476F"], ["teal", "#2EC4B6"], ["line", "#3A4961"]],
+  mock: `
+<div class="scr scr-s06">
+  <div class="s06-top"><span>PIXEL PILOT</span><span>CH 03</span></div>
+  <div class="s06-title">PIXEL</div>
+  <div class="s06-sub">MODE: DVD8 · 16 LED</div>
+  <div class="s06-tiles"><i></i><i></i><i></i><i></i></div>
+  <div class="s06-run">RUN ▶</div>
+  <div class="s06-edit">EDIT</div>
+  <div class="s06-list"><div><span>BRIGHT</span><b>72%</b></div><div><span>SPEED</span><b>48</b></div></div>
+  <div class="s06-foot"><span>◀ ▶</span><span>A · B</span><span>MENU</span></div>
+</div>`
+},
+{
+  id: "S07", en: "Metro Tiles", zh: "動態磚", family: "digital", cost: "★★★", fit: 3,
+  line: "彩色大磚，一磚一頁。",
+  note: "大細不一嘅純色方磚、白字、黑白底；每一磚＝一個入口／一個 live 數字。",
+  lvgl: "直接。320×240 可做 2 大＋2 小或 4×3 小磚；每塊 obj 有 on_press；focus＝粗白邊／反白。nav 次序保證逐格走。",
+  pages: "主控",
+  parts: ["K08", "K02", "K05", "K04"],
+  caution: "大磚內再放細磚＋好多字；一磚一數字。白字只放在加深色上。",
+  refs: [["fbiego/windows-10-mobile-lvgl", "https://github.com/fbiego/windows-10-mobile-lvgl"], ["Metro design language", "https://en.wikipedia.org/wiki/Metro_(design_language)"]],
+  colors: [["bg", "#000000"], ["text", "#FFFFFF"], ["blue", "#006CBE"], ["green", "#4D7A00"], ["orange", "#B33C00"], ["yellow", "#8A6A00"], ["magenta", "#8C0078"], ["muted", "#AAAAAA"]],
+  mock: `
+<div class="scr scr-s07">
+  <div class="s07-grid">
+    <div class="s07-tile blue"><span>控制台</span><b>7</b><div class="s07-num">個功能頁</div></div>
+    <div class="s07-tile green"><b>PIXEL</b><span>LED 16</span><em>▶</em></div>
+    <div class="s07-tile orange"><span>BRIGHT</span><b>72</b><em>%</em></div>
+    <div class="s07-tile yellow"><b>LAB</b><span>PWM · RGB · APA</span><em>→</em></div>
+    <div class="s07-tile magenta"><b>NC4</b><span>LINK OK</span><em>●</em></div>
+  </div>
+</div>`
+},
+{
+  id: "S08", en: "Bento Grid", zh: "便當盒", family: "digital", cost: "★★★", fit: 3,
+  line: "大細卡片，每張一個重點。",
+  note: "大細唔同嘅圓角卡、8px gap、每格只做一件事；似 Apple 發佈會 bento。",
+  lvgl: "直接。320×240 用「1 大（約 196×112）＋2 細（約 96×112）」；radius 12–16；chart 擺細卡；唔好每張卡都 shadow。",
+  pages: "主控／Lab",
+  parts: ["K06", "K02", "K03", "K14", "K04", "K05"],
+  caution: "9 張卡一齊、每張字細到 12px；一屏只留一個 hero。",
+  refs: [["HomeTiles", "https://github.com/GalusPeres/HomeTiles"], ["Tesserae（AGPL-3.0）", "https://github.com/dmellok/tesserae"]],
+  colors: [["bg", "#0F1115"], ["card", "#171B22"], ["border", "#2A303B"], ["text", "#E6EDF3"], ["muted", "#8B98A8"], ["green", "#63E6BE"], ["blue", "#5DA9FF"], ["amber", "#FFB86C"]],
+  mock: `
+<div class="scr scr-s08">
+  <div class="s08-head"><span>PIXEL LAB / NOW</span><span>03 · LIVE</span></div>
+  <div class="s08-grid">
+    <div class="s08-card s08-hero-card"><div class="s08-label">FRAME RATE</div><div class="s08-hero">50.0<span>FPS</span></div>
+      <div class="s08-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="s08-foot">20 ms / FRAME</div>
+    </div>
+    <div class="s08-card small s08-small"><div class="s08-label">BRIGHTNESS</div><b>72<span class="unit">%</span></b><div class="s08-mini-bars"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div></div>
+    <div class="s08-card small s08-small"><div class="s08-label">HEAP</div><b>81<span class="unit">K</span></b><div class="s08-foot">PSRAM 5.9 M</div></div>
+  </div>
+</div>`
+},
+{
+  id: "S09", en: "Editorial Almanac", zh: "紙本編輯", family: "print", cost: "★★☆", fit: 2,
+  line: "米白紙、襯線大標、細線。",
+  note: "米白紙、墨黑、朱紅；像雜誌／年鑑內頁：大型襯線標題＋細 rule＋編號。",
+  lvgl: "要中文襯線字型（例：Noto Serif TC subset）＋最好多一個字重；加 letter_space。冇襯線就只係「米白底嘅普通 UI」。",
+  pages: "主控／設定",
+  parts: ["K02", "K03", "K06", "K07", "K15"],
+  caution: "圓角卡＋shadow（會破壞紙本）；字太細。",
+  refs: [["Editorial design", "https://en.wikipedia.org/wiki/Editorial_design"], ["TRMNL", "https://usetrmnl.com/"]],
+  colors: [["paper", "#F4EFE4"], ["ink", "#1D1B18"], ["muted", "#6B6256"], ["rule", "#D8CDB9"], ["accent", "#B6442A"], ["gold", "#9A7A2B"]],
+  mock: `
+<div class="scr scr-s09">
+  <div class="s09-top"><span>THE PIXEL ALMANAC</span><span>VOL. 04 · 2026</span></div>
+  <div class="s09-main">
+    <div class="s09-no">NOTE 04</div>
+    <div><h3 class="s09-title">光嘅<span>節奏</span></h3><div class="s09-sub">n° 04 — 一個關於亮度、速度與時間嘅故事</div></div>
+  </div>
+  <div class="s09-cols">
+    <div><span class="s09-drop">「</span><b>每秒五十格</b>由效果到配對，再到編碼——</div>
+    <div><b>16 × 600</b>一條 pixel 線嘅長度，決定咗節拍。</div>
+    <div><b>20 ms</b>每一格都準時，先有流暢嘅光。</div>
+  </div>
+</div>`
+},
+{
+  id: "S10", en: "Swiss Grid", zh: "瑞士網格", family: "print", cost: "★★★", fit: 3,
+  line: "嚴格網格、粗黑線、原色。",
+  note: "嚴格欄格、齊左、粗黑線、原色色塊；objective、有數學感。",
+  lvgl: "直接；不過 spec 係絕對座標，所以要自己定 8px 基準同 16px gutter。圓角 0；可用大色塊做「章」。唯一小缺口係英文小標要 letter_space。",
+  pages: "全頁",
+  parts: ["K02", "K03", "K12", "K14", "K16", "K15"],
+  caution: "將瑞士格變成「好多線」；留白都要有。",
+  refs: [["Swiss Style (design)", "https://en.wikipedia.org/wiki/Swiss_Style_(design)"]],
+  colors: [["paper", "#F6F4EE"], ["ink", "#111111"], ["accent", "#E5383B"], ["blue", "#1D4ED8"], ["yellow", "#D9A400"], ["grey", "#6A6964"], ["line", "#C9C6BD"]],
+  mock: `
+<div class="scr scr-s10">
+  <div class="s10-top"><span>INTERNATIONAL / UI</span><span>NO. 16</span></div>
+  <div class="s10-main">
+    <h3 class="s10-title">16<span>.</span></h3>
+    <div class="s10-red"></div><div class="s10-yellow"></div>
+    <div class="s10-side"><b>PIXEL / CONTROL</b>十六格光度<br>一個專注位<br>一秒五十格</div>
+  </div>
+  <div class="s10-foot"><span>SWISS GRID</span><span>1970 → 2026</span></div>
+</div>`
+},
+{
+  id: "S11", en: "E-Ink Broadsheet", zh: "電子紙報", family: "print", cost: "★★★", fit: 3,
+  line: "純黑白、大數字、粗線。",
+  note: "白底黑字、粗黑 header bar、48px 大數字、粗細 rule、最多一個紅 accent（嚴重警示）。",
+  lvgl: "直接、最低成本；radius 0；零 shadow；大字＋粗線；黑 header band 用 obj 做。同 RenderDock 完全相反風格。",
+  pages: "全頁",
+  parts: ["K02", "K03", "K07", "K12", "K16", "K18"],
+  caution: "用灰色當「有型」；純黑白已經夠。",
+  refs: [["TRMNL Screen Templating", "https://docs.trmnl.com/go/private-plugins/templates"], ["Playdate 設計指南", "https://help.play.date/developer/designing-for-playdate/"], ["Tesserae", "https://github.com/dmellok/tesserae"]],
+  colors: [["bg", "#FFFFFF"], ["ink", "#000000"], ["muted", "#595959"], ["light", "#E6E6E6"], ["accent", "#C62828"], ["line", "#BFBFBF"]],
+  mock: `
+<div class="scr scr-s11">
+  <div class="s11-band"><span>THE BROADSHEET</span><span>FINAL EDITION</span></div>
+  <div class="s11-main">
+    <h3 class="s11-h">每秒五十格，剛好。</h3>
+    <div class="s11-rule"></div>
+    <div class="s11-cols">
+      <div class="s11-big">50<small>FPS</small></div>
+      <div class="s11-list"><div>HEAP <b>81 K</b></div><div>PSRAM <b>5.9 M</b></div><div>TICK <b>20 ms</b></div></div>
+    </div>
+  </div>
+  <div class="s11-foot"><span>VOL. II · PIXEL DESK</span><span><em>●</em> LIVE · 2026</span></div>
+</div>`
+},
+{
+  id: "S12", en: "Neo-Brutalist", zh: "新粗野", family: "print", cost: "★★★", fit: 3,
+  line: "粗黑邊、硬陰影、螢光撞色。",
+  note: "粗黑邊（3px）、硬 offset 陰影（4×4 純黑）、螢光撞色、超大標題、圓角 0。",
+  lvgl: "直接。硬陰影要靠後面一塊 offset 實色 obj（LVGL shadow 係模糊嘅）；邊用 3px border；按下可以將 obj 移入 2px。focus 用雙線或反白。",
+  pages: "主控／Lab",
+  parts: ["K18", "K06", "K05", "K02", "K12", "K20"],
+  caution: "全部色一齊上；粗邊配超細字。",
+  refs: [["neobrutalism.dev", "https://www.neobrutalism.dev/"], ["lvgl_theme_shadcn（state 邏輯）", "https://github.com/AlixANNERAUD/lvgl_theme_shadcn"]],
+  colors: [["cream", "#FFF6E5"], ["ink", "#111111"], ["yellow", "#FFD400"], ["pink", "#FF4F9A"], ["cyan", "#4CE0FF"], ["violet", "#8B5CF6"], ["muted", "#454545"]],
+  mock: `
+<div class="scr scr-s12">
+  <div class="s12-top"><span>CONTROL / 03</span><span>● READY</span></div>
+  <h3 class="s12-title">PIXEL</h3>
+  <div class="s12-card"><b>72%</b><span>BRIGHT</span></div>
+  <div class="s12-row">
+    <div class="s12-cyan"><b>16 CH</b><span>PWM OUTPUT</span></div>
+    <div class="s12-cyan" style="background:#FF4F9A"><b>LAB</b><span>RGB · APA</span></div>
+  </div>
+  <div class="s12-btn"><span>START ▶</span><span>ENTER</span></div>
+</div>`
+},
+{
+  id: "S13", en: "Dot Matrix", zh: "點陣", family: "diagram", cost: "★☆☆", fit: 1,
+  line: "黑底白光點、紅點警示。",
+  note: "黑底白點、像 LED 點陣屏；數字用點陣字、微字距、紅色小點做警示。",
+  lvgl: "要點陣字型（只做英文／數字最實際）；中文點陣字型檔案大、要 subset。用字型 glyph 或小圖，唔好開 16×16=256 個 obj 做數字。",
+  pages: "Lab／狀態",
+  parts: ["K02", "K12", "K04"],
+  caution: "全套都用，因為中文字型同 320×240 成本最高；冇 font 就似殘缺。",
+  refs: [["Nothing 官方", "https://www.nothing.tech/"]],
+  colors: [["bg", "#000000"], ["text", "#FFFFFF"], ["muted", "#8A8A8A"], ["red", "#E60012"], ["dim", "#333333"]],
+  mock: `
+<div class="scr scr-s13">
+  <div class="s13-dots"></div>
+  <div class="s13-top"><span>BRIGHT / 03</span><b>LIVE<i></i></b></div>
+  <div class="s13-digit">72</div>
+  <div class="s13-caption">PERCENT · LEVEL</div>
+  <div class="s13-right"><span>FPS</span><b>50</b><span>TICK</span><b>20ms</b></div>
+  <div class="s13-bars"><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i class="on"></i><i></i><i></i><i></i></div>
+</div>`
+},
+{
+  id: "S14", en: "Blueprint", zh: "藍圖", family: "diagram", cost: "★★☆", fit: 2,
+  line: "網格底、標註、工程感。",
+  note: "深藍底白色工程線、grid paper、箭咀標註、數字 callout、等寬字；像技術圖。",
+  lvgl: "grid 用線 obj（16 條都好）；虛線／箭咀要 repeated obj 或者等新 line widget。zh_s 做 annotation；英文大寫做工程感。",
+  pages: "網絡／設定／Lab",
+  parts: ["K16", "K03", "K07", "K20", "K02", "K12"],
+  caution: "成個 UI 都做圖；用太多 callout。",
+  refs: [["Blueprint", "https://en.wikipedia.org/wiki/Blueprint"]],
+  colors: [["bg", "#0A2647"], ["text", "#EAF2FF"], ["muted", "#9EBBDB"], ["grid", "#173B63"], ["pale", "#9EC5FF"], ["amber", "#FFC857"], ["cyan", "#6CE5E8"]],
+  mock: `
+<div class="scr scr-s14">
+  <div class="s14-frame"></div>
+  <div class="s14-head"><span>SYSTEM BLUEPRINT / REV. 04</span><b>NC4 · 0x9830</b></div>
+  <div class="s14-flow">
+    <svg viewBox="0 0 286 122" aria-hidden="true">
+      <defs><marker id="bpArrow" viewBox="0 0 8 8" refX="6" refY="4" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#9EC5FF"/></marker></defs>
+      <path d="M66,48 H92" stroke="#9EC5FF" stroke-width="1" marker-end="url(#bpArrow)" fill="none"/>
+      <path d="M162,48 L192,24" stroke="#9EC5FF" stroke-width="1" marker-end="url(#bpArrow)" fill="none"/>
+      <path d="M162,48 L192,80" stroke="#9EC5FF" stroke-width="1" marker-end="url(#bpArrow)" fill="none"/>
+    </svg>
+    <div class="s14-node hot" style="left:0;top:30px;width:66px"><b>IN</b>0x9830</div>
+    <div class="s14-node" style="left:92px;top:30px;width:70px"><b>decode0</b>NC4 route</div>
+    <div class="s14-node" style="right:0;top:5px;width:78px"><b>render</b>output</div>
+    <div class="s14-node" style="right:0;top:60px;width:78px"><b>pixel</b>layers</div>
+  </div>
+  <div class="s14-note">NOTE 01 — route 由 decode0 分去 render／pixel<br>NOTE 02 — 16×600, 24 ms per frame budget</div>
+  <div class="s14-num">32</div>
+</div>`
+},
+{
+  id: "S15", en: "Node Map", zh: "網絡拓撲", family: "diagram", cost: "★★☆", fit: 2,
+  line: "節點＋連線，網絡一眼睇完。",
+  note: "節點咭＋連線、顯示 NC4 links／routes；一眼睇到「邊條線去邊」。",
+  lvgl: "節點 tile 現成；連線今日 spec 冇——要 lv_line／自繪，或 1px obj 正交折線。先做靜態一頁最穩。",
+  pages: "網絡",
+  parts: ["K07", "K04", "K05", "K20", "K17", "K02"],
+  caution: "3 條 link 整到滿屏線；一屏最好 3–5 個 node。",
+  refs: [["React Flow", "https://reactflow.dev/"], ["openHASP", "https://github.com/HASwitchPlate/openHASP"]],
+  colors: [["bg", "#0A1220"], ["card", "#132033"], ["border", "#263B58"], ["text", "#E3EDF8"], ["muted", "#8EA6BF"], ["cyan", "#5AD8FF"], ["green", "#64F0B0"], ["amber", "#FFC857"]],
+  mock: `
+<div class="scr scr-s15">
+  <div class="s15-head"><span>NC4 / ROUTE MAP</span><b>03 LINKS · 04 ROUTES</b></div>
+  <div class="s15-canvas">
+    <svg viewBox="0 0 320 240" aria-hidden="true" style="position:absolute;inset:0;width:320px;height:240px">
+      <path d="M76 66 L126 103" stroke="#263B58" stroke-width="1.3" fill="none"/>
+      <path d="M76 157 L126 128" stroke="#263B58" stroke-width="1.3" fill="none"/>
+      <path d="M194 102 L244 65" stroke="#5AD8FF" stroke-width="1.3" fill="none" stroke-dasharray="3 3"/>
+      <path d="M194 128 L244 157" stroke="#263B58" stroke-width="1.3" fill="none"/>
+      <circle cx="76" cy="66" r="2.5" fill="#64F0B0"/><circle cx="244" cy="65" r="2.5" fill="#5AD8FF"/>
+    </svg>
+    <div class="s15-node" style="left:12px;top:49px"><b>TCP</b><span>link0</span></div>
+    <div class="s15-node" style="left:12px;top:140px"><b>USB</b><span>cdc</span></div>
+    <div class="s15-node hub" style="left:126px;top:91px;width:68px"><b>NC4</b><span><i class="s15-live"></i>LIVE</span></div>
+    <div class="s15-node" style="right:12px;top:48px"><b>decode0</b><span>core0</span></div>
+    <div class="s15-node" style="right:12px;top:140px"><b>PIXEL</b><span>render</span></div>
+  </div>
+  <div class="s15-foot"><span>FPS 50 · TICK 20MS</span><span>HEAP 81K · PSRAM 5.9M</span></div>
+</div>`
+},
+{
+  id: "S16", en: "Bauhaus Blocks", zh: "包浩斯", family: "diagram", cost: "★★☆", fit: 2,
+  line: "圓／方／原色幾何構成。",
+  note: "圓、方、原色（紅／藍／黃）、粗黑線、非對稱平衡；構成主義的張力。",
+  lvgl: "obj 圓／方／粗線直接砌；三角形／斜線要 self-draw。大字＋幾何形要留白；唔好三原色全部大面積。",
+  pages: "主控／設定",
+  parts: ["K13", "K06", "K02", "K16", "K05"],
+  caution: "細字都用原色；形狀搶走資訊。",
+  refs: [["Bauhaus", "https://en.wikipedia.org/wiki/Bauhaus"]],
+  colors: [["paper", "#EFE9DC"], ["ink", "#111111"], ["red", "#C92A2A"], ["blue", "#1D4E89"], ["yellow", "#D9A400"], ["muted", "#57544E"]],
+  mock: `
+<div class="scr scr-s16">
+  <div class="s16-top"><span>BAUHAUS / FORM</span><span>NO. 16</span></div>
+  <div class="s16-bar"></div><div class="s16-circle"></div><div class="s16-blue"></div><div class="s16-yellow"></div>
+  <div class="s16-num">16</div>
+  <div class="s16-text">form<br>follows<br>light</div>
+  <div class="s16-bottom"><span>PIXEL · 1920 → 2026</span><span>DESS · KNOB</span></div>
+</div>`
+}
+];
+
+const PARTS = [
+{id:"K01", name:"Focus 框", state:"ok", stateText:"✅ 8 頁已用；每頁可設顏色", desc:"nav 次序＋focus_color；focus.width／pad；可加左側 4px accent 條。"},
+{id:"K02", name:"Hero 大數字", state:"ok", stateText:"✅ 現成", desc:"label＋numXL(48)／numL(22)，旁邊配 zh_s 單位。"},
+{id:"K03", name:"眉標／小字", state:"warn", stateText:"⚠ 字距欄位未有", desc:"label＋zh_s／numS，例 CH 03、PIXEL / LIVE；大寫字距要 letter_space。"},
+{id:"K04", name:"狀態點", state:"ok", stateText:"✅ 現成", desc:"8–10px obj 圓點＋同色 chip；旁邊必有文字。"},
+{id:"K05", name:"狀態 chip", state:"ok", stateText:"✅ 現成", desc:"圓角 obj＋淡色 opa＋label（RUN／IDLE／ERR）。"},
+{id:"K06", name:"卡殼", state:"ok", stateText:"✅ 現成（冇真 blur）", desc:"obj：bg＋opa＋radius＋1px border；shadow 要克制。"},
+{id:"K07", name:"列表行", state:"ok", stateText:"✅ launcher 42px 行有現例", desc:"obj 行（40–46px）＋icon 磚＋標題／副標＋右值／chevron。"},
+{id:"K08", name:"圖示磚", state:"ok", stateText:"✅ 現成", desc:"36–44px obj＋icon；淡 tint 底、1px 邊。"},
+{id:"K09", name:"開關列", state:"ok", stateText:"✅ 現成", desc:"標題左、switch 右；bind.checked＋on_change。"},
+{id:"K10", name:"滑桿列", state:"ok", stateText:"✅ pixel_controller 有實例", desc:"左標題、中 slider、右大數；bind.value＋on_change。"},
+{id:"K11", name:"步進器", state:"ok", stateText:"✅ 現成", desc:"兩個 button／obj（−／＋）夾住大字；旋鈕 edit 模式。"},
+{id:"K12", name:"分段條", state:"ok", stateText:"✅ 16 格＝16 個 obj", desc:"8–16 個方塊 obj 一行，active 亮色；代表 level／電量／通道。"},
+{id:"K13", name:"弧表", state:"warn", stateText:"⚠ arc 存在但未綁 value；起止角未可設", desc:"arc widget：track＋indicator＋中心大字；顯示 %／FPS／亮度。"},
+{id:"K14", name:"走勢線", state:"ok", stateText:"✅ 綁定已有；顏色跟 theme", desc:"chart：source、points、div、range_max；無 axis 更好。"},
+{id:"K15", name:"頂部分段／tab strip", state:"ok", stateText:"✅ 現成", desc:"幾個 label＋1px 底線 obj；顯示頁名或步驟。"},
+{id:"K16", name:"網格底", state:"ok", stateText:"✅ 用 obj 砌；太多線就加自繪 helper", desc:"1px obj 橫直線，例如 8×8 線；做 graph paper／blueprint 背景。"},
+{id:"K17", name:"終端日誌行", state:"ok", stateText:"✅ 現成；等寬字要換字型", desc:"一行一個 label 放 scroll obj。"},
+{id:"K18", name:"鍵帽", state:"ok", stateText:"✅ button 只 3 種 kind", desc:"button（default/secondary/danger）或 obj＋2px 邊＋底邊高光。"},
+{id:"K19", name:"輪式 picker", state:"ok", stateText:"✅ pixel_controller 已有輪式選擇示範", desc:"中行大字、上下細字＋收窄；固定欄寬避免數字跳位。"},
+{id:"K20", name:"連線", state:"no", stateText:"❌ spec 無 line；要加 widget 或用 1px obj 砌", desc:"節點之間線段；正交折線／箭咀。"},
+{id:"K21", name:"頁碼點", state:"ok", stateText:"✅ 現成", desc:"N 個小 obj 圓點，現頁填實；ui.pages.count 可 bind。"},
+{id:"K22", name:"細進度", state:"warn", stateText:"⚠ bar 有 widget 但未綁 value（同 arc）", desc:"1–2px 高 bar 或 obj；顯示播放進度／busy。"}
+];
+
+const FAMILIES = [
+{
+  id: "renderdock", no: "01", accent: "#3DDC97",
+  name: "玻璃浮艙", en: "RenderDock family",
+  subtitle: "macOS 浮動玻璃 × 系統監控",
+  intro: "你第一個 reference 係 <strong>RenderDock</strong>：浮動 capsule 展開成 panel，headless Blender job cards、狀態 chip、segmented queue、CPU/GPU/RAM/溫度。同類生態最大：macOS menu bar／Dynamic Island／glass dashboard。<strong>最值得偷</strong>：capsule→panel 的層級、用色代表狀態、底部 metric strip 的密度。",
+  noteTitle: "可以偷落 320×240 嘅零件",
+  note: "K04 狀態點、K05 chip、K12 segmented bar、K14 sparkline、K21 頁碼點；focus 用亮邊而唔用 hover。",
+  query: "macos system monitor swiftui · dynamic island macos · menu bar monitor",
+  origin: {repo:"JarnoNiu/RenderDock", url:"https://github.com/JarnoNiu/RenderDock", meta:"1 ★ · MIT · Swift · macOS 14+", desc:"浮動 capsule ↔ 展開 panel；headless Blender job cards、multi-shot 分段進度、latest-frame thumb、CPU/GPU/RAM/溫度；menu bar 進度環、snap 邊角、always-on-top。", local:"../../web_tools/ui_design/targets/renderdock-glass/pages/home.html"},
+  entries: [
+    {repo:"Nongfsq/ftop", star:469, lang:"Swift", license:"MIT", close:true, desc:"一個浮動 glass panel 跟住 size 變 layout；cores 直柱＋arc badge；近乎無字。最接近 RenderDock。"},
+    {repo:"exelban/stats", star:44179, lang:"Swift", license:"MIT", close:true, desc:"macOS menu bar 系統監控的事實標準：模組化 dropdown、圖表、風扇控制。"},
+    {repo:"TheBoredTeam/boring.notch", star:11643, lang:"Swift", license:"GPL-3.0", close:true, desc:"Mac notch 變 Dynamic Island；黑玻璃膠囊、live activity、檔案架。"},
+    {repo:"kennss/SiliconScope", star:1059, lang:"Swift", license:"MIT", close:false, desc:"SwiftUI Apple Silicon monitor；ANE／Media Engine／memory bandwidth 都有。"},
+    {repo:"byrencheema/airstats", star:544, lang:"Swift", license:"MIT", close:false, desc:"輕量 menu bar CPU／memory／GPU／network／disk／battery／thermals。"},
+    {repo:"jacklandrin/OnlySwitch", star:6123, lang:"Swift", license:"MIT", close:false, desc:"18+ 模組一鍵 toggle＋system monitor；menu bar companion。"},
+    {repo:"antonyshakirov/hop", star:193, lang:"Swift", license:"MIT", close:false, desc:"18 個工具放一個 panel；menu bar toolkit。"},
+    {repo:"ryyansafar/MacMonitor", star:119, lang:"Objective-C", license:"MIT", close:false, desc:"menu bar app ＋ desktop widget。"},
+    {repo:"lucacadalora/oyenza-studio", star:203, lang:"Rust", license:"MIT", close:false, desc:"Windows／macOS 嘅 living notch（Dynamic Island）。"},
+    {repo:"andrealo20/crest", star:310, lang:"TypeScript", license:"GPL-3.0", close:false, desc:"Windows／macOS 嘅 Dynamic Island + taskbar。"},
+    {repo:"MuQY1818/OpenYoink", star:285, lang:"Swift", license:"MIT", close:false, desc:"macOS Dynamic Island ＋ drag/drop shelf。"},
+    {repo:"Duoasa/QuotaView", star:276, lang:"Swift", license:"GPL-3.0", close:false, desc:"Mac Dynamic Island 顯示 AI agent 任務／quota。"},
+    {repo:"vladkens/macmon", star:2258, lang:"Rust", license:"MIT", close:false, desc:"Apple Silicon TUI monitor，無 sudo；JSON／Prometheus。"},
+    {repo:"nokyan/resources", star:1277, lang:"Rust", license:"GPL-3.0", close:false, desc:"GNOME system resources monitor；chart／process list。"},
+    {repo:"gethomepage/homepage", star:34172, lang:"JavaScript", license:"GPL-3.0", close:false, desc:"self-hosted dashboard，widgets／cards 排版。"},
+    {repo:"homarr-labs/homarr", star:5597, lang:"TypeScript", license:"Apache-2.0", close:false, desc:"現代 dashboard，80+ integrations；卡片 grid。"},
+    {repo:"glanceapp/glance", star:38751, lang:"Go", license:"AGPL-3.0", close:false, desc:"self-hosted feed dashboard；極簡 card 排版。"},
+    {repo:"Lissy93/dashy", star:27266, lang:"Vue", license:"MIT", close:false, desc:"personal dashboard；widgets、狀態檢查。"},
+    {repo:"netdata/netdata", star:82012, lang:"Go", license:"GPL-3.0", close:false, desc:"observability dashboard；gauge／topology／即時 chart。"},
+    {repo:"simonpierreboucher02/pulsedesk", star:0, lang:"Swift", license:"MIT", close:false, desc:"glassmorphism SwiftUI system dashboard（新 project，睇方向）。"}
+  ]
+},
+{
+  id: "ashare", no: "02", accent: "#F5B942",
+  name: "黑底行情", en: "A股 AMOLED family",
+  subtitle: "480×480 純黑 × 金融 dashboard",
+  intro: "你第二個 reference 係 <strong>A股 AMOLED 看板</strong>：480×480、純黑、紅漲綠跌、大號數字、mini sparkline、分時／K 線／五檔、成本虛線、彩色 group label。同類多數係 web 金融圖表／交易 dashboards；直接 LVGL 嘅 stock ticker 唔多，但圖表同「數字先決」的排版好值得抄。<strong>最值得偷</strong>：一行一數字、每行 mini chart、左 label 右 value 的對齊。",
+  noteTitle: "可以偷落 320×240 嘅零件",
+  note: "K02 大數字、K14 sparkline、K05 chip、K07 列表行、K12 分段條；紅綠係語義色，唔係裝飾。",
+  query: "esp32 stock ticker · amoled stock ticker · trading dashboard · lightweight-charts",
+  origin: {repo:"Hunter-Han-SF/ESP32-S3-Touch-AMOLED-A-TradingView", url:"https://github.com/Hunter-Han-SF/ESP32-S3-Touch-AMOLED-A-TradingView", meta:"1 ★ · GPL-3.0 · C · LVGL 9.4 · 480×480", desc:"480×480 AMOLED A股看板：時鐘／大盤（指數、板塊熱力）／自選／持倉／設定；分時、K 線、五檔、成本虛線；三鍵＋觸控＋重力轉向；手機網頁配網。", local:"../../web_tools/ui_design/targets/ashare-amoled/pages/home.html"},
+  entries: [
+    {repo:"tradingview/lightweight-charts", star:18436, lang:"TypeScript", license:"Apache-2.0", close:true, desc:"TradingView 開放源碼圖表引擎；K 線、面積、柱狀、crosshair；detail page 的參考。"},
+    {repo:"OpenBB-finance/OpenBB", star:76781, lang:"Python", license:"OpenBB", close:true, desc:"open data platform for analysts／quants；dense financial terminal UI。"},
+    {repo:"ghostfolio/ghostfolio", star:9889, lang:"TypeScript", license:"AGPL-3.0", close:true, desc:"wealth management dashboard；allocation／performance charts。"},
+    {repo:"maybe-finance/maybe", star:54149, lang:"Ruby", license:"AGPL-3.0", close:false, desc:"個人財務 app；乾淨的 net-worth dashboard。"},
+    {repo:"portfolio-performance/portfolio", star:4219, lang:"Java", license:"EPL-1.0", close:false, desc:"portfolio tracker；allocation、performance、chart。"},
+    {repo:"freqtrade/freqtrade", star:58197, lang:"Python", license:"GPL-3.0", close:false, desc:"crypto bot ＋ FreqUI trading dashboard。"},
+    {repo:"giovi321/smalltv-mod", star:230, lang:"C++", license:"—", close:false, desc:"GeekMagic SmallTV firmware；stock／crypto modes。"},
+    {repo:"LegendaryLionMan/m5stack-stopwatch-bearwatch", star:1, lang:"C++", license:"MIT", close:false, desc:"M5Stack Stopwatch 股票／指數／加密 dashboard，有 session chart。"},
+    {repo:"mike-rankin/ESP32_Stock_Ticker", star:44, lang:"C", license:"—", close:false, desc:"ESP32 multi-stock ticker。"},
+    {repo:"kakosut91/StockTicker", star:19, lang:"C++", license:"—", close:false, desc:"e-ink dual-page stock ticker。"},
+    {repo:"First75/esp32-stock-tickers", star:1, lang:"C++", license:"—", close:false, desc:"AMOLED touch card ＋ HUB75 matrix ticker。"},
+    {repo:"laingyulee/esp32-stocktrac", star:null, lang:"C++", license:"—", close:false, desc:"ESP32-C3 桌面 A股 股價監控（OLED）。"},
+    {repo:"thelastoutpostworkshop/ESP32-C6-LCD-1.47_LVGL9_Crypto_Monitor", star:null, lang:"C", license:"—", close:false, desc:"1.47\" ESP32-C6 LVGL 9 crypto monitor：price cards ＋ line chart。"},
+    {repo:"dngr2/fastapi-trading-dashboard", star:null, lang:"Python", license:"—", close:false, desc:"FastAPI real-time trading dashboard；candlestick、dark/light。"},
+    {repo:"marketcalls/openalgo", star:null, lang:"TypeScript", license:"—", close:false, desc:"open-source algo trading platform，React UI。"},
+    {repo:"Asuta/TradeViewWeb", star:0, lang:"JavaScript", license:"—", close:false, desc:"TradingView Lightweight Charts demo；candlestick / line / area / histogram。"},
+    {repo:"PicoPixel Market Pulse", star:null, lang:"LVGL template", license:"free template", close:false, desc:"1024×600 LVGL stock dashboard template：index、intraday、watchlist。", url:"https://picopixel.io/zh/templates/stock-ticker/"}
+  ]
+},
+{
+  id: "dumpling", no: "03", accent: "#D5B46A",
+  name: "青玉金圓屏", en: "Dumpling Go family",
+  subtitle: "466×466 圓屏 × 東方工藝",
+  intro: "你第三個 reference 係 <strong>餃子游</strong>：466×466 圓屏、青玉底＋奶油金、餃字護符、大圓掣、pills、彩色圓形入口。圓屏先係最大 constraint：全部 radial／ring／circular menu。同類開源唔少 round ESP32／M5Dial／watch UI；青玉金 exact match 少，但可以借仙俠風 token 同圓形控制。<strong>最值得偷</strong>：一個大圓 focus、七個同大小圓入口、邊緣粗圓環調節。",
+  noteTitle: "可以偷落 320×240 嘅零件",
+  note: "K13 弧表、K04 狀態點、K18 鍵帽、K11 步進器、K21 頁碼點；但 320×240 係橫向，大圓掣要縮細做 72px。",
+  query: "round display lvgl esp32 · m5dial lvgl · lvgl watchface · xianxia ui",
+  origin: {repo:"alvin-whn/dumpling-go", url:"https://github.com/alvin-whn/dumpling-go", meta:"0 ★ · Apache-2.0 · C · LVGL 9 · 466×466", desc:"ESP32-S3 圓屏翻譯掛件：中英日韓雙向語音翻譯，BLE 連接手機；青玉金視覺、餃字護符、粗圓環調音量／亮度、七個彩色圓形入口。", local:"../../web_tools/ui_design/targets/dumpling-jade/pages/home.html"},
+  entries: [
+    {repo:"lcoutodemos/figOS", star:199, lang:"C", license:"Apache-2.0", close:true, desc:"圓屏 ESP32-S3 OS：8 個為圓屏而設的控制（carousel、twin wheels、thermostat、ring、slice chart、mode dial、dot dial、sliders）＋simulator；Wear OS／Material 3。"},
+    {repo:"cptkirki/PrintSphere", star:336, lang:"C", license:"—", close:true, desc:"圓 466×466 printer companion：progress ring、latest snapshot、status。"},
+    {repo:"AntorFr/esphome-dial", star:1, lang:"C++", license:"MIT", close:true, desc:"M5Dial circular dial menu；encoder rotate／click、平滑動畫、app 系統。"},
+    {repo:"mzyy94/M5Dial-LVGL", star:23, lang:"C", license:"MIT", close:false, desc:"M5Dial LVGL porting base。"},
+    {repo:"Moge800/Claudial", star:12, lang:"Go", license:"MIT", close:false, desc:"M5Dial ＋ BLE ＋ Go daemon；Claude usage monitor。"},
+    {repo:"sorryhumans/clawdmeter-plus", star:95, lang:"C", license:"—", close:false, desc:"round AMOLED desk display：Claude usage、weather、agent health。"},
+    {repo:"Shyam-Sangeeth/KnobHub", star:7, lang:"C", license:"—", close:false, desc:"round ESP knob display 的 PC controller，any size。"},
+    {repo:"giobauermeister/waveshare-round-esp32-lvgl", star:5, lang:"C", license:"—", close:false, desc:"Waveshare 2.1 round display 的 LVGL 9／IDF 5 template。"},
+    {repo:"BasicPanther/esp32-adsb-airspace-radar", star:5, lang:"C++", license:"—", close:false, desc:"圓 LCD ADS-B 空中雷達；radar sweep、flight tags（好強嘅儀表構圖）。"},
+    {repo:"Canterrain/round-weather-display", star:17, lang:"C", license:"—", close:false, desc:"圓屏天氣鐘，ESP32-P4／LVGL；大弧線與 forecast。"},
+    {repo:"fbiego/esp32-c3-mini", star:564, lang:"C", license:"MIT", close:false, desc:"240×240 watch UI；watchfaces、weather、notifications。"},
+    {repo:"giobauermeister/lvgl-round-thermostat-ui", star:3, lang:"C", license:"—", close:false, desc:"兩個 round thermostat 的 LVGL UI。"},
+    {repo:"guiguiyan930-source/game-ui-design-workflow", star:561, lang:"Python", license:"MIT", close:false, desc:"moon-palace RPG style contract：午夜藍、鎏金、白玉、雲紋——可借色同紋樣邏輯。"},
+    {repo:"rainlotus97/xianxia-ui", star:null, lang:"Vue 3", license:"MIT", close:false, desc:"仙俠風 UI 組件庫：jade／gold／rose／stone tone、角花、9-slice、頭像框／HUD。"},
+    {repo:"zeppos-zui", star:null, lang:"ZeppOS", license:"MIT", close:false, desc:"Amazfit Balance 480×480 圓屏 watch UI component library。", url:"https://www.npmjs.com/package/zeppos-zui"},
+    {repo:"muki01/Smartwatch-ESP32", star:null, lang:"C++", license:"MIT", close:false, desc:"368×448 手錶 firmware；4 錶面、11 app、70 頁畫廊。"},
+    {repo:"Pan-wh/esp32-car-dashboard", star:null, lang:"C++", license:"—", close:false, desc:"466×466 圓 AMOLED 車用儀表：模擬／數字錶、速度、導航。"}
+  ]
+},
+{
+  id: "template", no: "04", accent: "#4C8DF6",
+  name: "通用模板系", en: "設計目標 → UI systems",
+  subtitle: "空白模板 → tokens、元件、design system",
+  intro: "第四格 <code>設計目標</code> 係工具模板，唔係真風格；我當佢係「通用、乾淨、tokens 化」嘅一系去搵。呢度係成套 UI 系統、design system、theme editor、LVGL component kit：<strong>幫你將上面 16 個方向真正砌成 pages</strong>。最有用的：shadcn／tweakcn 嘅 token 同 state；LVGL Pro／Brookesia／100ask 嘅 component；DSH Design Studio、TACTILE 嘅嵌入式 HMI 分類。",
+  noteTitle: "可以偷落 320×240 嘅零件",
+  note: "全部 22 件：token 名、state 定義、variant、可重用 theme／元件規則。呢個 family 唔係視覺風格，係工程方法。",
+  query: "lvgl ui kit · lvgl component library · lvgl theme · shadcn / tweakcn",
+  origin: {repo:"設計目標（local template）", url:"../../web_tools/ui_design/targets/設計目標/pages/page-1.html", meta:"target：web_tools/ui_design/targets/設計目標", desc:"藍色按鈕、白卡、12px 字嘅 placeholder。唔算風格；只係 UI 工具嘅第四格。所以呢個 family 用「通用 UI 系統」去歸類。", local:"../../web_tools/ui_design/targets/設計目標/pages/page-1.html"},
+  entries: [
+    {repo:"shadcn-ui/ui", star:131305, lang:"TypeScript", license:"MIT", close:true, desc:"copy-in components、CSS variables、theme tokens；現代 design system 的參考。"},
+    {repo:"jnsahaj/tweakcn", star:10666, lang:"TypeScript", license:"Apache-2.0", close:true, desc:"shadcn 的 visual no-code theme editor；preset、CSS export。"},
+    {repo:"tremorlabs/tremor", star:3800, lang:"TypeScript", license:"Apache-2.0", close:true, desc:"copy-paste React data viz 組件：KPI cards、charts、dashboard blocks。"},
+    {repo:"lvgl/lvgl_pro", star:687, lang:"C", license:"—", close:true, desc:"官方 LVGL Pro workflow：Figma import、XML、design tokens、templates、reusable components。"},
+    {repo:"OrderG-X/dsh-design-studio", star:370, lang:"JavaScript", license:"MIT", close:true, desc:"DSH plugin：155 templates／54 style cards／168 components／14 design specs；新加 10 個嵌入式 HMI 組件＋5 個 LVGL-safe 風格。"},
+    {repo:"center789/UI-COMPONENT-LIBRARY", star:0, lang:"HTML/CSS", license:"—", close:true, desc:"TACTILE 實體觸感組件庫：64 組件、5 主題、800×480 設備頁、LVGL 9 設計說明＋材質配方。"},
+    {repo:"espressif/esp-ui", star:879, lang:"C++", license:"Apache-2.0", close:true, desc:"ESP-Brookesia：HMI framework、system UI（status bar／nav）、JSON UI、app framework。"},
+    {repo:"100askTeam/lv_lib_100ask", star:139, lang:"C", license:"MIT", close:false, desc:"LVGL 擴充組件：pinyin IME、page manager、calculator、sketchpad、file explorer、2048。"},
+    {repo:"TactilityProject/Tactility", star:954, lang:"C++", license:"—", close:false, desc:"ESP32 OS；Material 3 LVGL theme，用 LSS 寫。"},
+    {repo:"mplogas/esphome-ui-kit", star:2, lang:"C++", license:"—", close:false, desc:"modular ESPHome LVGL UI framework；theme defaults、components。"},
+    {repo:"mosaic-home/mosaic-home-design-system", star:null, lang:"TypeScript", license:"MIT", close:false, desc:"主題、tokens、元件：web ＋（README 提 LVGL kit）；4 themes、device size 的 type scale。"},
+    {repo:"figma2lvgl", star:null, lang:"Python", license:"—", close:false, desc:"Figma -> LVGL converter；識別 frame／style／slider／bar，直接出 LVGL code。", url:"https://pypi.org/project/figma2lvgl/"},
+    {repo:"aptumfr/awesome-lvgl", star:23, lang:"Markdown", license:"Unlicense", close:false, desc:"curated LVGL 資源清單：components、projects、editors、bindings（我今次都掃過）。"},
+    {repo:"NetADs/lvgl_ui", star:null, lang:"C", license:"—", close:false, desc:"Gitee 上嘅 portable LVGL UI 組件庫，為 ESP-IDF 提供現成 screen 集合。", url:"https://gitee.com/NetADs/lvgl_ui"},
+    {repo:"lvgl/lvgl", star:25443, lang:"C", license:"MIT", close:false, desc:"官方 LVGL：all widgets、demos（Widgets／Music／Benchmark）、examples。"},
+    {repo:"lvgl/lvgl_editor", star:null, lang:"C/XML", license:"—", close:false, desc:"官方 LVGL Editor＋tutorials；viewer.lvgl.io 可以直接睇。"}
+  ]
+}
+];
+
+</script>
+<script>
+/* ── LVGL UI 風格倉庫 — small, dependency-free page app ───────── */
+
+(function () {
+  "use strict";
+
+  const $ = (sel, root = document) => root.querySelector(sel);
+  const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  const STYLE_BY_ID = Object.fromEntries(STYLES.map((s) => [s.id, s]));
+  const TARGET_SLUGS = ["s01-signal-mono","s02-rack-panel","s03-avionics-cluster","s04-cyber-hud","s05-tty-phosphor","s06-pixel-handheld","s07-metro-tiles","s08-bento-grid","s09-editorial-almanac","s10-swiss-grid","s11-eink-broadsheet","s12-neo-brutalist","s13-dot-matrix","s14-blueprint","s15-node-map","s16-bauhaus-blocks"];
+  STYLES.forEach((s, i) => { s.slug = TARGET_SLUGS[i]; s.shot = "../assets/ui-style-warehouse-lvgl/" + s.slug + ".png"; });
+  const PART_BY_ID = Object.fromEntries(PARTS.map((p) => [p.id, p]));
+  const FAMILY_LABEL = { instrument: "A · 儀器系", digital: "B · 數碼系", print: "C · 平面系", diagram: "D · 圖解系" };
+
+  function fmtStars(n) {
+    if (n === null || n === undefined) return "—";
+    if (n >= 1000) return (n / 1000).toFixed(n >= 10000 ? 1 : 2).replace(/\.0$/, "") + "k";
+    return String(n);
+  }
+
+  function luminance(hex) {
+    const h = hex.replace("#", "");
+    const c = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((v) => v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  }
+
+  /* ── fit the 320×240 screen mock into its container ─────── */
+  function fitScreen(fit) {
+    const inner = $(".screen-inner", fit);
+    if (!inner) return;
+    const w = fit.clientWidth;
+    if (w > 0) inner.style.transform = "scale(" + (w / 320) + ")";
+  }
+  function fitScreens(root = document) {
+    $$(".screen-fit", root).forEach(fitScreen);
+  }
+  window.addEventListener("resize", () => fitScreens());
+
+  /* ── palette strip in the masthead ───────────────────────── */
+  function paletteOf(s) {
+    const pick = s.colors.find((c) => /accent|orange|amber|cyan|yellow|red|green|blue|teal|gold/.test(c[0]));
+    return pick ? pick[1] : s.colors[4][1];
+  }
+
+  function renderPaletteStrip() {
+    const host = $("#paletteStrip");
+    host.innerHTML = STYLES.map((s, i) => {
+      const bg = paletteOf(s);
+      const fg = luminance(bg) > 0.38 ? "#111" : "#fff";
+      return '<button type="button" data-i="' + i + '" style="background:' + bg + ';color:' + fg + '" title="' + esc(s.id + " · " + s.en + " · " + s.zh) + '" aria-label="' + esc("打開 " + s.id + " " + s.en) + '"><span class="ps-label">' + s.id + '</span></button>';
+    }).join("");
+    host.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-i]");
+      if (b) openStage(Number(b.dataset.i));
+    });
+  }
+
+  /* ── style grid ───────────────────────────────────────────── */
+  let activeFilter = "all";
+  let styleQuery = "";
+  let visibleStyleIds = STYLES.map((s) => s.id);
+
+  function styleCard(s) {
+    const sw = s.colors.slice(0, 7).map((c) => '<span style="background:' + c[1] + '" title="' + esc(c[0]) + ' ' + c[1] + '"></span>').join("");
+    return '<button class="style-card" type="button" data-id="' + s.id + '" aria-label="' + esc("睇 " + s.id + " " + s.en + " " + s.zh + " 詳情") + '">'
+      + '<div class="screen-fit" role="img" aria-label="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '"><img class="lvshot" src="' + s.shot + '" alt="" loading="lazy" draggable="false"></div>'
+      + '<div class="card-body">'
+      + '<div class="card-topline"><span class="sn">' + s.id + ' · ' + FAMILY_LABEL[s.family] + '</span><span class="cost" title="今日 spec 成本">' + s.cost + '</span></div>'
+      + '<h3>' + esc(s.en) + '</h3><p class="zh-name">' + esc(s.zh) + '</p>'
+      + '<p class="card-line">' + esc(s.line) + '</p>'
+      + '<div class="swatches" aria-hidden="true">' + sw + '</div>'
+      + '<div class="card-foot"><span class="tag">' + esc(s.pages) + '</span><span class="arrow">↗</span></div>'
+      + '</div></button>';
+  }
+
+  function renderStyleGrid() {
+    const q = styleQuery.trim().toLowerCase();
+    const list = STYLES.filter((s) => {
+      if (activeFilter !== "all") {
+        if (activeFilter === "ready") { if (s.cost !== "★★★") return false; }
+        else if (s.family !== activeFilter) return false;
+      }
+      if (!q) return true;
+      const hay = [s.id, s.en, s.zh, s.line, s.note, s.lvgl, s.pages, s.caution, s.parts.join(" "), s.colors.map((c) => c[0]).join(" ")].join(" ").toLowerCase();
+      return hay.includes(q);
+    });
+    visibleStyleIds = list.map((s) => s.id);
+    const grid = $("#styleGrid");
+    grid.innerHTML = list.length ? list.map(styleCard).join("") : '<p class="footnote" style="grid-column:1/-1;padding:40px 0;font-family:var(--serif);font-size:22px">冇匹配。試下另一個字，或者撳「全部 16」。</p>';
+    $("#styleCount").textContent = list.length
+      ? "顯示 " + list.length + " / 16 個方向（真 LVGL 預覽）。點卡片睇詳情；展示模式可以 ← → 逐個睇。"
+      : "顯示 0 / 16。";
+    fitScreens(grid);
+  }
+
+  $("#styleChips").addEventListener("click", (e) => {
+    const chip = e.target.closest(".chip");
+    if (!chip) return;
+    activeFilter = chip.dataset.filter;
+    $$("#styleChips .chip").forEach((c) => c.setAttribute("aria-pressed", c === chip ? "true" : "false"));
+    renderStyleGrid();
+  });
+  $("#styleSearch").addEventListener("input", (e) => { styleQuery = e.target.value; renderStyleGrid(); });
+  $("#styleGrid").addEventListener("click", (e) => {
+    const card = e.target.closest(".style-card");
+    if (card) openStage(STYLES.findIndex((s) => s.id === card.dataset.id));
+  });
+  $("#openStage").addEventListener("click", () => {
+    const first = visibleStyleIds.length ? STYLES.findIndex((s) => s.id === visibleStyleIds[0]) : 0;
+    openStage(first);
+  });
+
+  /* ── stage (slideshow dialog) ─────────────────────────────── */
+  const stage = $("#stage");
+  let stageIndex = 0;
+
+  function stageMarkup(s) {
+    const fam = FAMILY_LABEL[s.family];
+    const simHref = "http://127.0.0.1:8011/#lvgl?t=" + encodeURIComponent(s.slug) + "&p=home";
+    const htmlHref = "../../web_tools/ui_design/targets/" + s.slug + "/pages/home.html";
+    const parts = s.parts.map((id) => {
+      const p = PART_BY_ID[id];
+      return '<span class="stage-part" title="' + esc(p ? p.desc : "") + '">' + id + (p ? " " + esc(p.name) : "") + '</span>';
+    }).join(" · ");
+    const pal = s.colors.map((c) => '<span class="stage-pal"><i style="background:' + c[1] + '"></i><b>' + esc(c[0]) + '</b> ' + esc(c[1]) + '</span>').join("");
+    const refs = s.refs.map((r) => '<li><a href="' + esc(r[1]) + '" target="_blank" rel="noreferrer">' + esc(r[0]) + ' ↗</a></li>').join("");
+    return '<p class="kicker">' + s.id + " / " + fam + " / " + s.cost + '</p>'
+      + '<h2 id="stageHeading">' + esc(s.en) + '</h2>'
+      + '<div class="stage-zh">' + esc(s.zh) + '　' + esc(s.line) + '</div>'
+      + '<p class="stage-lead">' + esc(s.note) + '</p>'
+      + '<div class="stage-actions"><a class="stage-cta" href="' + simHref + '" target="_blank" rel="noreferrer">▶ 真 LVGL 模擬器（WebMaster）↗</a><a class="stage-cta stage-cta-ghost" href="' + htmlHref + '" target="_blank">HTML 設計源稿 ↗</a></div>'
+      + '<p class="stage-simnote">真模擬器要 WebMaster 開住（預設 127.0.0.1:8011）。呢頁 320×240 預覽係由佢嘅 wasm 輸出截出嚟；wasm 只用 obj／label／slider／bar。</p>'
+      + '<div class="stage-block"><h4>LVGL 落法</h4><p>' + esc(s.lvgl) + '</p></div>'
+      + '<div class="stage-block"><h4>色盤</h4><div class="stage-palette">' + pal + '</div></div>'
+      + '<div class="stage-block"><h4>招牌零件</h4><div class="stage-parts">' + parts + '</div></div>'
+      + '<div class="stage-block"><h4>適合頁 · 成本</h4><p>' + esc(s.pages) + ' · ' + esc(s.cost) + ' · 今日 spec 評級</p></div>'
+      + '<div class="stage-block"><h4>唔好咁做</h4><p class="stage-warn">' + esc(s.caution) + '</p></div>'
+      + '<div class="stage-block"><h4>參考</h4><ul class="stage-refs">' + refs + '</ul></div>';
+  }
+
+  function renderStage(i) {
+    stageIndex = (i + STYLES.length) % STYLES.length;
+    const s = STYLES[stageIndex];
+    $("#stagePos").textContent = s.id + " / 16";
+    $("#stageBar").style.width = ((stageIndex + 1) / STYLES.length * 100) + "%";
+    $("#stageCopy").innerHTML = stageMarkup(s);
+    $("#stageFit").innerHTML = '<img class="lvshot" src="' + s.shot + '" alt="' + esc(s.id + " " + s.en + " 真 LVGL wasm 預覽") + '">';
+  }
+
+  function openStage(i) {
+    if (!stage.open) stage.showModal();
+    document.documentElement.classList.add("modal-open");
+    renderStage(i);
+    requestAnimationFrame(() => fitScreen($("#stageFit")));
+  }
+  function closeStage() {
+    if (stage.open) stage.close();
+  }
+  $("#stageClose").addEventListener("click", closeStage);
+  $("#stagePrev").addEventListener("click", () => renderStage(stageIndex - 1));
+  $("#stageNext").addEventListener("click", () => renderStage(stageIndex + 1));
+  stage.addEventListener("click", (e) => { if (e.target === stage) closeStage(); });
+  stage.addEventListener("close", () => {
+    document.documentElement.classList.remove("modal-open");
+    $$(".screen-fit").forEach(fitScreen);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (!stage.open) return;
+    if (e.key === "ArrowRight") { e.preventDefault(); renderStage(stageIndex + 1); }
+    else if (e.key === "ArrowLeft") { e.preventDefault(); renderStage(stageIndex - 1); }
+  });
+
+  /* ── source families ─────────────────────────────────────── */
+  function sourceUrl(e) {
+    if (e.url) return e.url;
+    return "https://github.com/" + e.repo;
+  }
+
+  function sourceItemHtml(e) {
+    const star = fmtStars(e.star);
+    const meta = [e.lang, e.license].filter(Boolean).map(esc).join(" · ");
+    return '<article class="source-item' + (e.close ? " is-close" : "") + '" data-search="' + esc([e.repo, e.desc, e.lang, e.license, e.star == null ? "" : e.star].join(" ").toLowerCase()) + '">'
+      + '<div class="s-dot" aria-hidden="true"></div><div>'
+      + '<div class="s-top"><a class="s-name" href="' + esc(sourceUrl(e)) + '" target="_blank" rel="noreferrer">' + esc(e.repo) + ' ↗</a>'
+      + '<span class="s-stars">★ ' + star + '</span>'
+      + (e.close ? '<span class="s-badge">最接近</span>' : '')
+      + '</div>'
+      + '<p>' + esc(e.desc) + '</p>'
+      + '<div class="s-meta"><span>' + meta + '</span></div>'
+      + '</div></article>';
+  }
+
+  function renderFamilies() {
+    const host = $("#families");
+    host.innerHTML = FAMILIES.map((f) => {
+      const url = f.origin.url;
+      const local = f.origin.local ? ' · <a href="' + esc(f.origin.local) + '">本地 target 原件 ↗</a>' : '';
+      return '<section class="family" style="--family-accent:' + f.accent + '" data-family="' + f.id + '">'
+        + '<div class="family-accent"></div>'
+        + '<header class="family-head"><div><span class="family-no">FAMILY ' + f.no + ' / 04</span>'
+        + '<h3>' + esc(f.name) + '<small>' + esc(f.en) + ' · ' + esc(f.subtitle) + '</small></h3></div>'
+        + '<p class="family-intro">' + f.intro + '</p></header>'
+        + '<div class="origin"><div class="o-mark">ORIGIN<br>' + f.no + ' / 04</div>'
+        + '<div><h4>' + esc(f.origin.repo) + ' ↗</h4><div class="o-meta">' + esc(f.origin.meta) + '</div>'
+        + '<p>' + esc(f.origin.desc) + '</p>'
+        + '<p class="o-links"><a href="' + esc(url) + '" target="_blank" rel="noreferrer">打開來源 ↗</a>' + local + '</p></div>'
+        + '<div class="o-link"><span class="footnote">' + f.entries.length + ' 個同類</span></div></div>'
+        + '<div class="source-list">' + f.entries.map(sourceItemHtml).join("") + '</div>'
+        + '<div class="family-foot"><div class="family-note"><b>' + esc(f.noteTitle) + '：</b>' + f.note + '</div>'
+        + '<div class="family-note"><b>我落嘅 query：</b><code>' + esc(f.query) + '</code></div></div>'
+        + '</section>';
+    }).join("");
+    // point the template origin's main link to its local target (no GitHub repo exists for the template)
+    const tplOrigin = $('#families [data-family="template"] .origin a');
+    if (tplOrigin) tplOrigin.setAttribute("href", "../../web_tools/ui_design/targets/設計目標/pages/page-1.html");
+    updateSourceCount();
+  }
+
+  function filterSources() {
+    const q = ($("#sourceSearch").value || "").trim().toLowerCase();
+    let total = 0;
+    $$("#families .family").forEach((fam) => {
+      let n = 0;
+      $$(".source-item", fam).forEach((el) => {
+        const hit = !q || el.dataset.search.includes(q);
+        el.hidden = !hit;
+        if (hit) n++;
+      });
+      fam.hidden = n === 0;
+      total += n;
+    });
+    $("#sourceCount").textContent = q
+      ? "顯示 " + total + " / 70 個同類來源。清空搜尋恢復全部。"
+      : "70 個同類來源 · 4 個 family · 2026-12-22 核對存在。";
+  }
+  function updateSourceCount() { filterSources(); }
+  $("#sourceSearch").addEventListener("input", filterSources);
+
+  /* ── parts ──────────────────────────────────────────────── */
+  function renderParts() {
+    const ok = PARTS.filter((p) => p.state === "ok").length;
+    const warn = PARTS.filter((p) => p.state === "warn").length;
+    const no = PARTS.filter((p) => p.state === "no").length;
+    $("#partsSummary").innerHTML = '<span><b>' + ok + '</b>✅ 現成</span><span><b>' + warn + '</b>⚠ 加細欄位</span><span><b>' + no + '</b>❌ 未有</span>';
+    $("#partsGrid").innerHTML = PARTS.map((p) => '<article class="part" id="' + p.id + '"><div class="part-id">' + p.id + '</div><div><h3>' + esc(p.name) + '</h3><p class="p-desc">' + esc(p.desc) + '</p><span class="p-state status-' + p.state + '">' + p.stateText + '</span></div></article>').join("");
+  }
+
+  /* ── tab view switching ─────────────────────────────────── */
+  const VIEWS = ["styles", "sources", "parts", "about"];
+  let currentView = null;
+  function showView(name, updateHash = true) {
+    if (!VIEWS.includes(name)) name = "styles";
+    currentView = name;
+    $$(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.view === name ? "true" : "false"));
+    VIEWS.forEach((v) => { $("#view-" + v).hidden = v !== name; });
+    if (updateHash) history.replaceState(null, "", location.pathname + location.search + "#" + name);
+    requestAnimationFrame(() => {
+      fitScreens();
+      const panel = $("#view-" + name);
+      panel.scrollIntoView({ behavior: "smooth", block: "start" });
+      // dialog deep-linking is intentionally not added: keep URLs simple.
+    });
+  }
+
+  $$(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+  $(".tabs").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    const tabs = $$(".tab");
+    const i = tabs.findIndex((t) => t.getAttribute("aria-selected") === "true");
+    const n = tabs[(i + (e.key === "ArrowRight" ? 1 : -1) + tabs.length) % tabs.length];
+    n.focus(); showView(n.dataset.view); e.preventDefault();
+  });
+  window.addEventListener("hashchange", () => {
+    const v = location.hash.replace("#", "");
+    if (VIEWS.includes(v) && v !== currentView) showView(v, false);
+  });
+
+  /* ── boot ───────────────────────────────────────────────── */
+  renderPaletteStrip();
+  renderStyleGrid();
+  renderFamilies();
+  renderParts();
+  const initial = location.hash.replace("#", "");
+  VIEWS.forEach((v) => { $("#view-" + v).hidden = v !== (VIEWS.includes(initial) ? initial : "styles"); });
+  $$(".tab").forEach((b) => b.setAttribute("aria-selected", b.dataset.view === (VIEWS.includes(initial) ? initial : "styles") ? "true" : "false"));
+  currentView = VIEWS.includes(initial) ? initial : "styles";
+  requestAnimationFrame(() => fitScreens());
+})();
+
+</script>
+</body>
+</html>

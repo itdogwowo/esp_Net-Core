@@ -95,3 +95,23 @@ def test_style_warehouse_wasm_docs_have_all_glyphs():
                 if not bf.has_char(ch):
                     missing.setdefault(font, set()).add(ch)
     assert not missing, {k: "".join(sorted(v)) for k, v in missing.items()}
+
+
+def test_webmaster_lvgl_nav_link_and_static_mirror():
+    """WebMaster 嘅 LVGL 頁要有「風格倉庫 ↗」link，而 static mirror 要齊 docs 頁所需檔案。"""
+    index = (REPO / "web_tools" / "webmaster" / "static" / "index.html").read_text(encoding="utf-8")
+    assert 'id="lvglWarehouseLink"' in index
+    assert 'href="/static/style-warehouse/00_pm/ui-style-warehouse.html"' in index
+    assert "風格倉庫" in index
+
+    mirror = REPO / "web_tools" / "webmaster" / "static" / "style-warehouse"
+    assert (mirror / "00_pm" / "ui-style-warehouse.html").read_bytes() == (
+        REPO / "docs" / "00_pm" / "ui-style-warehouse.html").read_bytes()
+    assert (mirror / "03_notes" / "ui-style-warehouse-2026-12-22.md").is_file()
+    assert (mirror / "03_notes" / "ui-style-warehouse-deepdive-2026-12-22.md").is_file()
+    assert (mirror / "assets" / "ui-style-warehouse-lvgl-contact-2026-12-22.png").is_file()
+    for slug in SLUGS:
+        assert (mirror / "assets" / "ui-style-warehouse-lvgl" / f"{slug}.png").is_file()
+        assert (mirror / "assets" / "ui-style-warehouse-lvgl" / f"{slug}.png").read_bytes() == (
+            REPO / "docs" / "assets" / "ui-style-warehouse-lvgl" / f"{slug}.png").read_bytes()
+        assert (mirror / "web_tools" / "ui_design" / "targets" / slug / "pages" / "home.html").is_file()

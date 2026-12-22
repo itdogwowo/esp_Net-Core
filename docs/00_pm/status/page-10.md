@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.927）
+# status · 第 10 頁 / 共 10 頁（§7.901–§7.928）
 
 > **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：27　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：28　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -799,6 +799,25 @@
 - 驗證：WebMaster wasm 16 個 target 實 render；Playwright 16 張 `.lvshot`、click stage、← →、
   filter=7、stage link、0 console error；hosttest 47/47、`ui_spec check` 8 頁 PASS、
   `status_pages check` OK。純工具工作區，不改 firmware snapshot／build／baseline。
+- 未 push。
+
+<a id="7-928"></a>
+
+### 7.928 2026-12-23（WebMaster LVGL 頂部導航「風格倉庫 ↗」＋ static mirror）
+
+- 用家：把展示頁放入網頁工具，喺 `#lvgl?t=renderdock-glass&p=home` 加一個導航睇展示。
+- `web_tools/webmaster/static/index.html` 的 `.lvgl-projbar` 加
+  `<a id="lvglWarehouseLink" class="btn sm" href="/static/style-warehouse/00_pm/ui-style-warehouse.html"
+  target="_blank">風格倉庫 ↗</a>`（設計項目＋項目掣右邊）。click 新分頁開展示頁。
+- WebMaster 只有 `/static`、冇 docs route 亦唔重啟 server：新增
+  `web_tools/webmaster/static/style-warehouse/` mirror（38 files／~1.5MB，保持相對路徑）：
+  `00_pm/ui-style-warehouse.html`、2 份 md、cover／contact／16 張 LVGL 截圖、targets README、
+  16 個 target `pages/home.html`；頁內「文字版」「HTML 源稿」link 都通。
+- `tools/sync_style_warehouse.py`：改完 docs page／assets／target pages 後一鍵 re-copy mirror。
+- `test_lvgl_style_warehouse.py` 加 nav link＋mirror 測試（3 tests 全 PASS）。
+- 驗證：Playwright 撳 `#lvglWarehouseLink` → popup URL 正確、title、16 cards、真 LVGL 截圖；
+  static 頁 16 lvshot 全 load、0 page error（favicon 404 忽略）；pytest 426→427 passed／1 skipped；
+  hosttest 47/47、ui_spec 8 頁 PASS、status_pages OK。未改 firmware snapshot／build／baseline。
 - 未 push。
 
 ---

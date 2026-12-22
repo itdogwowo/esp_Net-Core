@@ -290,6 +290,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   transition: background 120ms, border-color 120ms;
 }
 .btn:hover { background: var(--bench-700); border-color: var(--bench-400); }
+a.btn { text-decoration: none; }
+#lvglWarehouseLink { white-space: nowrap; flex: 0 0 auto; }
 .btn:disabled { opacity: .4; cursor: not-allowed; }
 .btn.primary { background: rgb(47 224 168 / .14); border-color: rgb(47 224 168 / .55); color: var(--led); font-weight: 600; }
 .btn.primary:hover { background: rgb(47 224 168 / .22); border-color: var(--led); }
@@ -1115,6 +1117,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                       aria-label="設計項目"
                       title="切換設計項目（一個完整設計＝一個項目）"></select>
               <button id="lvglProjAdd" class="btn sm" title="新增設計項目（每個完整設計一個項目）">＋ 項目</button>
+              <a id="lvglWarehouseLink" class="btn sm" href="/static/style-warehouse/00_pm/ui-style-warehouse.html" target="_blank" rel="noopener" title="打開 LVGL UI 風格倉庫：16 個方向、真 LVGL 預覽、同類開源">風格倉庫 ↗</a>
               <span class="grow"></span>
               <span id="lvglFwChip" class="chip" title="呢個項目自己的 LVGL 復現">復現 —</span>
               <button id="lvglFwAdd" class="btn sm"
