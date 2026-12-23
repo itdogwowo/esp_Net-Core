@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_memory_utils.h"
 #include "esp_rom_crc.h"
@@ -696,8 +697,10 @@ static void nc4_warn_throttled(const char *src, const char *fmt, ...)
 
 // 跨環 frame 的線性化暫存：每個 core 一塊（feed 在該核的 decode task 內同步跑）。
 // 只有「frame 跨環」才用；平常 frame 直接由環指標 dispatch，零複製。
+// 16.4 KB，只在 decode task 內同步使用（非 ISR／非 flash-write path）。放 PSRAM BSS，
+// 省 internal RAM 給 TinyUSB CDC／WiFi；EXT_RAM_BSS_ATTR 冇開時照舊 internal。
 static uint8_t s_parse_scratch[CONFIG_FREERTOS_NUMBER_OF_CORES][NC4_MAX_FRAME]
-    __attribute__((aligned(64)));
+    EXT_RAM_BSS_ATTR __attribute__((aligned(64)));
 
 static inline uint8_t *parser_scratch(void)
 {

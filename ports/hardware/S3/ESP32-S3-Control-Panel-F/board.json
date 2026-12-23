@@ -9,12 +9,12 @@
     "size_mb": 8,"mode": "octal","speed_mhz": 80
   },
   "cpu_mhz": 240,
-  "console": "usb-serial-jtag",
+  "console": "none",
   "profiles": [],
   "features": {
     "eth": null,"wifi": true,"usb": true
   },
   "verified": "2026-11-29",
-  "notes": "舊專案叫 ESP32-S3-Control_Panel_F（面板＋本地燈測試機）。實機 esptool：ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM、USB-Serial/JTAG、MAC 68:ee:8f:41:98:30。2026-11-29 上板：SD 掛載 30,436 MB（4-bit 40 MHz）、SD bench raw 讀 15,977 KB/s／FAT 寫 7,806 KB/s（見 README／status §7.460）。新 firmware 目前只接得起 microSD＋USB-NC4；TFT／ENC／I2C 未 parse，WS2812 單線要 RMT 後端（未實作）。",
+  "notes": "舊專案叫 ESP32-S3-Control_Panel_F（面板＋本地燈測試機）。實機 esptool：ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM、MAC 68:ee:8f:41:98:30。2026-12-23 起 USB 用 TinyUSB OTG FS（GPIO19/20）提供預設 CDC；與 USJ 共用同一條 FS PHY，所以 console=none。2026-11-29 上板：SD 掛載 30,436 MB（4-bit 40 MHz）、SD bench raw 讀 15,977 KB/s／FAT 寫 7,806 KB/s（見 README／status §7.460）。新 firmware 目前只接得起 microSD＋USB-NC4；TFT／ENC／I2C 未 parse，WS2812 單線要 RMT 後端（未實作）。",
   "aliases": ["ESP32-S3-Control_Panel_F"]
 }

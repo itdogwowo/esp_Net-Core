@@ -1,5 +1,10 @@
 # ESP32-S3-Control-Panel-F — S3 控制面板（舊專案搬過來）
 
+> **2026-12-23 起 USB 行為更新**：`wiring.json` USB.phy 已由 `usj-fs` 改 `otg-fs`
+> （TinyUSB CDC／MSC，Windows 見 303A:4003），`board.json console=none`；USJ 303A:1001
+> 不再同時出現（S3 USJ／OTG 共用同一條 FS PHY，只能二選一）。下面「實機 2026-11-29」
+> 表的 USB-Serial/JTAG 係當時 ROM／舊硬體事實，現在要用 CDC 可經 WebMaster。
+
 > 來源：舊專案 repo `mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F/config.json`
 > （另一個 repo，唔喺本樹；需要時去 `../mp_Net-Core/` 睇）
 > ＋實機 `esptool flash_id`。這塊板是「上一個項目的硬件」，本目錄把它接進

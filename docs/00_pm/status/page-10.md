@@ -1197,6 +1197,64 @@
 - Host suite final：35 OK／13 FAIL（同前 13 個 Windows/POSIX portability fail 相同；
   `uiWatch_test` PASS）；`ui_spec.py check-baseline` OK、status 分頁 928 節 check OK。
 
+<a id="7-938"></a>
+
+### 7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）
+
+- 用家：「我也沒法在這裏啓動 usb cdc；除了 WiFi 之外，其他基礎能力都預設有（只系統級）；
+  至於任務，要另一個快速編寫方式（現時 tasks 填法太難）」。最後一項見本節尾，未動任務格式。
+- **根因**：CP-F hardware `wiring.json` 的 `USB.phy` 一直係 `usj-fs`（`board.json
+  console=usb-serial-jtag`）→ `kind:"usb",index:0` 解析成 `usb_jtag`；
+  `system.json usb.cdc_log=1` 只對 OTG 生效。S3 的 USJ／OTG 共用 GPIO19/20 同一條 FS
+  PHY，**只能二選一**；就算 `CONFIG_NETCORE_USB_OTG=y`、`TINYUSB_CDC_ENABLED=y` 都已
+  編入，USJ 模式都唔會出現 CDC。
+- **改動**（tracked hardware defaults）：
+  - `wiring.json`: USB.list[0] `phy:"usj-fs"`→`"otg-fs"`；`board.json console`→`"none"`。
+  - `sdkconfig.defaults`: `CONFIG_ESP_CONSOLE_NONE=y`＋`SECONDARY_NONE=y`（之前
+    `CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`），comment 記錄 binary 用 TinyUSB OTG CDC。
+  - ignored build sdkconfig 同步；`ncport_gen/nc_port.c` 見到
+    `s_usb_kinds[1] = { NC_LINK_CDC }`。`system.json` 不用改：`usb0 kind:"usb",index:0`
+    自動變 CDC、`usb.cdc_log=1` active。MSC descriptor / TinyUSB MSC 仍編入（`msc:0`
+    per-link 唔交碟；要交碟可 runtime config 改）。
+  - **System-level capability audit**：`NETCORE_USB_OTG=y`、`TINYUSB_CDC_ENABLED=y`、
+    `CONFIG_TINYUSB_CDC_COUNT=1`、`TINYUSB_MSC_ENABLED=y`、`NETCORE_WIFI=y`、
+    `NETCORE_PIXEL=y`、`NETCORE_CONTENT=y`、`LOG_MAXIMUM_LEVEL_DEBUG=y`。未開嘅只有
+    test-only `PXBENCH`／`EFFECT_BENCH`、S3 不適用 `USB_OTG_HS`／`CONSOLE_TEE`／
+    `WIFI_HOSTED`；任務係另一層（`tasks.json`），冇因為今次改動而預設全開。
+- **USB CDC 的記憶體代價**：OTG 真正初始化 TinyUSB 之後，v10 未改 PSRAM 前 boot 後
+  `heap=6,223 B`（fresh）；還原 pixel 熱載入時 `rst=6`。`s_parse_scratch` 係 16,410 B
+  static scratch；加 `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`（CP-F hardware
+  defaults）＋ `nc4.c` 的 `s_parse_scratch ... EXT_RAM_BSS_ATTR`。build 顯示
+  `.ext_ram.bss` **30,196 B**（0x75f4；NC4 16,410 ＋ IDF 自動搬 lwip／net80211／libpp
+  等 BSS）。DIRAM 由 303,126 → **272,982 / 341,760 B（79.88%，剩 68,778）**；
+  fresh boot heap 36,411 → 還原舊 tasks 後 reboot 最高 **55,343 B**（up=115 s、
+  mixed_demo 142/144、errors=0、reloads=1、draws=21 穩定）。
+- **真機 OTG CDC**：Windows 見 `COM6`，`USB VID:PID=303A:4003`（CDC+MSC），舊
+  COM11 303A:1001 USJ 消失；WebMaster active 已改 COM6、cid 0xEAB4。經 CDC 的
+  `POST /api/firmware` OTA **16.12 s** success（之前 USJ 51.34 s）。factory reset 後
+  pre-OTA backup 還原（32/32 non-cache hash match，最後 diff=0），reboot `rst=3`。
+  `status sys`：`fw=lv-json-base-10 app=60ea5c8f cid=60084 up_s=115 heap=55,343
+  h_dma=43,455`；`status wifi={compiled:1,state:"off_config",enabled:0}`；
+  `display.ui={page:"home",src:"fat",theme:"traework",widgets:10,reloads:1,errors:0}`；
+  log `lvl=0 mask=7 buf=[2048,512]`；espnow `ready:0 err:259`（wifi.enable=0 gate）。
+- **Build**：`lv-json-base-10`、app `60ea5c8f`、image **2,610,624 B** (`0x27d5c0`)、
+  sha256 `001688d4de43e08294018be7a1d6824fd9744bb38db0bd354cf2be1fda17b433`；
+  `idf.py size`: Flash Code 1,613,428、Flash Data 864,396、Total 2,610,506 B（pad 118）、
+  DIRAM 272,982／341,760（79.88%，剩 68,778）、`.ext_ram.bss` 30,196。app partition
+  free `0x182a40` = 1,583,680 B（37.76%）。host suite same **35 OK／13 FAIL**（同一組
+  Windows/POSIX portability；`uiWatch_test` PASS）、`board.py check` 0 error（21 warnings）、
+  `status_pages check` OK。
+- **注意／未完成**：
+  - 現在 USB PHY 係 OTG CDC（`console=none`），早期 bootloader／USJ log 唔見；
+    要返 USJ 就要改 `wiring.json` phy＋`board.json console`＋hardware sdkconfig 再
+    rebuild（不能兩者同時）。若新 firmware 唔 enumerate，復原要 BOOT strap 入 ROM。
+  - 還原途中 factory-reset 後內嵌 `tasks.json` 有 `watchdog=true`（lvgl/render）；多次
+    pixel 檔熱 reload 曾 reboot 一次（`rst=4`）；還原 pre-OTA tasks（無 watchdog），
+    reboot 後連續 115 s stable。呢個亦係下面 task 快速編寫要處理嘅坑。
+  - 用家另外要求：任務要「另一個方式快速編寫」（現時 `tasks.json` level／affinity／
+    prio／watchdog 手填太難）——本節未改 task schema／UI；下一步建議 WebMaster
+    Task Studio 表單或 CLI preset，待用家揀方向。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

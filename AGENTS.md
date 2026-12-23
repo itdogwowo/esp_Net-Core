@@ -37,6 +37,19 @@
 > 用 heap／PSRAM 放 UI parse temp、`s_cmd_binds`、WiFi scan buffer，final
 > `lv-json-base-9`（app `e4ab5425`，2,613,696 B）真機 `wifi.compiled=1/state=off_config/
 > enabled=0`、heap 30,871、`ui.page=home errors=0`、mixed_demo 播放中；詳情 status §7.937。
+> **2026-12-23 晚 v10（CP-F 所有系統級 capability 預設有；USB 改 OTG CDC）**：
+> 用家要求 USB CDC 預設可用；CP-F `wiring.json` USB.phy `usj-fs`→`otg-fs`，
+> `board.json console=none`，`sdkconfig.defaults` `CONFIG_ESP_CONSOLE_NONE=y`；
+> 舊 COM11 USJ 303A:1001 **消失**，Windows 現在見 **COM6 303A:4003（CDC+MSC）**；
+> WebMaster `127.0.0.1:8011` active=COM6。S3 USJ／OTG 共用 FS PHY 只能二選一，
+> 要返 USJ 必須同時改 wiring＋console 再 rebuild。`system.json usb.cdc_log=1`、
+> `usb0 kind=usb index=0` 已解析成 CDC（`nc_port.c` `s_usb_kinds[0]=NC_LINK_CDC`）。
+> TinyUSB runtime 食 internal heap：加 `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`
+> ＋ `nc4.c s_parse_scratch EXT_RAM_BSS_ATTR`，`.ext_ram.bss` 30,196 B（包括 NC4
+> parse scratch 16,410 B 同 IDF 自動搬 lwip/net80211/libpp BSS）。final
+> `lv-json-base-10` app `60ea5c8f`／image 2,610,624 B／sha256 `001688d4…17b433`，
+> 真機 COM6 USB CDC OTA 16.12 s；`wifi.compiled=1/state=off_config/enabled=0`、
+> heap 55,343、`ui.page=home errors=0 reloads=1`、mixed_demo 142/144；詳情 status §7.938。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

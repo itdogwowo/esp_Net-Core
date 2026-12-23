@@ -1,7 +1,7 @@
 # ESP32-S3-Control-Panel-F — 硬體事實（改這裡要重新 build）
 # 對應 board.json；tools/board.py check 會驗證兩者一致。
 # 來源：舊專案 mp_Net-Core/ports/S3/ESP32-S3-Control_Panel_F/config.json
-#      ＋實機 esptool flash_id（16 MB flash／8 MB embedded PSRAM／USB-Serial-JTAG）。
+#      ＋實機 flash_id（16 MB flash／8 MB embedded PSRAM）。USB 2026-12-23 起走 TinyUSB OTG FS。
 
 # ── flash（實機 16 MB）──
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
@@ -12,14 +12,19 @@ CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
+# 16 MB CP-F 有 8 MB PSRAM：容許 EXT_RAM_BSS_ATTR（NC4 parse scratch）及 IDF 自動
+# 把 lwip／net80211／pp 的 BSS 放 PSRAM，為 pixel+LVGL＋TinyUSB CDC 留 internal RAM。
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 
 # ── CPU ──
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# ── console：實機 USB-Serial-JTAG（esptool 也是走這條 ROM USJ）──
-# S3 的 USB-OTG 與 USJ 共用同一個 PHY，只能二選一；
-# 要改成 TinyUSB CDC（MSC／CDC）時換成 CONFIG_ESP_CONSOLE_USB_CDC=y 同時改 wiring.json 的 USB.phy。
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# ── console：none；USB 走 TinyUSB OTG FS（CDC／MSC）──
+# 2026-12-23 用家要求 USB CDC 預設可用：wiring.json USB.phy=otg-fs。
+# S3 的 OTG 與 USJ 共用同一條 FS PHY，二選一；USJ console 同時停用。
+# App log 仍由 USB CDC（system.json usb.cdc_log=1）出；早期 bootloader 輸出冇。
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
 # 舊專案這塊板用 ESP-NOW 當面板生命線；新 firmware 要開就在 project 層
