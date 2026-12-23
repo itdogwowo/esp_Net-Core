@@ -1483,6 +1483,25 @@
   board=ESP32-S3-Control-Panel-F cid=9830 fw=v0.1.0-22-g621b68f2 app=ccc5624c
   git=621b68f2`。
 
+<a id="7-945"></a>
+
+### 7.945 2026-12-24 澄清：系統 USB CDC driver（唔係 project.json 開關）
+
+- 用家澄清：「我沒有看見 CDC USB 的增加」係講 system 的 CDC／USB driver，唔係要
+  project.json 加 `cdc` 開關。前一個 commit 7de707c0（project.json cdc 開關）已
+  revert（58126ec2），不留低。
+- 實際檢查（CP-F，已 OTA `v0.1.0-22-g621b68f2`）：
+  - live `/data/config/system.json` 有 `usb: {cdc_log: 1}`（讀返 1,259 B 檔確認）。
+  - macOS `ioreg`：`esp_Net-Core` USB，idVendor=12346（0x303A）／idProduct=16387
+    （0x4003）／serial=68EE8F419830；`IOUSBHostDevice` active；`/dev/cu.usbmodem68EE8F4198301`
+    與 `/dev/tty.usbmodem68EE8F4198301` 都在，經該 port `status sys` 成功。
+  - `status rt` 有 `cdc.rx`（prio 7、core 0）＋`TinyUSB`（prio 5、core 0）；`status
+    provides` 有 `usb.rx`（4128 B、owner nc4）。USB CDC driver 實際有跑。
+  - `status sys` 本身就冇 `usb` 欄位（status keys 只有 sys/storage/cfg/cache/log/rt/
+    mem/provides/tasks/wifi/cmds/net/display/pages/clock/ncm）——在 status sys 見唔到
+    USB 唔代表冇 driver。
+- 如用家睇嘅係 Windows Device Manager／macOS System Information 另一個位置，需再問清楚。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
