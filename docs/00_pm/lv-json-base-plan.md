@@ -2,6 +2,8 @@
 
 > 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 code／build 完成（真機待 display 板）；
 > Phase 2 `ui.json` 熱更新＋runtime command 引用驗證 code／build 完成。
+> Phase 3–5 係可選延伸，未做；核心 JSON 翻譯器／現有 8 頁 migration 已有 acceptance audit。
+> **Hardware gate**：冇 display 板，真機 OTA／還原時序未驗，所以 goal 未完、標 blocked。
 >
 > **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
 > 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：

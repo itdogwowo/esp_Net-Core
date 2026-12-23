@@ -882,6 +882,34 @@
   CP-F LVGL build 上一輪 rc=0，本輪冇 source change 未重 build。COM5 仍 Matrix，
   未有 display 板，真機 OTA／壞檔 rollback 時序仍未量。
 
+<a id="7-930"></a>
+
+### 7.930 2026-12-23（feat/lv-json-base Round 5：acceptance audit，hardware gate blocker）
+
+- **Acceptance audit（實際 parse JSON／C tables）**：
+  - `firmware/components/ui/lvgl/pages/` = **8 頁**：launcher、now_setting、
+    pixel_controller、pixel_lab_apa、pixel_lab_pca、pixel_lab_rgb、remote、settings。
+  - `actions.json` **40** 個 name ↔ `nc_ui_data.c k_actions[]` **40** 個：doc-only []
+    / C-only []。40/40 有 runtime implementation（flow 已存在，唔係 placeholder JSON）。
+  - `bindings.json` **27** = C scalar `k_keys` **22** ＋ items providers **5**
+    （ui.pages、pixel.modes、nc4.links、nc4.routes、ui.categories）：doc-only []
+    / C-only []。
+  - `ui_spec.py check` PASS 8 頁 0 error；baseline OK；status check OK；
+    CP-F `NC_DISPLAY=ON` 最後一次有 code 的 build（Round 3）rc=0。
+- **已交 core**：current page embed↔FAT 即時 coverage、壞 spec rollback、ui.json
+  transactional 熱更新、未知 command state key reject。所有 commit 只本機 `feat/lv-json-base`，
+  **未 push**。
+- **未驗／未完（唔可以當 complete）**：
+  - 由 Round 1 起 COM5 一直只有 ESP32-S3-Matrix（冇 TFT／lvgl_task level=-1），
+    未有 display 板，真機 OTA、實際 FAT 熱更新／壞檔保留畫面時序全部未量。
+  - Host suite portable Zig fallback **34/47**，13 支 Windows/POSIX portability fail，
+    未全綠；runtime hot-reload 亦未有 display 真機 coverage。
+  - optional Phase 3–5（generic behavior primitive、page cache、WebMaster 一鍵套用）未做；
+    唔係今次 blocked 的原因，係後續延伸。
+- **Blocked reason**：要完成 objective 的真機 OTA／還原驗證，需要一塊有顯示的
+  ESP32-S3 Control-Panel-F（或同等有 LVGL task 的板）接上；接返之後 resume 做實機
+  overlay→壞檔→修復／刪除測試，再量 rollback 時序同錯誤 log 次數。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
