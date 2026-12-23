@@ -25,6 +25,10 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=3072
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_LOG_DEFAULT_LEVEL_INFO=y
+# 預設只印 INFO；但要把 DEBUG 編譯入去，nclog 的 system.json:log_debug_mode
+# 才可以即時切去「詳」（DEBUG）／返「簡」（E/W/I）。沒有這行，ESP_LOGD 會在
+# 編譯時被剪走，log_debug_mode=1 都只會見到 INFO。
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y
 
 # ── USB：TinyUSB composite（MSC + CDC）──
 # MSC 讀寫移到 worker task，否則 Windows 拖檔時 CDC / 心跳會被卡住

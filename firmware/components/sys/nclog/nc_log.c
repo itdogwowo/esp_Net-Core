@@ -356,8 +356,12 @@ static void apply_level(uint8_t levels)
     s_level = levels;
     if (levels == NC_LOG_LEVELS_FULL) {
         s_mask = NC_LOG_LVL_ALL;        // 除錯：連 DEBUG/VERBOSE 都收
+        esp_log_level_set("*", ESP_LOG_VERBOSE);
     } else {
         s_mask = (uint8_t)(NC_LOG_LVL_ERROR | NC_LOG_LVL_WARN | NC_LOG_LVL_INFO);
+        // Runtime gate 跟埋 mask：quiet 時 ESP_LOGD 連 hook 都唔會入（唔洗
+        // 產生 va_list／等 log lock）；full 時才放行 DEBUG。
+        esp_log_level_set("*", ESP_LOG_INFO);
     }
     ring_migrate(0, ring_bytes(0));
     ring_migrate(1, ring_bytes(1));
@@ -414,8 +418,9 @@ esp_err_t nc_log_capture(void)
         s_level = NC_LOG_LEVELS_QUIET;
     }
 
-    // IDF 全域放到 VERBOSE：真正的過濾由 mask 做
-    esp_log_level_set("*", ESP_LOG_VERBOSE);
+    // Runtime gate：quiet 只放 E/W/I（唔好令已編入嘅 DEBUG 每條都入 hook）；
+    // full 才放 VERBOSE。真正 allow-list 由 mask 做。
+    esp_log_level_set("*", (s_level == NC_LOG_LEVELS_FULL) ? ESP_LOG_VERBOSE : ESP_LOG_INFO);
     s_mask = (s_level == NC_LOG_LEVELS_FULL)
                  ? NC_LOG_LVL_ALL
                  : (uint8_t)(NC_LOG_LVL_ERROR | NC_LOG_LVL_WARN | NC_LOG_LVL_INFO);

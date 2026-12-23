@@ -1088,9 +1088,9 @@
   WARN／ERROR。theme 色數、icons、binfont、OSD 幾何、page widgets、
   每秒計時／倒數、`mode mirror`，以及 pixel per-pass `plan gen`／
   `值流 pool`／`重播 mode`／`mode 步數`／`mode self-step` 改 `ESP_LOGD`；
-  `CONFIG_LOG_MAXIMUM_LEVEL=3` 時 compile 走（binary 已驗冇
-  `mode mirror ev`／`theme：13 色`／`重播 mode`）。冇變更時 UI／pixel
-  routine log 0 行。
+  最初 build `CONFIG_LOG_MAXIMUM_LEVEL=3` 把 DEBUG compile 走；用家提醒
+  原有 `log_debug_mode` runtime 設定後，見 §7.936 改成 max DEBUG＋
+  quiet/full runtime gate（final v8）。冇變更時 UI／pixel routine log 0 行。
 - **Host**：新增 `tools/hosttest/uiWatch_test`（獨立 stamp、mtime／size／
   存在性變化、壞版本只一次）PASS；`run_all.sh` `TESTS` 47→**48** 支。
   portable Zig final：**35 OK／13 FAIL**（之前 baseline 34/47；同一批 13 支
@@ -1113,7 +1113,46 @@
   （同內容重寫）：3 s 內只有 **1** 行
   `ui_spec: UI 熱載入：theme.json → page home 已重建`，draws 21→22、
   errors=0；之後 5 s UI／pixel **0 行**、reloads 1→1、total 0 行。
-- 未 commit／未 push（本節寫入時 changes 只在 working tree）。
+- 此版本地 commit `6d0aaac1`；之後用家提醒 `log_debug_mode`，見 §7.936。
+
+<a id="7-936"></a>
+
+### 7.936 2026-12-23（用家提醒：既有 `log_debug_mode` 要真正控制 DEBUG 層；final v8）
+
+- 用家：「我記得我有一個設定是設定不同 print log 的等級的」→
+  `system.json:log_debug_mode`（0=簡 E/W/I、1=詳全部）本來就有，經
+  `0x1103 STATUS_SET` 可即時切、NVS 記住下次開機。問題是
+  `CONFIG_LOG_MAXIMUM_LEVEL=3`（INFO）把 §7.935 降級的 `ESP_LOGD`
+  在 compile time 剪走，所以 `log_debug_mode=1` 根本見唔到新 DEBUG 細節，
+  談唔上 runtime 分層。
+- Fix：`firmware/sdkconfig.defaults` 加 `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y`
+  （default level 仍 INFO，max=4）。`nc_log.c apply_level()`／
+  `nc_log_capture()` 不再永遠叫 `esp_log_level_set("*", ESP_LOG_VERBOSE)`：
+  quiet → `ESP_LOG_INFO`＋mask E/W/I（2 KB／512 B）；full →
+  `ESP_LOG_VERBOSE`＋mask ALL（8 KB／1 KB）。quiet 時 `ESP_LOGD` 在
+  runtime gate 被擋、連 nclog hook 都唔入；full 才放行。0↔1 即時生效、
+  無需 rebuild。
+- Cost：CP-F image v6 2,028,672 → v8 **2,062,336 B（+33,664 B）**；
+  app partition 仍 51% free；boot 後 heap 42,123 B（v6 43,083 B，少
+  ~0.96 KB，因 DEBUG 編入）。
+- Build／OTA：`lv-json-base-8`、app `959e3098`、sha256
+  `595df6cdf1277d2015a26a8b7ccbb8502c6c35436fb46a91fc290f9dbe64378e`；
+  IDF v6.1.1 (Windows .idf) build rc=0。WebMaster USB NC4 OTA 40.8 s
+  success。factory reset 後 pre-OTA backup 還原 **32/32** 非 cache 檔
+  （hash 全 match），再 reboot `rst=3 up_s=7`。
+- 真機（`fw=lv-json-base-8 app=959e3098 page=home src=fat theme=traework
+  widgets=10 errors=0`）：default `status log` = `lvl=0 mask=7
+  buf=[2048,512]`，8 s quiet **0 行**；`0x1103 STATUS_SET
+  {"System":{"log_debug_mode":1}}` → `0x1104`，`lvl=1 mask=31
+  buf=[8192,1024]`，3 s 收到 **186 行**，D 級見 `ui_spec: mode mirror ev=…`、
+  `px_effect: plan gen=…`／`值流 pool`／`mode self-step`、
+  `px_content: 重播 mode`／`mode 步數`（IDF `wl_flash`／`vfs_fat`
+  DEBUG 亦會出，量係診斷級）。設返 `log_debug_mode=0` → `lvl=0 mask=7
+  buf=[2048,512]`，6 s **0 行**、`errors=0`、draws=22、mixed_demo
+  steps 46/144。
+  之後 quiet 下重寫一次 `/ui/theme.json`：3 s 內 3 行（2 行 FILE_BEGIN／END
+  ＋ **1 行** `ui_spec: UI 熱載入：theme.json → page home 已重建`），
+  draws 22→23、errors=0；再 5 s **0 行**。
 
 ---
 

@@ -78,7 +78,8 @@ typedef nc_log_tx_result_t (*nc_log_tx_fn)(const char *buf, size_t len);
 
 // ── 只有兩個級別（已經實測：7 KB 同 8 KB 冇分別，所以合併）──
 //   0 = 簡：error/warn/info、2 KB（core1 512 B）、USB 起來之後才裝 hook（只記開機之後）
-//   1 = 詳：全部等級（含 DEBUG/VERBOSE）、8 KB（core1 1 KB）、由 app_main 第一行開始記
+//   1 = 詳：全部已編入等級（現在 firmware max=DEBUG，所以有 DEBUG）、8 KB（core1 1 KB）、
+//       由 app_main 第一行開始記；runtime gate 亦會放行 ESP_LOGD（見 nc_log.c）
 #define NC_LOG_LEVELS_QUIET 0
 #define NC_LOG_LEVELS_FULL  1
 

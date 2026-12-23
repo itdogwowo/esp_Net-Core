@@ -71,6 +71,20 @@ USJ console 就此消失（不是我們主動關它）。
 | 環 | 2 KB，B09 才開始入 | 8 KB，B01 開始入 |
 | B09 之後 | 管道由 B09 的行開始 | 管道一次吐出 B01 起的（最多 8 KB） |
 
+### 3.1 編譯入 DEBUG，執行期由 `log_debug_mode` 切換
+
+- `firmware/sdkconfig.defaults` 由 2026-12-23 起有
+  `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y`（`CONFIG_LOG_DEFAULT_LEVEL_INFO=y` 不變）：
+  `ESP_LOGD` 真的編譯入 firmware，但 **quiet 唔會印**。
+- `nc_log.c apply_level()`／`nc_log_capture()` 同步設 IDF runtime level：
+  `log_debug_mode=0` → `ESP_LOG_INFO`＋mask E/W/I（2 KB／512 B）；
+  `log_debug_mode=1` → `ESP_LOG_VERBOSE`＋mask ALL（8 KB／1 KB）。
+  quiet 時 `ESP_LOGD` 在 runtime gate 就被擋、連 nclog hook 都唔入；full 時
+  UI／pixel 的 parse／per-pass DEBUG log 即時可見（亦包括 IDF 的
+  `wl_flash`／`vfs_fat` 等 DEBUG，量會好大，只作診斷）。
+- 觸發：`system.json:log_debug_mode`（下次開機沿用）；即時切換用
+  `0x1103 STATUS_SET {"System":{"log_debug_mode":1}}`，再送 0 還原。
+
 ---
 
 ## 4. 依板子／設定

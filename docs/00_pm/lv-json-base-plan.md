@@ -195,3 +195,23 @@
   draws 21→21，mixed_demo `steps 74/144` 有前進；強制改一次 `/ui/theme.json`
   後 3 s 內只有 **1** 行 `ui_spec: UI 熱載入：theme.json → page home 已重建`，
   draws 21→22、errors=0，之後 5 s UI／pixel **0 行**、reloads 1→1。
+
+### 2026-12-23 follow-up：用家提醒既有 `log_debug_mode`，讓它真正控制 DEBUG 層
+
+- 既有設定：`system.json:log_debug_mode` 0=簡（E/W/I、2 KB／512 B）、
+  1=詳（全部等級、8 KB／1 KB），可經 `0x1103 STATUS_SET` 即時切。之前
+  `CONFIG_LOG_MAXIMUM_LEVEL=3` 把 `ESP_LOGD` compile 走，所以把細節降到
+  DEBUG 後，設 1 都見唔到細節（只有 ring size／early capture 變）。
+- 修：`firmware/sdkconfig.defaults` 加 `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y`
+  （default runtime level 仍 INFO）；`nc_log.c apply_level()`（以及
+  `nc_log_capture()`）同時設 IDF global runtime level：quiet=INFO＋mask
+  E/W/I、full=VERBOSE＋mask ALL。quiet 時 `ESP_LOGD` 在 runtime gate 已擋、
+  連 hook 都唔入；full 時即時見已編入 DEBUG detail。0↔1 即時生效並記 NVS。
+- 驗證：final CP-F **`lv-json-base-8`**（app `959e3098`，image 2,062,336 B，
+  sha256 `595df6cdf1277d2015a26a8b7ccbb8502c6c35436fb46a91fc290f9dbe64378e`；
+  v6→v8 +33,664 B），USB NC4 OTA 40.8 s success；pre-OTA backup 還原
+  32/32 非 cache 檔。真機 `status log`：default `lvl=0 mask=7 buf=2048/512`，
+  8 s quiet **0 行**；設 `log_debug_mode=1` → `lvl=1 mask=31 buf=8192/1024`，
+  3 s 收到 186 行（D 級包括 `ui_spec mode mirror`／`px_effect plan gen`／
+  `值流 pool`／`px_content 重播 mode` 等）；設返 0 後 6 s **0 行**、
+  `errors=0`、draws=22、mixed_demo steps 46/144。

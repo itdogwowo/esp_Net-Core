@@ -79,8 +79,13 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
     （例：`UI 熱載入：theme.json → page home 已重建`）、page 切換、生命週期同
     WARN／ERROR。theme 色數、icons、binfont、OSD 幾何、page widgets、每秒
     計時／倒數、mode mirror，以及 pixel per-pass plan／pool／重播 log 改為
-    `ESP_LOGD`；`CONFIG_LOG_MAXIMUM_LEVEL=3`（INFO）時 compile 走、零成本，
-    冇變更時唔會出任何 UI／pixel routine log。
+    `ESP_LOGD`。`firmware/sdkconfig.defaults` 開
+    `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y`（image +33,664 B），把 DEBUG 編入；
+    `nc_log.c` 的 runtime gate 跟 `system.json:log_debug_mode`：
+    0 = `ESP_LOG_INFO`＋mask E/W/I（2 KB／512 B，`ESP_LOGD` 連 hook 都唔入、
+    冇變更時 0 UI／pixel routine log）；1 = `ESP_LOG_VERBOSE`＋mask ALL
+    （8 KB／1 KB，即時顯示已編入的 DEBUG detail）。0↔1 經 `0x1103` 即時生效，
+    並存 NVS／下次開機沿用。唔係 build-time 剪走，亦唔需要 rebuild 才切。
 
   - **真機 hotfix（2026-12-23，CP-F COM11）**：FAT page 有壞 syntax 時，
     `nc_ui_registry.c parse_page_meta()` 唔可以清走上次 valid FAT metadata（只更新

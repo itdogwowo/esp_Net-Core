@@ -23,11 +23,14 @@
 > `.bin` 可直接開 binfont inspector（cmap／缺字）；詳情 status §7.933。
 > **2026-12-23 深夜**：WebMaster 開 `.bin` 唔再自動下載（只用主動下載掣），cache-bust
 > c；詳情 status §7.934。
-> **2026-12-23 晚（UI log 分層）**：修 theme／icons 共用同一個 `struct stat` 導致
-> 每秒全層熱載入；現在每圖層獨立 stamp、只重載真變嘅層、成功才重建 page 一次；
-> INFO 只留一次摘要，routine parse／per-pass detail 落 DEBUG（INFO build 編譯走）。
-> final CP-F `lv-json-base-6`（app `c5f394ab`）真機 10 s quiet 0 行、reloads 1→1；
-> 詳情 status §7.935。
+> **2026-12-23 晚（UI log 分層＋`log_debug_mode` 真正控制）**：修 theme／icons 共用
+> 同一個 `struct stat` 導致每秒全層熱載入；每圖層獨立 stamp、只重載真變嘅層、
+> 成功才重建 page 一次；routine parse／per-pass detail 落 `ESP_LOGD`。
+> `firmware/sdkconfig.defaults` 開 `CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y`；
+> `nc_log.c` 把 `system.json:log_debug_mode`（0=簡 E/W/I、1=詳含 DEBUG）同時
+> 套去 IDF runtime level＋mask；quiet 連 hook 都唔入、full 即時見細節。
+> final CP-F `lv-json-base-8`（app `959e3098`）真機 quiet 8 s 0 行、full 3 s 186 行、
+> 切返 quiet 6 s 0 行；詳情 status §7.935／§7.936。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
