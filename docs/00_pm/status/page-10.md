@@ -1285,6 +1285,50 @@
   重跑（前 §7.938 35 OK/13 FAIL baseline 不變）；`board.py check` 和 status check
   已在本輪通過（本 status 修改後再跑 index）。
 
+<a id="7-940"></a>
+
+### 7.940 2026-12-23 v14（tasks.json 只係 runtime 閘；level=-1 都會編入）
+
+- 用家定案：之後透過 project 嘅 `tasks.json` 控制；**寫 `level=-1` 係「編入 firmware 但唔啟動」**，
+  唔係 build 時剔走。所有 project 都要先列齊全部 `*_task` 條目，要關就寫 `-1`。所以 build
+  gate 由 `tasks.json` 移走，level 只留 runtime 一個作用。
+- 改動：
+  - `firmware/CMakeLists.txt`：刪 `NC_TASK_OFF`／tasks.json 解析／task 加入篩選；7 個 task
+    components 永遠加入 build（`lvgl_task` 仍只限 `NC_DISPLAY`，非 display project 冇 LVGL／
+    `lvgl_task`）；加 project tasks.json completeness check：缺 `NC_TASK_COMPONENT_NAMES` 任一
+    名字就 `message(WARNING)`。14 個 project 嘅 tasks.json `_comment` 更新為新語義。
+  - `firmware/main/CMakeLists.txt`：唔再 parse tasks.json；`_nc_task_reqs` 固定
+    `render_task schedule_task trigger_task`；刪 `NC_TASK_NO_SCHEDULE`／`NC_TASK_NO_RENDER` defs。
+  - `firmware/main/main.c`：移除 `NC_TASK_NO_*` include／call guards（schedule/render 永遠有 symbol）。
+  - `firmware/components/tasks/lvgl_task/nc_ui_spec.c`：`s_binds`（8,064 B static）改
+    `EXT_RAM_BSS_ATTR`，補回 schedule_task 新編入嘅 internal RAM 壓力（PSRAM BSS 由
+    30,196 → 38,260 B）。`DIRAM 267,830/341,760（78.37%，剩 73,930）`。
+- **驗證**：
+  - CP-F 用 tracked tasks（pixel_encode/paint/effect `-1`、schedule `-1`）直接 build，
+    冇再暫時改 tasks：**7 個 task lib 全部出現**（包括原本被 gate 走嘅 `schedule_task`，
+    之前 v11 size 2,610,352 → 現在加 schedule 嘅 BSS／code）。
+  - v13（未移 s_binds）factory-reset `0x1005` 已見
+    `pixel_encode_task:-1 started0 loops0`、`pixel_paint_task:-1 started0`、
+    `pixel_effect_task:-1 started0`、`schedule_task:-1 started0`；同一 query 有 render 4
+    及 lvgl 4 started1。即「-1 = 已編入但 runtime 關閉」真機成立。
+  - Matrix release（NC_DISPLAY=OFF）在 CMake 改動後 build 成功：pixel 4 + render + trigger +
+    schedule 都 link，`lvgl_task` 因 display off 冇 build（其 tasks.json 仍列齊條目）；
+    冇 missing-task warning。
+  - final CP-F v14：`lv-json-base-14`、app `ba4b046c`、image 2,618,240 B (0x27f380)、sha256
+    `67758d85bd25bc131c80103d3ec801e53996e672ad7ba33258b7647c824cb060`；COM6 CDC OTA
+    16.10 s success；fresh tracked-tasks 0x1005 見 pixel 三條同 schedule 均 `-1、started0`，
+    heap 23,039。還原 pre-OTA active tasks（pixel 4、schedule -1、冇 watchdog）＋driver，
+    reboot heap 29,571；再還原 pixel 4 檔期間仍曾 rst=4 一次（hot reload，v11 同類；reboot
+    後 stable），最終 up=200 s、heap 29,167、page=home src=fat theme=traework widgets=10
+    reloads=1 errors=0 draws=21、mixed_demo 73/144、espnow ready1 err0、wifi compiled1
+    off_config enabled0、log lvl0 mask7。最終 0x1005 見全部任務，schedule_task:-1 started0。
+  - host suite final：**35 OK／13 FAIL**（同前 13 個 Windows/POSIX portability baseline；
+    `uiWatch_test` PASS）；`ui_spec.py check-baseline` OK、`board.py check` 0 error（21 warnings）、
+    status 分頁 931 節 check OK。
+- 註：`level=-1` 仍然只係 runtime 關閉；`affinity:[0,0]` 同 `level=-1` 都會令 `slot_will_run()`
+  唔 declare／唔 on_start。`tasks.json` 嘅 `_comment` 已全 14 個 project 改咗；舊 status
+  段落（§7.936 之前）講「level=-1 唔 build」係當時歷史，最新規則以本節為準。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

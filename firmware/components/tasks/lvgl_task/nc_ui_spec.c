@@ -58,6 +58,7 @@ static const char *cp_mode_name(int idx);
 #include <sys/stat.h>
 
 #include "cJSON.h"
+#include "esp_attr.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "lvgl.h"
@@ -239,7 +240,9 @@ static bool      s_apply_guard;         // 程式改 state 時唔好觸發 actio
 static lv_obj_t *s_widgets[UI_MAX_WIDGETS];
 static char      s_widget_ids[UI_MAX_WIDGETS][UI_ID_MAX];
 static int       s_nwidgets;
-static ui_bind_t s_binds[UI_MAX_BINDINGS];
+// 8 KB static BSS；只喺 LVGL task／event 用，放 PSRAM 以留 internal RAM 畀
+// WiFi／TinyUSB CDC（EXT_RAM_BSS_ATTR 冇開時自動照舊 internal BSS）。
+static ui_bind_t s_binds[UI_MAX_BINDINGS] EXT_RAM_BSS_ATTR;
 static int       s_nbinds;
 static lv_obj_t *s_nav[UI_MAX_NAV];
 static int       s_nnav;

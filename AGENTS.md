@@ -59,14 +59,22 @@
 > `draws=21`、mixed_demo 109/144；`status wifi` 仍 `{compiled:1,state:"off_config",
 > enabled:0}`。註：機器上 WiFi driver 因 ESP-NOW 系統能力而初始化；如果「WiFi 唔啟動」
 > 要嚴格到連 driver 都唔 init，就必須另外 gate ESP-NOW（會冇 ESP-NOW）。詳情 status §7.939。
+> **2026-12-23 v14（tasks.json 只係 runtime 閘；level=-1 仍然編入）**：用家定案 build 全部
+> `*_task` 編入，所有 project 嘅 tasks.json 列齊全部 task；`level=-1` = 已編入但 runtime 關閉。
+> `firmware/CMakeLists.txt` 移除 NC_TASK_OFF filter、main 固定 require task；14 project
+> tasks.json comments 更新；CMake 缺 task 名出 warning。CP-F final
+> `lv-json-base-14`（app ba4b046c、2,618,240 B、sha256 67758d85…cb060），fresh preset
+> 0x1005 見 pixel_* -1 started0（已編入但唔跑）；還原 active tasks 後 heap 29,167、
+> page=home errors=0、mixed_demo 73/144、ESP-NOW ready1、WiFi STA off_config；
+> s_binds 8,064 B 移 PSRAM BSS（DIRAM 267,830/341,760、剩 73,930）。詳情 status §7.940。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
 >   mode **`dvd8`**（NCE `dvd_effects`，brightness=85、8×8、ncm bad0）；`/pixel`＝`example/matrix-dvd8/pixel/`。
 > - **NCE／NCM／WAMR 已入 release**（2026-12-22）：`ncm_boot` 搬入 `components/sys/ncm_boot/`；
 >   plugin／ncm 一律加入；`NC_ENABLE_TESTS` 只再控制測試指令＋lab components。
-> - **`tasks.json` 係 task 唯一 build 開關**：所有 default project 列齊 7 個 task；build 讀 project
->   `tasks.json`——`level:-1` → 該 task component 唔 build（`status tasks` 見唔到）；runtime `-1` → 關閉。
+> - **2026-12-23 起 `tasks.json` 只係 runtime 閘**：所有 default project 列齊 7 個 task；build **永遠編入全部**
+>   task components（lvgl_task 仍需 display project）——`level:-1` → **已編入但 runtime 關閉**；build 唔再讀 level 決定加唔加入。
 > - Matrix default project 而家 build 到 pixel＋NCE（`CONFIG_NETCORE_CONTENT` default y；hardware 加返
 >   stack/PSRAM 設定、`system.json` msc 0）。新 image：release 1,054,032 B／tests 1,081,712 B。
 > - 大掃除：`ports/project` 14 default；`modules/lab` 一次性 lab 已刪；`status` 分頁；`example` 完整範例。
@@ -289,7 +297,7 @@ python3 tools/tenv.py plan -v      # 每條 lane 的前置、指令、閘門
 | 題目 | 定案 | 實作（2026-12-22） |
 |---|---|---|
 | Pixel pipeline | 核心功能；所有（支援 pixel 嘅）固件都有；唔用就 level=-1 | `CONFIG_NETCORE_CONTENT` 改 **default y**；Matrix hardware 補 `CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192`／`CONFIG_NETCORE_PIXEL_PACK_PSRAM=y`、`system.json` msc 0 → **default `ESP32-S3-Matrix` project 直接 build 到 pixel**。`CONFIG_NETCORE_PIXEL` 仍逐板 hardware（5 個 S3 板；CP-F／SuperMini／N16R8 等未開 pixel） |
-| task 開關 | **所有 default project 嘅 tasks.json 列齊 7 個 task**（render_task／pixel_encode_task／pixel_paint_task／pixel_effect_task／lvgl_task／trigger_task／schedule_task）；`level:-1` = build 時唔加入；≥0 = build＋跑（再要 affinity 非 [0,0]） | **已實作**：`firmware/CMakeLists.txt` 讀 project tasks.json → `NC_TASK_OFF`；task components、main PRIV_REQUIRES、main.c 嘅 schedule/render include/call 都按 `NC_TASK_OFF` 條件化。合法 level -1..7；`65535` 唔係 magic（invalid → 當冇寫）。已編譯而 runtime level=-1 仍會喺 status 見到（只係唔跑） |
+| task 開關 | **所有 default project 嘅 tasks.json 列齊 7 個 task**（render_task／pixel_encode_task／pixel_paint_task／pixel_effect_task／lvgl_task／trigger_task／schedule_task）；**2026-12-23 用家定案**：`level:-1` = 已編入但 runtime 關閉；≥0 = 跑（再要 affinity 非 [0,0]） | **已實作（2026-12-23）**：`firmware/CMakeLists.txt` 唔再讀 level 過濾——全部 task components 加入（lvgl_task 限 NC_DISPLAY）；main 固定 PRIV_REQUIRES render/schedule/trigger、移除 `NC_TASK_NO_*` guards。CMake 對 project tasks.json 缺 task 名出 warning。合法 level -1..7；`65535` 唔係 magic（invalid → 當冇寫）。已編譯而 runtime level=-1 仍會喺 status 見到（只係唔跑） |
 | NCE | 唔應限 `--tests`；release 都要用到 `.nce`；NCM／WAMR 係系統基礎能力 | **已實作**：`sw/plugin`＋`sys/ncm` 一律加入；`modules/lab/components/test_ncm_action/` → **`firmware/components/sys/ncm_boot/`**（production、IDF 自動掃到）；S3 一律讀 WAMR defaults／補丁；刪 `EXCLUDE_COMPONENTS ncm`。**release 實測 `.nce` 正常**（見下） |
 | `--tests` | 只係測試／量測 bundle，唔關 NCE 事 | 現在只加：`modules/lab/components`、`test_*` 指令、`test_action` 等。**新 Matrix 對照**：release **1,054,032 B** → tests **1,081,712 B**（**+27,680 B ≈ +27 KB**）。NCE 入 release 嘅成本：舊 release 950,416 B → 新 release 1,054,032 B（**+103,616 B ≈ +101 KB／+10.9%**，主要 WAMR） |
 | 歷史 | 用返 status 分頁＋git，唔另開 | 已刪 AGENTS 舊歷史；睇 `docs/00_pm/status` |
@@ -306,7 +314,7 @@ python3 tools/tenv.py plan -v      # 每條 lane 的前置、指令、閘門
   `matrix_release_ab592876_20261222.bin` 仍留。
 
 **仲未做（唔係第一批阻塞）**：`CONFIG_NETCORE_PIXEL` 未開到全部板（CP-F／SuperMini／N16R8 等）；
-AOT 未定 → 仍然唔包；`schedule_task` 而家喺所有 default 都 level=-1（要用就改 level＋rebuild）。
+AOT 未定 → 仍然唔包；`schedule_task` 而家喺所有 default 都 level=-1（已編入、runtime 關；要用就改 level＋reboot，唔使 rebuild）。
 
 ---
 
@@ -623,9 +631,9 @@ esp_Net-Core/
 - `affinity=[core0,core1]`，只可以一個 1；`[0,0]` = 唔跑；**`[1,1]` 係非法**
   （parser 當整條 affinity 無效 → 寫返 `(0,0)`＋`invalid++`，唔會靜靜揀一核）。
 - **未設定 = `[0,0]`**：條目缺失／冇寫 affinity → `on_start` 照跑、loop 唔開。
-- **2026-12-22 起 build-time**：project `tasks.json` 條目 `level=-1` → 該 task component 唔 build
-  （板上 `status tasks` 見唔到）；所有 default project 已列齊 7 個 task。runtime 仍會為缺條目
-  （例如 runtime `.nct`）自動補寫；
+- **2026-12-23 起 build 永遠編入全部 `*_task`**（lvgl_task 仍需 NC_DISPLAY）：project `tasks.json`
+  條目 `level=-1` → 已編入但 runtime 關閉（`0x1005` 仍見到，started=0）；所有 default project 已列齊 7 個 task。
+  runtime 仍會為缺條目（例如 runtime `.nct`）自動補寫；
   **只加不改**；每個條目固定四欄 `name`／`level`／`affinity`／`prio`。
   租戶新條目 `level=-1`、`affinity=[0,0]`、`prio` 跟 loop 宣告；`trigger_task`（SYSTEM）
   係 declared 鏡像（level 2／[1,0]／prio 6）但 config 改唔到佢。
@@ -744,10 +752,10 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
   備份：`artifacts/backup/matrix_release_new_398b34b4_20261222.bin`、
   `matrix_tests_new_398b34b4_20261222.bin`（舊 `matrix_tests_4308f150_20261222.bin`、
   `matrix_release_ab592876_20261222.bin` 仍留）。
-- **task build filter（2026-12-22）**：build 時讀 `ports/project/<...>/data/config/tasks.json`：
-  條目 `level == -1` → 該 task component 唔加入 build（`status tasks` 見唔到）；`>=0` → 加入
-  （跑唔跑再由 runtime level／affinity 定）；冇 entry 或 `--no-project` → 舊行為（加入）。
-  main 嘅 REQUIRES 與 schedule/render include/call 跟 `NC_TASK_OFF`。改 tasks.json 要 reconfigure／rebuild。
+- **task build（2026-12-23 新制）**：build **永遠加入全部 task components**（lvgl_task 限 NC_DISPLAY）；
+  project `tasks.json` 只係 runtime 設定：`level == -1` → 已編入但唔啟動，`>=0` → 按 level／affinity 決定；
+  全部 default project tasks.json 要列齊 7 個 task（CMake 缺漏出 warning）。main 固定 require
+  render_task/schedule_task/trigger_task、冇 `NC_TASK_NO_*`。改 runtime level 只需改 JSON + reboot（唔使 rebuild）。
 - **`--tests` 加咩／影響（2026-12-22 新數字）**：只加 `modules/lab/components`、`test_*` 指令
   （`test_action` 等）；`sw/plugin`＋`sys/ncm`＋`ncm_boot`＋WAMR 已經 release 都有。
   Matrix 新對照：release 1,054,032 B → tests 1,081,712 B（**+27,680 B ≈ +27 KB**）。
@@ -912,10 +920,10 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
   「准唔准跑 core0／core1」，只可以一個 1；冇 entry＝`(0,0)`＝唔跑。
   **2026-12-22 起所有 default project 嘅 tasks.json 都列齊 7 個 task**（包括
   `trigger_task`（SYSTEM，level 2，config 改唔到但照列）同 `schedule_task`）；
-  **build 時 level=-1 → 該 task component 唔加入 build**（見 §0.7／§7）。
+  **2026-12-23 起 build 永遠編入全部 task component**；level=-1 只係 runtime 關閉（見 §0.7／§7）。
 - 四個任務要 `tasks.json` 有 entry、`level≥0`（default `4`）＋affinity 非 `[0,0]`；
   `render_task` 先 on_start（建立環／後端／節拍），其餘按 order 跟。少一條就唔點燈。
-  **build 時 level=-1 已經唔存在**；runtime -1 = 關閉（已編譯但唔跑）。
+  **build 時 level=-1 仍然存在（已編譯）**；runtime -1 = 關閉（唔跑）。
 - `pixel_effect_task`／`pixel_paint_task` 只在 `CONFIG_NETCORE_CONTENT=y` 存在
   （2026-12-22 起 default y）；
   `pixel_encode_task`／`render_task` 屬 `CONFIG_NETCORE_PIXEL`，release 都有；
@@ -1182,7 +1190,7 @@ python3 tools/nc4.py --port <PORT> status mem
 | 板重啟、`rst=4` | panic（爆棧／assert／heap） | 看 log；`CONSOLE_NONE` 冇 backtrace，改用 USJ console build |
 | `rst=6` | task WDT（卡住 >5 s） | 找哪個 loop 卡住；`status tasks`。2026-11-30 實測：decode0 持續忙（bridge 轉寄 4 KB 洪水）令 **IDLE0 冇機會餵 WDT** → 已修（每 256 輪 `vTaskDelay(1)`，commit `2886e5b`） |
 | 板子**完全唔答**（port 仍在） | decode 被長期阻塞／WDT 後 USJ 卡住（2026-11-30 撞過 90 s） | `esptool --before default_reset --after hard_reset --no-stub chip_id`（USJ 的 RTS hard reset），唔使 BOOT／唔使重燒 |
-| pixel 任務 `level=-1` | `/data/config/tasks.json` 舊／未加 pixel 四任務 entry | 編輯 `/data/config/tasks.json`（`level: 4`、affinity 非 `[0,0]`）；或 `fs_format` 重 seed（alias 已可讀舊名）。**build 前** `ports/.../tasks.json` 設 -1 → task 根本冇編入（`status tasks` 見唔到） |
+| pixel 任務 level=-1（已編入但唔跑，`0x1005` 見到 started=0） | runtime tasks.json 關咗／舊 preset | 編輯 `/data/config/tasks.json`（`level: 4`、affinity 非 `[0,0]`）＋reboot；或 `fs_format` 重 seed。2026-12-23 起 build 永遠編入，project tasks.json level=-1 只係 runtime 關閉 |
 | 上載 `/pixel` 後 `rst=4`／`plan 冇有效 job` | tests 映像 pixel 指紋 auto-reload 同 NCE 搶佔 | 上載完 reboot；`example/matrix-dvd8/upload.py` 先清 `.nce`→reboot→上載→reboot（鐵律 13） |
 | 板起但唔點燈 | render 未跑／腳位錯／I80 未 enable | `status tasks`、`0xF061`、hardware config |
 | 換 project 後行為舊 | `/data` 仍是舊 preset | `fs_format`；確認 `status tasks` |

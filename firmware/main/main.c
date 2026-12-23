@@ -104,12 +104,8 @@
 #include "nc4_router.h"
 #include "nc_task.h"
 #include "nc_prio.h"
-#ifndef NC_TASK_NO_SCHEDULE
 #include "nc_schedule.h"       // 定時排程的虛擬線 sched（tasks/schedule_task）
-#endif
-#ifndef NC_TASK_NO_RENDER
 #include "nc_render.h"         // 公用輸出層 render_task（tasks/render_task）
-#endif
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_mac.h"
@@ -5220,9 +5216,7 @@ static esp_err_t ph_channels(void)
         // 出口由 config 的 `{ "in": "nctx", "out": [...] }` 決定。
         s_nctx_bus = nctx_bus_setup();
         if (s_nctx_bus != NULL) {
-#ifndef NC_TASK_NO_SCHEDULE
             (void)nc_schedule_bind_bus(s_nctx_bus);
-#endif
             nc4_bus_set_local(s_nctx_bus);
         }
         s_outbound_bus = outbound_bus_setup();

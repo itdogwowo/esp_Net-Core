@@ -277,9 +277,9 @@ python3 tools/gen_state_keys.py
 | 開關 | 關掉之後 | 驗證方式 |
 |---|---|---|
 | `links[].enable: 0` | 唔宣告 parser 緩衝（plan 0 B）、唔建 bus | `status net` 冇這條線 |
-| `tasks.json` `level: -1` | 唔 declare、唔 on_start、唔開 loop | `status tasks` 冇這任務 |
+| `tasks.json` `level: -1` | **2026-12-23 起仍會編入 firmware**；runtime 唔 declare、唔 on_start、唔開 loop | `0x1005` 見到該 task，但 `started=0 loops=0`（`status tasks` 太大會 block_too_big） |
 | `tasks.json` `affinity: [0,0]` | **同上**（2026-11-19 起一致） | `status mem` 少掉它的資源 |
-| `wifi.enable: 0` | 唔 `esp_wifi_init`（但 build 有編就仍有靜態 BSS） | `status wifi`、開機 log |
+| `wifi.enable: 0` | `nc_wifi` STA/AP 唔 init → `status wifi` off_config（但 ESP-NOW 系統能力預設 active 時仍會用同一 radio，見 status §7.939） | `status wifi`、`status tasks`、開機 log |
 
 **實測（2026-11-19，SuperMini 6×20）**：把 `render` 改成 `[0,0]` 後
 
