@@ -50,6 +50,15 @@
 > `lv-json-base-10` app `60ea5c8f`／image 2,610,624 B／sha256 `001688d4…17b433`，
 > 真機 COM6 USB CDC OTA 16.12 s；`wifi.compiled=1/state=off_config/enabled=0`、
 > heap 55,343、`ui.page=home errors=0 reloads=1`、mixed_demo 142/144；詳情 status §7.938。
+> **2026-12-23 v11（所有系統級 capability 預設 active；ESP-NOW 恢復系統能力）**：
+> PSRAM BSS 解決 heap 後，移除 v9 的 `nc4_espnow_boot` WiFi gate；`nc_wifi_boot` 仍因
+> `network.json wifi.enable=0` 而係 `off_config`（STA/AP 唔啟動），但 `nc4_espnow_boot`
+> 照舊開 radio 做 ESP-NOW（`display.ui.espnow={ready:1,stage:99,err:0,enabled:1}`）。
+> final `lv-json-base-11`（app `e80b05f4`、2,610,352 B、sha256 `d79b9880…ec9a7a3`），
+> COM6 USB CDC OTA 15.94 s；還原後 `heap=24,067`、`ui.page=home errors=0 reloads=1`
+> `draws=21`、mixed_demo 109/144；`status wifi` 仍 `{compiled:1,state:"off_config",
+> enabled:0}`。註：機器上 WiFi driver 因 ESP-NOW 系統能力而初始化；如果「WiFi 唔啟動」
+> 要嚴格到連 driver 都唔 init，就必須另外 gate ESP-NOW（會冇 ESP-NOW）。詳情 status §7.939。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

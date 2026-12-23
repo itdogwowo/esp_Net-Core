@@ -51,7 +51,6 @@ void nc4_espnow_clear_peers(void) {}
 #include "freertos/idf_additions.h"
 #include "esp_system.h"
 #include "nc4_link.h"
-#include "nc_wifi.h"
 
 #define NOW_MTU       250
 #define NOW_RXQ_LEN   4
@@ -319,15 +318,10 @@ esp_err_t nc4_espnow_boot(nc4_decoder_t *decoder)
 {
     if (decoder == NULL) return ESP_ERR_INVALID_ARG;
     if (s_ready) return ESP_OK;
-    // WiFi 係 build-time 有，但 runtime wifi.enable=0：唔可以因為 ESP-NOW
-    // 而偷偷 esp_wifi_init/start（之前真機 boot 就係咁食到 internal heap 得返 3 KB，
-    // UI 起唔到）。兩者共用同一條 radio；要 ESP-NOW 就由 network.json enable=1。
-    if (!nc_wifi_used()) {
-        s_err = ESP_ERR_INVALID_STATE;
-        s_stage = -1;
-        ESP_LOGI(TAG, "Wi-Fi 未啟用（network.json wifi.enable=0）→ 唔啟動 Wi-Fi／ESP-NOW");
-        return s_err;
-    }
+    // WiFi STA/AP 由 nc_wifi_boot() 的 runtime gate 管（wifi.enable=0 → off_config）。
+    // ESP-NOW 是另一個系統級 capability（system.json links[].kind=espnow，預設 enable=1），
+    // 舊 CP-F 預設就係 wifi STA 唔開、但 ESP-NOW 用同一條 radio 照跑；
+    // 2026-12-23 加 PSRAM BSS 後 internal heap 夠，所以恢復呢個預設。
     s_cid = nc4_decoder_cid(decoder);
     now_settings_load();
     {

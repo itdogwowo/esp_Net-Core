@@ -1255,6 +1255,36 @@
     prio／watchdog 手填太難）——本節未改 task schema／UI；下一步建議 WebMaster
     Task Studio 表單或 CLI preset，待用家揀方向。
 
+<a id="7-939"></a>
+
+### 7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）
+
+- §7.938 加了 PSRAM BSS 後 heap 夠，重新檢視「除了 WiFi 之外，其他系統級能力預設有」：
+  CP-F `system.json` 的 `ESPNOW` link 係 `enable:1` 的系統級 capability；v9／v10 為咗
+  省 heap 把 `nc4_espnow_boot()` gate 在 `nc_wifi_used()`，結果 `espnow.ready=0`，
+  同「所有其他系統級能力預設有」矛盾。v11 移除該 gate、恢復原本預設（WiFi STA/AP 由
+  `nc_wifi_boot()` 的 `wifi.enable=0 → off_config` 管，ESP-NOW 用同一條 radio 照跑）。
+- **實機 v11**：`status wifi={compiled:1,state:"off_config",enabled:0,ssid:"",ip:0}`；
+  `display.ui.espnow={ready:1,stage:99,err:0,enabled:1,ch:1,enc:0,peers:0,bound:0,
+  target:65535}`（未做 scan／bind 實測，只係 boot 成功 ready）。`ui.page=home
+  src=fat theme=traework widgets=10 reloads=1 errors=0 draws=21`、mixed_demo
+  `steps 109/144`、log `lvl=0 mask=7`、host heap **24,067 B**（up=73 s 穩定，ESP-NOW
+  active 減 ~31 KB），`rst=3`。USB CDC 仍是 COM6 303A:4003。
+- Build `lv-json-base-11`、app `e80b05f4`、image 2,610,352 B (`0x27d4b0`)、sha256
+  `d79b98807f78230d99e55f4c88d205a9f39849dd76869801ac3d54f65ec9a7a3`；`idf.py size`
+  Flash Code 1,613,236、Flash Data 864,316、Total 2,610,234（pad 118）、DIRAM
+  272,982／341,760（79.88%，剩 68,778）；COM6 CDC OTA 15.94 s success。
+  pre-OTA backup 還原；tasks/driver 經 runtime 正規化後 hash 不同但 JSON 核心相等。
+  **重要**：factory reset 後 build 內嵌 tasks 的 `watchdog=true` 會喺大量 pixel 熱載入
+  觸發 reboot；先上 tasks（backup 冇 watchdog）＋reboot 後 heap 24,479，再上 pixel
+  檔（map→mode→effects→registry，每步 8 s）全部 OK、errors=0。今次 build 的 temp
+  tasks 已順手將 watchdog 全設 false（tracked default 還原）；正式 task 格式未改。
+- 註：`wifi.enable=0` 只代表 **WiFi STA/AP 唔啟動**；ESP-NOW 會叫 `esp_wifi_init/
+  start`。若用家要求嚴格到 WiFi driver 完全唔 init，就要再 gate ESP-NOW（由系統能力
+  預設清單剔除）；現時選擇保留 ESP-NOW 預設能力。host suite 未因少量 comment 改動
+  重跑（前 §7.938 35 OK/13 FAIL baseline 不變）；`board.py check` 和 status check
+  已在本輪通過（本 status 修改後再跑 index）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

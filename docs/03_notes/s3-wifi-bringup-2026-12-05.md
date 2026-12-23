@@ -128,8 +128,10 @@ Wi-Fi 啟動問題的根因與修正，以及 ESP32-P4-WIFI6-DB（板載 ESP32-C
   `network.json:wifi.enable=0` 時唔可以 `esp_wifi_init/start`。
 - `ports/project/S3/ESP32-S3-Control-Panel-F/sdkconfig.defaults` 用返原生 S3 路徑
   （`CONFIG_NETCORE_WIFI=y`、`CONFIG_ESP_WIFI_REMOTE_ENABLED=n`）；為 pixel+LVGL
-  internal RAM 關 `ESP_WIFI_IRAM_OPT`／`ESP_WIFI_RX_IRAM_OPT`。`nc4_espnow_boot()`
-  gate 在 `nc_wifi_used()`，wifi.enable=0 時連 ESP-NOW 都唔會偷開 radio。
-- 實測 final `lv-json-base-9`：`status wifi.compiled=1、state=off_config、enabled=0`；
-  heap 30,871 B、UI page=home errors=0、mixed_demo 播放中。詳細 build 數字／
-  memory 改動見 status §7.937。
+  internal RAM 關 `ESP_WIFI_IRAM_OPT`／`ESP_WIFI_RX_IRAM_OPT`；PSRAM BSS 加
+  `CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y`＋NC4 parse scratch 放 PSRAM。
+- v9 曾 gate `nc4_espnow_boot()` 在 `nc_wifi_used()`，wifi.enable=0 時連 ESP-NOW 都唔開；
+  v11 因 heap 夠，恢復 ESP-NOW 系統能力預設 active（ready=1）而 WiFi STA/AP 仍
+  `off_config`（`wifi.enable=0`）。實測 final `lv-json-base-11`：heap 24,067 B、
+  UI page=home errors=0、mixed_demo 播放中。詳細 build 數字／memory 改動見 status
+  §7.937–§7.939；USB 改 OTG CDC 見 §7.938。
