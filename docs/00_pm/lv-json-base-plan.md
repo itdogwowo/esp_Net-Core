@@ -86,5 +86,16 @@
 - Windows 原生 ESP-IDF v6.1.1 build 用 `.testenv/idf.cmd`（需要 full access）。
 - 現時只有 ESP32-S3-Matrix 接 COM5，冇 TFT／LVGL task；CP-F 只可 build，真機畫面
   驗證要等有 display 板，文件明確標「未上板」。
-- Host C compiler 仍未齊（MinGW gcc 缺 `cc1.exe`），host tests 唔可以當過；
-  Python gates 仍可跑。
+- **2026-12-23 Round 4 host-test fallback**：本機 MinGW gcc 仍缺 `cc1.exe`。喺
+  `artifacts/build/_tmp/zigpkg` pip 安裝 portable Zig 0.17.1，並用 ignored 的 wrapper
+  `artifacts/build/_tmp/gitbin/cc`（`zig cc -include zig-compat.h`）＋ workspace 內
+  Zig TMP/cache。該 compat header 只補 windows-gnu 的 `fsync`→`_commit` 同
+  2-arg `mkdir`→`_mkdir`，唔改 firmware。
+  - `tools/hosttest/run_all.sh` 結果：**34 OK、13 FAIL（unique）**，比之前 MinGW
+    幾乎完全 compile 唔到好。失敗：`task_test mod_test hub_test buf_test
+    pxEngine_test pxScan_test pxLayout_test stateFile_test ncStore_test ncManif_test
+    hw_action_test cacheFile_test cacheDict_test`。
+  - 餘下原因：Windows Zig headers 冇 `posix_memalign`（buf/hub）、`mkdtemp`
+    （stateFile/ncStore/cacheFile）、tests 硬編 `/tmp` 路徑（ncManif/cacheDict 等）、
+    LLD 想寫 AppData temp 被拒（hw_action）同部分 platform assertion。**未齊 47、
+    host tests 唔可以報全過**。Python gates 仍全跑；CP-F build 已綠。

@@ -862,6 +862,26 @@
   （0x2439f0）**、sha256 `77a17f9a583730633e04c789b9280bb40470b4a8d26438745b2f6cbf63e1e797`，
   含 `未知 state key` marker。未上板；host C compiler 仍缺 cc1。
 
+<a id="7-929"></a>
+
+### 7.929 2026-12-23（feat/lv-json-base Round 4：portable Zig host-test fallback，34/47）
+
+- 目的：之前 46/47 host tests 因本機 MinGW gcc 16.1 缺 `cc1.exe` compile 唔到。
+  今次冇改 tracked firmware source；喺 ignored `artifacts/build/_tmp/zigpkg` pip 裝
+  **portable Zig 0.17.1**，用 workspace wrapper `cc` 行 `zig cc`。Zig 預設寫
+  AppData temp／cache 被拒 → 全部用 workspace 內 TMP／TEMP／TMPDIR／
+  `ZIG_GLOBAL_CACHE_DIR`／`ZIG_LOCAL_CACHE_DIR`。
+- 加 ignored `zig-compat.h`（只測試工具鏈，唔 commit）：windows-gnu 冇 POSIX
+  `fsync` → `_commit(fd)`；2-arg `mkdir(path,mode)` → `_mkdir(path)`。
+- 結果 `tools/hosttest/run_all.sh`：**34 OK、13 FAIL（unique）**（未修 shim 前 29 OK
+  → 加 shim 後 34 OK）。其餘：`posix_memalign` 未提供（buf／hub）、`mkdtemp`
+  未提供（stateFile／ncStore／cacheFile）、tests 硬編 `/tmp`（ncManif／cacheDict 等）、
+  hw_action LLD 想寫 AppData temp 權限失敗，以及少量 Windows assertion。
+  **13 支失敗未算通過，host suite 未全綠**。
+- Python gates 仍然：`ui_spec.py check` 8 頁 0 error／baseline OK／status check OK。
+  CP-F LVGL build 上一輪 rc=0，本輪冇 source change 未重 build。COM5 仍 Matrix，
+  未有 display 板，真機 OTA／壞檔 rollback 時序仍未量。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
