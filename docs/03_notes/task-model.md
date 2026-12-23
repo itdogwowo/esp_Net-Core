@@ -72,7 +72,7 @@
      ├─ 讀 tasks.json
      ├─ 核心任務（kind=SYSTEM）：唔套用 config，照 C 宣告；非 is_task 唔入清單
      ├─ 租戶：cfg 有 → level / affinity 用 cfg；冇 → 用 C 預設
-     ├─ level = -1 → 唔 declare、唔啟動
+     ├─ level = -1 → 唔 declare、唔啟動；-2 → build gate 用（runtime 當負數→唔啟動）
      └─ 冇寫的任何 is_task 任務（component tasks／runtime .nct）→ 自動補寫入 tasks.json
 ④ 資源 commit → start_all → boot（按 layer 開 loop）
 ⑤ 掃 .nct / .nce：/data/pixel/effects/（效果）+ /data/tasks/（任務）
@@ -104,7 +104,7 @@
 | 欄位 | 意思 |
 |---|---|
 | `name` | 任務名（固件宣告或 `.nct` manifest 的名字） |
-| `level` | `-1` = 唔啟動；同一 level 內按**註冊次序** |
+| `level` | `-1` = runtime 唔啟動（已編入）；`-2` = project tasks.json build gate（該 task 唔編入；runtime 只當負數→唔跑）；同一 level 內按**註冊次序** |
 | `affinity` | `[core0, core1]`；只可以 `[0,0]`（唔跑）或者一個 `1`。**`[1,1]` 非法**：parser `invalid++` 並把整條 affinity 設回 `(0,0)`，唔會幫佢揀一核 |
 | `prio` | 每個條目都有，1–6（＝宣告 loop 預設）；0／7–15 一律 `invalid`，唔會套用 |
 

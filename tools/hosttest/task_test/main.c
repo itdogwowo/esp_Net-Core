@@ -372,6 +372,16 @@ int main(void)
     CHECK(tenant_boot(s_cfg_off, 1) == 0, "沒有 loop 被開");
     CHECK(!nc_task_started("tenant"), "沒有 started（唔 declare、唔啟動）");
 
+    case_begin("config：level = -2（project build gate）→ runtime 當負數，唔啟動");
+    {
+        static const cfg_stub_task_t gate[] = {
+            { .name = "tenant", .level = -2, .has_level = true,
+              .aff = { 1, 0 }, .has_aff = true },
+        };
+        CHECK(tenant_boot(gate, 1) == 0, "沒有 loop 被開");
+        CHECK(!nc_task_started("tenant"), "沒有 started（-2 唔可以 fallback 固件預設）");
+    }
+
     case_begin("config：舊名 effect → 新任務 pixel_effect_task 照讀（OTA 不熄燈）");
     {
         static const cfg_stub_task_t old[] = {

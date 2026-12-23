@@ -1335,6 +1335,38 @@
 - 註：`hello` 係 N16R8 tasks.json 歷史 entry（component 已冇），不影響 gate。
   `lvgl_task` 仍然要 display project 才會加入 build；其它 task 的 gate 就係 tasks.json。
 
+<a id="7-941"></a>
+
+### 7.941 2026-12-24 v16（level 語義拆分：-2 = project build gate；-1 = runtime 開關）
+
+- 用家澄清：之前（v15）用 project `tasks.json` 嘅 `level:-1` 表示「唔編入 firmware」；
+  而家改為 **`-2` 先係 build gate**；**`-1` 回歸普通 runtime 開關**（已編入、預設唔啟動）；
+  `>=0` = 編入、runtime 按 level／affinity 跑。`-2` 只喺建立 project／build 時用；
+  firmware（runtime）冇 build gate，見到 `-2` 只當負數 → 唔跑。
+- 改動：
+  - `firmware/CMakeLists.txt`／`firmware/main/CMakeLists.txt`：build 過濾由 `level == -1`
+    改為 `level == -2`；log 改 `tasks.json level=-2 → 唔編 task：...`；註解跟新語義。
+  - `firmware/components/sys/config/nc_cfg_load.c`：runtime parser 接受 `level` -2..7
+    （之前 -1..7）；`has_level=true`、`level=-2`，`slot_will_run()` 見 < 0 → 唔 declare／唔
+    啟動。咁 project seed 落去嘅 `-2` 唔會因為「超範圍 → 當冇寫」而 fallback 固件預設 level 4
+    反而跑。`-3` 仍超範圍 → 當冇寫。
+  - 14 個 default project `tasks.json`：原本 59 個做 build gate 嘅 `level:-1` 全部改 `-2`
+    （build 清單不變）；`_comment` 更新。現時無 project 有 `-1`（保留嚟做 runtime 開關）。
+  - host tests：`cfgstruct_test` 加 -2 有 has_level／level、-1／-2 都唔算 invalid、-3 超範圍；
+    `task_test` 加 level=-2 → runtime 唔啟動（唔 fallback）。
+- 驗證（macOS，idf=v6.1.1；`python3 tools/tenv.py brief`：host 可跑、board unknown）：
+  - `bash tools/hosttest/run_all.sh` → **48/48 OK**（`cfgstruct_test` 278/278；`task_test`
+    ALL PASS）。
+  - CP-F release build（`--no-doctor`，用現有 macOS build dir；doctor 的舊 SuperMini build
+    dir pixel-ring warning 與本次無關）：CMake log `tasks.json level=-2 → 唔編 task：
+    schedule_task`；map `schedule_task=0`、`pixel_effect_task=18`、`render_task=338`、
+    `lvgl_task=1639`、`trigger_task=60`；image 2,477,744 B（0x25ceb0）、sha256
+    `66fbbb56…ab108`。
+  - 臨時把 CP-F `schedule_task` 改 `-1`（其餘不變）→ 普通 build `[1/2] Re-running CMake...`、
+    冇 `-2` gate log；map `schedule_task=141` → 已編入；image +8,256 B。還原 `-2` → 再 build：
+    gate log 返嚟、map `schedule_task=0`、image sha 回到同一粒 → `-1` 可編入／`-2` 剔走。
+  - 未 OTA／未上板（序列埠讀唔到）；上面係 host＋build 結果。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

@@ -496,7 +496,7 @@ typedef struct {
 typedef struct {
     char   name[NC_CFG_TASK_NAME_MAX];
     bool   has_level;    // false = config 冇寫 level（不是 0！）→ 用固件宣告
-    int8_t level;        // -1 = 停用
+    int8_t level;        // -1 = runtime 停用；-2 = project build gate（runtime 都當負數 → 停用）
     bool   aff[2];       // [core0, core1]
     bool   has_prio;     // false = config 冇寫 prio → 用 loop 宣告值
     uint8_t prio;        // FreeRTOS 優先級（1..NC_CFG_TASK_PRIO_MAX = 1..6）

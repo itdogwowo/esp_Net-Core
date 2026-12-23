@@ -9,7 +9,7 @@
     "缺席的租戶會自動補 level -1＋[0,0]（on_start 照跑、loop 唔開）。",
     "watchdog（可選，預設 false）：true=呢個 task 全部 loop 訂閱 ESP Task WDT（5s，要 nc_task_beat）；false=唔監；唔寫=false。有合法 >5s 阻塞嘅 loop 唔好開 true。",
     "",
-    "2026-12-22 用家定案：列齊全部 task（全部都一樣）。build 會讀呢個檔：level=-1 → 該 task 唔 build／板上見唔到；runtime level=-1 → 關閉。"
+    "2026-12-24 用家定案：列齊全部 task。build 只認 project tasks.json 嘅 level=-2 → 該 task 唔編入 firmware（板上見唔到）；level=-1 → 已編入，runtime 開關（唔啟動）；level>=0 → 編入，runtime 按 level／affinity 跑。-2 只喺建立項目用；firmware runtime 當負數（唔跑）。"
   ],
   "tasks": [
     {
@@ -31,7 +31,7 @@
       "name": "trigger_task","level": 2,"affinity": [1,0],"prio": 6,"watchdog": false
     },
     {
-      "name": "schedule_task","level": -1,"affinity": [0,0],"prio": 6,"watchdog": false
+      "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
     }
   ]
 }

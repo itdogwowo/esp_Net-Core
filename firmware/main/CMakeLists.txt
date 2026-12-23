@@ -32,8 +32,8 @@ if(NOT EXISTS "${PORT_DIR}/board.json")
     message(FATAL_ERROR "hardware port not found or incomplete: ${PORT_DIR} (PORT=${PORT})")
 endif()
 
-# ── 2026-12-22：main 對 task components 嘅 REQUIRES 跟 project tasks.json（同 top-level 一樣）──
-# 被 level=-1 過濾走嘅 task component 唔存在 → main 唔可以再 require 佢。
+# ── main 對 task components 嘅 REQUIRES 跟 project tasks.json（同 top-level 一樣）──
+# 被 level=-2（build gate）過濾走嘅 task component 唔存在 → main 唔可以再 require 佢。
 set(_nc_task_off "")
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
     file(READ "${NC_PROJECT_DIR}/data/config/tasks.json" _nc_tasks_json)
@@ -44,7 +44,7 @@ if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
             foreach(_i RANGE ${_nc_tasks_last})
                 string(JSON _nc_tname ERROR_VARIABLE _nc_name_err GET "${_nc_tasks_json}" tasks ${_i} name)
                 string(JSON _nc_tlevel ERROR_VARIABLE _nc_lv_err GET "${_nc_tasks_json}" tasks ${_i} level)
-                if(NOT _nc_name_err AND NOT _nc_lv_err AND "${_nc_tlevel}" STREQUAL "-1")
+                if(NOT _nc_name_err AND NOT _nc_lv_err AND "${_nc_tlevel}" STREQUAL "-2")
                     list(APPEND _nc_task_off "${_nc_tname}")
                 endif()
             endforeach()
@@ -278,7 +278,7 @@ idf_component_register(
                    nc4 mem config ota_action task core bus_net store state nclog file_action
                    cache
                    # task components（render_task／schedule_task／trigger_task）由 tasks.json 決定：
-                   # level=-1 唔 build → 呢度唔 require。見 top-level NC_TASK_OFF。
+                   # level=-2 唔 build → 呢度唔 require。見 top-level NC_TASK_OFF。
                    ${_nc_task_reqs}
                    drv_ws2812 drv_apa102
                    esp_driver_usb_serial_jtag
@@ -302,7 +302,7 @@ target_compile_definitions(${COMPONENT_LIB} PRIVATE NETCORE_HAS_PRESET_DRIVER=1)
     if(NC_ENABLE_TESTS)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_ENABLE_TESTS=1 ${NC_TEST_ID_DEFS})
     endif()
-    # task 被 tasks.json level=-1 過濾走 → main.c 嘅 include／call 要跟住 guard
+    # task 被 tasks.json level=-2 過濾走 → main.c 嘅 include／call 要跟住 guard
     if("schedule_task" IN_LIST _nc_task_off)
         target_compile_definitions(${COMPONENT_LIB} PRIVATE NC_TASK_NO_SCHEDULE=1)
     endif()

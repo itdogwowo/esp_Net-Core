@@ -419,6 +419,25 @@ int main(void)
     ok("bench_a 冇 level", !tasks.tasks[1].has_level);
     ok("bench_a aff=(0,1)", !tasks.tasks[1].aff[0] && tasks.tasks[1].aff[1]);
     ok("bad_aff 2 → 當 0 且 invalid", !tasks.tasks[2].aff[0] && ts.invalid > 0);
+    // 2026-12-24：-2 = project tasks.json 的 build gate（唔編入 firmware）；
+    // runtime 冇 build 這一步，只當佢係負數 → slot_will_run() 見 < 0 就唔啟動。
+    // 若 parser 當 -2 超範圍「當冇寫」，就會 fallback 固件預設 level 4 → 反而會跑。
+    ts = parse_tasks(
+        "{\"version\":1,\"tasks\":["
+        "{\"name\":\"build_gate\",\"level\":-2,\"affinity\":[1,0]},"
+        "{\"name\":\"runtime_off\",\"level\":-1,\"affinity\":[1,0]}"
+        "]}",
+        &tasks);
+    ok("-2 有 has_level 且 level=-2（唔 fallback 固件預設）",
+       tasks.n_tasks == 2 && tasks.tasks[0].has_level && tasks.tasks[0].level == -2);
+    ok("-2 同 -1 都唔算 invalid", ts.invalid == 0 &&
+       tasks.tasks[1].has_level && tasks.tasks[1].level == -1);
+    ts = parse_tasks(
+        "{\"version\":1,\"tasks\":["
+        "{\"name\":\"too_low\",\"level\":-3,\"affinity\":[1,0]}"
+        "]}",
+        &tasks);
+    ok("-3 仍然超範圍 → 當冇寫", ts.invalid > 0 && !tasks.tasks[0].has_level);
     // 嚴格租戶 schema：affinity [1,1] 唔合法（整條當無效 → (0,0)）；
     // prio 只收 1..6（0／7–15 都 invalid，唔再為 SYSTEM 鏡像放寬）。
     ts = parse_tasks(

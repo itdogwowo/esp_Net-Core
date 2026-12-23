@@ -1554,10 +1554,12 @@ esp_err_t nc_cfg_apply_tasks(const cJSON *root, nc_tasks_cfg_t *out, nc_cfg_stat
         snprintf(t.name, sizeof(t.name), "%s", nm->valuestring);
 
         // level 要分得出「冇寫」同「寫 0」：冇寫 → 用固件宣告的 level。
+        // -2 係 project build gate（唔編入 firmware）；runtime 冇 build，只當佢
+        // 係普通負數 → slot_will_run() 見 < 0 就唔啟動。-1 留返做普通 runtime 開關。
         const cJSON *lv = item(it, "level");
         if (lv == NULL) {
             st->defaulted++;
-        } else if (cJSON_IsNumber(lv) && lv->valueint >= -1 && lv->valueint <= 7) {
+        } else if (cJSON_IsNumber(lv) && lv->valueint >= -2 && lv->valueint <= 7) {
             t.level = (int8_t)lv->valueint;
             t.has_level = true;
         } else {

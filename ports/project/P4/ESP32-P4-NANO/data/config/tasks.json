@@ -3,32 +3,32 @@
   "_comment": [
     "Tasks 層：列出 firmware/components/tasks 嘅 task component（nc_task_t.is_task）＋ runtime .nct；nc4／net 等 core service 唔入。缺的條目開機自動補寫（只加不改）。",
     "本 project 只做網絡量測，冇 pixel／效果任務；tasks 留空。",
-    "name：任務名；level：-1 = 唔啟動；affinity：[core0, core1]，只可以有一個 1；(0,0) = 唔跑。",
+    "name：任務名；level：-1 = runtime 唔啟動、-2 = project build 時唔編入（runtime 當負數唔跑）；affinity：[core0, core1]，只可以有一個 1；(0,0) = 唔跑。",
     "缺席的條目：is_task 嘅 task component 或掃描到嘅 `.nct` 有、呢度冇 → 開機會自動補寫（只加不改）；租戶補寫條目寫 level -1＋[0, 0]（預設關閉）、trigger_task（SYSTEM、is_task）照固件宣告鏡像。`.nce` 唔係任務，唔入呢個檔。",
     "",
-    "2026-12-22 用家定案：列齊全部 task（全部都一樣）。build 會讀呢個檔：level=-1 → 該 task 唔 build／板上見唔到；runtime level=-1 → 關閉。"
+    "2026-12-24 用家定案：列齊全部 task。build 只認 project tasks.json 嘅 level=-2 → 該 task 唔編入 firmware（板上見唔到）；level=-1 → 已編入，runtime 開關（唔啟動）；level>=0 → 編入，runtime 按 level／affinity 跑。-2 只喺建立項目用；firmware runtime 當負數（唔跑）。"
   ],
   "tasks": [
     {
-      "name": "render_task","level": -1,"affinity": [0,1],"prio": 6,"watchdog": false
+      "name": "render_task","level": -2,"affinity": [0,1],"prio": 6,"watchdog": false
     },
     {
-      "name": "pixel_encode_task","level": -1,"affinity": [0,1],"prio": 6,"watchdog": false
+      "name": "pixel_encode_task","level": -2,"affinity": [0,1],"prio": 6,"watchdog": false
     },
     {
-      "name": "pixel_paint_task","level": -1,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "pixel_paint_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
     },
     {
-      "name": "pixel_effect_task","level": -1,"affinity": [1,0],"prio": 5,"watchdog": false
+      "name": "pixel_effect_task","level": -2,"affinity": [1,0],"prio": 5,"watchdog": false
     },
     {
-      "name": "lvgl_task","level": -1,"affinity": [1,0],"prio": 5,"watchdog": false
+      "name": "lvgl_task","level": -2,"affinity": [1,0],"prio": 5,"watchdog": false
     },
     {
       "name": "trigger_task","level": 2,"affinity": [1,0],"prio": 6,"watchdog": false
     },
     {
-      "name": "schedule_task","level": -1,"affinity": [0,0],"prio": 6,"watchdog": false
+      "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
     }
   ]
 }

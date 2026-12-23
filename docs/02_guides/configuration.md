@@ -121,7 +121,7 @@ python tools/nc4_log.py --port COM20           # log 看「未編入／未啟用
 | 檔 | 欄位 | 作用 |
 |---|---|---|
 | `system.json` | `frame_interval_ms`（預設 20，1–1000） | **render 任務的節拍**＝fps（20 ms → 50 fps） |
-| `tasks.json` | `render` / `pixel` 的 `level`、`affinity` | `level=-1` = **唔編入 firmware**（build gate）；`level>=0` = 編入（runtime 再按 level/affinity 跑）；`affinity:[0,0]` 唔跑 |
+| `tasks.json` | `render` / `pixel` 的 `level`、`affinity` | project `tasks.json` 的 `level=-2` = **唔編入 firmware**（build gate，只喺建立 project／build 用）；`level=-1` = 已編入但 runtime 預設唔啟動（普通開關）；`level>=0` = 編入（runtime 再按 level/affinity 跑）；`affinity:[0,0]` 唔跑。runtime 見到 `-2` 只當負數（唔跑） |
 | `0xF060`（執行期） | op 1 效果、3 顏色、4 亮度、8 位深、13 demo… | 即時，唔使重啟 |
 
 ### 3.3 開機執行路徑
@@ -277,7 +277,7 @@ python3 tools/gen_state_keys.py
 | 開關 | 關掉之後 | 驗證方式 |
 |---|---|---|
 | `links[].enable: 0` | 唔宣告 parser 緩衝（plan 0 B）、唔建 bus | `status net` 冇這條線 |
-| `tasks.json` `level: -1` | 唔 declare、唔 on_start、唔開 loop | `status tasks` 冇這任務 |
+| `tasks.json` `level: -1`／`-2` | `-1`：已編入，runtime 唔 declare、唔 on_start、唔開 loop（普通開關）；`-2`：project build 時唔編入（runtime 當負數→唔跑） | `status tasks` 冇這任務 |
 | `tasks.json` `affinity: [0,0]` | **同上**（2026-11-19 起一致） | `status mem` 少掉它的資源 |
 | `wifi.enable: 0` | 唔 `esp_wifi_init`（但 build 有編就仍有靜態 BSS） | `status wifi`、開機 log |
 

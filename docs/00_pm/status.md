@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.933 2026-12-23（launcher 正名 home；WebMaster `.bin` binfont inspector；final v5）](status/page-10.md#7-933)
 - [7.934 2026-12-23（WebMaster `.bin` 唔可以自動下載，只用下載掣；cache bust）](status/page-10.md#7-934)
 - [7.935 2026-12-23（UI 熱載入 log 分層：修 theme／icons 共用 stat 的 1 s 重載迴圈）](status/page-10.md#7-935)
 - [7.936 2026-12-23（用家提醒：既有 `log_debug_mode` 要真正控制 DEBUG 層；final v8）](status/page-10.md#7-936)
@@ -21,6 +20,7 @@
 - [7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）](status/page-10.md#7-938)
 - [7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）](status/page-10.md#7-939)
 - [7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）](status/page-10.md#7-940)
+- [7.941 2026-12-24 v16（level 語義拆分：-2 = project build gate；-1 = runtime 開關）](status/page-10.md#7-941)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.940 | 2026-12-22 – 2026-12-23 | 40 | 99 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.941 | 2026-12-22 – 2026-12-24 | 41 | 102 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.940**
+**page-10.md · §7.901–§7.941**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -999,6 +999,7 @@
 - [7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）](status/page-10.md#7-938)
 - [7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）](status/page-10.md#7-939)
 - [7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）](status/page-10.md#7-940)
+- [7.941 2026-12-24 v16（level 語義拆分：-2 = project build gate；-1 = runtime 開關）](status/page-10.md#7-941)
 
 ---
 

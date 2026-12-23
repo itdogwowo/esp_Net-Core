@@ -29,9 +29,11 @@ set(ENV{NC_PROJECT} "${PROJECT}")
 
 # ── 用家定案：task 嘅 build 開關就係 project 嘅 tasks.json（唔使改 CMakeLists）──
 # 所有 default project 嘅 tasks.json 都列齊全部 task：
-#   · 條目 level == -1 → 呢個 task component **唔加入 build**（板上 status tasks 見唔到）
+#   · 條目 level == -2 → 呢個 task component **唔加入 build**（板上 status tasks 見唔到）
+#   · 條目 level == -1 → 加入 build，runtime 預設唔啟動（普通開關）
 #   · 條目 level >= 0 → 加入 build（跑唔跑再由 runtime level／affinity 定）
 #   · 冇 tasks.json（--no-project）→ 跟舊行為，全部 task component 加入
+# -2 只係 project build gate；firmware runtime 唔做 build，見到 -2 當負數（唔跑）。
 # 注意：tasks.json 缺一條 task 時仍然「加入」（backward compat）；新 project 請列齊。
 set(NC_TASK_COMPONENT_NAMES lvgl_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task)
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
@@ -51,7 +53,7 @@ if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
             foreach(_i RANGE ${_nc_tasks_last})
                 string(JSON _nc_tname ERROR_VARIABLE _nc_name_err GET "${_nc_tasks_json}" tasks ${_i} name)
                 string(JSON _nc_tlevel ERROR_VARIABLE _nc_lv_err GET "${_nc_tasks_json}" tasks ${_i} level)
-                if(NOT _nc_name_err AND NOT _nc_lv_err AND "${_nc_tlevel}" STREQUAL "-1")
+                if(NOT _nc_name_err AND NOT _nc_lv_err AND "${_nc_tlevel}" STREQUAL "-2")
                     list(APPEND NC_TASK_OFF "${_nc_tname}")
                 endif()
             endforeach()
@@ -60,7 +62,7 @@ if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
 endif()
 if(NC_TASK_OFF)
     list(REMOVE_DUPLICATES NC_TASK_OFF)
-    message(STATUS "tasks.json level=-1 → 唔編 task：${NC_TASK_OFF}")
+    message(STATUS "tasks.json level=-2 → 唔編 task：${NC_TASK_OFF}")
 endif()
 
 # 建置設定（SDKCONFIG_DEFAULTS）＝ 共通預設 → 硬體板覆蓋 → project 覆蓋（後者勝）。
@@ -217,7 +219,7 @@ if(NC_DISPLAY)
     # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
     # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/tft")
-    # 任務層（同 pixel_*_task 一樣住 components/tasks）；同樣跟 tasks.json level=-1 過濾。
+    # 任務層（同 pixel_*_task 一樣住 components/tasks）；同樣跟 tasks.json level=-2 過濾。
     list(FIND NC_TASK_OFF "lvgl_task" _lvgl_off)
     if(_lvgl_off EQUAL -1)
         list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
