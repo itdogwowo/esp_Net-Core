@@ -227,6 +227,12 @@ async function openFile(path) {
     await ideOpen(path);
     return;
   }
+  // LVGL .bin 字型：唔好當亂碼／二進位下載，直接開 binfont 解讀器。
+  if (window.FontBinViewer && window.FontBinViewer.canOpen(path)) {
+    await window.FontBinViewer.open(path);
+    return;
+  }
+  if (window.FontBinViewer) window.FontBinViewer.hide(false);
   try {
     const r = await fetch(`/api/file?path=${encodeURIComponent(path)}`);
     if (!r.ok) {

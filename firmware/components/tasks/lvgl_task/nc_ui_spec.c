@@ -217,7 +217,7 @@ static bool      s_loaded;
 static bool      s_from_fat;
 static bool      s_focus_color_set;
 static lv_color_t s_focus_color;
-static bool      s_use_list_frame;      // launcher：用一個移動 focus frame（同 control panel 手法）
+static bool      s_use_list_frame;      // home：用一個移動 focus frame（同 control panel 手法）
 static bool      s_cp_page;             // pixel_controller：自己個綠色 frame，唔用 generic outline
 static lv_obj_t *s_list_frame;
 static bool      s_list_frame_shown;
@@ -1952,7 +1952,7 @@ static void list_frame_place(lv_obj_t *row, bool animate)
     lv_anim_start(&a);
 }
 
-// launcher 的 focus 行要喺可視範圍中間（clamp 至 scroll 邊界），咁向下／向上
+// home 的 focus 行要喺可視範圍中間（clamp 至 scroll 邊界），咁向下／向上
 // 每一步都會跟住郁。舊做法 `lv_obj_scroll_to_view` 只保證「已經 visible」的
 // 行唔再捲：由底部向上行，焦點會連續幾步停喺同一 scroll offset，睇落就係
 // 「落到去但捲唔返上」。注意 row 的 y 係 parent content 座標，唔受 scroll 影響。
@@ -2096,12 +2096,12 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     }
 
     // Home 係單層清單：由 category 頁返回時要清 filter，否則會只剩該分類。
-    if (strcmp(pid, "launcher") == 0) {
+    if (strcmp(pid, "home") == 0) {
         nc_ui_registry_set_category("");
     }
     page_reset();
     s_focus_no_anim = false;
-    s_use_list_frame = (strcmp(pid, "launcher") == 0);
+    s_use_list_frame = (strcmp(pid, "home") == 0);
     s_cp_page = (strcmp(pid, "pixel_controller") == 0);
     const char *fc = jstr(page, "focus_color");
     if (fc != NULL) {
@@ -2268,14 +2268,14 @@ static void input_soak_step(void)
         (void)nc_ui_home();
         break;
     case 1:
-        nc_ui_adjust(1 + (s_input_soak_cycle % 9));   // launcher list 焦點
+        nc_ui_adjust(1 + (s_input_soak_cycle % 9));   // home list 焦點
         break;
     case 2:
         nc_ui_confirm();                              // 入頁
         break;
     default:
-        (void)nc_ui_exit();                           // 回 launcher
-        if (strcmp(nc_ui_page_current(), "launcher") != 0) {
+        (void)nc_ui_exit();                           // 回 home
+        if (strcmp(nc_ui_page_current(), "home") != 0) {
             s_selftest_input_fails++;
         }
         break;
@@ -2686,8 +2686,8 @@ int nc_ui_load(void)
     if (!read_start_file(id, sizeof(id))) {
         snprintf(id, sizeof(id), "%s", nc_ui_registry_start_page());
         if (nc_ui_registry_find(id) == NULL) {
-            ESP_LOGW(TAG, "start page %s 唔在 registry → fallback launcher", id);
-            snprintf(id, sizeof(id), "launcher");
+            ESP_LOGW(TAG, "start page %s 唔在 registry → fallback home", id);
+            snprintf(id, sizeof(id), "home");
         }
     }
     start_watch_snapshot();
@@ -2790,11 +2790,11 @@ bool nc_ui_page_back(void)
     if (s_cp_active) {
         if (cp_back()) return true;          // 先退出 edit
         if (s_history_n <= 0) {
-            // 開機直入 pixel_controller 主頁（冇 history）：back 要返 launcher（主頁），
+            // 開機直入 pixel_controller 主頁（冇 history）：back 要返 home（主頁），
             // 唔可以卡死在控制頁。
-            const int n = nc_ui_load_page("launcher");
+            const int n = nc_ui_load_page("home");
             if (n > 0) {
-                ESP_LOGI(TAG, "CP back（無 history）→ launcher");
+            ESP_LOGI(TAG, "CP back（無 history）→ home");
                 return true;
             }
             return false;
@@ -3102,12 +3102,12 @@ void nc_ui_tick(uint32_t now_ms)
         s_reg_gen_seen = reg_gen;
     } else if (reg_gen != s_reg_gen_seen) {
         s_reg_gen_seen = reg_gen;
-        // 新頁／刪頁／meta 變：launcher／category 清單要即時重建；
+        // 新頁／刪頁／meta 變：home／category 清單要即時重建；
         // 如果 current page 係 FAT-only 而且被刪，fallback 開機頁。
         if (nc_ui_registry_find(s_page_id) == NULL) {
             ESP_LOGW(TAG, "目前頁 %s 已被移除 → fallback start", s_page_id);
             (void)load_page_any(nc_ui_registry_start_page());
-        } else if (strcmp(s_page_id, "launcher") == 0 ||
+        } else if (strcmp(s_page_id, "home") == 0 ||
                    strcmp(s_page_id, "category") == 0) {
             ESP_LOGI(TAG, "registry gen=%u → 重建 %s", (unsigned)reg_gen, s_page_id);
             // Current 已經係 FAT：只可以經 transaction reload 同一份 FAT。
@@ -3736,7 +3736,7 @@ void nc_ui_flow_wifi_sync(void)
     flow_wifi_sync();
 }
 
-static void flow_launcher_sync(void)
+static void flow_home_sync(void)
 {
     uint32_t n = 0;
     if (nc_ui_key_u32("ui.pages.count", &n)) {
@@ -3750,8 +3750,8 @@ static void flow_page_loaded(const char *id)
 {
     s_flow_edit_code = FLOW_EDIT_NONE;
     if (id == NULL) return;
-    if (strcmp(id, "launcher") == 0) {
-        flow_launcher_sync();
+    if (strcmp(id, "home") == 0) {
+        flow_home_sync();
         return;
     }
     if (strcmp(id, "now_setting") == 0) {

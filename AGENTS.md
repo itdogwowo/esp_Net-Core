@@ -18,6 +18,9 @@
 > **2026-12-23 晚 correction**：final 已 OTA `lv-json-base-4`（app `30535984`）——
 > 8 頁原檔＋theme/icons/OSD/fonts 自動 seed 去 `/data/ui`，真機 `ui.src=fat`、
 > `font=fat/fat`。詳情 status §7.932。
+> **2026-12-23 late**：`launcher` 正名 `home`（標題主頁）；final `lv-json-base-5`
+> （app `3f5e6a30`）真機 `page=home`、FAT 只有 `home.json`。WebMaster 檔案頁
+> `.bin` 可直接開 binfont inspector（cmap／缺字）；詳情 status §7.933。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

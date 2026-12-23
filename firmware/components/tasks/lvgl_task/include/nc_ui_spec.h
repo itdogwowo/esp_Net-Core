@@ -29,7 +29,7 @@ extern "C" {
 typedef struct {
     bool     loaded;        // 有 page 生效
     bool     from_fat;      // 用 FAT 覆蓋（否則內嵌 pack）
-    const char *page_id;    // "launcher"／"settings"…（runtime 內部字串）
+    const char *page_id;    // "home"／"settings"…（runtime 內部字串）
     const char *src;        // "fat"／"embed"
     const char *theme;      // 現時 theme id（"traework"／"traework-dark"…）
     const char *theme_mode; // 內嵌偏好："light"／"dark"（FAT 有檔時仍會顯示偏好）

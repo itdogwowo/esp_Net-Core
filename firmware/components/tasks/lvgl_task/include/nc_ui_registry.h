@@ -7,7 +7,7 @@
 //   · 每個 entry 只存 meta；頁面 JSON 在真正 enter 時才讀。
 //   · FAT 同名頁覆蓋 embedded；刪 FAT 回復 embedded。
 //   · 掃描只讀有變的檔案（mtime/size）；1 秒一次。
-//   · hidden（launcher／category）唔出現在 Home／Category 清單。
+//   · hidden（home／category）唔出現在 Home／Category 清單。
 #pragma once
 
 #include <stdbool.h>
@@ -31,7 +31,7 @@ typedef struct {
     char     category[NC_UI_REG_ID_MAX];
     uint16_t order;
     bool     fat;          // true = FAT 覆蓋／新增
-    bool     hidden;       // launcher／category
+    bool     hidden;       // home／category
     bool     valid;
     uint32_t mtime;
     long     size;

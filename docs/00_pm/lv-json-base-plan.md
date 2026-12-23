@@ -6,9 +6,9 @@
 > **2026-12-23 真機 gate 已過**：換 CP-F（COM11 USB-Serial-JTAG）後完成 hot-reload／rollback／
 > `ui.json` tests；最終 firmware 自己經 USB NC4 OTA 到 inactive slot 成功（41.2 s），
 > 舊資料還原後 18/18 非 cache hash 吻合、pixel `mixed_demo` 仍自動播放。
-> **2026-12-23 用家 correction 後 final**：`fw=lv-json-base-4`、status `app=30535984`；
-> CP-F image 2,028,656 B sha256
-> `377767c3daf363d87b37acfd205cd18945e413775eb5aa2d1348985fa6071689`。
+> **2026-12-23 最終（home 正名＋字型 inspector）**：`fw=lv-json-base-5`、status
+> `app=3f5e6a30`；CP-F image 2,028,672 B sha256
+> `1b59f2c7c1841c4c4f98adc374b480c639edd3f53ec8bb288e08f18ffaa0ea40`。
 > 8 頁＋theme/icons/OSD/fonts 會由 firmware 自動 seed 到 FAT；fresh boot 14/14 檔
 > 同 repo 原檔 byte-for-byte 一致，`display.ui.src=fat`、`font=fat/fat`。
 >

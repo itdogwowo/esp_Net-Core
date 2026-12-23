@@ -993,6 +993,51 @@
   該 manual upload 已被 v4 factory reset 清走，fresh boot 證實全部由 firmware seeder
   自動產生。未 push。
 
+<a id="7-933"></a>
+
+### 7.933 2026-12-23（launcher 正名 home；WebMaster `.bin` binfont inspector；final v5）
+
+- 用家指 `/ui/pages/launcher.json` 應叫主頁／home，以及 `.bin` 要可以直接在頁面
+  解讀、檢查缺漏。改 design：`pages/launcher.json` → `pages/home.json`，`meta.id=home`、
+  `meta.title=主頁`；`project.json` pages/start、`ui.json.start`、`bindings.json` sample／
+  註解、`baseline.json` 全部 regenerate。`ui_spec.py check` PASS 8 頁 0 error／baseline OK。
+- Runtime：`nc_ui_spec.c` / `nc_ui_registry.c` 所有 current/start/home fallback 字串
+  改 `"home"`，helper 內部 rename `flow_home_sync`；registry `parse_ui_cfg` 將舊 FAT
+  `ui.json.start=launcher` 自動 normalize 去 home（舊檔相容），`hidden_id` 保留 legacy
+  `launcher` 隱藏避免舊 FAT 檔變重複頁。`tools/ui_preview.py`、WebMaster studio
+  page filter 同時用 home／launcher compatibility。
+- Build/OTA **`lv-json-base-5`**：image **2,028,672 B（0x1ef480）**、file sha256
+  `1b59f2c7c1841c4c4f98adc374b480c639edd3f53ec8bb288e08f18ffaa0ea40`、validation valid。
+  USB NC4 OTA WRITE 35.3 s 56.1 KB/s、END ok、APPLY。app hash 變 → factory reset；
+  **未手動 upload** 下 seeded `/ui/pages/home.json` 16,304 B、SHA
+  `bf95a56b…5277b949` 同 repo 一致，`/ui/pages/launcher.json` **exists=0**；status
+  `fw=lv-json-base-5 app=3f5e6a30 ui.src=fat page=home pages=8 widgets=10 nav=7
+  reloads=11 errors=0 theme=traework font=fat/fat`、draws31 fail0。
+- 還原舊 17 非 cache 檔（**唔還原舊 `/ui/ui.json`**，保留新 home start），hash17/17 OK；
+  reboot final heap46471、mixed_demo `steps18/144 state0` 播放中、draws23 fail0、
+  UI `src=fat page=home pages8 widgets10 nav7 reloads3 errors0 font=fat/fat`。
+  WebMaster `/api/port/reclaim` 200；manifest page files 係 home／now_setting／
+  pixel_controller／pixel_lab_apa／pca／rgb／remote／settings（無 launcher）。
+- **WebMaster binfont inspector**：新增 static `41-fontbin.js`，`40-files.js openFile`
+  將 `.bin` 轉去 inspector；index 加 fontInspectorCard（metadata、cmap 全部字元、
+  搜尋）＋ script/test 清單。用既有 `78-lvfont.js` BinFont 前端解析，不需 backend。
+  inspector 直接顯示 v1/bpp/lineHeight/ascent/descent/glyphCount/cmap/compression/bytes；
+  逐 codepoint 列出；搜尋輸入字／U+xxxx／0xhex 顯示 gid/advance/bbox；自動 scan
+  裝置 `/ui/pages/*.json` literal label（role=zh／zh_s／icon），retry per-page 504，
+  顯示缺字。只計 literal，註明 runtime binding 動態字元唔在內。
+  - 真 WebMaster browser 實測（running 8011）：zh_hant_16 meta `中文主字型(zh)·16px`、
+    summary `version1 bpp4 lineHeight19 ascent15 descent-4 glyphCount1217 cmap1216
+    compression0 bytes139136`；coverage 8/8 pages、25 zh labels、41 unique、缺0。
+    搜「中」→ `✓ U+4E2D gid=157 advance=16 bbox=12×14 ofs=(2,2)`；搜「龘」→
+    `✗ U+9F98 唔在 cmap（真機會缺字方塊）`。
+  - zh_hant_12：bpp4 lineHeight14 glyphCount268 cmap267；8/8 pages、109 zh_s labels、
+    108 unique、缺0。icons_16：bpp4 lineHeight18 glyphCount95 cmap94；8/8 pages、
+    7 icon labels、7 unique、缺0。home 改名後再開 inspector pageFiles 見 home
+    （無 launcher），zh coverage 仍8/8、25 labels、41 unique、缺0。
+  - frontend `node --check` PASS；`pytest -q test_frontend.py test_lvgl_studio.py`
+    （PYTHONUTF8=1）**35 passed**；server studio filter／home 改名 test expectations
+    已更新；`py_compile` PASS。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

@@ -216,7 +216,7 @@ def render_node(ui: UiDesign, node: dict, scale: int = 1):
         row_h = int(node.get("row_h", 24))
         if key == "ui.pages":
             entries = sorted(
-                [(pid, p) for pid, p in ui.pages.items() if pid != "launcher"],
+                [(pid, p) for pid, p in ui.pages.items() if pid not in ("home", "launcher")],
                 key=lambda x: ((x[1].get("meta") or {}).get("order", 0), x[0]))
             rows = [((p.get("meta") or {}).get("title", pid),
                      (p.get("meta") or {}).get("icon", ""), pid) for pid, p in entries]

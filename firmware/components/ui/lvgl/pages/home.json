@@ -3,8 +3,8 @@
   "version": 1,
   "focus_color": "0x3DDC97",
   "meta": {
-    "id": "launcher",
-    "title": "控制台",
+    "id": "home",
+    "title": "主頁",
     "icon": "layout-dashboard",
     "desc": "主控 · 選頁",
     "order": 0,

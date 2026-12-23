@@ -965,6 +965,26 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
             </div>
             <textarea id="editor" class="editor" spellcheck="false"></textarea>
           </div>
+          <div class="card hidden" id="fontInspectorCard" style="margin:0 24px 12px">
+            <div class="editor-head">
+              <span class="path" id="fontInspectorTitle">字型檢視</span>
+              <span class="chip" id="fontInspectorMeta">—</span>
+              <button id="btnFontInspectorDownload" class="btn sm">下載 .bin</button>
+              <button id="btnCloseFontInspector" class="btn sm ghost">✕</button>
+            </div>
+            <div class="card-b" id="fontInspectorBody">
+              <div id="fontInspectorSummary" class="btn-row"></div>
+              <div id="fontInspectorCoverage" class="hint" style="margin-top:10px"></div>
+              <div style="display:flex;gap:10px;align-items:center;margin-top:12px;flex-wrap:wrap">
+                <input id="fontGlyphSearch" type="text" placeholder="查字：中 / U+4E2D / 0x4e2d" style="min-width:260px">
+                <span id="fontGlyphResult" class="hint">輸入字、U+4E2D 或 0x4e2d</span>
+              </div>
+              <details style="margin-top:10px">
+                <summary>cmap 全部字元（<span id="fontGlyphCount">—</span>）</summary>
+                <div id="fontGlyphList" style="display:flex;flex-wrap:wrap;gap:4px;max-height:240px;overflow:auto;margin-top:8px"></div>
+              </details>
+            </div>
+          </div>
         </section>
 
         <!-- 快取（NCDICT 字典） -->
@@ -1836,9 +1856,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/00-core.js?v=20261208q"></script>
 <script src="/static/js/10-connection.js?v=20261206a"></script>
 <script src="/static/js/20-terminal.js?v=20261129a"></script>
-<script src="/static/js/30-status.js?v=20261208q"></script>
-<script src="/static/js/40-files.js?v=20261211a"></script>
-<script src="/static/js/45-cache.js?v=20261215a"></script>
+  <script src="/static/js/30-status.js?v=20261208q"></script>
+  <script src="/static/js/40-files.js?v=20261211a"></script>
+  <script src="/static/js/41-fontbin.js?v=20261223b"></script>
+  <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
 <script src="/static/js/61-build.js?v=20261122a"></script>

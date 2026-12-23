@@ -1,7 +1,7 @@
 {
-  "_comment": "全域 LV／UI 設定（與 pages/*.json 的頁面設定分開）。FAT /data/ui/ui.json 可覆蓋；開機讀一次。",
+  "_comment": "全域 LV／UI 設定（與 pages/*.json 的頁面設定分開）。FAT /data/ui/ui.json 1 秒熱更新；成功才 commit，壞檔保留舊；開機 seed 只補缺檔。",
   "version": 1,
-  "start": "launcher",
+  "start": "home",
   "refresh_ms": 16,
   "page_cache": 3,
   "categories": [

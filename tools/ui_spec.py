@@ -473,7 +473,7 @@ class UiDesign:
                         elif not isinstance(arg, str) or not arg:
                             rep.err(path, f"{ak} page.enter 要 arg=page id")
                         else:
-                            # 頁面可能仲未載入（launcher 通常第一個）→ 全部載完先驗
+                            # 頁面可能仲未載入（home 通常第一個）→ 全部載完先驗
                             self._pending_page_args.append((path, ak, arg))
                     elif arg is not None and not isinstance(arg, str):
                         rep.err(path, f"{ak}.arg 要係字串")

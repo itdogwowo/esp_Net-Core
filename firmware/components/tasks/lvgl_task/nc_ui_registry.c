@@ -63,7 +63,8 @@ static void copy_s(char *dst, size_t cap, const char *src)
 
 static bool hidden_id(const char *id)
 {
-    return id != NULL && (strcmp(id, "launcher") == 0 || strcmp(id, "category") == 0);
+    return id != NULL && (strcmp(id, "home") == 0 || strcmp(id, "category") == 0 ||
+                            strcmp(id, "launcher") == 0);   // launcher = 舊版相容 hidden
 }
 
 static char *read_alloc(const char *path, size_t *out_len)
@@ -184,6 +185,10 @@ static bool parse_ui_cfg(const char *buf, ui_cfg_t *out)
         }
         if (tmp[0] != '\0') {
             copy_s(t.start, sizeof(t.start), tmp);
+            if (strcmp(t.start, "launcher") == 0) {
+                // 舊 FAT ui.json 相容：launcher 已正名 home。
+                copy_s(t.start, sizeof(t.start), "home");
+            }
         }
     }
     const cJSON *refresh = cJSON_GetObjectItemCaseSensitive(root, "refresh_ms");
@@ -282,7 +287,7 @@ static void load_ui_cfg(void)
     ui_cfg_watch_snapshot();
 }
 
-// 熱更新：FAT 新版先 parse 落 temporary；成功才 commit 並 gen++（launcher／category
+// 熱更新：FAT 新版先 parse 落 temporary；成功才 commit 並 gen++（home／category
 // 由 nc_ui_tick 按 gen 重建）。parse 失敗 caller 會保留舊 cfg 並記住壞版本。
 static bool ui_cfg_reload_from_fat(void)
 {

@@ -2703,7 +2703,7 @@ def create_app(sim_root: str | Path | None = None,
 
     def _items(project: dict, pages: list[dict[str, Any]]) -> dict[str, Any]:
         ordered = sorted(
-            [p for p in pages if p["id"] != "launcher"],
+            [p for p in pages if p["id"] not in ("home", "launcher")],
             key=lambda p: ((p["meta"] or {}).get("order", 0), p["id"]))
         ui_pages = [{
             "id": p["id"],
