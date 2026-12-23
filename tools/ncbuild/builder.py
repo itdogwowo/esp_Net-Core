@@ -61,24 +61,24 @@ def _wifi_now(build: Path) -> bool | None:
 
 
 def _project_flags(port: env.Port) -> dict[str, bool]:
-    """project.json 的簡單 project 開關：display／pixel／wifi／cdc（只認 bool）。"""
+    """project.json 的簡單 project 開關：display／pixel／wifi（只認 bool）。"""
     if port.pj is None:
         return {}
     try:
         meta = json.loads((port.pj / "project.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    return {k: meta[k] for k in ("display", "pixel", "wifi", "cdc")
+    return {k: meta[k] for k in ("display", "pixel", "wifi")
             if isinstance(meta.get(k), bool)}
 
 
 def _feature_defaults(build: Path, flags: dict[str, bool]) -> Path | None:
-    """project.json 的 pixel／wifi／cdc 開關 → 最後追加的 sdkconfig defaults。
+    """project.json 的 pixel／wifi 開關 → 最後追加的 sdkconfig defaults。
 
     由 project 層一句 `"pixel": true`／`"wifi": true` 控制 Kconfig compile gate，
     唔使手改 sdkconfig.defaults。冇寫 = 沿用 hardware／profile 的舊設定。
     """
-    lines = ["# 由 project.json 的 pixel／wifi／cdc 開關自動生成；改 project.json 再 build。"]
+    lines = ["# 由 project.json 的 pixel／wifi 開關自動生成；改 project.json 再 build。"]
     if "pixel" in flags:
         if flags["pixel"]:
             lines.append("CONFIG_NETCORE_PIXEL=y")
@@ -88,12 +88,6 @@ def _feature_defaults(build: Path, flags: dict[str, bool]) -> Path | None:
     if "wifi" in flags:
         lines.append("CONFIG_NETCORE_WIFI=y" if flags["wifi"]
                      else "# CONFIG_NETCORE_WIFI is not set")
-    if "cdc" in flags:
-        if flags["cdc"]:
-            lines.append("CONFIG_TINYUSB_CDC_ENABLED=y")
-            lines.append("CONFIG_TINYUSB_CDC_COUNT=1")
-        else:
-            lines.append("# CONFIG_TINYUSB_CDC_ENABLED is not set")
     if len(lines) == 1:
         return None
     p = build / "project_features.defaults"
@@ -121,8 +115,7 @@ def _kconfig_bool(build: Path, sym: str) -> bool | None:
 def _feature_mismatch(build: Path, flags: dict[str, bool]) -> list[str]:
     """project.json 開關同現有 sdkconfig 唔一致 → 要重新套 defaults。"""
     out = []
-    for key, sym in (("pixel", "NETCORE_PIXEL"), ("wifi", "NETCORE_WIFI"),
-                     ("cdc", "TINYUSB_CDC_ENABLED")):
+    for key, sym in (("pixel", "NETCORE_PIXEL"), ("wifi", "NETCORE_WIFI")):
         if key not in flags:
             continue
         now = _kconfig_bool(build, sym)

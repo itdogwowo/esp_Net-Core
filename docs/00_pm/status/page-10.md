@@ -1483,27 +1483,6 @@
   board=ESP32-S3-Control-Panel-F cid=9830 fw=v0.1.0-22-g621b68f2 app=ccc5624c
   git=621b68f2`。
 
-<a id="7-945"></a>
-
-### 7.945 2026-12-24 project.json 加 cdc 開關（S3 9 塊預設 true）
-
-- 用家：「我沒有看見 cdc usb 的增加，S3 系列可以預設為一」。project.json 之前只有
-  `pixel`／`wifi`／`display`，冇 `cdc`；今次補上。
-- `project.json` top-level bool `cdc`：true → `CONFIG_TINYUSB_CDC_ENABLED=y`、
-  `CONFIG_TINYUSB_CDC_COUNT=1`；false → `CONFIG_TINYUSB_CDC_ENABLED` not set。
-  佢係 CDC class 嘅 compile gate；USB PHY 人格仍然由 hardware `wiring.json`
-  `USB.list[].phy` 決定（S3 9 塊早已經全部 otg-fs，見 §7.942）。
-- 14 project.json 已填：S3 9 塊全部 `cdc:true`；FireBeetle2／WIFI6-DB true；
-  C3／P4-ETH／P4-NANO false（硬體冇 CDC 路徑／未開）。builder `_project_flags`
-  收 cdc、`_feature_defaults` emit 兩行、`_feature_mismatch` 比對
-  `TINYUSB_CDC_ENABLED`；board.py 驗 bool key。
-- 驗證：`board.py check` 0 error；CP-F build rc=0（sdkconfig 已有
-  `TINYUSB_CDC_ENABLED=y`、`CDC_COUNT=1`）。C3 `cdc:false` 試 build 失敗喺
-  `Failed to resolve component 'espressif__esp_tinyusb' required by drv_usb`
-  （manifest 只在 S3／S2／P4 拉 tinyusb）——冇 cdc field 都同樣失敗，係 C3
-  build 嘅既有問題，唔係 cdc flag 造成。今次未 OTA（開關同現有 sdkconfig 值一致，
-  只想試 cdc 有冇出現可睇 §7.944 嘅 `/dev/cu.usbmodem68EE8F4198301`）。
-
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

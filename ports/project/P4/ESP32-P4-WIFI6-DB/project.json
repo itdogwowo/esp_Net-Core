@@ -5,7 +5,6 @@
   "hardware": "P4/ESP32-P4-WIFI6-DB",
   "pixel": false,
   "wifi": true,
-  "cdc": true,
   "seed": ["hardware","system","network","tasks","resources"],
   "aliases": ["P4-WIFI6-DB","ESP32-P4-C5","P4-C5"],
   "default": true

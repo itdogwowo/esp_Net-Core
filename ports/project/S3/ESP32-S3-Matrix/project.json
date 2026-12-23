@@ -5,7 +5,6 @@
   "hardware": "S3/ESP32-S3-Matrix",
   "pixel": true,
   "wifi": false,
-  "cdc": true,
   "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true
 }

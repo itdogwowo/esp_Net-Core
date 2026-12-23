@@ -253,9 +253,9 @@ hardware／project 之後（後者勝）。例：`artifacts/16x600.defaults`。
 > - 所以「省」有兩種省法：唔要這個能力 → 唔好編（省 526 KB flash ＋ 54 KB SRAM）；
 >   要能力但今次唔用 → `enable:0`（省 runtime heap／stack，flash 同靜態照付）。
 
-### 6.1a project.json 的四個簡單開關（display／pixel／wifi／cdc）
+### 6.1a project.json 的三個簡單開關（display／pixel／wifi）
 
-唔想手改 `CONFIG_*` defaults 時，寫 project 層嘅 `project.json` 就得。四個 top-level
+唔想手改 `CONFIG_*` defaults 時，寫 project 層嘅 `project.json` 就得。三個 top-level
 boolean 開關，唔寫 = 沿用 hardware／profile 原本嘅設定（舊 project 兼容）：
 
 | 開關 | true | false |
@@ -263,13 +263,8 @@ boolean 開關，唔寫 = 沿用 hardware／profile 原本嘅設定（舊 projec
 | `display` | `-DNC_DISPLAY=ON`（TFT＋LVGL，原有開關） | 唔開 display（預設） |
 | `pixel` | `CONFIG_NETCORE_PIXEL=y`（`CONFIG_NETCORE_CONTENT` 跟住 default y） | `CONFIG_NETCORE_PIXEL`、`CONFIG_NETCORE_CONTENT` not set |
 | `wifi` | `CONFIG_NETCORE_WIFI=y` | `CONFIG_NETCORE_WIFI` not set |
-| `cdc` | `CONFIG_TINYUSB_CDC_ENABLED=y`、`CONFIG_TINYUSB_CDC_COUNT=1` | `CONFIG_TINYUSB_CDC_ENABLED` not set |
 
-例：`"pixel": true`、`"wifi": true`、`"cdc": true` 就係開 pixel＋WiFi 編譯能力＋
-USB CDC。S3 9 個 default project 已全部 `"cdc": true`（hardware `USB.list[].phy`
-已經係 `otg-fs`）；FireBeetle2／WIFI6-DB 亦 true；C3（冇 OTG）、P4-ETH／P4-NANO 係 false。
-`cdc` 管 CDC class 嘅 compile gate；USB PHY 人格仍然由 hardware `wiring.json`
-`USB.list[].phy` 決定（唔會因為一個 flag 偷偷換 PHY）。
+例：`"pixel": true`、`"wifi": true` 就係開 pixel＋WiFi 編譯能力。
 
 `make.py build` 會寫 `<build>/project_features.defaults`，用 `-DNC_EXTRA_DEFAULTS` 排喺
 所有 `sdkconfig.defaults` 最後（`--wifi`／`--no-wifi` 更後，仍然贏）；改完開關再

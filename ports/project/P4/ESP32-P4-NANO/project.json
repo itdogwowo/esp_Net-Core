@@ -5,7 +5,6 @@
   "hardware": "P4/ESP32-P4-NANO",
   "pixel": false,
   "wifi": true,
-  "cdc": false,
   "seed": ["hardware","system","network","tasks","resources"],
   "aliases": ["P4-NANO","ESP32-P4-Nano"],
   "default": true
