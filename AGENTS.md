@@ -80,6 +80,12 @@
 > 註：pixel 有兩層閘——`CONFIG_NETCORE_PIXEL`（＋`CONFIG_NETCORE_CONTENT`）係 Kconfig
 > 的 compile-time gate，tasks.json level 只係 task 開關；Kconfig 未開時 task source
 > 係空 object，level 4 都唔會登記。兩層都要開先真正有 pixel task。
+> **2026-12-24 project.json 簡單開關**：top-level bool `"pixel"` → `CONFIG_NETCORE_PIXEL=y`
+> （CONTENT default y）／false → pixel＋content not set；`"wifi"` → `CONFIG_NETCORE_WIFI=y`。
+> Builder 寫 `<build>/project_features.defaults` 經 `NC_EXTRA_DEFAULTS` 最後追加；開關同
+> sdkconfig 唔一致會自動刪 sdkconfig 重套 defaults。`display` 原本已有。**pixel flag 係
+> compile gate**；要真跑仍要 tasks.json level>=0。14 個 project 已加 flag（同原 capability
+> 一致，行為不變）。詳情 status §7.943。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

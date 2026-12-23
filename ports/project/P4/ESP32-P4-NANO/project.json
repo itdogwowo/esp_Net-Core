@@ -3,6 +3,8 @@
   "version": 1,
   "name": "ESP32-P4-NANO",
   "hardware": "P4/ESP32-P4-NANO",
+  "pixel": false,
+  "wifi": true,
   "seed": ["hardware","system","network","tasks","resources"],
   "aliases": ["P4-NANO","ESP32-P4-Nano"],
   "default": true

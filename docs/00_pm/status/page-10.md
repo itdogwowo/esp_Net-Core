@@ -1430,6 +1430,37 @@
      P4 用 profile；要唔要搬去一個共用 native-wifi profile／hardware defaults？
   4. network.json 8 個 S3 project 仲係舊 minimal 形狀；要唔要用 N16R8 嗰份做 canonical。
 
+<a id="7-943"></a>
+
+### 7.943 2026-12-24 project.json 簡單開關（pixel／wifi／display）
+
+- 用家：兩層 gate（Kconfig capability＋tasks.json level）太複雜、手改 sdkconfig 好難看；
+  要一個 project 層、更簡單嘅開關。
+- `ports/project/<chip>/<board>/project.json` 加 top-level boolean（唔寫 = 沿用
+  hardware／profile defaults，舊 project 兼容）：
+  - `display`（原有）：true → `-DNC_DISPLAY=ON`。
+  - `pixel`：true → `CONFIG_NETCORE_PIXEL=y`（CONTENT default y）；false →
+    `CONFIG_NETCORE_PIXEL`／`CONFIG_NETCORE_CONTENT` not set。
+  - `wifi`：true → `CONFIG_NETCORE_WIFI=y`；false → `CONFIG_NETCORE_WIFI` not set。
+  - 14 個 project.json 已按現時實際 capability 寫齊 flag：pixel true 5 塊 S3；
+    wifi true 5 塊（CP-F／N16R8／FireBeetle2／NANO／WIFI6-DB）；行為不變。
+- 實作：`tools/ncbuild/builder.py` 讀 `project.json` → 寫
+  `<build>/project_features.defaults` → 經 `NC_EXTRA_DEFAULTS` 排喺所有 defaults 最後
+  （`--wifi`／`--no-wifi` 更後，仍然贏）；同 sdkconfig 唔一致會自動刪 sdkconfig 重套
+  defaults（唔使手動 --fresh）。`firmware/CMakeLists.txt` 加 project.json 至
+  `CMAKE_CONFIGURE_DEPENDS`；`tools/board.py` 收呢三個 key（非 bool → error）及文件更新。
+- 注意：`pixel`／`wifi` 係 compile gate，任務仍由 `tasks.json` level 決定（pixel true
+  唔會自動改 level；兩層都要）。`render_task` 係公用輸出層，唔依賴 pixel Kconfig。
+- 驗證（macOS，idf v6.1.1）：
+  - `board.py check` 0 error；host suite 48/48 OK；helper unit：flags／defaults／mismatch。
+  - CP-F build 讀到 `project_features.defaults`、no mismatch、rc=0（2,477,952 B、
+    sha `093a3b48…`）。
+  - 臨時 CP-F `"pixel": false→true`：builder 印
+    `project.json 開關同 sdkconfig 唔一致（pixel: sdkconfig=0 → project.json=1）` →
+    刪 sdkconfig 自動 fresh → rc=0、sdkconfig `CONFIG_NETCORE_PIXEL=y`（2,534,112 B）。
+    還原 false → 自動 fresh 返、`CONFIG_NETCORE_PIXEL is not set`、2,477,952 B。
+  - 未 OTA／未上板。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

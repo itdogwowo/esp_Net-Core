@@ -253,6 +253,28 @@ hardware／project 之後（後者勝）。例：`artifacts/16x600.defaults`。
 > - 所以「省」有兩種省法：唔要這個能力 → 唔好編（省 526 KB flash ＋ 54 KB SRAM）；
 >   要能力但今次唔用 → `enable:0`（省 runtime heap／stack，flash 同靜態照付）。
 
+### 6.1a project.json 的三個簡單開關（display／pixel／wifi）
+
+唔想手改 `CONFIG_*` defaults 時，寫 project 層嘅 `project.json` 就得。三個 top-level
+boolean 開關，唔寫 = 沿用 hardware／profile 原本嘅設定（舊 project 兼容）：
+
+| 開關 | true | false |
+|---|---|---|
+| `display` | `-DNC_DISPLAY=ON`（TFT＋LVGL，原有開關） | 唔開 display（預設） |
+| `pixel` | `CONFIG_NETCORE_PIXEL=y`（`CONFIG_NETCORE_CONTENT` 跟住 default y） | `CONFIG_NETCORE_PIXEL`、`CONFIG_NETCORE_CONTENT` not set |
+| `wifi` | `CONFIG_NETCORE_WIFI=y` | `CONFIG_NETCORE_WIFI` not set |
+
+例：`"pixel": true`、`"wifi": true` 就係開 pixel＋WiFi 編譯能力。
+
+`make.py build` 會寫 `<build>/project_features.defaults`，用 `-DNC_EXTRA_DEFAULTS` 排喺
+所有 `sdkconfig.defaults` 最後（`--wifi`／`--no-wifi` 更後，仍然贏）；改完開關再
+`make.py build`，builder 見到 `sdkconfig` 與 `project.json` 唔一致會自動刪 sdkconfig 重套
+defaults（唔使手動 `--fresh`）。`project.json` 已加入 `CMAKE_CONFIGURE_DEPENDS`。
+
+> ⚠ 呢個係 **compile gate**，唔係 task 開關：`pixel: true` 只係令 pixel 實作有編入；
+> 真正跑仲要 `data/config/tasks.json` 嘅 `pixel_effect_task`／`paint`／`encode` level>=0
+> ＋合法 affinity。兩層都要（`render_task` 係公用輸出層，唔依賴 pixel Kconfig）。
+
 ### 6.1b 加一個新的設定值（schema registry，2026-11-26）
 
 設定值的 key 名單／型別／範圍**只有一份**：`schema/state-keys.json`。加／減一個值：

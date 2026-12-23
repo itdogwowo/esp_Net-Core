@@ -57,6 +57,9 @@ ports/
   "name": "ESP32-P4-ETH",
   "hardware": "P4/ESP32-P4-ETH",   // 必要：指回硬體層
   "seed": ["system", "network", "tasks"],
+  "display": false,                // optional 簡單開關（見 config guide §6.1a）
+  "pixel": false,                  // true → CONFIG_NETCORE_PIXEL=y（compile gate）
+  "wifi": false,                   // true → CONFIG_NETCORE_WIFI=y（compile gate）
   "default": true                  // 可選：`build <硬體板>` 冇 --project 時用這個
 }
 ```

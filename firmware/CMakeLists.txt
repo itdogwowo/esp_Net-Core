@@ -41,6 +41,11 @@ if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                  "${NC_PROJECT_DIR}/data/config/tasks.json")
 endif()
+if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/project.json")
+    # project.json 的 display／pixel／wifi 開關；改完 make.py 會自動 fresh/rebuild。
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${NC_PROJECT_DIR}/project.json")
+endif()
 set(NC_TASK_OFF "")
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
     file(READ "${NC_PROJECT_DIR}/data/config/tasks.json" _nc_tasks_json)

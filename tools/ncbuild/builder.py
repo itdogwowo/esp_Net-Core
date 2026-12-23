@@ -59,6 +59,71 @@ def _wifi_now(build: Path) -> bool | None:
             return line.strip().endswith("=y")
     return False
 
+
+def _project_flags(port: env.Port) -> dict[str, bool]:
+    """project.json 的簡單 project 開關：display／pixel／wifi（只認 bool）。"""
+    if port.pj is None:
+        return {}
+    try:
+        meta = json.loads((port.pj / "project.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {k: meta[k] for k in ("display", "pixel", "wifi")
+            if isinstance(meta.get(k), bool)}
+
+
+def _feature_defaults(build: Path, flags: dict[str, bool]) -> Path | None:
+    """project.json 的 pixel／wifi 開關 → 最後追加的 sdkconfig defaults。
+
+    由 project 層一句 `"pixel": true`／`"wifi": true` 控制 Kconfig compile gate，
+    唔使手改 sdkconfig.defaults。冇寫 = 沿用 hardware／profile 的舊設定。
+    """
+    lines = ["# 由 project.json 的 pixel／wifi 開關自動生成；改 project.json 再 build。"]
+    if "pixel" in flags:
+        if flags["pixel"]:
+            lines.append("CONFIG_NETCORE_PIXEL=y")
+        else:
+            lines.append("# CONFIG_NETCORE_PIXEL is not set")
+            lines.append("# CONFIG_NETCORE_CONTENT is not set")
+    if "wifi" in flags:
+        lines.append("CONFIG_NETCORE_WIFI=y" if flags["wifi"]
+                     else "# CONFIG_NETCORE_WIFI is not set")
+    if len(lines) == 1:
+        return None
+    p = build / "project_features.defaults"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return p
+
+
+def _kconfig_bool(build: Path, sym: str) -> bool | None:
+    """sdkconfig 的一個 bool：True／False = 有寫；None = 冇檔或冇這個符號。"""
+    sc = build / "sdkconfig"
+    if not sc.exists():
+        return None
+    yes = f"CONFIG_{sym}=y"
+    no = f"# CONFIG_{sym} is not set"
+    for line in sc.read_text(encoding="utf-8", errors="replace").splitlines():
+        line = line.strip()
+        if line == yes:
+            return True
+        if line == no:
+            return False
+    return None
+
+
+def _feature_mismatch(build: Path, flags: dict[str, bool]) -> list[str]:
+    """project.json 開關同現有 sdkconfig 唔一致 → 要重新套 defaults。"""
+    out = []
+    for key, sym in (("pixel", "NETCORE_PIXEL"), ("wifi", "NETCORE_WIFI")):
+        if key not in flags:
+            continue
+        now = _kconfig_bool(build, sym)
+        if now is not None and now != flags[key]:
+            out.append(f"{key}: sdkconfig={int(now)} → project.json={int(flags[key])}")
+    return out
+
+
 def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
               wifi: bool | None = None, tests_ids: str | None = None) -> list[str]:
     args = [f'-DPORT={port.hw_rel}', f'-DPROJECT={port.pj_rel}',
@@ -76,18 +141,19 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
     # 一定要每次明確傳：cache 會記住上一次的值，同 NC_ENABLE_TESTS 同一個坑。
     if tests and tests_ids:
         args.append("-DNC_TEST_IDS=" + shlex.quote(tests_ids))
+    flags = _project_flags(port)
+    extra = []
+    feature_defaults = _feature_defaults(build, flags)
+    if feature_defaults is not None:
+        extra.append(str(feature_defaults))
     if wifi is not None:
-        args.append("-DNC_EXTRA_DEFAULTS=" + shlex.quote(str(_wifi_defaults(build, wifi))))
+        extra.append(str(_wifi_defaults(build, wifi)))
+    if extra:
+        # NC_EXTRA_DEFAULTS 是 CMake list；用 ; 串，後者（--wifi CLI）贏 project 開關。
+        args.append("-DNC_EXTRA_DEFAULTS=" + shlex.quote(";".join(extra)))
     # 顯示（TFT＋LVGL）：project.json 的 "display": true → CMake gate NC_DISPLAY。
     # 一定要每次明確傳：CMake cache 會記住上一次的值（同 NC_ENABLE_TESTS 同一個坑）。
-    display = False
-    if port.pj is not None:
-        try:
-            meta = json.loads((port.pj / "project.json").read_text(encoding="utf-8"))
-            display = bool(meta.get("display"))
-        except (OSError, json.JSONDecodeError):
-            display = False
-    args.append("-DNC_DISPLAY=" + ("ON" if display else "OFF"))
+    args.append("-DNC_DISPLAY=" + ("ON" if flags.get("display", False) else "OFF"))
     return args
 
 
@@ -124,6 +190,12 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
             print("\n先修上面的問題再 build；--no-doctor 可跳過。")
             return 1
 
+    flags = _project_flags(port)
+    mismatch = _feature_mismatch(build, flags)
+    if mismatch and not fresh:
+        print("→ project.json 開關同 sdkconfig 唔一致（" + "；".join(mismatch)
+              + "）：刪 sdkconfig 重新套用 defaults")
+        fresh = True
     if wifi is not None and not fresh and _wifi_now(build) is not None and _wifi_now(build) != wifi:
         print("→ --wifi 與現有 sdkconfig 不符：刪 sdkconfig 重新套用")
         fresh = True

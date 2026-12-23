@@ -3,6 +3,8 @@
   "version": 1,
   "name": "ESP32-S3-Matrix",
   "hardware": "S3/ESP32-S3-Matrix",
+  "pixel": true,
+  "wifi": false,
   "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true
 }

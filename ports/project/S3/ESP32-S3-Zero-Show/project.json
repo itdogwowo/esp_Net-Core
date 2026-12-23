@@ -15,6 +15,8 @@
   "version": 1,
   "name": "ESP32-S3-Zero-Show",
   "hardware": "S3/ESP32-S3-Zero",
+  "pixel": true,
+  "wifi": false,
   "aliases": ["zero-show","s3-zero-show","zero"],
   "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true

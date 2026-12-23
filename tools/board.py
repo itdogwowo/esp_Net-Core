@@ -1377,10 +1377,13 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                        + ("…" if len(shadow) > 4 else ""))
         _check_seeds(pdir, p.get("seed") or [], r)
         known_p = {"version", "name", "hardware", "seed", "aliases", "default", "_comment",
-                   "display"}
+                   "display", "pixel", "wifi"}
         for k in p:
             if k not in known_p:
                 r.warn(f"project.json 有未知欄位 {k!r}")
+        for k in ("display", "pixel", "wifi"):
+            if k in p and not isinstance(p[k], bool):
+                r.err(f"{rel(pdir)}/project.json {k} 必須是 true／false")
 
     # --- board.json 裡有沒有未處理的鍵 ---
     known = {"name", "chip", "flash", "psram", "cpu_mhz", "console", "profiles",
