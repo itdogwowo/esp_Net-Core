@@ -67,8 +67,16 @@
 > build gate 嘅 `-1` 已改 `-2`（build 清單不變）。`CMAKE_CONFIGURE_DEPENDS` 保留：改
 > tasks.json 後普通 idf.py build 會自動 reconfigure，唔使改 CMakeLists／`--fresh`。
 > 全部 default project tasks.json 列齊 7 個 `*_task`（缺條目仍「加入」）；`lvgl_task` 仍要
-> NC_DISPLAY。CP-F：pixel 3 條＋render/lvgl 4、trigger 2、schedule -2（唔編入）、watchdog false。
+> NC_DISPLAY。CP-F：render/lvgl 4、trigger 2，pixel 3 條＋schedule -2（唔編入）、watchdog false。
 > 詳情 status §7.941。
+> **2026-12-24 project 設定盤點（CDC 統一）**：14 個 default project 逐個對 capability。
+> S3 9 塊全部改 USB OTG FS CDC（N16R8／SuperMini usj-fs→otg-fs、console none；
+> FireBeetle2 用 USB.list[1] otg-hs＝usb1／index 1）；有效 CDC 8/14→11/14（C3 冇 OTG、
+> P4-ETH 冇 USB PHY、P4-NANO USB 未開）。FireBeetle2／WIFI6-DB wifi.enable 回 0＋清
+> NETCORE-TEST 憑證；CP-F pixel task 回 -2（CONFIG_NETCORE_PIXEL=n）；N16R8 刪 hello；
+> seed list／CP-F hardware.json／driver 死 USB 段／cID／Mini-Nano msc 清埋。
+> **未決**：WiFi／pixel capability 係唔係所有 S3 都開、共用 profile 化、network.json
+> canonical 形狀。詳情 status §7.942。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -720,6 +728,9 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 - **USJ／USB-Serial-JTAG**：ROM 的；download mode 用；console 可走這裡。
 - **TinyUSB OTG composite**：app 的；MSC（FAT 隨身碟）＋ CDC（NC4／log）。
 - 兩者共用 PHY，一次開機只會有一個人格；由 B03 決定。
+- **2026-12-24 起**：S3 9 塊全部預設 OTG FS CDC（console=none）；P4 FireBeetle2／WIFI6-DB
+  用 OTG HS CDC（FireBeetle2 link=`usb1`、index 1）；P4-NANO USB 未開（HS 同 ETH ref_clk
+  撞腳）、P4-ETH 冇 USB PHY、C3 只有 USJ 冇 OTG → 呢 3 塊冇 CDC。
 - **MSC 開關**係 per-link：`system.json` 的 `links[].msc`（預設 0）。
 - FAT 擁有權：host 掛載 vs device；寫檔前要 `file_mode=1`（`nc4_file.py claim`）。
 - 詳細：`docs/03_notes/usb-layers.md`、`usb-config.md`、`fat-ownership.md`。

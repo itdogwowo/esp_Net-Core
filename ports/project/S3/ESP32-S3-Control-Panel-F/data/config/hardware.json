@@ -104,11 +104,11 @@
     ]
   },
   "USB": {
-    "_comment": "S3：USB D-／D+ = GPIO19／20；S3 只有一條 FS PHY，硬件要在 phy:\"usj-fs\" 或 phy:\"otg-fs\" 二選一。實機 esptool 見到 USB mode = USB-Serial/JTAG，所以用 usj-fs。轉 otg-fs 就改這裡再 rebuild（要用 MSC／TinyUSB CDC 才轉）。",
+    "_comment": "S3：USB D-／D+ = GPIO19／20；S3 只有一條 FS PHY，硬件要在 phy:\"usj-fs\" 或 phy:\"otg-fs\" 二選一。2026-12-23 用家要求 USB CDC 預設可用：CP-F 改用 TinyUSB OTG FS（CDC 為 USB link／log）；USJ console 同時停用。要轉返 usj-fs 就改這裡＋board.json console＋sdkconfig 再 rebuild。",
     "enable": 1,
     "list": [
       {
-        "phy": "usj-fs","enable": 1,"GPIO": {"dm": 19,"dp": 20}
+        "phy": "otg-fs","enable": 1,"GPIO": {"dm": 19,"dp": 20}
       }
     ]
   },
@@ -121,5 +121,13 @@
     "GPIO": {
       "cs": 11,"dc": 12,"rst": 13,"bl": 10
     }
+  },
+  "RMT": {
+    "enable": 1,
+    "list": [
+      {
+        "gpio": 3,"mode": "tx"
+      }
+    ]
   }
 }

@@ -15,10 +15,10 @@ CONFIG_SPIRAM_SPEED_80M=y
 # ── CPU ──
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# ── console：bring-up 走 USB-Serial-JTAG ──
-# S3 的 USB-OTG 與它共用同一個 PHY，只能二選一；
-# 要改成 TinyUSB CDC console 時換成 CONFIG_ESP_CONSOLE_USB_CDC=y。
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# ── console：none；USB 走 TinyUSB OTG FS（CDC／MSC）──
+# 2026-12-24 統一：同其他 S3 一樣，USB OTG FS（GPIO19/20）做 NC4 CDC；USJ 停用。
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
 # 建置開關在 **project 層**：ports/project/<chip>/<board>/sdkconfig.defaults

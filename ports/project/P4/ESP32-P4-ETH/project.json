@@ -3,6 +3,6 @@
   "version": 1,
   "name": "ESP32-P4-ETH",
   "hardware": "P4/ESP32-P4-ETH",
-  "seed": ["hardware","system","network","tasks"],
+  "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true
 }

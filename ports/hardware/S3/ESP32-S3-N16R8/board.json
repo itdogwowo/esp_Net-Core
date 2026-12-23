@@ -9,11 +9,11 @@
     "size_mb": 8,"mode": "octal","speed_mhz": 80
   },
   "cpu_mhz": 240,
-  "console": "usb-serial-jtag",
+  "console": "none",
   "profiles": [],
   "features": {
     "eth": null,"wifi": true,"usb": true
   },
   "verified": "2026-11-02",
-  "notes": "Phase A：USB composite（MSC + CDC）。S3 的 USB-OTG 與 USB-Serial-JTAG 共用同一個 PHY，只能二選一。"
+  "notes": "Phase A：USB composite（MSC + CDC）。S3 的 USB-OTG 與 USB-Serial-JTAG 共用同一個 PHY，只能二選一。 2026-12-24 起預設 USB 走 TinyUSB OTG FS CDC（console=none，USJ 停用）。"
 }

@@ -1367,6 +1367,63 @@
     gate log 返嚟、map `schedule_task=0`、image sha 回到同一粒 → `-1` 可編入／`-2` 剔走。
   - 未 OTA／未上板（序列埠讀唔到）；上面係 host＋build 結果。
 
+<a id="7-942"></a>
+
+### 7.942 2026-12-24 14 project 設定盤點＋第一批統一（CDC／預設／seed／stale）
+
+- 用家要求整體睇 14 個 default project 嘅出廠設定，找出長期開發累積嘅不一致，按
+  「大家都有嘅基礎能力共用／driver 跟返硬件」原則統一。本節係盤點結果＋已做嘅低風險清理。
+- **盤點（改之前）**：
+  - USB CDC：有效可用只有 8/14（7 塊用 otg-fs／otg-hs 嘅 S3 ＋ P4-WIFI6-DB）。
+    N16R8／SuperMini 仍 `usj-fs`＋`console=usb-serial-jtag`；FireBeetle2 link 指
+    `USB.list[0]=usj-fs`（第二條 OTG HS 冇用）。P4-NANO USB 全關（HS 同 ETH ref_clk
+    撞腳、schematic 未核）；P4-ETH 冇 USB PHY；C3 只有 USJ 冇 OTG。
+  - WiFi：compile 只有 5/13 WiFi 板（CP-F、N16R8、FireBeetle2、P4-NANO、WIFI6-DB）；
+    FireBeetle2／WIFI6-DB `wifi.enable=1` 連 `NETCORE-TEST`／`netcore123` 測試憑證，
+    其餘 WiFi project 係 enable 0。
+  - Tasks：14 個 project 都列齊 7 個 `*_task`；但 CP-F 嘅 pixel_encode／paint／effect
+    係 level 4，而 CP-F `CONFIG_NETCORE_PIXEL=n`（2026-12-23 v15 build-gate 測試後
+    未還原）；N16R8 多咗歷史 `hello`（component 已冇）。
+  - 其他：CP-F hardware.json 仍係舊 usj-fs／冇 RMT（wiring 已改 otg-fs 未 sync）；
+    project.json `seed` 同實際 data/config 檔唔一致；4 個 hardware driver.json＋鏡像
+    仍有冇人讀嘅 USB 段（board.py 4 個 unknown-key warning）；P4-NANO 漏 resources.json；
+    FireBeetle2／WIFI6-DB system.json 漏 cID；Mini-Nano usb0 msc=1（其他 S3 係 0）。
+  - network.json schema 形狀仍有 8 個 S3 project 只有 wifi 段（缺 hostname／priority／
+    lan／bt／espnow）——未改，待拍板用邊份做 canonical。
+- **已做（低風險清理）**：
+  - **CDC 對齊**：N16R8／SuperMini wiring `usb.phy` usj-fs→otg-fs、board console
+    usb-serial-jtag→none、sdkconfig `CONFIG_ESP_CONSOLE_NONE=y`＋SECONDARY_NONE；
+    FireBeetle2 system.json link 由 `usb0`（index 0=usj-fs）改 `usb1`（index 1=otg-hs），
+    route in 跟住改。之後 11/14 有效 CDC；剩 C3／P4-ETH／P4-NANO 如上述硬件原因。
+  - FireBeetle2／WIFI6-DB `wifi.enable=0`、清空 `NETCORE-TEST` 嘅 ssid／ssid_pw。
+  - CP-F pixel 三個 task level 4→-2（跟 capability 對齊）；N16R8 刪 `hello`。
+  - 全部 project.json seed 依實際 data/config 檔重寫；P4-NANO 補 resources.json；
+    FireBeetle2／WIFI6-DB 補 cID:""；Mini-Nano usb0 msc:1→0。
+  - 刪 4 份 hardware driver.json＋project 鏡像嘅死 USB 段（P4-ETH／Matrix／N16R8／
+    Zero），`sync_driver_presets` 重寫鏡像；board.py warning 21→17。
+  - `sync_hardware_presets` 重新同步 CP-F（hardware.json 由舊 usj-fs→otg-fs、
+    補 RMT）；其他 13 個都 sync。
+- **驗證**（macOS，idf=v6.1.1）：
+  - `bash tools/hosttest/run_all.sh` → 48/48 OK；`board.py check` 0 error；
+    `sync_hardware_presets.py --check`／`sync_driver_presets.py --check` 全對。
+  - N16R8 fresh build rc=0（1,501,232 B、sha `6ed2dacc…`、sdkconfig CONSOLE_NONE）；
+    SuperMini fresh build rc=0（944,624 B、sha `6ada3465…`）；CP-F build rc=0、CMake
+    `tasks.json level=-2 → 唔編 task：pixel_encode_task;pixel_paint_task;pixel_effect_task;schedule_task`
+    → map 三條 pixel 同 schedule 都 0；image 2,481,136 B、sha `9717057e…`。
+  - **P4 FireBeetle2 `--fresh` build 失敗（未過）**：於 `drv_i80/nc_i80_drv_direct.c`
+    編譯錯（`__DECLARE_RCC_ATOMIC_ENV` undeclared、`LCD_DATA_OUT0_IDX`／`LCD_PCLK_IDX`
+    等 undeclared）；屬 P4 direct-I80 今日嘅 build 狀況，同本次 config 改動無關。
+    因此 P4 方面只係 config-level 改動＋JSON 驗證，未 build／未上板。
+  - 未 OTA／未上板（序列埠讀唔到）。
+- **未決（下一步想用家拍板）**：
+  1. WiFi build：4MB 板（5 個有 pixel）冇 `CONFIG_NETCORE_WIFI`；16MB Mini-Nano 都冇。
+     要唔要「16MB 全部補 WiFi」？4MB 係咪因 app partition 1.5MB 唔開？
+  2. Pixel capability 目前 5 塊 S3 開；CP-F／N16R8／Mini-Nano／SuperMini 未開
+     `CONFIG_NETCORE_PIXEL`。要唔要全部 S3 開？定係保留現狀、tasks 唔設 4。
+  3. 共用方式：CP-F／N16R8 嘅 `CONFIG_NETCORE_WIFI=y` 寫喺 project sdkconfig；
+     P4 用 profile；要唔要搬去一個共用 native-wifi profile／hardware defaults？
+  4. network.json 8 個 S3 project 仲係舊 minimal 形狀；要唔要用 N16R8 嗰份做 canonical。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

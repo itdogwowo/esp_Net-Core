@@ -17,9 +17,10 @@ CONFIG_SPIRAM_SPEED_80M=y
 # ── CPU ──
 CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
 
-# ── console：USB-Serial-JTAG ──
-# 板上冇 USB-UART 橋接，UART0 只出得去排針；要見到 bootloader 的訊息就靠 USJ。
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# ── console：none；USB 走 TinyUSB OTG FS（CDC／MSC）──
+# 2026-12-24 統一：同其他 S3 一樣，USB OTG FS（GPIO19/20）做 NC4 CDC；USJ 停用。
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
 
 # ── 分區表：全域那份是 16 MB（N16R8），這塊只有 4 MB，用自己一份 ──
 # 路徑相對 firmware/（專案根）。

@@ -9,6 +9,7 @@
     "想要第二條通道（TCP／UDP），自己在 links[] 加一條、routes[] 指去 decodeN。",
     "links[].name：可省略或用 \"name\":\"\" → 自動生成；有非空 name 就用。links[].msc：USB link 的 MSC 開關（只 OTG）。"
   ],
+  "cID": "",
   "frame_interval_ms": 20,
   "num_pixels": 0,
   "usb": {

@@ -1,15 +1,14 @@
 {
   "version": 1,
   "_comment": [
-    "ESP32-P4-FireBeetle2（DFRobot FireBeetle 2 + 外掛 C6）：出廠 USB = USJ（usb_jtag）。",
-    "P4 有獨立三條 USB PHY：OTG（FS/HS）同 USB-Serial-JTAG 可以同時存在，",
-    "出廠 link 指 USB.list[0]＝usj-fs → 解析成 usb_jtag；console 仍然喺 UART0。",
-    "msc 預設 0（per-link，link 冇寫就係 0；global usb.msc 已停用）：開機唔把 FAT 交出去；",
-    "要插線見到碟就把 link 改成 index:1（otg-hs）＋msc:1，並確認 console 唔再食 USJ。",
+    "ESP32-P4-FireBeetle2（DFRobot FireBeetle 2 + 外掛 C6）：2026-12-24 起跟其他板統一，USB 預設用 OTG HS CDC。",
+    "P4 有獨立 USB PHY：OTG（HS）同 USB-Serial-JTAG 可以同時存在；console 仍然喺 UART0。",
+    "link 指 hardware USB.list[1]=otg-hs（GPIO49/50）；list[0] usj-fs 留作可用人格但唔做預設。",
+    "msc 預設 0（per-link）：開機唔把 FAT 交出去；要插線見到碟就自己改 links[].msc:1。",
     "想要第二條通道（UART／TCP），自己在 links[] 加一條、routes[] 指去 decodeN。",
-    "USB：hardware list[0]=usj-fs（GPIO24/25）、list[1]=otg-hs（GPIO49/50）；link 寫 {kind:\"usb\",index:0}（USJ）或 index:1（OTG HS）＋msc:1。",
     "links[].name：可省略或用 \"name\":\"\" → 自動生成；有非空 name 就用。links[].msc：USB link 的 MSC 開關（只 OTG）。"
   ],
+  "cID": "",
   "frame_interval_ms": 20,
   "num_pixels": 0,
   "usb": {
@@ -18,7 +17,7 @@
   "nc4": {
     "links": [
       {
-        "name": "usb0","kind": "usb","index": 0
+        "name": "usb1","kind": "usb","index": 1,"msc": 0
       }
     ],
     "routes": [
@@ -29,7 +28,7 @@
         "in": "outbound","out": []
       },
       {
-        "in": "usb0","out": ["decode0"]
+        "in": "usb1","out": ["decode0"]
       }
     ]
   },

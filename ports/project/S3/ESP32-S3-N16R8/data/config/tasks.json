@@ -32,9 +32,6 @@
     },
     {
       "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
-    },
-    {
-      "name": "hello","level": 6,"affinity": [1,0],"prio": 3,"watchdog": false
     }
   ]
 }

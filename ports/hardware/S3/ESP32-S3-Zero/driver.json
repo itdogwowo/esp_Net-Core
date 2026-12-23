@@ -5,9 +5,6 @@
     "板載燈陣由 LED_WS2812 section 宣告，driver/drv_i80 直驅（GPIO 見 wiring.json I80）。",
     "其餘全部 enable = 0，等有硬件再接。"
   ],
-  "USB": {
-    "enable": 1,"msc": 1,"cdc": 1
-  },
   "TFT": {
     "enable": 0,
     "bus": {
