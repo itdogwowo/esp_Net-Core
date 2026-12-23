@@ -86,6 +86,11 @@
 > sdkconfig 唔一致會自動刪 sdkconfig 重套 defaults。`display` 原本已有。**pixel flag 係
 > compile gate**；要真跑仍要 tasks.json level>=0。14 個 project 已加 flag（同原 capability
 > 一致，行為不變）。詳情 status §7.943。
+> **2026-12-24 USB-CDC OTA**：CP-F cid `0x9830` 由 `fw=7c953a5c-dirty`／`app=01eb1b1e`
+> OTA 到 `fw=v0.1.0-22-g621b68f2`／`app=ccc5624c`（image 2,477,952 B、sha256
+> `3a81b901…`）；BEGIN 3.1 s、WRITE 44.9 s（53.9 KB/s）、END ok、APPLY reboot；
+> reboot 後 port 變 `/dev/cu.usbmodem68EE8F4198301`、`heap=81,783`、display en1
+> errors0、wifi compiled1 off_config。詳情 status §7.944。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

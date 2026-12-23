@@ -1461,6 +1461,28 @@
     還原 false → 自動 fresh 返、`CONFIG_NETCORE_PIXEL is not set`、2,477,952 B。
   - 未 OTA／未上板。
 
+<a id="7-944"></a>
+
+### 7.944 2026-12-24 CP-F USB-CDC OTA 驗證（新 project.json 開關版本）
+
+- 用家要求「嘗試啓動現在連着 USB 的這個安裝新版本」。
+- 建置：`git 621b68f2`（clean）→ CP-F release `2,477,952 B`、sha256
+  `3a81b901a6db2c1aff75b67741f79cdffeb8fcac5bd6b2af2220057d549ba67d`、
+  `fw=v0.1.0-22-g621b68f2`。
+- OTA：`/dev/cu.usbmodem11401`、`--addr 0x9830`、image 2,477,952 B；
+  BEGIN 3.1 s（erase 2420 KB）→ WRITE 44.9 s（53.9 KB/s）→ END ok → APPLY reboot。
+- OTA 前：`fw=7c953a5c-dirty`、`app=01eb1b1e`。
+- reboot 後 USB CDC 重新枚舉為 `/dev/cu.usbmodem68EE8F4198301`；`status sys`：
+  `fw=v0.1.0-22-g621b68f2`、`app=ccc5624c`、`cid=38960`、`rst=3`、`up_s=61`、
+  `heap=81,783`、`h_dma=73,995`、`h_ps=7,427,492`。
+- 其他 post-OTA 檢查：`status wifi` `{compiled:1,state:"off_config",enabled:0}`；
+  `status display` `en=1 panel=ST7789 src=cache fail=0 errors=0 draws=59`；
+  `0x1005` 見 render_task/lvgl_task/trigger_task started；冇 pixel／schedule
+  （pixel=false、level -2，如 project.json 開關所定）。
+- `python3 tools/tenv.py stamp`：`env=macOS_主力 idf=v6.1.1
+  board=ESP32-S3-Control-Panel-F cid=9830 fw=v0.1.0-22-g621b68f2 app=ccc5624c
+  git=621b68f2`。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
