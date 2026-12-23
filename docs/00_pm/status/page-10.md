@@ -1287,47 +1287,53 @@
 
 <a id="7-940"></a>
 
-### 7.940 2026-12-23 v14（tasks.json 只係 runtime 閘；level=-1 都會編入）
+### 7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）
 
-- 用家定案：之後透過 project 嘅 `tasks.json` 控制；**寫 `level=-1` 係「編入 firmware 但唔啟動」**，
-  唔係 build 時剔走。所有 project 都要先列齊全部 `*_task` 條目，要關就寫 `-1`。所以 build
-  gate 由 `tasks.json` 移走，level 只留 runtime 一個作用。
-- 改動：
-  - `firmware/CMakeLists.txt`：刪 `NC_TASK_OFF`／tasks.json 解析／task 加入篩選；7 個 task
-    components 永遠加入 build（`lvgl_task` 仍只限 `NC_DISPLAY`，非 display project 冇 LVGL／
-    `lvgl_task`）；加 project tasks.json completeness check：缺 `NC_TASK_COMPONENT_NAMES` 任一
-    名字就 `message(WARNING)`。14 個 project 嘅 tasks.json `_comment` 更新為新語義。
-  - `firmware/main/CMakeLists.txt`：唔再 parse tasks.json；`_nc_task_reqs` 固定
-    `render_task schedule_task trigger_task`；刪 `NC_TASK_NO_SCHEDULE`／`NC_TASK_NO_RENDER` defs。
-  - `firmware/main/main.c`：移除 `NC_TASK_NO_*` include／call guards（schedule/render 永遠有 symbol）。
-  - `firmware/components/tasks/lvgl_task/nc_ui_spec.c`：`s_binds`（8,064 B static）改
-    `EXT_RAM_BSS_ATTR`，補回 schedule_task 新編入嘅 internal RAM 壓力（PSRAM BSS 由
-    30,196 → 38,260 B）。`DIRAM 267,830/341,760（78.37%，剩 73,930）`。
-- **驗證**：
-  - CP-F 用 tracked tasks（pixel_encode/paint/effect `-1`、schedule `-1`）直接 build，
-    冇再暫時改 tasks：**7 個 task lib 全部出現**（包括原本被 gate 走嘅 `schedule_task`，
-    之前 v11 size 2,610,352 → 現在加 schedule 嘅 BSS／code）。
-  - v13（未移 s_binds）factory-reset `0x1005` 已見
-    `pixel_encode_task:-1 started0 loops0`、`pixel_paint_task:-1 started0`、
-    `pixel_effect_task:-1 started0`、`schedule_task:-1 started0`；同一 query 有 render 4
-    及 lvgl 4 started1。即「-1 = 已編入但 runtime 關閉」真機成立。
-  - Matrix release（NC_DISPLAY=OFF）在 CMake 改動後 build 成功：pixel 4 + render + trigger +
-    schedule 都 link，`lvgl_task` 因 display off 冇 build（其 tasks.json 仍列齊條目）；
-    冇 missing-task warning。
-  - final CP-F v14：`lv-json-base-14`、app `ba4b046c`、image 2,618,240 B (0x27f380)、sha256
-    `67758d85bd25bc131c80103d3ec801e53996e672ad7ba33258b7647c824cb060`；COM6 CDC OTA
-    16.10 s success；fresh tracked-tasks 0x1005 見 pixel 三條同 schedule 均 `-1、started0`，
-    heap 23,039。還原 pre-OTA active tasks（pixel 4、schedule -1、冇 watchdog）＋driver，
-    reboot heap 29,571；再還原 pixel 4 檔期間仍曾 rst=4 一次（hot reload，v11 同類；reboot
-    後 stable），最終 up=200 s、heap 29,167、page=home src=fat theme=traework widgets=10
-    reloads=1 errors=0 draws=21、mixed_demo 73/144、espnow ready1 err0、wifi compiled1
-    off_config enabled0、log lvl0 mask7。最終 0x1005 見全部任務，schedule_task:-1 started0。
-  - host suite final：**35 OK／13 FAIL**（同前 13 個 Windows/POSIX portability baseline；
-    `uiWatch_test` PASS）；`ui_spec.py check-baseline` OK、`board.py check` 0 error（21 warnings）、
+- 用家再澄清：「我的意思是控制那些編進去 firmware，因為我完全拒絕用 CMakeLists 這種方法」。
+  之前 v14 方向（全部 task 一律編入）理解錯用家意思，**已撤回**：恢復
+  `tasks.json` 做 build 開關——**project `tasks.json` 寫 `level:-1` → 該 `*_task` 唔編入
+  firmware**；`level>=0` → 編入，runtime 再按 level／affinity 決定跑唔跑。用家只需改
+  tasks.json；不用改 CMakeLists。所有 14 project 嘅 tasks.json 已經列齊 7 個 `*_task`。
+- 回復 `NC_TASK_OFF` gate（top-level CMake 讀 project tasks.json → task component
+  / main PRIV_REQUIRES / main.c `NC_TASK_NO_*` guards 全部照舊）；另加
+  `CMAKE_CONFIGURE_DEPENDS` 對 project tasks.json，所以改完 level **普通 build 會自動
+  reconfigure**（唔使 `--fresh`／清 build dir／改 CMake）。`main.c`／`main CMakeLists`
+  guard 已還原；`s_binds` 8,064 B → PSRAM BSS 保留（v14 時為所有 task 編入而加，對
+  internal heap 有益；唔影響 build gate）。
+- **實際 operation（用家問的開關）**：
+  1. 編輯 `ports/project/S3/ESP32-S3-Control-Panel-F/data/config/tasks.json`（或其它
+     project 同名檔）。要唔編入：把該 `*_task` 的 `"level"` 改 `-1`；要編入：改 `4`
+     （pixel/render/lvgl）或合法 `>=0`，`affinity` 要非 `[0,0]` 才會 runtime 跑。
+  2. 直接 build（Windows session 用 `.testenv/idf.cmd`；普通 `make.py build` 亦可）。
+     log 應見 `-- tasks.json level=-1 → 唔編 task：<names>`；改 tasks.json 會自動
+     `Re-running CMake...`。
+  3. flash／OTA。被編入嘅 task 先會出現在 `0x1005`（`STATUS_GET keys=tasks` 太大會
+     `block_too_big`，用 0x1005 或 `tools/nc4.py ... raw 0x1101`）。
+  4. runtime 檔 `/data/config/tasks.json` 只控制已編入 task 嘅啟動（再設 `-1`）；
+     如果 build 已經將 component 剔走，runtime 寫 level 都唔會變返出嚟。
+- **實測（CP-F）**：
+  - 第一次 v15 build（tracked CP-F tasks 仍 pixel_* -1、schedule -1）：CMake log
+    `tasks.json level=-1 → 唔編 task：pixel_encode_task;pixel_paint_task;pixel_effect_task;schedule_task`；
+    map 冇 pixel 三條／schedule，只有 render、lvgl、trigger。
+  - 只改 project tasks.json：pixel_encode/paint/effect `-1→4`、lvgl/render watchdog
+    `true→false`（schedule 留 `-1`），**冇改任何 CMakeLists**，普通 build → log
+    `[1/2] Re-running CMake...`、`tasks.json level=-1 → 唔編 task：schedule_task`；
+    map 有 pixel_*、render、lvgl，`schedule_task` absent。由「改 tasks.json」到
+    reconfigure/build 成功自動完成。
+  - final CP-F v15：`lv-json-base-15`、app `9bfd07ac`、image **2,609,936 B** (0x27d310)、
+    sha256 `384a10aee0685283e3b5c588389761768263f5a95c6845c6f14c977abd57f529`；
+    COM6 USB CDC OTA 15.89 s success；fresh `0x1005`：pixel_encode/paint/effect 4
+    started1，`schedule_task` 唔出現（因 level -1 無編入），render 4、lvgl 4、trigger 2、
+    ncm 4 有；`heap=13,131`；`ui.page=home errors=0 reloads=1`、espnow ready1、
+    wifi compiled1 off_config enabled0。還原 pre-OTA driver＋pixel 4 檔後 `up=70 s`、
+    `heap=12,719`、mixed_demo `46/144`、`draws=21`、errors0。
+  - final size：Flash Code 1,613,236、Flash Data 863,900、Total 2,609,818（pad 118）、
+    DIRAM 264,918／341,760（77.52%，剩 76,842）。host suite final **35 OK／13 FAIL**
+    （同前 13 個 Windows/POSIX portability baseline；`uiWatch_test` PASS）；
+    `ui_spec.py check-baseline` OK、`board.py check` 0 error（21 warnings）、
     status 分頁 931 節 check OK。
-- 註：`level=-1` 仍然只係 runtime 關閉；`affinity:[0,0]` 同 `level=-1` 都會令 `slot_will_run()`
-  唔 declare／唔 on_start。`tasks.json` 嘅 `_comment` 已全 14 個 project 改咗；舊 status
-  段落（§7.936 之前）講「level=-1 唔 build」係當時歷史，最新規則以本節為準。
+- 註：`hello` 係 N16R8 tasks.json 歷史 entry（component 已冇），不影響 gate。
+  `lvgl_task` 仍然要 display project 才會加入 build；其它 task 的 gate 就係 tasks.json。
 
 ---
 

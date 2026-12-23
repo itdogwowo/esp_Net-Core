@@ -6,7 +6,7 @@
     "level=-1 = 唔開；affinity [0,0] = on_start 照跑、loop 唔開。",
     "少一條都唔會點燈（環／解碼／推送三段斷一截）。",
     "",
-    "2026-12-23 用家定案：所有 *_task 都要列齊；build 全部編入（唔再用 tasks.json level 做 build gate）。level=-1 → 已編入但 runtime 關閉；level≥0 → runtime 按 level／affinity 決定跑唔跑。"
+    "2026-12-22 用家定案：列齊全部 task（全部都一樣）。build 會讀呢個檔：level=-1 → 該 task 唔 build／板上見唔到；runtime level=-1 → 關閉。"
   ],
   "version": 1,
   "tasks": [

@@ -121,7 +121,7 @@ python tools/nc4_log.py --port COM20           # log 看「未編入／未啟用
 | 檔 | 欄位 | 作用 |
 |---|---|---|
 | `system.json` | `frame_interval_ms`（預設 20，1–1000） | **render 任務的節拍**＝fps（20 ms → 50 fps） |
-| `tasks.json` | `render` / `pixel` 的 `level`、`affinity` | `level=-1` 停用；`affinity:[0,0]` 唔跑 |
+| `tasks.json` | `render` / `pixel` 的 `level`、`affinity` | `level=-1` = **唔編入 firmware**（build gate）；`level>=0` = 編入（runtime 再按 level/affinity 跑）；`affinity:[0,0]` 唔跑 |
 | `0xF060`（執行期） | op 1 效果、3 顏色、4 亮度、8 位深、13 demo… | 即時，唔使重啟 |
 
 ### 3.3 開機執行路徑
@@ -277,9 +277,9 @@ python3 tools/gen_state_keys.py
 | 開關 | 關掉之後 | 驗證方式 |
 |---|---|---|
 | `links[].enable: 0` | 唔宣告 parser 緩衝（plan 0 B）、唔建 bus | `status net` 冇這條線 |
-| `tasks.json` `level: -1` | **2026-12-23 起仍會編入 firmware**；runtime 唔 declare、唔 on_start、唔開 loop | `0x1005` 見到該 task，但 `started=0 loops=0`（`status tasks` 太大會 block_too_big） |
+| `tasks.json` `level: -1` | 唔 declare、唔 on_start、唔開 loop | `status tasks` 冇這任務 |
 | `tasks.json` `affinity: [0,0]` | **同上**（2026-11-19 起一致） | `status mem` 少掉它的資源 |
-| `wifi.enable: 0` | `nc_wifi` STA/AP 唔 init → `status wifi` off_config（但 ESP-NOW 系統能力預設 active 時仍會用同一 radio，見 status §7.939） | `status wifi`、`status tasks`、開機 log |
+| `wifi.enable: 0` | 唔 `esp_wifi_init`（但 build 有編就仍有靜態 BSS） | `status wifi`、開機 log |
 
 **實測（2026-11-19，SuperMini 6×20）**：把 `render` 改成 `[0,0]` 後
 

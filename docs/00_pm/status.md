@@ -20,7 +20,7 @@
 - [7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）](status/page-10.md#7-937)
 - [7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）](status/page-10.md#7-938)
 - [7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）](status/page-10.md#7-939)
-- [7.940 2026-12-23 v14（tasks.json 只係 runtime 閘；level=-1 都會編入）](status/page-10.md#7-940)
+- [7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）](status/page-10.md#7-940)
 
 ## 頁碼表
 
@@ -998,7 +998,7 @@
 - [7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）](status/page-10.md#7-937)
 - [7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）](status/page-10.md#7-938)
 - [7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）](status/page-10.md#7-939)
-- [7.940 2026-12-23 v14（tasks.json 只係 runtime 閘；level=-1 都會編入）](status/page-10.md#7-940)
+- [7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）](status/page-10.md#7-940)
 
 ---
 

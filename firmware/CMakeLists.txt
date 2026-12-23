@@ -27,38 +27,40 @@ endif()
 set(ENV{NC_PORT} "${PORT}")
 set(ENV{NC_PROJECT} "${PROJECT}")
 
-# ── 2026-12-23 用家定案：tasks.json level 只係 runtime 閘；所有 task component 都編入 ──
-# 所有 default project 嘅 tasks.json 都列齊全部 task（*_task）：
-#   · 條目 level == -1 → task component 照編入 firmware，但 runtime 唔啟動
+# ── 用家定案：task 嘅 build 開關就係 project 嘅 tasks.json（唔使改 CMakeLists）──
+# 所有 default project 嘅 tasks.json 都列齊全部 task：
+#   · 條目 level == -1 → 呢個 task component **唔加入 build**（板上 status tasks 見唔到）
 #   · 條目 level >= 0 → 加入 build（跑唔跑再由 runtime level／affinity 定）
-#   · 冇 tasks.json（--no-project）→ 同樣全部 task component 加入
-# 唔再讀 tasks.json 決定 build 清單；要關 task 請寫 level=-1（compiled-in but off）。
+#   · 冇 tasks.json（--no-project）→ 跟舊行為，全部 task component 加入
+# 注意：tasks.json 缺一條 task 時仍然「加入」（backward compat）；新 project 請列齊。
 set(NC_TASK_COMPONENT_NAMES lvgl_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task)
-# 所有 project 的 tasks.json 都要列齊以上全部 task（順序可自定）；缺一個就出 warning，
-# 因為 runtime 只會補 entry，build 已經唔再用 level 決定要唔要編入。
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
-    file(READ "${NC_PROJECT_DIR}/data/config/tasks.json" _nc_tasks_check_json)
-    string(JSON _nc_tasks_check_n ERROR_VARIABLE _nc_tasks_check_err LENGTH "${_nc_tasks_check_json}" tasks)
-    if(_nc_tasks_check_err)
-        message(WARNING "tasks.json 讀唔到 tasks 陣列：${_nc_tasks_check_err}")
+    # 改 level 之後下次 idf.py build 會自動 reconfigure（唔使手動改 CMake 或清 build dir）。
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+                 "${NC_PROJECT_DIR}/data/config/tasks.json")
+endif()
+set(NC_TASK_OFF "")
+if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
+    file(READ "${NC_PROJECT_DIR}/data/config/tasks.json" _nc_tasks_json)
+    string(JSON _nc_tasks_n ERROR_VARIABLE _nc_tasks_err LENGTH "${_nc_tasks_json}" tasks)
+    if(_nc_tasks_err)
+        message(WARNING "tasks.json 讀唔到 tasks 陣列：${_nc_tasks_err}")
     else()
-        set(_nc_tasks_listed "")
-        math(EXPR _nc_tasks_check_last "${_nc_tasks_check_n} - 1")
-        if(_nc_tasks_check_n GREATER 0)
-            foreach(_i RANGE ${_nc_tasks_check_last})
-                string(JSON _nc_tname ERROR_VARIABLE _nc_name_err GET "${_nc_tasks_check_json}" tasks ${_i} name)
-                if(NOT _nc_name_err)
-                    list(APPEND _nc_tasks_listed "${_nc_tname}")
+        math(EXPR _nc_tasks_last "${_nc_tasks_n} - 1")
+        if(_nc_tasks_n GREATER 0)
+            foreach(_i RANGE ${_nc_tasks_last})
+                string(JSON _nc_tname ERROR_VARIABLE _nc_name_err GET "${_nc_tasks_json}" tasks ${_i} name)
+                string(JSON _nc_tlevel ERROR_VARIABLE _nc_lv_err GET "${_nc_tasks_json}" tasks ${_i} level)
+                if(NOT _nc_name_err AND NOT _nc_lv_err AND "${_nc_tlevel}" STREQUAL "-1")
+                    list(APPEND NC_TASK_OFF "${_nc_tname}")
                 endif()
             endforeach()
         endif()
-        foreach(_t IN LISTS NC_TASK_COMPONENT_NAMES)
-            list(FIND _nc_tasks_listed "${_t}" _t_pos)
-            if(_t_pos EQUAL -1)
-                message(WARNING "project tasks.json 缺少 ${_t}；所有 project 要列齊全部 *_task（level=-1 = 編入但 runtime 關閉）")
-            endif()
-        endforeach()
     endif()
+endif()
+if(NC_TASK_OFF)
+    list(REMOVE_DUPLICATES NC_TASK_OFF)
+    message(STATUS "tasks.json level=-1 → 唔編 task：${NC_TASK_OFF}")
 endif()
 
 # 建置設定（SDKCONFIG_DEFAULTS）＝ 共通預設 → 硬體板覆蓋 → project 覆蓋（後者勝）。
@@ -154,15 +156,18 @@ set(_nc_extra_dirs
     # 模式目錄（NCMODES）：local 掃描同 remote 查詢都寫入同一本；0x3101／0x3107 由它答。
     "${CMAKE_CURRENT_LIST_DIR}/components/sys/mode")
 
-# ── 任務（生產任務）：全部加入 build；tasks.json level 係 runtime 閘 ──
+# ── 任務（生產任務）：邊個 task component 加入，睇上面 NC_TASK_OFF（project tasks.json）──
 # pixel 管線四層四任務（2026-11-25）：pixel_effect_task → pixel_paint_task →
 # pixel_encode_task → render_task（公用推送／渲染）；另有 trigger_task／schedule_task；
-# lvgl_task 喺 NC_DISPLAY block 加入（有 display 能力就有）。
+# lvgl_task 喺 NC_DISPLAY block 加入（同樣跟 NC_TASK_OFF）。
 foreach(_t IN LISTS NC_TASK_COMPONENT_NAMES)
     if(_t STREQUAL "lvgl_task")
         continue()
     endif()
-    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/${_t}")
+    list(FIND NC_TASK_OFF "${_t}" _off)
+    if(_off EQUAL -1)
+        list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/${_t}")
+    endif()
 endforeach()
 # effect_bench：純效果效能（0xF065），**測試／量測專用**。
 # 只有建置 EffectPerf project 才加入 component；production／Show 映像連目錄都唔掃。
@@ -212,8 +217,11 @@ if(NC_DISPLAY)
     # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
     # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/tft")
-    # 任務層（同 pixel_*_task 一樣住 components/tasks）；有 display 就編入。
-    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
+    # 任務層（同 pixel_*_task 一樣住 components/tasks）；同樣跟 tasks.json level=-1 過濾。
+    list(FIND NC_TASK_OFF "lvgl_task" _lvgl_off)
+    if(_lvgl_off EQUAL -1)
+        list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
+    endif()
     message(STATUS "顯示：TFT＋LVGL 已加入建置")
 endif()
 set(EXTRA_COMPONENT_DIRS ${_nc_extra_dirs})
