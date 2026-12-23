@@ -172,18 +172,21 @@ Windows 開機／重連時見到 `D:\` 但彈「位置無法使用」。根因�
 
 - 修前 v0.1.0（app `eed1e36d`）：Windows 連續 poll `D:\` 見到
   `OK(2.51 s) → ERR(2.75 s) → OK(3.47 s)`，中間 OK→ERR 就係 scheduled reconnect。
-- 修後候選 `fw=dve-media-ready-1`／app `204edd9e`：
-  - 重開機兩次：`D:\` 第一次可讀時間分別 **3.12 s**、**2.37 s**；由第一次 OK 起
-    持續 16–20 s 都 OK，冇再 OK→ERR。之前只見 `0x80070015`（裝置未就緒）／
+- 修後（候選 app `204edd9e` 及最終 clean rebuild app `18a95dcc`，`fw=dve-media-ready-1`）：
+  - 多次重開機：`D:\` 第一次可讀時間 **2.37–3.31 s**；由第一次 OK 起持續 12–20 s
+    都 OK，冇再 OK→ERR。之前只見 `0x80070015`（裝置未就緒）／
     `0x80070003`（路徑未找到）。
   - runtime `file_mode=0`（APP→USB）：ack 後 0.02 s `ERR:裝置未就緒`、
-    0.83 s `ERR:路徑未找到`（disconnect）、**1.53 s 第一次 OK**，之後 14 s 穩定。
+    1.36 s `ERR:路徑未找到`（disconnect）、**1.62 s 第一次 OK**，之後 10 s 穩定
+    （候選一次量到 0.83 s／1.53 s）。
     disconnect 前完全冇 OK，證明 host 唔會早咗見到 ready 假碟。
   - `file_mode=1`（USB→APP）：`storage.mode=app`、`app_ready=1` 即時生效；Windows
     仍可能短暫顯示舊 D: 目錄快取，約 3 s 後讀取轉 `ERR:裝置未就緒`，屬 host cache。
 - 映像：`artifacts/build/S3_ESP32-S3-Matrix__ESP32-S3-Matrix_release_new/esp_net_core.bin`
   1,054,944 B（0x1018e0，比 v0.1.0 +912 B），
-  sha256 `d87a87b0ad245e64fb5048663ce4f5bcfc01ace24a19197f69c282f3ddde827c`。
-- 驗證限制：Windows 原生 IDF `v6.1.1` 建置成功（0 warning／error）；Python gates 過。
+  sha256 `51829049be0a7bb21ddd870d8cd418667526321e1b1b126693e7a75e6ae3f3ad`
+  （dve `d4ffca5` clean rebuild；板上 app `18a95dcc`）。
+- 驗證限制：Windows 原生 IDF `v6.1.1` 建置 rc=0（只有既有 `reply_bin` unused-function
+  warning）；Python gates 過。
   `hosttest/run_all.sh` 在 Git Bash 只跑到 `ncm_test` 1/47 OK；其餘 46 支未 compile 到
   （本機 MinGW GCC 16.1.0 缺 `cc1.exe`）——係環境 blocked，唔當通過。

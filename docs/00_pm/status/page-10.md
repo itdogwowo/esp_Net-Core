@@ -769,16 +769,19 @@
     文件：`docs/03_notes/fat-ownership.md` §7、`usb-layers.md`、`nc_store.h`、AGENTS header。
 - **真機（ESP32-S3-Matrix，COM5／0x24a0，Windows，idf=v6.1.1 Windows 原生）**：
   - 修前 v0.1.0 app `eed1e36d`：Windows poll D: 見 `OK(2.51 s)→ERR(2.75 s)→OK(3.47 s)`。
-  - 修後 candidate `fw=dve-media-ready-1`／app `204edd9e`：映像 1,054,944 B（0x1018e0，
-    +912 B vs v0.1.0），sha256 `d87a87b0ad245e64fb5048663ce4f5bcfc01ace24a19197f69c282f3ddde827c`。
-    開機兩次：D: 第一次可讀 3.12 s／2.37 s，之後 16–20 s 連續 OK，**冇再 OK→ERR**。
-    runtime `file_mode=0`（APP→USB）：ack 後 0.02 s ERR 裝置未就緒、0.83 s ERR 路徑未找到
-    （disconnect）、**1.53 s 第一次 OK**，之後 14 s 穩定；disconnect 前完全冇 OK。
+  - 修後（候選 app `204edd9e` 及最終 clean rebuild app `18a95dcc`，`fw=dve-media-ready-1`）：
+    映像 1,054,944 B（0x1018e0，+912 B vs v0.1.0），
+    sha256 `51829049be0a7bb21ddd870d8cd418667526321e1b1b126693e7a75e6ae3f3ad`。
+    多次開機：D: 第一次可讀 2.37–3.31 s，之後 12–20 s 連續 OK，**冇再 OK→ERR**。
+    runtime `file_mode=0`（APP→USB）：ack 後 0.02 s ERR 裝置未就緒、1.36 s ERR 路徑未找到
+    （disconnect）、**1.62 s 第一次 OK**，之後 10 s 穩定（候選一次量到 0.83 s／1.53 s）；
+    disconnect 前完全冇 OK。
     `file_mode=1`（USB→APP）storage.mode=app／app_ready=1 即時生效；D: 有短暫 host cache。
   - 已用 D: 直接寫回 upgrade 前 `/pixel` 12 檔，逐檔 SHA 對回；`/config/system.json` 對回；
-    board manifest 31 檔、/pixel 12 檔全部 hash 對回。任務 4 條 pixel＋ncm started=1、rst=3、
-    fw/app 同上。WebMaster 已重新 connected。candidate 仲喺板上；dve branch 本地 commit（未 push）。
-- **驗證限制**：Windows 原生 IDF build rc=0（無 warning/error）；Python gates 過；
+    board manifest 32 檔、/pixel 12 檔全部 hash 對回。任務 4 條 pixel＋ncm started=1、rst=3、
+    fw/app 同上。WebMaster 已重新 connected。最終 clean rebuild 已喺板上；dve branch
+    本地 commit `d4ffca5`（未 push）。
+- **驗證限制**：Windows 原生 IDF build rc=0（只有既有 `reply_bin` unused-function warning）；Python gates 過；
   host tests 在 Git Bash 跑到 1/47（ncm_test OK），其餘 46 支未 compile 到：本機 MinGW
   GCC 16.1.0 安裝缺 `cc1.exe`（`fatal error: cannot execute 'cc1'`）——環境 blocked，
   唔當測過。另案：經 WebMaster 上載 `/pixel` 時 pixel auto-reload／NCE 仍會 rst=4/5
