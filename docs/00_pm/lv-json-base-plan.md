@@ -6,8 +6,11 @@
 > **2026-12-23 真機 gate 已過**：換 CP-F（COM11 USB-Serial-JTAG）後完成 hot-reload／rollback／
 > `ui.json` tests；最終 firmware 自己經 USB NC4 OTA 到 inactive slot 成功（41.2 s），
 > 舊資料還原後 18/18 非 cache hash 吻合、pixel `mixed_demo` 仍自動播放。
-> Final：`fw=lv-json-base-2`、status `app=cbcc5516`，CP-F image 1,969,312 B
-> sha256 `60ad125bb2eb4b2e4fb4e8f6f856772b4c4d5e81206722ee695a0198cde66bf3`（ignored build artifact）。
+> **2026-12-23 用家 correction 後 final**：`fw=lv-json-base-4`、status `app=30535984`；
+> CP-F image 2,028,656 B sha256
+> `377767c3daf363d87b37acfd205cd18945e413775eb5aa2d1348985fa6071689`。
+> 8 頁＋theme/icons/OSD/fonts 會由 firmware 自動 seed 到 FAT；fresh boot 14/14 檔
+> 同 repo 原檔 byte-for-byte 一致，`display.ui.src=fat`、`font=fat/fat`。
 >
 > **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
 > 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：
@@ -134,3 +137,34 @@
   UI embed launcher 8 pages widgets10 errors0 reloads0、heap internal 46,479 B；
   18/18 非 cache 舊檔 hash 吻合。最新 1.5 s live log 仍見 1 條 display timing warning
   （唔報 warning-free）。host suite 仍 34/47 partial。
+
+### 2026-12-23 用家 correction：現有頁面要真正喺 `/data/ui`（唔止 embed）
+
+- 用家指「ui 下面仍然係空」。查 WebMaster `/api/manifest`：`/ui/pages` 真係得
+  README，/ui 只 ui.json＋fonts README；之前係「FAT override optional」，8 頁只放
+  embedded pack。呢個係 migration 未完成。
+- 改 `nc_ui_spec.c`：`seed_fat_file_if_missing()`＋`seed_fat_ui_files()`，喺
+  `nc_ui_init()` 最早（registry_init／load_fonts 前）將 build 內嵌 8 頁同
+  theme.json/icons.json/osd.json/3 fonts 寫去 `/data/ui`。只寫 missing 或 0-byte，
+  已有 external 檔（用戶改過）唔覆蓋。Fresh boot 即 registry 見 FAT page，
+  startup page 直接由 FAT 讀。
+- 改 `tools/ui_page_pack.py`：內嵌 page pack 改保留 original raw text（唔再 minify；
+  `\r` 保留），所以 FAT seed 出嚟同 `firmware/components/ui/lvgl/pages/*.json`
+  原文 byte-for-byte 一致（包括縮排／CRLF）。Theme/icons/OSD/fonts 用 existing
+  binary embed arrays。
+- OTA `lv-json-base-3` 先驗到 auto-seed 成功但 pages 係 compact 6499 B；改 generator
+  後 build/OTA `lv-json-base-4`：1,969,968→**2,028,656 B**、sha256 `377767c3…6071689`。
+  OTA WRITE 35.1 s 56.5 KB/s、END ok、APPLY；app hash 變 → factory reset →
+  **冇人手 upload 下** 14/14 新 seed 檔逐個 SHA 同 repo 原檔 match（8 pages：
+  launcher 16,311 B … settings 9,488 B；theme/icons/OSD；3 fonts），status
+  `fw=lv-json-base-4 app=30535984 ui.src=fat page=launcher pages=8 widgets=10
+  reloads=3 errors=0 font=fat/fat`、panel draws23 fail0。
+- 其後還原 18 個舊非 cache config/pixel 檔（README/ui.json 同原檔相同），唔覆蓋
+  已被 seed 嘅 pages/assets、唔還原舊 cache。Reboot final：sys app30535984，
+  display mode `steps80/144 state0`（舊 pixel mixed_demo 播放中）、draws25 fail0，
+  UI `src=fat launcher pages=8 widgets10 nav7 reloads5 errors0 theme=traework
+  font=fat/fat`。WebMaster `/api/port/reclaim` 成功，UI manifest 見齊 8 pages＋
+  theme/icons/OSD/3 fonts＋README/ui.json；COM11 active。
+- 中途試 WebMaster API upload 時 page 上傳會 504 timeout→30 s err_busy，但 retry
+  後成功；最終唔靠嗰個 partial upload（OTA factory reset 已清走），fresh boot
+  證明係 firmware seeder 自己出齊。

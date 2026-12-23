@@ -15,6 +15,11 @@
 > `actions.json`／`bindings.json`／`fonts/*.bin`／`pages/*.json`／`baseline.json`。
 > Build：`firmware/components/tasks/lvgl_task/CMakeLists.txt`（`ui_page_pack.py` 打包 pages＋
 > 內嵌 theme/icons/osd/fonts）、`firmware/main/CMakeLists.txt`（內嵌 `ui.json` seed）。
+> **FAT UI seed**：內嵌只係 fallback；`nc_ui_init()` 開機時將目前 8 個 page 原文
+> （保留縮排／換行）＋theme/icons/OSD/fonts 寫去 `/data/ui`，只補缺失／0-byte 檔，
+> 唔覆蓋用戶改過嘅 external file。正常開機 UI 直接由 FAT 讀（`display.ui.src=fat`）。
+> 改頁面：改呢度 → `ui_spec.py check`（必要時 baseline）→ rebuild/OTA；或者直接改
+> 裝置 `/data/ui/pages/*.json`（1 秒熱更新，唔使 rebuild）。
 > 驗證：`tools/ui_spec.py check`（預設讀呢度）、`check-baseline`；`run_all.sh` 有閘門。
 >
 > **冇 `components/sw/lvgl` 組件**：LVGL 9.6 仍由 `tasks/lvgl_task/idf_component.yml` 的

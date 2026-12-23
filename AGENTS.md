@@ -15,6 +15,9 @@
 > **2026-12-23 晚（feat/lv-json-base 真機驗收）**：CP-F COM11 已上 `lv-json-base-2`
 > （app `cbcc5516`）並真機過 hot-reload／rollback／ui.json／USB NC4 OTA；舊 pixel
 > mixed_demo 與 18 個非 cache 舊檔已還原。詳情 status §7.931。
+> **2026-12-23 晚 correction**：final 已 OTA `lv-json-base-4`（app `30535984`）——
+> 8 頁原檔＋theme/icons/OSD/fonts 自動 seed 去 `/data/ui`，真機 `ui.src=fat`、
+> `font=fat/fat`。詳情 status §7.932。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

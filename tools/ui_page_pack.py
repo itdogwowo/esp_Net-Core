@@ -35,7 +35,7 @@ def c_string(s: str) -> str:
         elif ch == "\n":
             out.append("\\n")
         elif ch == "\r":
-            out.append("")
+            out.append("\\r")
         elif ch == "\t":
             out.append("\\t")
         elif ord(ch) < 0x20:
@@ -77,9 +77,16 @@ def main(argv: list[str] | None = None) -> int:
     for p in page_paths:
         rel = str(p.relative_to(ui))
         try:
-            doc = json.loads(p.read_text(encoding="utf-8"))
+            # 原文寫入 pack：FAT seed 會原樣搬去 /ui/pages，保留縮排方便外部編輯；
+            # 用 raw bytes decode（唔用 read_text）避免 Windows 換行被轉成 LF。
+            raw = p.read_bytes()
+            text = raw.decode("utf-8-sig")
+            doc = json.loads(raw.decode("utf-8-sig"))
         except json.JSONDecodeError as e:
             print(f"ui_page_pack: {rel} 不是合法 JSON：{e}", file=sys.stderr)
+            return 1
+        except UnicodeDecodeError as e:
+            print(f"ui_page_pack: {rel} 不是 UTF-8：{e}", file=sys.stderr)
             return 1
         meta = doc.get("meta") or {}
         pid = meta.get("id") or p.stem
@@ -90,7 +97,6 @@ def main(argv: list[str] | None = None) -> int:
             print(f"ui_page_pack: page id 重複 {pid}", file=sys.stderr)
             return 1
         seen.add(pid)
-        text = json.dumps(doc, ensure_ascii=False, separators=(",", ":"))
         pages.append((pid, text, meta))
 
     start = ui_doc.get("start") or proj.get("start")

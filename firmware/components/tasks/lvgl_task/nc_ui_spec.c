@@ -2565,6 +2565,63 @@ static bool load_page_any(const char *id)
     return load_page_embedded(id);
 }
 
+// 內嵌 UI 係開機 fallback，同時要係「可外部編輯」的起點：新 /data／factory reset
+// 之後，將目前 build 內嵌 page pack、theme、icons、OSD、fonts 寫落 FAT。
+// 只補缺失（或之前失敗留低的 0-byte 檔），絕不覆蓋使用者已改過嘅 external 檔。
+static bool seed_fat_file_if_missing(const char *path, const void *data, size_t len)
+{
+    struct stat st;
+    if (stat(path, &st) == 0 && st.st_size > 0) {
+        return true;
+    }
+    FILE *f = fopen(path, "wb");
+    if (f == NULL) {
+        ESP_LOGW(TAG, "FAT seed 開唔到 %s", path);
+        return false;
+    }
+    const size_t n = fwrite(data, 1, len, f);
+    const bool closed = (fclose(f) == 0);
+    if (n != len || !closed) {
+        ESP_LOGW(TAG, "FAT seed 寫唔完 %s（%u/%u B）", path,
+                 (unsigned)n, (unsigned)len);
+        return false;
+    }
+    ESP_LOGI(TAG, "FAT seed %s（%u B）", path, (unsigned)len);
+    return true;
+}
+
+static void seed_fat_ui_files(void)
+{
+    size_t n = 0;
+    const nc_ui_page_src_t *pages = nc_ui_pages_all(&n);
+    unsigned seeded = 0;
+    for (size_t i = 0; i < n; i++) {
+        char path[UI_PAGE_PATH_MAX];
+        snprintf(path, sizeof(path), "%s/%s.json", UI_PAGES_DIR, pages[i].id);
+        struct stat st;
+        const bool missing = !(stat(path, &st) == 0 && st.st_size > 0);
+        if (seed_fat_file_if_missing(path, pages[i].json, pages[i].len) && missing) {
+            seeded++;
+        }
+    }
+    seed_fat_file_if_missing(UI_THEME_PATH, _binary_ui_theme_json_start,
+                             emb_len(_binary_ui_theme_json_start, _binary_ui_theme_json_end));
+    seed_fat_file_if_missing(UI_ICONS_PATH, _binary_ui_icons_json_start,
+                             emb_len(_binary_ui_icons_json_start, _binary_ui_icons_json_end));
+    seed_fat_file_if_missing(UI_OSD_PATH, _binary_ui_osd_json_start,
+                             emb_len(_binary_ui_osd_json_start, _binary_ui_osd_json_end));
+    seed_fat_file_if_missing(UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
+                             emb_len(_binary_ui_font_zh_bin_start, _binary_ui_font_zh_bin_end));
+    seed_fat_file_if_missing(UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
+                             emb_len(_binary_ui_font_icon_bin_start, _binary_ui_font_icon_bin_end));
+    seed_fat_file_if_missing(UI_FONT_ZH_S_PATH, _binary_ui_font_zh_s_bin_start,
+                             emb_len(_binary_ui_font_zh_s_bin_start, _binary_ui_font_zh_s_bin_end));
+    if (seeded > 0) {
+        ESP_LOGI(TAG, "FAT UI seed：補回 %u/%u 個內嵌 page（其餘已存在嘅 external 檔不動）",
+                 seeded, (unsigned)n);
+    }
+}
+
 // ───────────────────────── 對外 ─────────────────────────
 
 bool nc_ui_init(void)
@@ -2572,6 +2629,9 @@ bool nc_ui_init(void)
     if (s_inited) {
         return true;
     }
+    // 一定要早過 registry_init／load_fonts：第一次 boot 的 startup page 同
+    // theme/fonts 就直接由 FAT 讀，唔係先 embed 後等熱載。
+    seed_fat_ui_files();
     nc_ui_data_init();
     nc_ui_registry_init();
     if (!load_fonts()) {

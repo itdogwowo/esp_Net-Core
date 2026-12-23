@@ -960,6 +960,39 @@
 - host suite 仍 **34/47** partial（13 Windows/POSIX portability）；`ui_spec.py check`
   PASS8頁0error、baseline/status check見下。未 push。
 
+<a id="7-932"></a>
+
+### 7.932 2026-12-23（feat/lv-json-base correction：8 頁真正 seed 入 `/data/ui`；final v4）
+
+- 用家：「仍然在 ui 下面看是空的…不是應該把現在頁面搬進去嗎」。查 WebMaster
+  `/api/manifest` 真係 `/ui/pages` 只有 README；之前 runtime FAT override 只係
+  optional，8 頁只喺 embedded pack → **migration 未完成**。
+- `nc_ui_spec.c` 加 `seed_fat_file_if_missing()`／`seed_fat_ui_files()`，`nc_ui_init()`
+  最早、registry_init／load_fonts 之前：由 embed pack 寫 missing pages 去
+  `/data/ui/pages/<id>.json`，theme.json／icons.json／osd.json／3 fonts 一樣寫去 FAT。
+  只補缺失或 0-byte；已有 user-edited external 檔唔覆蓋。Fresh boot 直接由 FAT 讀
+  startup page／theme／fonts。
+- `tools/ui_page_pack.py`：pages pack 改保留 source 原文（保留 CRLF→C `\r`、縮排），
+  唔再 minify；所以 seed 出嚟同 repo page 檔 byte-for-byte 一致。
+- Build/OTA：先 `lv-json-base-3`（auto seed 成功但 pages minify 6499 B）→改 generator
+  → final **`lv-json-base-4`**，image **2,028,656 B（0x1ef470）**、sha256
+  `377767c3daf363d87b37acfd205cd18945e413775eb5aa2d1348985fa6071689`、
+  validation valid。USB NC4 OTA WRITE 35.1 s 56.5 KB/s、END ok、APPLY；app hash 變
+  真正 factory reset。冇人手 upload 下 **14/14 seeded FAT 檔同 repo 源檔 SHA 相同**：
+  8 pages（launcher16311／now_setting13500／pixel_controller18024／lab apa10279／
+  lab pca10916／lab rgb11409／remote11864／settings9488）、theme873／icons1045／
+  osd445、zh_hant_16 139136／zh_hant_12 18516／icons_16 8436。UI status
+  `fw=lv-json-base-4 app=30535984 src=fat page=launcher pages8 widgets10 reloads3
+  errors0 font=fat/fat`，panel draws23 fail0。
+- 還原 18 個舊非 cache config／pixel files（hash 18/18 OK）；reboot final sys
+  app30535984 heap46471、display mode `steps80/144 state0`（mixed_demo 播放中）、
+  draws25 fail0、UI `src=fat launcher pages8 widgets10 nav7 reloads5 errors0
+  theme=traework font=fat/fat`。WebMaster `/api/port/reclaim` 200，UI manifest 見齊
+  8 pages＋theme/icons/OSD/3 fonts；COM11 active 正常俾用家睇。
+- 中途用 WebMaster PUT 上載 pages 曾 504 timeout→30 s err_busy，retry 全部成功；
+  該 manual upload 已被 v4 factory reset 清走，fresh boot 證實全部由 firmware seeder
+  自動產生。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
