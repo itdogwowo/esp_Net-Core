@@ -1,9 +1,13 @@
 # LV JSON 基座（自家翻譯器）計劃
 
-> 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 code／build 完成（真機待 display 板）；
-> Phase 2 `ui.json` 熱更新＋runtime command 引用驗證 code／build 完成。
+> 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 code／build／**CP-F 真機驗收完成**；
+> Phase 2 `ui.json` 熱更新＋runtime command 引用驗證 code／build／真機驗收完成。
 > Phase 3–5 係可選延伸，未做；核心 JSON 翻譯器／現有 8 頁 migration 已有 acceptance audit。
-> **Hardware gate**：冇 display 板，真機 OTA／還原時序未驗，所以 goal 未完、標 blocked。
+> **2026-12-23 真機 gate 已過**：換 CP-F（COM11 USB-Serial-JTAG）後完成 hot-reload／rollback／
+> `ui.json` tests；最終 firmware 自己經 USB NC4 OTA 到 inactive slot 成功（41.2 s），
+> 舊資料還原後 18/18 非 cache hash 吻合、pixel `mixed_demo` 仍自動播放。
+> Final：`fw=lv-json-base-2`、status `app=cbcc5516`，CP-F image 1,969,312 B
+> sha256 `60ad125bb2eb4b2e4fb4e8f6f856772b4c4d5e81206722ee695a0198cde66bf3`（ignored build artifact）。
 >
 > **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
 > 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：
@@ -101,3 +105,32 @@
     （stateFile/ncStore/cacheFile）、tests 硬編 `/tmp` 路徑（ncManif/cacheDict 等）、
     LLD 想寫 AppData temp 被拒（hw_action）同部分 platform assertion。**未齊 47、
     host tests 唔可以報全過**。Python gates 仍全跑；CP-F build 已綠。
+
+### 2026-12-23 真機驗收（Round 5 後 resume）
+
+- 新板：COM11、VID 303A:1001 USB-Serial-JTAG、舊 `9da5816e-dirty`／app `711941e0`，
+  NC4 STATUS 要單播 CID `0xEAB4`（broadcast/0 唔答）。舊 `/data` 22 個存在檔案逐個
+  NC4 FILE_READ 備份，manifest 有 per-file SHA-256；FILE_SCAN/manifest 舊 firmware
+  本身 build 唔到（boot log SHA scan error），所以用已知路徑＋runtime registry 列舉。
+- 舊 firmware USB NC4 OTA 試 4 次（4096／1024／10 ms／20 ms throttle）都 WRITE 100%、
+  SHA-256 software check 過但 `esp_ota_end: ESP_ERR_OTA_VALIDATE_FAILED`；未 apply。
+  用 USB-Serial-JTAG 的 esptool fallback 寫 ota_0（hash verified）→ initial otadata →
+  新 firmware；舊 app 留 ota_1，partition/table/otadata 有備份。之後新 firmware
+  自己用 NC4 OTA final image 到 inactive slot：**WRITE 35.2 s、54.6 KB/s、END ok、
+  APPLY，41.2 s 成功**。舊 dirty firmware 的 OTA failure 未修（唔屬 UI translator）。
+- 真機捉到 hotfix：registry parse_page_meta 失敗原本會清 FAT metadata→
+  `nc_ui_tick` fallback embedded；valid JSON 但有 widget error 時 registry gen 又用
+  `load_page_any()` fallback 洗走 rollback 的舊 FAT。已修成 registry 保留上次 valid
+  metadata（只記壞 mtime/size）＋current FAT 在 registry gen 只行 `load_page_from_fat()`。
+- Final build 要保留舊板 runtime capabilities：暫用舊板備份 tasks（pixel tasks level4）
+  build、`CONFIG_NETCORE_PIXEL=y`/`CONTENT=y`、`PIXEL_RING_PSRAM=y`、
+  `CONFIG_NETCORE_WIFI=n`（同舊 boot）；tracked 預設 tasks 已還原，冇 commit build config。
+  WiFi 關返後 pixel+LVGL link 過（否則 432 B DRAM overflow）。
+- 最終真機數字：valid overlay 2.242 s（src fat、reloads1）；bad syntax 0.682 s
+  （errors+1，仍 fat/widgets10）；semantic bad 2.268 s rollback（仍 fat/widgets10）；
+  delete 2.329 s 回 embed；ui.json logs：valid 33 ms/2/0、bad 保留上一份、undo 回
+  33/2/0、delete 回內嵌、restore 16/3/2（全部 live serial log，非 reset 捕獲）。
+  OTA 後 status：panel ST7789、draws21、fail0、mixed_demo `steps133/144 state0`、
+  UI embed launcher 8 pages widgets10 errors0 reloads0、heap internal 46,479 B；
+  18/18 非 cache 舊檔 hash 吻合。最新 1.5 s live log 仍見 1 條 display timing warning
+  （唔報 warning-free）。host suite 仍 34/47 partial。

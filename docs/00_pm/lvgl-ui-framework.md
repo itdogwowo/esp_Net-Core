@@ -67,6 +67,15 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
   - 限制：舊 `page.json` settings dev 覆蓋仍然係舊 fallback 路徑；其他資產
     theme／icons／fonts／OSD 已各自熱載入；`ui.json` 已於 2026-12-23 加入 1 s 熱更新。
 
+  - **真機 hotfix（2026-12-23，CP-F COM11）**：FAT page 有壞 syntax 時，
+    `nc_ui_registry.c parse_page_meta()` 唔可以清走上次 valid FAT metadata（只更新
+    壞版本 mtime/size，保留 seen）；否則 registry gen++／find 會令 `nc_ui_tick`
+    自動重建並 fallback embed，壞畫面會洗走舊 FAT。至於 semantic error（valid JSON、
+    未知 widget）會令 registry mtime gen++：current launcher／category 若本身係 FAT，
+    `nc_ui_tick` 只准叫 `load_page_from_fat()` 的 transaction reload，唔可以叫
+    `load_page_any()`（失敗 fallback embed）。真機 bad-syntax／bad-spec 後
+    status 都保持 `src=fat, widgets=10, errors+1, reloads 不變`，2.4 s 冇重試。
+
 ## 5. Command（已落地第一批）
 
 - JSON 直接寫指令 descriptor，不是先包 action 名：

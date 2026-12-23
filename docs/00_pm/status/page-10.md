@@ -910,6 +910,56 @@
   ESP32-S3 Control-Panel-F（或同等有 LVGL task 的板）接上；接返之後 resume 做實機
   overlay→壞檔→修復／刪除測試，再量 rollback 時序同錯誤 log 次數。
 
+<a id="7-931"></a>
+
+### 7.931 2026-12-23（feat/lv-json-base 真機驗收＋final lv-json-base-2）
+
+- 用家換板：COM11、VID 303A:1001 USB-Serial-JTAG、舊 fw `9da5816e-dirty` / app `711941e0`。
+  NC4 STATUS 要單播 CID `0xEAB4`；broadcast 唔答。舊 `/data` 備份：22 個存在檔案
+  （config／tft／pixel mixed_demo assets／ui／4 caches），per-file SHA manifest；
+  FILE_SCAN manifest 舊 firmware 本身 SHA scan error，候選 absent 已由 manifest 剔走。
+- 舊 fw USB NC4 OTA 4 次（4096 54.2 KB/s、1024 51.0、sleep10 ms47.6、20ms42.0）都
+  100% WRITE、software SHA 收齊，但 raw log 見 `esp_ota_end: ESP_ERR_OTA_VALIDATE_FAILED`
+  （`New image failed verification`），未 apply。fallback：USB-Serial-JTAG esptool
+  自動 reset（唔使 BOOT），寫 app 落 ota_0 hash verified＋initial otadata；舊 app 留
+  ota_1，舊 otadata／partition table 備份相同（ota0 0x20000/4M、ota1 0x420000/4M、
+  data 0x820000/7M）。呢個舊 fw OTA path failure 未修。
+- **真機捉到並修 hotfix** `nc_ui_registry.c parse_page_meta fail` 原本清 FAT metadata→
+  registry gen++→nc_ui_tick rebuild fallback embed，壞 syntax 令 src 變 embed；
+  valid JSON semantic error 時 registry mtime gen++ 再 `load_page_any()` fallback embed。
+  修：registry parse fail 保留上次 valid metadata（只更新壞 mtime/size 並 seen=true）；
+  current launcher／category 若 s_from_fat，只准 `load_page_from_fat()` transaction reload。
+  commit 見 branch HEAD。
+- **Final build**：舊板 runtime 有 pixel tasks；repo 12/22 CP-F default tasks 係 display-only。
+  暫用舊板備份 tasks 表 build（完成後 tracked default 還原），sdkconfig 開
+  `NETCORE_PIXEL=y`／`CONTENT=y`、`PIXEL_RING_PSRAM=y`，關 `NETCORE_WIFI`（同舊 firmware
+  boot）。RING_PSRAM 後仍 432 B DRAM overflow，關 WiFi 後 fit；final image 1,969,312 B
+  `0x1e0ca0`、file sha256 `60ad125b…cde66bf3`、image validation valid、app status
+  `cbcc5516`、fw `lv-json-base-2`。tracked tasks 已 git checkout 還原；build flags 只
+  喺 ignored sdkconfig，文件有此記錄。
+- **真機 tests（最終 pixel+LVGL image 上重跑）**：
+  - boot UI baseline embed launcher、pages8 widgets10 nav7 errors0 reloads0；panel ST7789
+    draws21 fail0 flush_fail0。
+  - valid launcher FAT `put`：2.242 s 後 status `src=fat, reloads=1, errors=0`；file readback
+    sha 對 source。
+  - bad syntax：0.682 s 後 `errors 0→1`、保持 `src=fat, reloads=1, widgets=10`；2.4 s
+    後 errors/reloads 不變（只試一次），冇 reboot。
+  - valid JSON + unknown widget：2.268 s 後 rollback 舊 FAT，`errors 1→2`、
+    reloads 仍1、widgets10；2.4 s 後不變。
+  - delete override：2.329 s 後 `src fat→embed`，page launcher widgets10 errors不變。
+  - `ui.json`（用非 reset open_serial capture raw live logs）：valid 更新見
+    `熱載入 ui.json：start=launcher、refresh=33 ms、page_cache=2、on_end=0、categories=3`；
+    壞檔見 `新版無效 → 保留上一份`；undo 回33/2/0；delete 見 `已刪 → 回到內嵌設定`；
+    restore 見16/3/2。
+- **真機 OTA 最終成功**：新 final firmware 用 USB NC4 OTA 同一 image 去 inactive slot：
+  WRITE 35.2 s 54.6 KB/s → END ok（驗證通過）→ APPLY；總 41.2 s，rc=0。reboot 後
+  sys fw/app 同上、up13 rst3；/data 冇被 reset（fw hash 相同）18/18 non-cache 舊檔 hash
+  吻合；display mixed_demo `steps133/144 state0`、heap internal 46,479 B、UI embed
+  launcher 8 pages reloads0 errors0。最新1.5 s live log仍有1條 display timing warning，
+  唔報 warning-free。舊 fw OTA failure 係舊 firmware 問題；新 firmware OTA 已真機證實。
+- host suite 仍 **34/47** partial（13 Windows/POSIX portability）；`ui_spec.py check`
+  PASS8頁0error、baseline/status check見下。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

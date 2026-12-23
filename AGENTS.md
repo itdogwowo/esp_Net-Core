@@ -10,8 +10,11 @@
 > **2026-12-23（dve）**：USB MSC 加 media-ready 閘門——FAT 經 `/ro` 驗證可讀前唔報 ready；
 > disconnect 後才 arm，再由新一輪列舉見客。詳情 [`fat-ownership.md`](docs/03_notes/fat-ownership.md) §7。
 > **2026-12-23（feat/lv-json-base）**：JSON→LVGL 翻譯器第一刀——current page 的 FAT
-> override 即時熱更新／刪檔回內嵌／壞 spec rollback 上一頁（CP-F 有 build、未上板）。
+> override 即時熱更新／刪檔回內嵌／壞 spec rollback 上一頁（CP-F build 過，當時未上板）。
 > 計劃見 [`lv-json-base-plan.md`](docs/00_pm/lv-json-base-plan.md)。
+> **2026-12-23 晚（feat/lv-json-base 真機驗收）**：CP-F COM11 已上 `lv-json-base-2`
+> （app `cbcc5516`）並真機過 hot-reload／rollback／ui.json／USB NC4 OTA；舊 pixel
+> mixed_demo 與 18 個非 cache 舊檔已還原。詳情 status §7.931。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

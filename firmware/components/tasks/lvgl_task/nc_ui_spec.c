@@ -3050,7 +3050,16 @@ void nc_ui_tick(uint32_t now_ms)
         } else if (strcmp(s_page_id, "launcher") == 0 ||
                    strcmp(s_page_id, "category") == 0) {
             ESP_LOGI(TAG, "registry gen=%u → 重建 %s", (unsigned)reg_gen, s_page_id);
-            (void)load_page_any(s_page_id);
+            // Current 已經係 FAT：只可以經 transaction reload 同一份 FAT。
+            // load_page_any() 失敗會 fallback embedded，會蓋走壞檔 rollback 留低嘅
+            // 舊 FAT 畫面（真機 2026-12-23 捉到）。
+            if (s_from_fat && strcmp(s_fat_path, UI_PAGE_PATH) != 0) {
+                if (!load_page_from_fat(s_page_id)) {
+                    ESP_LOGW(TAG, "registry 更新：FAT %s 無效 → 保留舊頁", s_page_id);
+                }
+            } else {
+                (void)load_page_any(s_page_id);
+            }
         }
     }
     // Remote peer registry 由 ESP-NOW RX 非同步更新（掃描回覆 0x100E）；每 250 ms 重讀。

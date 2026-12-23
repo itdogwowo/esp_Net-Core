@@ -629,13 +629,15 @@ static void scan_fat(void)
         }
         nc_ui_reg_entry_t ne;
         if (!parse_page_meta(id, path, &ne)) {
-            // 壞檔：如果之前有 FAT override，移除（fallback embedded）。
-            if (old != NULL && old->fat && old->mtime != 0) {
-                old->fat = false;
-                old->mtime = 0;
-                old->size = 0;
-                old->valid = false;   // 稍後由 embedded 補回（若存在）
-                s_gen++;
+            // 壞檔唔可以令 current FAT 頁嘅 metadata 消失，否則 nc_ui_tick 會
+            // 見 gen 變／find NULL 而 fallback embedded，違反「壞檔保留舊畫面」。
+            // 保留上次 valid metadata；只記住壞版本 mtime/size 等檔案再改才 parse。
+            if (old != NULL && old->fat) {
+                if (seen_i >= 0) {
+                    seen[seen_i] = true;   // 唔好被下面「FAT 已刪」loop 當成消失
+                }
+                old->mtime = (uint32_t)st.st_mtime;
+                old->size = (long)st.st_size;
             }
             continue;
         }
