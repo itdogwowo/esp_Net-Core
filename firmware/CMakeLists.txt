@@ -256,3 +256,26 @@ if(NOT CMAKE_SCRIPT_MODE_FILE AND EXISTS "${_nc_wamr_dir}")
         endif()
     endif()
 endif()
+
+# ── 第三方 component 的 MSC media-ready 閘門（esp_tinyusb 3.0.1）────────────
+# managed_components/ 唔入 git；同 WAMR 一樣喺 project() 後、編譯前自動補。
+# 未 ready 的 storage 唔可以對 Windows 講 TEST UNIT READY／報容量；
+# 詳情同所有補丁位見 tools/patch_tinyusb_msc.py 頂部註解。呢個係必要補丁，
+# 套唔到就 configure fail（唔好靜默用返舊行為，否則又會太早派 drive letter）。
+set(_nc_tinyusb_dir "${CMAKE_CURRENT_LIST_DIR}/managed_components/espressif__esp_tinyusb")
+if(NOT CMAKE_SCRIPT_MODE_FILE AND EXISTS "${_nc_tinyusb_dir}")
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_Interpreter_FOUND)
+        execute_process(
+            COMMAND ${Python3_EXECUTABLE}
+                    "${CMAKE_CURRENT_LIST_DIR}/../tools/patch_tinyusb_msc.py"
+                    --component "${_nc_tinyusb_dir}"
+            RESULT_VARIABLE _nc_tusb_patch_rc
+            OUTPUT_VARIABLE _nc_tusb_patch_out)
+        if(NOT _nc_tusb_patch_rc EQUAL 0)
+            message(FATAL_ERROR "esp_tinyusb MSC media-ready 補丁套用失敗：${_nc_tusb_patch_out}")
+        endif()
+    else()
+        message(FATAL_ERROR "搵唔到 Python3，套用唔到 esp_tinyusb MSC media-ready 補丁")
+    endif()
+endif()

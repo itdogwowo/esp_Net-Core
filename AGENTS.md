@@ -7,6 +7,8 @@
 
 > **最後更新**：2026-12-22（AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
 > 歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git；AGENTS 只講**現況＋規則**）。
+> **2026-12-23（dve）**：USB MSC 加 media-ready 閘門——FAT 經 `/ro` 驗證可讀前唔報 ready；
+> disconnect 後才 arm，再由新一輪列舉見客。詳情 [`fat-ownership.md`](docs/03_notes/fat-ownership.md) §7。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

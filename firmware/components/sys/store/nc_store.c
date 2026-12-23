@@ -255,6 +255,17 @@ static esp_err_t open_usb(void)
         return err;
     }
 
+    // 先由 device 自己掛唯讀 FAT，真正讀得到才建立／map LUN。
+    // 舊次序係先 create/map（TinyUSB TEST UNIT READY 即刻 true）才 ro_open；
+    // Windows 會早咗派 drive letter，FAT 未驗好就出「位置無法使用」。
+    err = ro_open();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "交出 FAT 前唯讀掛載失敗：%s → 唔建立 LUN", esp_err_to_name(err));
+        wl_unmount(s_wl);
+        s_wl = WL_INVALID_HANDLE;
+        return err;
+    }
+
     // 絕不自動格式化：一個掛載失敗就把使用者 7 MB 的檔案清掉，代價太大
     tinyusb_msc_storage_config_t cfg = {
         .medium.wl_handle = s_wl,
@@ -273,10 +284,13 @@ static esp_err_t open_usb(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "建立 USB storage 失敗：%s", esp_err_to_name(err));
         s_msc = NULL;
+        ro_close();
         wl_unmount(s_wl);
         s_wl = WL_INVALID_HANDLE;
         return err;
     }
+    // 呢個 storage 仲係 NOT READY（driver 開咗 manual_media_ready）：
+    // 由 reconnect_task 喺 disconnect 之後、connect 之前才 arm（見下）。
     // 第二個 LUN 失敗不影響第一個：主機仍然看到隨身碟，只是沒有 SD。
     (void)open_usb_sd();
     return ESP_OK;
@@ -284,6 +298,13 @@ static esp_err_t open_usb(void)
 
 static void close_usb(void)
 {
+    // 先收 ready，唔好俾 host 喺 LUN 拆除期間再送 READ/WRITE。
+    if (s_msc != NULL) {
+        (void)tinyusb_msc_set_media_ready(s_msc, false);
+    }
+    if (s_msc_sd != NULL) {
+        (void)tinyusb_msc_set_media_ready(s_msc_sd, false);
+    }
     close_usb_sd();          // 先拆 SD LUN，主機的 I/O 立刻失效
     if (s_msc != NULL) {
         // 拆 LUN：主機立刻看不到這顆碟，READ10/WRITE10 全部失效
@@ -310,11 +331,44 @@ static volatile uint16_t s_reconn_hwm;   // usb_reconn 臨終前的 stack 剩餘
 
 uint16_t nc_store_reconn_hwm(void) { return s_reconn_hwm; }
 
+// 對所有已建立嘅 LUN 一次過報 media ready／not ready。
+// 呼叫者要持有 s_lock，咁 setter 同 close_usb／delete_storage 唔會撞。
+static esp_err_t usb_set_media_ready(bool ready)
+{
+    esp_err_t first_err = ESP_OK;
+    if (s_msc != NULL) {
+        const esp_err_t err = tinyusb_msc_set_media_ready(s_msc, ready);
+        if (err != ESP_OK) {
+            first_err = err;
+        }
+    }
+    if (s_msc_sd != NULL) {
+        const esp_err_t err = tinyusb_msc_set_media_ready(s_msc_sd, ready);
+        if (first_err == ESP_OK && err != ESP_OK) {
+            first_err = err;
+        }
+    }
+    return first_err;
+}
+
 static void reconnect_task(void *arg)
 {
     (void)arg;
     vTaskDelay(pdMS_TO_TICKS(800));      // 留時間把 NC4 回覆送出去（client 要在 0.8s 內讀走）
     tud_disconnect();
+    // ★ 關鍵次序：disconnect 之後、connect 之前才向 TinyUSB 報 media ready。
+    // 主機下一次實際列舉見到嘅，就係已經掛好、可讀嘅碟；唔會再係「先 ready、
+    // 跟住 USB 重連」嗰種假碟窗口。s_lock 確保同時有人 claim APP 時唔會 use-after-free。
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    const bool publish = (s_mode == NC_STORE_MODE_USB) && (s_msc != NULL);
+    esp_err_t aerr = ESP_OK;
+    if (publish) {
+        aerr = usb_set_media_ready(true);
+    }
+    xSemaphoreGive(s_lock);
+    if (aerr != ESP_OK) {
+        ESP_LOGE(TAG, "[msc] 公布 media ready 失敗：%s", esp_err_to_name(aerr));
+    }
     vTaskDelay(pdMS_TO_TICKS(300));
     tud_connect();
     ESP_LOGI(TAG, "USB 已重新列舉");
@@ -322,7 +376,7 @@ static void reconnect_task(void *arg)
     vTaskDelete(NULL);
 }
 
-static void usb_reconnect(void)
+static bool usb_reconnect(void)
 {
     // 同 TinyUSB task 同核：tud_disconnect/connect 會動 USB 狀態機，
     // 落在另一核就係跨核競態（而且會由 core0 的 tick 叫醒）。
@@ -330,6 +384,21 @@ static void usb_reconnect(void)
     if (xTaskCreatePinnedToCore(reconnect_task, "usb_reconn", 1024, NULL, 5, NULL,
                                 core) != pdPASS) {
         ESP_LOGW(TAG, "無法建立 reconnect task");
+        return false;
+    }
+    return true;
+}
+
+// 呼叫者持有 s_lock。正常會排 reconnect task（disconnect → arm → connect）；
+// 若 task 建立失敗，至少立即 arm，唔好令碟永遠唔 ready。
+static void usb_schedule_publish(void)
+{
+    if (!usb_reconnect()) {
+        ESP_LOGW(TAG, "[msc] 冇 reconnect task → 立即報 media ready");
+        const esp_err_t err = usb_set_media_ready(true);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "[msc] 立即報 media ready 失敗：%s", esp_err_to_name(err));
+        }
     }
 }
 
@@ -353,6 +422,9 @@ esp_err_t nc_store_usb_driver(void)
         // 那會同 s_mode、/ro 唯讀視圖打架 —— 同一個 WL handle 被掛到多個 pdrv，
         // 之後 unmount 可能拆錯那一份，碟就初始化唔返。
         .user_flags.auto_mount_off = 1,
+        // 唔好一 map LUN 就報 ready；由 switch_to／reconnect_task 喺 FAT 驗好、
+        // disconnect 之後才用 tinyusb_msc_set_media_ready() arm（nc-media-ready）。
+        .user_flags.manual_media_ready = 1,
         .async_io_task = {
             // 實測 1,440 B（HWM 2,656/4,096）；2 KB 留 600 B 餘裕
             .size = 2048,
@@ -536,9 +608,8 @@ static esp_err_t switch_to(nc_nc_store_mode_t want)
         close_app();
         ESP_LOGI(TAG, "交出 FAT 給 host");
         err = open_usb();
-        if (err == ESP_OK) {
-            ro_open();               // 主機用碟的同時，裝置仍可讀（唯讀視圖）
-        }
+        // open_usb() 已經先掛好 /ro 再 map LUN；media_ready 會由 reconnect_task
+        // 喺 disconnect 之後才 arm。呢度唔好提前 set true。
     }
 
     if (err != ESP_OK) {
@@ -552,13 +623,16 @@ static esp_err_t switch_to(nc_nc_store_mode_t want)
             err = open_app(false);   // 回落路徑同樣唔准格式化
         }
         s_mode = (err == ESP_OK) ? prev : NC_STORE_MODE_UNAVAILABLE;
+        if (err == ESP_OK && s_mode == NC_STORE_MODE_USB) {
+            usb_schedule_publish();  // 回落返 USB：host 已經冇 LUN，要重新公布 ready
+        }
     } else {
         s_mode = want;
         ESP_LOGI(TAG, "FAT 擁有者 → %s", nc_store_mode_name());
         // 只在交還給 host 時重拉：claim 之後 LUN 已經拆掉，主機的 I/O 自然失敗，
         // 不需要為此把 CDC（NC4）也斷掉 —— 用戶正在用那條線下指令。
         if (want == NC_STORE_MODE_USB) {
-            usb_reconnect();
+            usb_schedule_publish();
         }
     }
 

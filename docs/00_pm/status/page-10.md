@@ -744,6 +744,47 @@
 - `v0.1.0` tag 移到新 commit 並重建 release artifact（SHA／app／size 見 GitHub Release）。
   原 release assets 已替換；main 仍係唯一 branch。
 
+<a id="7-925"></a>
+
+### 7.925 2026-12-23（dve：USB MSC media-ready 閘門——FAT 可讀 + disconnect 後才對 Windows 報 ready）
+
+- 用家截圖：Windows 開機見到 `D:\` 但彈「位置無法使用」，懷疑 firmware 太早提交自己
+  係 USB drive；要求通訊（CDC）可以早啲，但碟要格式化完成、讀得到先報 ready。
+- **根因（舊 `open_usb`／`switch_to`）**：先 `wl_mount → tinyusb_msc_new_storage_spiflash`
+  （即 map LUN；上游 TUR 只睇 mount_point=USB 就 true、READ_CAPACITY 直接報 raw sectors）
+  → 之後才 `ro_open()` 驗 FAT（失敗亦唔收回 LUN）→ 成功後排 `usb_reconnect`：等 800 ms
+  → `tud_disconnect` → 300 ms → `tud_connect`。即 Windows 可以在 800 ms 窗口见到 ready 的
+  D:，跟住 USB 被 firmware 自己拉低再彈「位置無法使用」。開機第一次交碟同一條路。
+- **修正（dve branch）**：
+  - 新增 `tools/patch_tinyusb_msc.py`，`firmware/CMakeLists.txt` 喺 `project()` 後自動套
+    esp_tinyusb 3.0.1（managed_components gitignored）。加 manual media-ready：
+    `user_flags.manual_media_ready`＋`tinyusb_msc_set_media_ready(handle, ready)`；
+    未 ready 時 TUR=false（NOT READY／MEDIUM NOT PRESENT）、capacity=0、
+    READ10/WRITE10 拒絕（async＋sync）；冇開 flag 的舊 caller 照舊 immediate ready。
+  - `nc_store`：driver 開 manual flag；`open_usb()` 先 `wl_mount → ro_open()` 驗 FAT 可讀
+    成功才建立／map storage（失敗即清 WL，唔建立 LUN）；storage 起初 NOT READY。
+    `reconnect_task()` 等 800 ms ack flush → `tud_disconnect()` → 才 arm ready（flash＋SD
+    兩個 LUN）→ 300 ms → `tud_connect()`；`close_usb()` 先 disarm；`s_lock` 防 setter／delete 撞。
+  - CDC／TinyUSB task 照 B09 `usb_init()` 早起；media-ready 只係 storage gate。
+    文件：`docs/03_notes/fat-ownership.md` §7、`usb-layers.md`、`nc_store.h`、AGENTS header。
+- **真機（ESP32-S3-Matrix，COM5／0x24a0，Windows，idf=v6.1.1 Windows 原生）**：
+  - 修前 v0.1.0 app `eed1e36d`：Windows poll D: 見 `OK(2.51 s)→ERR(2.75 s)→OK(3.47 s)`。
+  - 修後 candidate `fw=dve-media-ready-1`／app `204edd9e`：映像 1,054,944 B（0x1018e0，
+    +912 B vs v0.1.0），sha256 `d87a87b0ad245e64fb5048663ce4f5bcfc01ace24a19197f69c282f3ddde827c`。
+    開機兩次：D: 第一次可讀 3.12 s／2.37 s，之後 16–20 s 連續 OK，**冇再 OK→ERR**。
+    runtime `file_mode=0`（APP→USB）：ack 後 0.02 s ERR 裝置未就緒、0.83 s ERR 路徑未找到
+    （disconnect）、**1.53 s 第一次 OK**，之後 14 s 穩定；disconnect 前完全冇 OK。
+    `file_mode=1`（USB→APP）storage.mode=app／app_ready=1 即時生效；D: 有短暫 host cache。
+  - 已用 D: 直接寫回 upgrade 前 `/pixel` 12 檔，逐檔 SHA 對回；`/config/system.json` 對回；
+    board manifest 31 檔、/pixel 12 檔全部 hash 對回。任務 4 條 pixel＋ncm started=1、rst=3、
+    fw/app 同上。WebMaster 已重新 connected。candidate 仲喺板上；dve branch 本地 commit（未 push）。
+- **驗證限制**：Windows 原生 IDF build rc=0（無 warning/error）；Python gates 過；
+  host tests 在 Git Bash 跑到 1/47（ncm_test OK），其餘 46 支未 compile 到：本機 MinGW
+  GCC 16.1.0 安裝缺 `cc1.exe`（`fatal error: cannot execute 'cc1'`）——環境 blocked，
+  唔當測過。另案：經 WebMaster 上載 `/pixel` 時 pixel auto-reload／NCE 仍會 rst=4/5
+  （例 `FILE_BEGIN white_breath` 後 panic）；已按 example 清 `.nce`→reboot，最後用 MSC D:
+  抄檔完成還原，呢個 race 未修。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

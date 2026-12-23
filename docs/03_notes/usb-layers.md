@@ -138,6 +138,9 @@ I2S、I80 等可以經 GPIO matrix 選腳；ETH RMII 的 mdc／mdio／ref_clk �
   global `system.json` 的 `usb.msc` **已經停用**、唔會 fallback；舊檔寫了它，開機只會出一行
   warning 提醒改寫成 `links[].msc`。
 - `msc=1`：B09 把 FAT 交給 host（只在 **OTG** 有意義；USJ 沒有這個 capability → 跳過／warning）。
+  交出時先 `ro_open()` 驗 FAT 可讀，LUN 起初 NOT READY；要到 `tud_disconnect()` 之後、
+  `tud_connect()` 之前才報 media ready。CDC 通訊唔受呢個閘門影響。
+  詳情見 [`fat-ownership.md`](fat-ownership.md) §7。
 - `msc=0`：`/data` 留在 APP；主機不會見到碟。
 - MSC descriptor 是編譯期（`CONFIG_TINYUSB_MSC_ENABLED=y`）；`msc=0` 只代表不交碟，
   driver 仍然安裝。

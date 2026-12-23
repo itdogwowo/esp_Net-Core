@@ -16,7 +16,9 @@
 // 所以這裡的做法是「有 LUN 才算 USB」：
 //   APP 模式：不建立任何 MSC storage（LUN 不存在 → 主機寫不進來），
 //             自己用 esp_vfs_fat_spiflash_mount_rw_wl() 掛 /data
-//   USB 模式：拆掉 VFS，自己 wl_mount()，再建 MOUNT_USB 的 storage
+//   USB 模式：拆掉 VFS，自己 wl_mount() → ro_open() 驗 FAT 可讀 → 才建 MOUNT_USB
+//             的 storage；storage 起初 NOT READY，要等 disconnect 之後才
+//             tinyusb_msc_set_media_ready(true)，再用新一輪 USB 列舉見客。
 // 切換 = 拆掉一邊、建立另一邊，兩者永遠不會同時存在。
 //
 // 使用規則：

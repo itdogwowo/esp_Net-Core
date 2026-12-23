@@ -125,3 +125,65 @@ UI 進入檔案頁之前會先確認 `storage.mode`，必要時提示「接管 F
   （CDC FAT 的 `.bak` 係 write session 自己留，唔經 delta）。
 - `0x1103` 目前只實作 `System.file_mode` / `fs_format` / `log_debug_mode`，
   放在 `file_action` 裡；等 config tree 落地要搬到獨立的 status 元件。
+
+---
+
+## 7. MSC media-ready 閘門（2026-12-23，dve）
+
+### 問題
+
+Windows 開機／重連時見到 `D:\` 但彈「位置無法使用」。根因唔係 FAT 本身，
+而係 firmware 對 USB host **報 ready 太早，報完 ready 之後又重連**：
+
+1. 舊 `open_usb()` 次序係 `wl_mount()` → `tinyusb_msc_new_storage_spiflash()`
+   → `ro_open()`。建立 storage 時已 map 到 LUN；而 `tud_msc_test_unit_ready_cb()`
+   只睇 `mount_point == USB` 就回 `true`，`tud_msc_capacity_cb()` 亦直接報 raw
+   medium 的 sector count。即係 device 未掛／未驗 FAT 可讀，已經對電腦講「碟 ready、
+   容量係咁多」。之後 `ro_open()` 失敗與否都唔會收回 ready。
+2. 成功 map 後 `switch_to()` 會排 `usb_reconnect()`：等 800 ms（留時間送 NC4 ack）
+   → `tud_disconnect()` → 300 ms → `tud_connect()`。呢段 800 ms 內 LUN 已經 ready，
+   Windows 可以開始 mount／派 drive letter；之後 D+ 一斷，Windows 就見「位置無法使用」。
+   開機第一次交碟都行同一條「先 map、後重連」路，所以上電一樣會出現假 ready 窗口。
+
+### 修正：通訊照早，碟要準備好才報 ready
+
+- `firmware/CMakeLists.txt` 喺 `project()` 後自動跑
+  `tools/patch_tinyusb_msc.py`（`managed_components/` 係 gitignored 的 esp_tinyusb
+  3.0.1；同 WAMR 一樣用 idempotent patch script）。套唔到會 configure fail，唔會靜默
+  退回舊行為。
+- Patch 加 `tinyusb_msc_driver_config_t.user_flags.manual_media_ready` 同
+  `tinyusb_msc_set_media_ready(handle, ready)`。未 ready 時：
+  `TEST UNIT READY` → false（SCSI NOT READY / MEDIUM NOT PRESENT）、
+  `READ CAPACITY` → 0 sectors、`READ10`／`WRITE10` → 拒絕（sync 同 async path）。
+  ready 後才回 true／真 sector count。冇開 flag 的舊 caller 照舊建立即 ready，唔改上游預設。
+- `nc_store` 安裝 MSC driver 時開 `manual_media_ready = 1`；flash 同 SD 兩個 storage
+  都受閘門管。`open_usb()` 改為 `wl_mount()` → **先 `ro_open()` 驗 FAT 可讀（失敗即
+  收工、唔建立 LUN）** → 才 `tinyusb_msc_new_storage…()` map LUN。呢刻 TinyUSB 見到
+  storage 仍然係 NOT READY。
+- 真正公布 ready 只喺 `reconnect_task()` 內：等 800 ms → `tud_disconnect()` →
+  `tinyusb_msc_set_media_ready(true)` → 等 300 ms → `tud_connect()`。
+  ready 只會喺 bus 斷開期間由 false 變 true，host 下一次實際列舉第一句 TUR 就見到
+  已 ready 的碟；唔會再「先 OK、再消失」。`close_usb()` 拆 LUN 前先收 ready；
+  `s_lock` 保護 setter 同 delete 唔會撞。
+- `usb_init()`／TinyUSB task／CDC（NC4）照舊 B09 一早起；media-ready 係另一個閘門，
+  唔會等碟而拖遲通訊。`open_usb()` 只係負責 storage，唔再喺 map 前後亂 set ready。
+
+### 真機驗證（ESP32-S3-Matrix、Windows、USB OTG MSC、idf=v6.1.1）
+
+- 修前 v0.1.0（app `eed1e36d`）：Windows 連續 poll `D:\` 見到
+  `OK(2.51 s) → ERR(2.75 s) → OK(3.47 s)`，中間 OK→ERR 就係 scheduled reconnect。
+- 修後候選 `fw=dve-media-ready-1`／app `204edd9e`：
+  - 重開機兩次：`D:\` 第一次可讀時間分別 **3.12 s**、**2.37 s**；由第一次 OK 起
+    持續 16–20 s 都 OK，冇再 OK→ERR。之前只見 `0x80070015`（裝置未就緒）／
+    `0x80070003`（路徑未找到）。
+  - runtime `file_mode=0`（APP→USB）：ack 後 0.02 s `ERR:裝置未就緒`、
+    0.83 s `ERR:路徑未找到`（disconnect）、**1.53 s 第一次 OK**，之後 14 s 穩定。
+    disconnect 前完全冇 OK，證明 host 唔會早咗見到 ready 假碟。
+  - `file_mode=1`（USB→APP）：`storage.mode=app`、`app_ready=1` 即時生效；Windows
+    仍可能短暫顯示舊 D: 目錄快取，約 3 s 後讀取轉 `ERR:裝置未就緒`，屬 host cache。
+- 映像：`artifacts/build/S3_ESP32-S3-Matrix__ESP32-S3-Matrix_release_new/esp_net_core.bin`
+  1,054,944 B（0x1018e0，比 v0.1.0 +912 B），
+  sha256 `d87a87b0ad245e64fb5048663ce4f5bcfc01ace24a19197f69c282f3ddde827c`。
+- 驗證限制：Windows 原生 IDF `v6.1.1` 建置成功（0 warning／error）；Python gates 過。
+  `hosttest/run_all.sh` 在 Git Bash 只跑到 `ncm_test` 1/47 OK；其餘 46 支未 compile 到
+  （本機 MinGW GCC 16.1.0 缺 `cc1.exe`）——係環境 blocked，唔當通過。
