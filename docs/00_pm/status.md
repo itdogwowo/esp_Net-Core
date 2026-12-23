@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.920 2026-12-22（§0.7 澄清：build 唔讀 `tasks.json`；NCE 要連 `test_ncm_action` 一齊搬）](status/page-10.md#7-920)
 - [7.921 2026-12-22（NCE／NCM／WAMR 入 release；`tasks.json` 做 build-time task 開關；Matrix 可重建 pixel＋NCE）](status/page-10.md#7-921)
 - [7.922 2026-12-22（v0.1.0 release prep：fresh-clone host tests、status gate、script mode、入口文件）](status/page-10.md#7-922)
 - [7.923 2026-12-22（用家定案：雙 decoder shared-static 列 v0.1.0 known limitation；先發第一版）](status/page-10.md#7-923)
@@ -21,6 +20,7 @@
 - [7.925 2026-12-23（dve：USB MSC media-ready 閘門——FAT 可讀 + disconnect 後才對 Windows 報 ready）](status/page-10.md#7-925)
 - [7.926 2026-12-23（feat/lv-json-base 第一刀：external page 熱更新變交易式）](status/page-10.md#7-926)
 - [7.927 2026-12-23（feat/lv-json-base Phase 2a：ui.json transaction 熱更新）](status/page-10.md#7-927)
+- [7.928 2026-12-23（feat/lv-json-base Round 3：direct command `state:<key>` 引用驗證）](status/page-10.md#7-928)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.927 | 2026-12-22 – 2026-12-23 | 27 | 63 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.928 | 2026-12-22 – 2026-12-23 | 28 | 64 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.927**
+**page-10.md · §7.901–§7.928**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -986,6 +986,7 @@
 - [7.925 2026-12-23（dve：USB MSC media-ready 閘門——FAT 可讀 + disconnect 後才對 Windows 報 ready）](status/page-10.md#7-925)
 - [7.926 2026-12-23（feat/lv-json-base 第一刀：external page 熱更新變交易式）](status/page-10.md#7-926)
 - [7.927 2026-12-23（feat/lv-json-base Phase 2a：ui.json transaction 熱更新）](status/page-10.md#7-927)
+- [7.928 2026-12-23（feat/lv-json-base Round 3：direct command `state:<key>` 引用驗證）](status/page-10.md#7-928)
 
 ---
 

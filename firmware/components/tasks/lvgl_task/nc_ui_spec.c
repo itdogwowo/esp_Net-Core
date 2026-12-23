@@ -1185,6 +1185,10 @@ static bool cmd_arg_parse(const cJSON *v, ui_cmd_arg_t *out)
         return true;
     }
     if (strncmp(from, "state:", 6) == 0 && from[6] != '\0') {
+        if (!nc_ui_key_known(from + 6)) {
+            ESP_LOGE(TAG, "command data：未知 state key %s（nc_ui_data.c 冇）", from + 6);
+            return false;
+        }
         out->kind = CMD_ARG_STATE;
         snprintf(out->key, sizeof(out->key), "%s", from + 6);
         return true;

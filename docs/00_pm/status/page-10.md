@@ -838,6 +838,30 @@
 - 未上板（仍冇 display 板）；host C compiler 仍缺 cc1。未做：external
   actions／bindings runtime 驗證、generic behavior primitives、page cache／逐頁 migrate。
 
+<a id="7-928"></a>
+
+### 7.928 2026-12-23（feat/lv-json-base Round 3：direct command `state:<key>` 引用驗證）
+
+- 盤點：runtime `bind`／具名 action 已經對 C tables 檢查，但 direct command descriptor
+  `on_press:{cmd,data:["state:<key>"]}` 嘅 `state:<key>` 未 check——打錯 key 會執行時
+  `nc_ui_key_u32()` return false、v 靜靜變 0；`tools/ui_spec.py` 亦只睇字首 `state:`，
+  `{from:...}` 任意字串都放行。呢個係「未知 key 要大聲 reject」的最後缺口。
+- `nc_ui_spec.c` `cmd_arg_parse()`：`state:<key>` 要 `nc_ui_key_known(from+6)`，
+  否則 return false → `attach_action`／`build_page` s_errors → 整頁 reject；
+  Phase 1 嘅 FAT rollback 會保留上一頁。
+- `tools/ui_spec.py` `_check_cmd_spec()`：string `state:<key>` 同 `{from:"state:<key>"}`
+  都對 `bindings.json` 檢查；`from` 僅准 `self.value`／`item.id`／`state:<known>`／
+  數字，與 runtime 一致。
+- 否決：`actions.json`／`bindings.json` 不作為 runtime 可覆寫 allowlist；runtime
+  真相係已編譯 C tables（避免 JSON 宣告 C 未 implement 的 action）。設計契約繼續係
+  build-time `ui_spec.py` gate。
+- **驗證**：`ui_spec.py check` PASS（8 頁 0 error）；負向測試臨時 copy 將 launcher
+  `mode_card.on_press.data` 改成 `state:no.such.key` → `ui_spec.py check` **rc=1**，
+  report 指住 `mode_card: on_press.data state:no.such.key 唔在 bindings.json`；
+  CP-F `NC_DISPLAY=ON` IDF v6.1.1 increment build **rc=0**；映像 **2,374,128 B
+  （0x2439f0）**、sha256 `77a17f9a583730633e04c789b9280bb40470b4a8d26438745b2f6cbf63e1e797`，
+  含 `未知 state key` marker。未上板；host C compiler 仍缺 cc1。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

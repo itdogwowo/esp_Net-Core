@@ -1,7 +1,7 @@
 # LV JSON 基座（自家翻譯器）計劃
 
 > 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 code／build 完成（真機待 display 板）；
-> Phase 2 `ui.json` 熱更新 code／build 完成。
+> Phase 2 `ui.json` 熱更新＋runtime command 引用驗證 code／build 完成。
 >
 > **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
 > 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：
@@ -48,8 +48,13 @@
 - [x] `ui.json`（start/refresh/categories/on_end）FAT 修改熱更新：temporary parse 成功
   才 commit，壞檔保留上一份並記壞版本；categories gen 變時 launcher 自動重建；
   刪檔回內嵌；`refresh_ms`／`page_cache` 更新 getter（consumer 仍未接）。
-- `actions.json`／`bindings.json` 導入 runtime 驗證：external page 引用唔存在嘅 key／
-  action 載入前 reject，唔可以等到按落去才失敗。
+- [x] runtime 引用驗證：具名 action／binding key 本身已對 C tables 檢查；補埋 direct
+  command data 的 `state:<key>`（string 或 `{from: state:<key>}`）——runtime 用
+  `nc_ui_key_known()` 檢查，`tools/ui_spec.py` 同步對 `bindings.json` 檢查；未知 key
+  令整頁 reject（配合 Phase 1 rollback）。`from` 其他無效字串亦由 validator 擋。
+- 否決原構想：唔將 `actions.json`／`bindings.json` 當 runtime 可覆寫 allowlist。
+  佢哋係 build-time 設計契約；runtime 真相係已編譯的 C action/key tables，
+  否則外部檔寫一個 C 冇 implement 的 action 會靜靜通過但按落去乜都唔做。
 - 不改 C：新增 page+ui.json 的常用 UI 更新流程要成功；文件更新 `lvgl-ui-framework.md`。
 
 ### Phase 3 — 行為也外部化（通用 primitive）

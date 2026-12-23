@@ -312,12 +312,22 @@ class UiDesign:
                 if isinstance(d, (int, float)):
                     continue
                 if isinstance(d, str):
-                    if d.startswith("state:") or d in ("self.value", "item.id"):
+                    if d.startswith("state:"):
+                        if d[6:] not in self.bindings:
+                            self.rep.err(path, f"{key}.data state:{d[6:]} 唔在 bindings.json")
+                        continue
+                    if d in ("self.value", "item.id"):
                         continue
                     if d.startswith("0x") or d.isdigit():
                         continue
                 if isinstance(d, dict) and isinstance(d.get("from"), str):
-                    continue
+                    src = d["from"]
+                    if src.startswith("state:"):
+                        if src[6:] not in self.bindings:
+                            self.rep.err(path, f"{key}.data from state:{src[6:]} 唔在 bindings.json")
+                        continue
+                    if src in ("self.value", "item.id") or src.startswith("0x") or src.isdigit():
+                        continue
                 self.rep.err(path, f"{key}.data item={d!r} 唔識解析")
 
     def _check_page(self, page: dict) -> None:
