@@ -1061,6 +1061,60 @@
 - 今次只改 WebMaster static JS／index／docs，唔改 firmware，board 仍
   `lv-json-base-5/app=3f5e6a30 page=home src=fat`。未 push。
 
+<a id="7-935"></a>
+
+### 7.935 2026-12-23（UI 熱載入 log 分層：修 theme／icons 共用 stat 的 1 s 重載迴圈）
+
+- **症狀（用家真機 log）**：`ui_spec` 每秒 `熱載入：theme.json 有變` →
+  `theme：13 色／3 radius…` → `icons：29 個` → `OSD 配置（FAT）…` →
+  `page pixel_controller（fat）：46 widgets…` 全層 rebuild。真機 status
+  `reloads=1237 / up_s=1243`（每秒都 reload）；同時 `計時`／`UI 倒數`／
+  pixel per-pass `plan gen`／`值流 pool`／`重播 mode`／`mode mirror` 全在
+  INFO，冇分層。
+- **根因**：`nc_ui_tick` 的 1 s watcher 只用同一個 `struct stat tst`：先
+  `stat(UI_THEME_PATH,&tst)` 再 `stat(UI_ICONS_PATH,&tst)` 覆蓋，跟住 theme
+  比較其實攞咗 icons 的 mtime／size → theme 永遠「有變」；該 branch 每次再
+  重讀 icons／OSD＋full page。唔係真正檔案變更。
+- **修（分層）**：新增 `firmware/components/tasks/lvgl_task/include/nc_ui_watch.h`
+  （`nc_ui_file_stamp_t`：present＋mtime＋size 比較）＋每層一個 stamp。
+  `ui_watch_layers()` 只對真正變（或出現／消失）的 layer 叫 loader：
+  theme→只 load theme（成功才叫 OSD 重算顏色）；icons→只 load icons；
+  fonts→只 load 字型；theme／icons／fonts 任何成功變更 → 同一個 tick 用
+  記憶體 page JSON rebuild 一次；OSD 自己 watch、獨立套用。theme／icons
+  先 parse 落 temporary、通過驗證才一次過 commit；壞版本（mtime＋size）
+  記住只試一次、只 warn 一次。
+- **Log 分層**：default INFO 只留 commit 摘要一行（例：
+  `UI 熱載入：theme.json → page home 已重建`）、page 切換、生命週期、
+  WARN／ERROR。theme 色數、icons、binfont、OSD 幾何、page widgets、
+  每秒計時／倒數、`mode mirror`，以及 pixel per-pass `plan gen`／
+  `值流 pool`／`重播 mode`／`mode 步數`／`mode self-step` 改 `ESP_LOGD`；
+  `CONFIG_LOG_MAXIMUM_LEVEL=3` 時 compile 走（binary 已驗冇
+  `mode mirror ev`／`theme：13 色`／`重播 mode`）。冇變更時 UI／pixel
+  routine log 0 行。
+- **Host**：新增 `tools/hosttest/uiWatch_test`（獨立 stamp、mtime／size／
+  存在性變化、壞版本只一次）PASS；`run_all.sh` `TESTS` 47→**48** 支。
+  portable Zig final：**35 OK／13 FAIL**（之前 baseline 34/47；同一批 13 支
+  仍係 Windows/POSIX portability已知限制：task/mod/hub/buf/pxEngine/
+  pxScan/pxLayout/stateFile/ncStore/ncManif/hw_action/cacheFile/cacheDict；
+  新 test +1 OK）。Python gates 仍過。
+- **Build／OTA**：CP-F `NC_DISPLAY=ON` IDF v6.1.1（IGNORED build dir 沿用
+  pixel tasks；build 時暫改 project tasks.json level=4，finally 還原；
+  tracked 檔無被改動）。image **2,028,672 B**、sha256
+  `d19c1533b91c741745869360012568e6a35ed722ade1f46509577cbad6aa3bca`、
+  fw `lv-json-base-6`、app `c5f394ab`。WebMaster USB NC4 OTA
+  40.24 s → END ok → APPLY。factory reset 後 pre-OTA backup 還原
+  31/32 非 cache 檔（hardware.json 保留新 fresh generated 預設；舊備份
+  只差新 ENC／PWM 預設欄位），再 reboot `rst=3 up_s=8`。
+- **真機驗證（final）**：`fw=lv-json-base-6 app=c5f394ab ui.src=fat
+  page=home theme=traework widgets=10 errors=0`、heap 43,083、FAT free
+  6.69 MB、mixed_demo 播放中。boot 後 10 s quiet window：**ui_spec／
+  px_effect／px_content 0 行、total log 0 行**，`reloads=1→1`、draws
+  21→21、mode steps 74/144 有前進。之後強制改一次 `/ui/theme.json`
+  （同內容重寫）：3 s 內只有 **1** 行
+  `ui_spec: UI 熱載入：theme.json → page home 已重建`，draws 21→22、
+  errors=0；之後 5 s UI／pixel **0 行**、reloads 1→1、total 0 行。
+- 未 commit／未 push（本節寫入時 changes 只在 working tree）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

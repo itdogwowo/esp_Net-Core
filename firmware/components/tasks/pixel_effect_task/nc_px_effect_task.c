@@ -272,7 +272,7 @@ static bool pools_alloc(uint32_t total)
     s_slot_seq[0] = 0;
     s_slot_seq[1] = 0;
     s_ack = 0;
-    ESP_LOGI(TAG, "值流 pool：%u B ×2（%s）", (unsigned)pool_bytes,
+    ESP_LOGD(TAG, "值流 pool：%u B ×2（%s）", (unsigned)pool_bytes,
              all_psram ? "PSRAM" : "fallback internal");
     return true;
 }
@@ -491,7 +491,7 @@ static void effect_loop(void *arg)
             if ((mev & (NC_MODE_MIRROR_EV_INIT | NC_MODE_MIRROR_EV_RESYNC |
                         NC_MODE_MIRROR_EV_ADVANCE | NC_MODE_MIRROR_EV_STOP |
                         NC_MODE_MIRROR_EV_END)) != 0u) {
-                ESP_LOGI(TAG, "mode mirror ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
+                ESP_LOGD(TAG, "mode mirror ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
                          (unsigned)mev, (unsigned)s_mode_mirror.token,
                          (unsigned)s_mode_mirror.mode, (unsigned)s_mode_mirror.step,
                          (unsigned)s_mode_mirror.steps_total);
@@ -527,7 +527,7 @@ static void effect_loop(void *arg)
                 vTaskDelay(pdMS_TO_TICKS(100));
                 continue;
             }
-            ESP_LOGI(TAG, "plan gen=%u：%u 條值流（%u 值、pool ×2）",
+            ESP_LOGD(TAG, "plan gen=%u：%u 條值流（%u 值、pool ×2）",
                      (unsigned)s_gen, (unsigned)s_set.naprog, (unsigned)total);
         } else if (s_gen == 0) {
             nc_task_beat();
@@ -611,7 +611,7 @@ static void effect_loop(void *arg)
         {
             const uint32_t step_ev = nc_mode_mirror_step(&s_mode_mirror, 1u);
             if ((step_ev & (NC_MODE_MIRROR_EV_ADVANCE | NC_MODE_MIRROR_EV_END)) != 0u) {
-                ESP_LOGI(TAG, "mode self-step ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
+                ESP_LOGD(TAG, "mode self-step ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
                          (unsigned)step_ev, (unsigned)s_mode_mirror.token,
                          (unsigned)s_mode_mirror.mode, (unsigned)s_mode_mirror.step,
                          (unsigned)s_mode_mirror.steps_total);

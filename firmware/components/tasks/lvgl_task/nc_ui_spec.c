@@ -62,6 +62,7 @@ static const char *cp_mode_name(int idx);
 #include "lvgl.h"
 #include "nc_ui_data.h"
 #include "nc_ui_registry.h"
+#include "nc_ui_watch.h"
 #include "nc4_bus.h"
 #include "nc4_espnow.h"
 #include "nc_clock.h"
@@ -70,6 +71,14 @@ static const char *cp_mode_name(int idx);
 #include "nc_ui_pages_gen.h"
 
 static const char *TAG = "ui_spec";
+
+// 一個圖層一個 stamp；唔再共用 struct stat 的輸出（之前 theme 對比值被
+// icons stat 覆蓋，結果 theme 每秒都「有變」→ 全層 reload + 洗版）。
+static nc_ui_file_stamp_t s_watch_theme;
+static nc_ui_file_stamp_t s_watch_icons;
+static nc_ui_file_stamp_t s_watch_osd;
+static nc_ui_file_stamp_t s_watch_font_zh;
+static nc_ui_file_stamp_t s_watch_font_icon;
 
 #define UI_PAGE_PATH   "/data/ui/page.json"        // 舊：settings 頁覆蓋（dev 相容）
 #define UI_PAGES_DIR   "/data/ui/pages"            // <id>.json（熱載入）
@@ -100,6 +109,8 @@ static const char *TAG = "ui_spec";
 
 // 前置宣告（theme 熱載入會 rebuild 當前 page）
 static bool load_page_any(const char *id);
+static bool build_page(const char *json, size_t len, const char *src, bool from_fat);
+static bool rebuild_page_in_place(void);
 static void nc_cp_on_page_loaded(const char *id);
 static void flow_page_loaded(const char *id);
 static bool flow_confirm(void);
@@ -269,16 +280,6 @@ static uint8_t   s_theme_dark_saved;    // NVS 持久值
 static nc_state_t *s_theme_nvs;
 static nc_ui_osd_cfg_t s_osd_cfg;
 static uint32_t  s_osd_gen = 1;
-static uint32_t  s_osd_mtime;
-static long      s_osd_size;
-static uint32_t  s_theme_mtime;
-static long      s_theme_size;
-static uint32_t  s_icons_mtime;
-static long      s_icons_size;
-static uint32_t  s_font_zh_mtime;
-static long      s_font_zh_size;
-static uint32_t  s_font_icon_mtime;
-static long      s_font_icon_size;
 static bool      s_font_zh_fat;
 static bool      s_font_icon_fat;
 static bool      s_inited;
@@ -601,6 +602,37 @@ static char *read_file(const char *path, size_t max, size_t *out_len)
 
 // ───────────────────────── theme／icons／字型 ─────────────────────────
 
+static nc_ui_file_stamp_t ui_file_stamp_now(const char *path)
+{
+    nc_ui_file_stamp_t now = {0};
+    struct stat st;
+    if (stat(path, &st) == 0) {
+        now.present = true;
+        now.mtime = (uint32_t)st.st_mtime;
+        now.size = (long)st.st_size;
+    }
+    return now;
+}
+
+// 載入成功定失敗都好，同步「已處理版本」：同一個壞檔只會試一次／warn 一次，
+// 檔案再改（mtime 或 size 唔同）先再試。
+static void ui_watch_snapshot(nc_ui_file_stamp_t *seen, const char *path)
+{
+    const nc_ui_file_stamp_t now = ui_file_stamp_now(path);
+    nc_ui_stamp_store(seen, &now);
+}
+
+// 每個圖層自己 poll 自己嘅 stamp；有變先 TRUE，並即刻記低呢個版本。
+static bool ui_watch_poll(nc_ui_file_stamp_t *seen, const char *path)
+{
+    const nc_ui_file_stamp_t now = ui_file_stamp_now(path);
+    if (!nc_ui_stamp_changed(seen, &now)) {
+        return false;
+    }
+    nc_ui_stamp_store(seen, &now);
+    return true;
+}
+
 static bool parse_theme(const char *json, size_t len)
 {
     cJSON *root = cJSON_ParseWithLength(json, len);
@@ -608,60 +640,74 @@ static bool parse_theme(const char *json, size_t len)
         ESP_LOGE(TAG, "theme.json 不是合法 JSON");
         return false;
     }
-    s_ncolors = 0;
-    s_nradii = 0;
-    s_nfonts = 0;
+    // 先 parse 落 temporary，通過驗證才一次過 commit：壞 theme 唔會留低半套色。
+    static ui_color_t tmp_colors[UI_MAX_COLORS];
+    static ui_num_t tmp_radii[UI_MAX_NUMS];
+    static ui_num_t tmp_fonts[UI_MAX_NUMS];
+    char id[sizeof(s_theme_id)];
+    int ncolors = 0;
+    int nradii = 0;
+    int nfonts = 0;
+    int focus_w = s_focus_w;
+    int focus_pad = s_focus_pad;
     const cJSON *tid = cJSON_GetObjectItemCaseSensitive(root, "id");
     if (cJSON_IsString(tid) && tid->valuestring != NULL) {
-        snprintf(s_theme_id, sizeof(s_theme_id), "%s", tid->valuestring);
+        snprintf(id, sizeof(id), "%s", tid->valuestring);
     } else {
-        snprintf(s_theme_id, sizeof(s_theme_id), "?");
+        snprintf(id, sizeof(id), "?");
     }
     const cJSON *colors = cJSON_GetObjectItemCaseSensitive(root, "colors");
     const cJSON *it = NULL;
     cJSON_ArrayForEach(it, colors) {
-        if (s_ncolors >= UI_MAX_COLORS || it->string == NULL) {
+        if (ncolors >= UI_MAX_COLORS || it->string == NULL) {
             continue;
         }
         if (!cJSON_IsString(it) || it->valuestring == NULL) {
             continue;
         }
-        snprintf(s_colors[s_ncolors].name, sizeof(s_colors[s_ncolors].name), "%s", it->string);
-        s_colors[s_ncolors].color =
+        snprintf(tmp_colors[ncolors].name, sizeof(tmp_colors[ncolors].name), "%s", it->string);
+        tmp_colors[ncolors].color =
             lv_color_hex((uint32_t)strtoul(it->valuestring, NULL, 16));
-        s_ncolors++;
+        ncolors++;
     }
     const cJSON *radii = cJSON_GetObjectItemCaseSensitive(root, "radii");
     cJSON_ArrayForEach(it, radii) {
-        if (s_nradii >= UI_MAX_NUMS || it->string == NULL || !cJSON_IsNumber(it)) {
+        if (nradii >= UI_MAX_NUMS || it->string == NULL || !cJSON_IsNumber(it)) {
             continue;
         }
-        snprintf(s_radii[s_nradii].name, sizeof(s_radii[s_nradii].name), "%s", it->string);
-        s_radii[s_nradii].v = it->valueint;
-        s_nradii++;
+        snprintf(tmp_radii[nradii].name, sizeof(tmp_radii[nradii].name), "%s", it->string);
+        tmp_radii[nradii].v = it->valueint;
+        nradii++;
     }
     const cJSON *fonts = cJSON_GetObjectItemCaseSensitive(root, "fonts");
     cJSON_ArrayForEach(it, fonts) {
-        if (s_nfonts >= UI_MAX_NUMS || it->string == NULL || !cJSON_IsNumber(it)) {
+        if (nfonts >= UI_MAX_NUMS || it->string == NULL || !cJSON_IsNumber(it)) {
             continue;
         }
-        snprintf(s_theme_fonts[s_nfonts].name, sizeof(s_theme_fonts[s_nfonts].name), "%s",
+        snprintf(tmp_fonts[nfonts].name, sizeof(tmp_fonts[nfonts].name), "%s",
                  it->string);
-        s_theme_fonts[s_nfonts].v = it->valueint;
-        s_nfonts++;
+        tmp_fonts[nfonts].v = it->valueint;
+        nfonts++;
     }
     const cJSON *focus = cJSON_GetObjectItemCaseSensitive(root, "focus");
     if (cJSON_IsObject(focus)) {
-        s_focus_w = jint(focus, "width", s_focus_w);
-        s_focus_pad = jint(focus, "pad", s_focus_pad);
+        focus_w = jint(focus, "width", focus_w);
+        focus_pad = jint(focus, "pad", focus_pad);
     }
     cJSON_Delete(root);
-    if (s_ncolors == 0) {
+    if (ncolors == 0) {
         ESP_LOGE(TAG, "theme.json 冇 colors");
         return false;
     }
-    ESP_LOGI(TAG, "theme：%d 色／%d radius／%d 字級／focus %d+%d",
-             s_ncolors, s_nradii, s_nfonts, s_focus_w, s_focus_pad);
+    memcpy(s_colors, tmp_colors, (size_t)ncolors * sizeof(s_colors[0]));
+    s_ncolors = ncolors;
+    memcpy(s_radii, tmp_radii, (size_t)nradii * sizeof(s_radii[0]));
+    s_nradii = nradii;
+    memcpy(s_theme_fonts, tmp_fonts, (size_t)nfonts * sizeof(s_theme_fonts[0]));
+    s_nfonts = nfonts;
+    snprintf(s_theme_id, sizeof(s_theme_id), "%s", id);
+    s_focus_w = focus_w;
+    s_focus_pad = focus_pad;
     return true;
 }
 
@@ -672,23 +718,29 @@ static bool parse_icons(const char *json, size_t len)
         ESP_LOGE(TAG, "icons.json 不是合法 JSON");
         return false;
     }
-    s_nicons = 0;
+    static ui_icon_t tmp_icons[UI_MAX_ICONS];
+    int nicons = 0;
     const cJSON *icons = cJSON_GetObjectItemCaseSensitive(root, "icons");
     const cJSON *it = NULL;
     cJSON_ArrayForEach(it, icons) {
-        if (s_nicons >= UI_MAX_ICONS || it->string == NULL || !cJSON_IsString(it)) {
+        if (nicons >= UI_MAX_ICONS || it->string == NULL || !cJSON_IsString(it)) {
             continue;
         }
-        snprintf(s_icons[s_nicons].name, sizeof(s_icons[s_nicons].name), "%s", it->string);
-        s_icons[s_nicons].cp = (uint32_t)strtoul(it->valuestring, NULL, 0);
-        s_nicons++;
+        snprintf(tmp_icons[nicons].name, sizeof(tmp_icons[nicons].name), "%s", it->string);
+        tmp_icons[nicons].cp = (uint32_t)strtoul(it->valuestring, NULL, 0);
+        nicons++;
     }
     cJSON_Delete(root);
-    ESP_LOGI(TAG, "icons：%d 個", s_nicons);
-    return s_nicons > 0;
+    if (nicons == 0) {
+        ESP_LOGE(TAG, "icons.json 冇 icons");
+        return false;
+    }
+    memcpy(s_icons, tmp_icons, (size_t)nicons * sizeof(s_icons[0]));
+    s_nicons = nicons;
+    return true;
 }
 
-static bool load_theme_icons(void)
+static bool load_theme(void)
 {
     size_t len = 0;
     char *buf = read_file(UI_THEME_PATH, 64 * 1024, &len);
@@ -697,7 +749,7 @@ static bool load_theme_icons(void)
         ok = parse_theme(buf, len);
         free(buf);
         if (!ok) {
-            return false;
+            goto out;
         }
     } else {
         const uint8_t *ts = s_theme_dark ? _binary_ui_theme_dark_json_start
@@ -705,11 +757,22 @@ static bool load_theme_icons(void)
         const uint8_t *te = s_theme_dark ? _binary_ui_theme_dark_json_end
                                          : _binary_ui_theme_json_end;
         ok = parse_theme((const char *)ts, emb_len(ts, te));
-        if (!ok) {
-            return false;
-        }
     }
-    buf = read_file(UI_ICONS_PATH, 64 * 1024, &len);
+    if (ok) {
+        ESP_LOGD(TAG, "theme=%s（%s）：%d 色／%d radius／%d 字級／focus %d+%d",
+                 s_theme_id, s_watch_theme.present ? "FAT" : "embed",
+                 s_ncolors, s_nradii, s_nfonts, s_focus_w, s_focus_pad);
+    }
+out:
+    ui_watch_snapshot(&s_watch_theme, UI_THEME_PATH);
+    return ok;
+}
+
+static bool load_icons(void)
+{
+    size_t len = 0;
+    char *buf = read_file(UI_ICONS_PATH, 64 * 1024, &len);
+    bool ok;
     if (buf != NULL) {
         ok = parse_icons(buf, len);
         free(buf);
@@ -717,22 +780,10 @@ static bool load_theme_icons(void)
         ok = parse_icons((const char *)_binary_ui_icons_json_start,
                          emb_len(_binary_ui_icons_json_start, _binary_ui_icons_json_end));
     }
+    ui_watch_snapshot(&s_watch_icons, UI_ICONS_PATH);
     if (ok) {
-        struct stat st;
-        s_theme_mtime = 0;
-        s_theme_size = 0;
-        if (stat(UI_THEME_PATH, &st) == 0) {
-            s_theme_mtime = (uint32_t)st.st_mtime;
-            s_theme_size = (long)st.st_size;
-        }
-        s_icons_mtime = 0;
-        s_icons_size = 0;
-        if (stat(UI_ICONS_PATH, &st) == 0) {
-            s_icons_mtime = (uint32_t)st.st_mtime;
-            s_icons_size = (long)st.st_size;
-        }
-        ESP_LOGI(TAG, "theme=%s（%s）icons %u 個", s_theme_id,
-                 s_theme_mtime ? "FAT" : "embed", (unsigned)s_nicons);
+        ESP_LOGD(TAG, "icons：%d 個（%s）", s_nicons,
+                 s_watch_icons.present ? "FAT" : "embed");
     }
     return ok;
 }
@@ -777,6 +828,7 @@ static bool load_osd_config(void)
     if (root == NULL) {
         ESP_LOGE(TAG, "osd.json 不是合法 JSON%s", buf ? "（FAT）" : "（內嵌）");
         free(buf);
+        ui_watch_snapshot(&s_watch_osd, UI_OSD_PATH);
         return false;
     }
     nc_ui_osd_cfg_t c;
@@ -846,15 +898,9 @@ static bool load_osd_config(void)
     }
     s_osd_cfg = c;
     s_osd_gen++;
-    struct stat st;
-    s_osd_mtime = 0;
-    s_osd_size = 0;
-    if (stat(UI_OSD_PATH, &st) == 0) {
-        s_osd_mtime = (uint32_t)st.st_mtime;
-        s_osd_size = (long)st.st_size;
-    }
-    ESP_LOGI(TAG, "OSD 配置%s：%s %ux%u y=%d、fields=%u、bars=%u",
-             s_osd_mtime ? "（FAT）" : "（內嵌）", c.align ? "bottom" : "top",
+    ui_watch_snapshot(&s_watch_osd, UI_OSD_PATH);
+    ESP_LOGD(TAG, "OSD 配置%s：%s %ux%u y=%d、fields=%u、bars=%u",
+             s_watch_osd.present ? "（FAT）" : "（內嵌）", c.align ? "bottom" : "top",
              (unsigned)c.w, (unsigned)c.h, (int)c.y, (unsigned)c.n_fields,
              (unsigned)(c.bars ? c.n_bars : 0));
     cJSON_Delete(root);
@@ -862,21 +908,40 @@ static bool load_osd_config(void)
     return true;
 }
 
-// 熱載入 theme／icons：parse 成功先 rebuild 當前 page（失敗保留舊主題／畫面）。
+// 換 theme（dark/light 或 theme.set）：只重讀 theme 一層，再令 OSD 依新 token
+// 重算顏色、用新 theme rebuild 當前 page。icons 無變就唔會再 parse icons。
 static bool reload_theme_and_page(const char *why)
 {
-    if (!load_theme_icons()) {
-        ESP_LOGW(TAG, "theme／icons 熱載入失敗（%s）→ 保留舊主題", why);
+    if (!load_theme()) {
+        ESP_LOGW(TAG, "theme 熱載入失敗（%s）→ 保留舊主題", why);
         return false;
     }
     (void)load_osd_config();     // theme token 可能變咗，顏色要重新解析
-    if (s_page_id[0] != '\0') {
-        if (!load_page_any(s_page_id)) {
-            ESP_LOGW(TAG, "theme 換咗但 page %s rebuild 失敗", s_page_id);
-            return false;
-        }
+    if (!rebuild_page_in_place()) {
+        ESP_LOGW(TAG, "theme 換咗但 page %s rebuild 失敗", s_page_id);
+        return false;
     }
     ESP_LOGI(TAG, "熱載入：%s（theme=%s）", why, s_theme_id);
+    return true;
+}
+
+// ui.reload action：開發用「強制由 FAT 重新載入圖層」。正常自動熱載入唔行呢條，
+// 佢只會 reload 真正變咗嘅 layer。
+static bool reload_ui_from_disk(const char *why)
+{
+    const bool theme_ok = load_theme();
+    const bool icons_ok = load_icons();
+    const bool osd_ok = load_osd_config();
+    if (!theme_ok || !icons_ok) {
+        ESP_LOGW(TAG, "%s：theme／icons 無效 → 保留舊設定", why);
+        return false;
+    }
+    if (s_page_id[0] != '\0' && !load_page_any(s_page_id)) {
+        ESP_LOGW(TAG, "%s：page %s reload 失敗", why, s_page_id);
+        return false;
+    }
+    ESP_LOGI(TAG, "熱載入：%s（theme=%s、icons=%d、osd=%s）", why, s_theme_id,
+             s_nicons, osd_ok ? "ok" : "FAIL");
     return true;
 }
 
@@ -905,36 +970,26 @@ static lv_font_t *create_font(const char *name, const char *path,
     if (buf != NULL) {
         free(buf);
     }
-    ESP_LOGI(TAG, "binfont %s：%u B（%s）→ %p（line %d）", name, (unsigned)src_len,
+    ESP_LOGD(TAG, "binfont %s：%u B（%s）→ %p（line %d）", name, (unsigned)src_len,
              *from_fat ? "fat" : "embed", (void *)f, f ? (int)f->line_height : -1);
     return f;
 }
 
 static void font_watch_snapshot(void)
 {
-    struct stat st;
-    s_font_zh_mtime = 0;
-    s_font_zh_size = 0;
-    if (stat(UI_FONT_ZH_PATH, &st) == 0) {
-        s_font_zh_mtime = (uint32_t)st.st_mtime;
-        s_font_zh_size = (long)st.st_size;
-    }
-    s_font_icon_mtime = 0;
-    s_font_icon_size = 0;
-    if (stat(UI_FONT_ICON_PATH, &st) == 0) {
-        s_font_icon_mtime = (uint32_t)st.st_mtime;
-        s_font_icon_size = (long)st.st_size;
-    }
+    ui_watch_snapshot(&s_watch_font_zh, UI_FONT_ZH_PATH);
+    ui_watch_snapshot(&s_watch_font_icon, UI_FONT_ICON_PATH);
 }
 
 static bool load_fonts(void)
 {
+    bool zh_s_fat = false;
     s_font_zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
                             _binary_ui_font_zh_bin_end, &s_font_zh_fat);
     s_font_icon = create_font("icon", UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
                               _binary_ui_font_icon_bin_end, &s_font_icon_fat);
     s_font_zh_s = create_font("zh_s", UI_FONT_ZH_S_PATH, _binary_ui_font_zh_s_bin_start,
-                              _binary_ui_font_zh_s_bin_end, &s_font_zh_fat);
+                              _binary_ui_font_zh_s_bin_end, &zh_s_fat);
     if (s_font_zh == NULL || s_font_icon == NULL) {
         ESP_LOGE(TAG, "binfont 載入失敗（zh=%p icon=%p）", (void *)s_font_zh,
                  (void *)s_font_icon);
@@ -944,8 +999,24 @@ static bool load_fonts(void)
     return true;
 }
 
-// 換新字型＋rebuild 當前頁，成功先 destroy 舊字型（舊 widget 已清）。
-static bool reload_fonts_and_page(const char *why)
+// 舊字型要等新 page 建好才可以 destroy（舊 widgets 仲用住佢）。
+static lv_font_t *s_font_zh_retired;
+static lv_font_t *s_font_icon_retired;
+
+static void fonts_destroy_retired(void)
+{
+    if (s_font_zh_retired != NULL) {
+        lv_binfont_destroy(s_font_zh_retired);
+        s_font_zh_retired = NULL;
+    }
+    if (s_font_icon_retired != NULL) {
+        lv_binfont_destroy(s_font_icon_retired);
+        s_font_icon_retired = NULL;
+    }
+}
+
+// 只換字型圖層（唔重建 page）；舊字型留到 caller rebuild 完再 destroy。
+static bool reload_fonts(const char *why)
 {
     bool zh_fat = false, icon_fat = false;
     lv_font_t *zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
@@ -963,26 +1034,33 @@ static bool reload_fonts_and_page(const char *why)
         font_watch_snapshot();   // 避免同一壞檔每秒重試
         return false;
     }
-    lv_font_t *old_zh = s_font_zh;
-    lv_font_t *old_icon = s_font_icon;
+    s_font_zh_retired = s_font_zh;
+    s_font_icon_retired = s_font_icon;
     s_font_zh = zh;
     s_font_icon = icon;
     s_font_zh_fat = zh_fat;
     s_font_icon_fat = icon_fat;
-    const bool ok = (s_page_id[0] == '\0') ? true : load_page_any(s_page_id);
-    if (!ok) {
-        ESP_LOGW(TAG, "新字型 rebuild page 失敗 → 用新字型再試都冇用，保留現狀");
-    }
-    if (old_zh != NULL) {
-        lv_binfont_destroy(old_zh);
-    }
-    if (old_icon != NULL) {
-        lv_binfont_destroy(old_icon);
-    }
     font_watch_snapshot();
-    ESP_LOGI(TAG, "字型熱載入：%s（zh %s／icon %s）", why,
+    ESP_LOGD(TAG, "字型載入：%s（zh %s／icon %s）", why,
              zh_fat ? "fat" : "embed", icon_fat ? "fat" : "embed");
-    return ok;
+    return true;
+}
+
+// 換新字型＋rebuild 當前頁（soak 等手動路徑）。
+static bool reload_fonts_and_page(const char *why)
+{
+    if (!reload_fonts(why)) {
+        return false;
+    }
+    const bool ok = rebuild_page_in_place();
+    fonts_destroy_retired();
+    if (!ok) {
+        ESP_LOGW(TAG, "新字型 rebuild page 失敗（page %s）", s_page_id);
+        return false;
+    }
+    ESP_LOGI(TAG, "字型熱載入：%s（zh %s／icon %s）", why,
+             s_font_zh_fat ? "fat" : "embed", s_font_icon_fat ? "fat" : "embed");
+    return true;
 }
 
 // ───────────────────────── binding ─────────────────────────
@@ -2154,7 +2232,7 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     s_from_fat = from_fat;
     s_loads++;
     const uint32_t page_errors = s_errors - err0;
-    ESP_LOGI(TAG, "page %s（%s）：%d widgets、%d bindings、%d nav、update %d tick、errors %u",
+    ESP_LOGD(TAG, "page %s（%s）：%d widgets、%d bindings、%d nav、update %d tick、errors %u",
              s_page_id, src, s_nwidgets, s_nbinds, s_nnav, s_update_every,
              (unsigned)page_errors);
     if (page_errors > 0) {
@@ -2163,6 +2241,28 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     // 有任何 spec error 都唔算成功：呼叫者（尤其 FAT 熱更新）要保留上一頁，
     // 唔可以靜靜接受一個半完成畫面。
     return page_errors == 0 && s_nwidgets > 0;
+}
+
+// 視覺圖層（theme／icons／fonts）變更後，用記憶體入面同一份 page JSON 重建；
+// 唔重讀 page 檔（page 層自己嘅 watch 會處理），亦避免壞 page 時 fallback 內嵌。
+static bool rebuild_page_in_place(void)
+{
+    if (s_page == NULL || s_page_id[0] == '\0') {
+        return true;
+    }
+    char *json = cJSON_PrintUnformatted(s_page);
+    if (json == NULL) {
+        ESP_LOGE(TAG, "page %s JSON 副本失敗 → 保留現有畫面", s_page_id);
+        return false;
+    }
+    const bool from_fat = s_from_fat;
+    s_pending_focus = s_nav_focus;
+    const bool ok = build_page(json, strlen(json), from_fat ? "fat" : "embed", from_fat);
+    cJSON_free(json);
+    if (!ok) {
+        ESP_LOGW(TAG, "page %s 用新視覺層 rebuild 失敗", s_page_id);
+    }
+    return ok;
 }
 
 static const nc_ui_page_src_t *find_page_src(const char *id)
@@ -2586,7 +2686,7 @@ static bool seed_fat_file_if_missing(const char *path, const void *data, size_t 
                  (unsigned)n, (unsigned)len);
         return false;
     }
-    ESP_LOGI(TAG, "FAT seed %s（%u B）", path, (unsigned)len);
+    ESP_LOGD(TAG, "FAT seed %s（%u B）", path, (unsigned)len);
     return true;
 }
 
@@ -2652,14 +2752,17 @@ bool nc_ui_init(void)
         (void)nc_state_load_one(s_theme_nvs);
     }
     s_theme_dark = (s_theme_dark_saved != 0);
-    if (!load_theme_icons()) {
+    if (!load_theme()) {
+        return false;
+    }
+    if (!load_icons()) {
         return false;
     }
     if (!load_osd_config()) {
         return false;
     }
-    ESP_LOGI(TAG, "主題偏好：%s%s", s_theme_dark ? "dark" : "light",
-             s_theme_mtime ? "（FAT 覆蓋）" : "");
+    ESP_LOGD(TAG, "主題偏好：%s%s", s_theme_dark ? "dark" : "light",
+             s_watch_theme.present ? "（FAT 覆蓋）" : "");
     s_inited = true;
     ESP_LOGI(TAG, "UI runtime 就緒（LVGL JSON spec v1；%d 個 binding key、%d 個 action）",
              NC_UI_MAX_BIND_KEYS, nc_ui_action_count());
@@ -2861,7 +2964,7 @@ static void ui_mode_mirror_tick(void)
         if ((ev & (NC_MODE_MIRROR_EV_INIT | NC_MODE_MIRROR_EV_RESYNC |
                    NC_MODE_MIRROR_EV_ADVANCE | NC_MODE_MIRROR_EV_STOP |
                    NC_MODE_MIRROR_EV_END)) != 0u) {
-            ESP_LOGI(TAG, "mode mirror ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
+            ESP_LOGD(TAG, "mode mirror ev=0x%02x → token=%u mode=0x%04x step=%u/%u",
                      (unsigned)ev, (unsigned)s_ui_mode_mirror.token,
                      (unsigned)s_ui_mode_mirror.mode,
                      (unsigned)s_ui_mode_mirror.step,
@@ -3006,7 +3109,7 @@ static void cp_update_timer(void)
     if (!s_cp_timer_full_logged) {
         s_cp_timer_full_logged = true;
         if (s_cp_timer_track != NULL && lv_obj_get_width(s_cp_timer_track) > 0) {
-            ESP_LOGI(TAG, "計時卡：進度條滿寬 %u @x=%d（由設計稿 timer_track）",
+            ESP_LOGD(TAG, "計時卡：進度條滿寬 %u @x=%d（由設計稿 timer_track）",
                      (unsigned)full, (int)bar_x);
         } else {
             ESP_LOGW(TAG, "計時卡：timer_track 唔存在或者未 layout，進度條用預設 276 @x=10");
@@ -3073,16 +3176,87 @@ static void cp_update_timer(void)
         s_cp_timer_log_s = secs;
         s_cp_timer_log_bar = bar_w;
         if (preview) {
-            ESP_LOGI(TAG, "計時（預覽）：%s（mode 0x%04X、%u ms 一圈、state %u、bar %u/%u）",
+            ESP_LOGD(TAG, "計時（預覽）：%s（mode 0x%04X、%u ms 一圈、state %u、bar %u/%u）",
                      buf, (unsigned)cur, (unsigned)total, (unsigned)state,
                      (unsigned)s_cp_timer_bar_w, (unsigned)full);
         } else {
-            ESP_LOGI(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/%u）",
+            ESP_LOGD(TAG, "計時：%s（步 %u/%u × %u ms = 總 %u ms、mode %u %s、state %u、bar %u/%u）",
                      buf, (unsigned)played, (unsigned)total,
                      (unsigned)fms, (unsigned)((uint64_t)total * fms),
                      (unsigned)cur, chip, (unsigned)ps, (unsigned)s_cp_timer_bar_w,
                      (unsigned)full);
         }
+    }
+}
+
+static void ui_reload_list_add(char *out, size_t cap, const char *name)
+{
+    const size_t used = strlen(out);
+    if (used == 0) {
+        snprintf(out, cap, "%s", name);
+    } else if (used + 1 < cap) {
+        snprintf(out + used, cap - used, "＋%s", name);
+    }
+}
+
+// FAT 圖層熱載入：每個檔自己一個 stamp，只有真係變（或出現／消失）嘅 layer
+// 才 parse；theme/icons/fonts 有成功變更才 rebuild 一次 page，osd 獨立。
+// INFO 只出「已 commit 嘅圖層摘要」一行；parse 細節留 DEBUG（max level=INFO
+// 時 compile 走，唔會洗版）。
+static void ui_watch_layers(void)
+{
+    const bool theme_changed = ui_watch_poll(&s_watch_theme, UI_THEME_PATH);
+    const bool icons_changed = ui_watch_poll(&s_watch_icons, UI_ICONS_PATH);
+    const bool osd_changed = ui_watch_poll(&s_watch_osd, UI_OSD_PATH);
+    const bool zh_changed = ui_watch_poll(&s_watch_font_zh, UI_FONT_ZH_PATH);
+    const bool icon_changed = ui_watch_poll(&s_watch_font_icon, UI_FONT_ICON_PATH);
+
+    bool need_page = false;
+    bool osd_recolor = false;
+    char applied[80] = "";
+
+    if (theme_changed) {
+        if (load_theme()) {
+            ui_reload_list_add(applied, sizeof(applied), "theme.json");
+            need_page = true;
+            osd_recolor = true;
+        } else {
+            ESP_LOGW(TAG, "theme.json 新版無效 → 保留舊主題");
+        }
+    }
+    if (icons_changed) {
+        if (load_icons()) {
+            ui_reload_list_add(applied, sizeof(applied), "icons.json");
+            need_page = true;
+        } else {
+            ESP_LOGW(TAG, "icons.json 新版無效 → 保留舊 icons");
+        }
+    }
+    if (zh_changed || icon_changed) {
+        if (reload_fonts("font .bin 有變")) {
+            ui_reload_list_add(applied, sizeof(applied), "fonts");
+            need_page = true;
+        }
+    }
+    if (osd_changed || osd_recolor) {
+        if (load_osd_config()) {
+            if (osd_changed) {
+                ui_reload_list_add(applied, sizeof(applied), "osd.json");
+            }
+        } else {
+            ESP_LOGW(TAG, "osd.json 新版無效 → 保留舊設定");
+        }
+    }
+
+    if (need_page) {
+        const bool page_ok = rebuild_page_in_place();
+        fonts_destroy_retired();
+        if (applied[0] != '\0') {
+            ESP_LOGI(TAG, "UI 熱載入：%s → page %s %s", applied, s_page_id,
+                     page_ok ? "已重建" : "重建失敗");
+        }
+    } else if (applied[0] != '\0') {
+        ESP_LOGI(TAG, "UI 熱載入：%s", applied);
     }
 }
 
@@ -3171,7 +3345,7 @@ void nc_ui_tick(uint32_t now_ms)
                              (unsigned)gen, n);
                 }
                 if (pend != 0xFFFF && left > 0) {
-                    ESP_LOGI(TAG, "UI 倒數 %d s（mode %u）", (int)secs,
+                    ESP_LOGD(TAG, "UI 倒數 %d s（mode %u）", (int)secs,
                              (unsigned)pend);
                 }
                 cp_draw_wheel();
@@ -3216,7 +3390,7 @@ void nc_ui_tick(uint32_t now_ms)
     slider_soak_step();
     if (s_reload_req) {
         s_reload_req = false;
-        (void)reload_theme_and_page("ui.reload action");
+        (void)reload_ui_from_disk("ui.reload action");
     } else if (now_ms - s_last_watch_ms >= 1000u) {
         s_last_watch_ms = now_ms;
         // (1) 現時 page 的 FAT 覆蓋有變 → 熱載入同一頁。
@@ -3255,53 +3429,8 @@ void nc_ui_tick(uint32_t now_ms)
                 }
             }
         }
-        // (1b) theme／icons FAT 有變（或刪除）→ 熱載入＋rebuild 當前頁
-        struct stat tst;
-        const bool t_now = (stat(UI_THEME_PATH, &tst) == 0);
-        const bool i_now = (stat(UI_ICONS_PATH, &tst) == 0);
-        if (t_now != (s_theme_mtime != 0)) {
-            (void)reload_theme_and_page("theme.json 出現／消失");
-        } else if (t_now && (((uint32_t)tst.st_mtime != s_theme_mtime) ||
-                             (long)tst.st_size != s_theme_size)) {
-            (void)reload_theme_and_page("theme.json 有變");
-        } else {
-            struct stat ist;
-            if (i_now != (s_icons_mtime != 0)) {
-                (void)reload_theme_and_page("icons.json 出現／消失");
-            } else if (i_now && stat(UI_ICONS_PATH, &ist) == 0 &&
-                       (((uint32_t)ist.st_mtime != s_icons_mtime) ||
-                        (long)ist.st_size != s_icons_size)) {
-                (void)reload_theme_and_page("icons.json 有變");
-            }
-        }
-        // (1c) 字型 FAT 有變（或出現／消失）→ 熱載入＋rebuild page
-        {
-            struct stat fst;
-            const bool z_now = (stat(UI_FONT_ZH_PATH, &fst) == 0);
-            const bool z_changed = z_now != (s_font_zh_mtime != 0) ||
-                (z_now && (((uint32_t)fst.st_mtime != s_font_zh_mtime) ||
-                           (long)fst.st_size != s_font_zh_size));
-            const bool i_now = (stat(UI_FONT_ICON_PATH, &fst) == 0);
-            const bool i_changed = i_now != (s_font_icon_mtime != 0) ||
-                (i_now && (((uint32_t)fst.st_mtime != s_font_icon_mtime) ||
-                           (long)fst.st_size != s_font_icon_size));
-            if (z_changed || i_changed) {
-                (void)reload_fonts_and_page("font .bin 有變");
-            }
-        }
-        // (1d) /data/ui/osd.json 有變（或出現／刪除）→ 重載 OSD 配置
-        {
-            struct stat ost;
-            const bool now = (stat(UI_OSD_PATH, &ost) == 0);
-            const bool changed = (now != (s_osd_mtime != 0)) ||
-                (now && (((uint32_t)ost.st_mtime != s_osd_mtime) ||
-                         (long)ost.st_size != s_osd_size));
-            if (changed) {
-                if (load_osd_config()) {
-                    ESP_LOGI(TAG, "OSD 配置熱載入完成");
-                }
-            }
-        }
+        // (1b) theme／icons／fonts／osd 各自一個 stamp，只有真變嘅 layer 重載。
+        ui_watch_layers();
         // (2) /data/ui/start 有變 → 切換 page（dev／自動化測試用）
         if (stat(UI_START_PATH, &st) == 0 &&
             ((uint32_t)st.st_mtime != s_start_mtime || (long)st.st_size != s_start_size)) {

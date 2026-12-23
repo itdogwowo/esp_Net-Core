@@ -23,6 +23,11 @@
 > `.bin` 可直接開 binfont inspector（cmap／缺字）；詳情 status §7.933。
 > **2026-12-23 深夜**：WebMaster 開 `.bin` 唔再自動下載（只用主動下載掣），cache-bust
 > c；詳情 status §7.934。
+> **2026-12-23 晚（UI log 分層）**：修 theme／icons 共用同一個 `struct stat` 導致
+> 每秒全層熱載入；現在每圖層獨立 stamp、只重載真變嘅層、成功才重建 page 一次；
+> INFO 只留一次摘要，routine parse／per-pass detail 落 DEBUG（INFO build 編譯走）。
+> final CP-F `lv-json-base-6`（app `c5f394ab`）真機 10 s quiet 0 行、reloads 1→1；
+> 詳情 status §7.935。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -173,7 +178,7 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
 ### 做測試
 
 ```bash
-# 主機測試（唔需要板；47 支，全部 -Werror）
+# 主機測試（唔需要板；48 支，全部 -Werror）
 bash tools/hosttest/run_all.sh
 
 # 上板 smoke
@@ -335,7 +340,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 bash tools/hosttest/run_all.sh
 ```
 
-- 47 支測試（權威清單＝`run_all.sh` 的 `TESTS`；2026-12-22 數），全部 `-Wall -Wextra -Werror`。
+- 48 支測試（權威清單＝`run_all.sh` 的 `TESTS`；2026-12-23 加 `uiWatch_test`），全部 `-Wall -Wextra -Werror`。
 - 每次跑之前會 `rm -rf <test>/build`，所以 header 改動唔會被舊 binary 遮住。
 - **唔好只跑你改的那一支**；共用 header／codec／config 的影響經常在別處爆。
 - 測試失敗先修，唔好「先 commit 再算」。
@@ -1088,11 +1093,11 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 bash tools/hosttest/run_all.sh
 ```
 
-- **47 支**（權威清單＝`tools/hosttest/run_all.sh` 的 `TESTS` 變數；改測試請改那裡，
-  唔好在此重抄一份；2026-12-22 數）。全部 `-Wall -Wextra -Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **51 支**，`run_all.sh` 跑 **47 支**；
+- **48 支**（權威清單＝`tools/hosttest/run_all.sh` 的 `TESTS` 變數；改測試請改那裡，
+  唔好在此重抄一份；2026-12-23 數）。全部 `-Wall -Wextra -Werror`；失敗先修，唔好選擇性跑。
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **52 支**，`run_all.sh` 跑 **48 支**；
   其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、`pxMap_bench`、`sin_bench`），
-  唔係正確性測試，所以唔入 run_all。講「47/47」係指 run_all；總數係 51 支，兩者唔好混。
+  唔係正確性測試，所以唔入 run_all。講「48/48」係指 run_all；總數係 52 支，兩者唔好混。
 - `run_all.sh` 另外會先跑 Python gates：state keys／state budget／**status 分頁**／panel／ui_spec／baseline。
 
 ### 12.2 上板 smoke test
@@ -1199,7 +1204,7 @@ python3 tools/nc4.py --port <PORT> status mem
 > 先 `python3 tools/tenv.py brief`；plan 說 `blocked`／`unknown` 的 lane **唔可以當驗證過**。
 > 回報時貼 `python3 tools/tenv.py stamp`。
 
-1. `bash tools/hosttest/run_all.sh` → 47/47。
+1. `bash tools/hosttest/run_all.sh` → 48/48。
 2. `make.py build ...` → rc=0。
 3. `tools/ota.py` → 推上板（唔使 BOOT）。
 4. `status sys`／`status tasks`／相關 0xF0xx → 數字＋正確性閘門。
@@ -1218,7 +1223,7 @@ python3 tools/nc4.py --port <PORT> status mem
 ### 14.5 Definition of Done
 
 - [ ] 功能／修正符合原 Task 的驗收條件。
-- [ ] Host tests 全綠（47/47）。
+- [ ] Host tests 全綠（48/48）。
 - [ ] 目標 board／project 建置成功。
 - [ ] 有上板驗證（或明确標示未上板）。
 - [ ] 逐 byte／checksum 類正確性閘門有過。

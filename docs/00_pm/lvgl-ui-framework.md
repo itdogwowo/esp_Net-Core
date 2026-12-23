@@ -66,6 +66,21 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
   - 同一個壞檔案版本（mtime＋size）只試一次；檔案再改才重試。唔會每秒清畫面／刷 log。
   - 限制：舊 `page.json` settings dev 覆蓋仍然係舊 fallback 路徑；其他資產
     theme／icons／fonts／OSD 已各自熱載入；`ui.json` 已於 2026-12-23 加入 1 s 熱更新。
+  - **2026-12-23 熱載入分層（真機 root cause）**：`nc_ui_tick` 1 s watcher 原本
+    theme／icons 共用同一個 `struct stat`：先 stat theme、再 stat icons 覆蓋同一個
+    `tst`，跟住 theme 攞 icons 的 mtime／size 比較 → theme 每秒都「有變」→
+    theme→icons→OSD→page 全層 rebuild／洗版。現在每層一個
+    `nc_ui_file_stamp_t`（`nc_ui_watch.h`）：只有真變（或出現／消失）的 layer
+    才 reload；theme 成功才重算 OSD 顏色；theme／icons／fonts 有成功變更才用
+    記憶體入面的 page JSON rebuild 一次；OSD 自己 watch。theme／icons parse
+    先寫 temporary、通過驗證才一次過 commit；同一個壞版本記住 mtime＋size，
+    只試一次／warn 一次。
+  - **log 分層**：default INFO 只留「實際 commit 的圖層」一行摘要
+    （例：`UI 熱載入：theme.json → page home 已重建`）、page 切換、生命週期同
+    WARN／ERROR。theme 色數、icons、binfont、OSD 幾何、page widgets、每秒
+    計時／倒數、mode mirror，以及 pixel per-pass plan／pool／重播 log 改為
+    `ESP_LOGD`；`CONFIG_LOG_MAXIMUM_LEVEL=3`（INFO）時 compile 走、零成本，
+    冇變更時唔會出任何 UI／pixel routine log。
 
   - **真機 hotfix（2026-12-23，CP-F COM11）**：FAT page 有壞 syntax 時，
     `nc_ui_registry.c parse_page_meta()` 唔可以清走上次 valid FAT metadata（只更新

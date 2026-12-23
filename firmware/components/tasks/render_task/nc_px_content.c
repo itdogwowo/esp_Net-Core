@@ -464,7 +464,7 @@ static void refresh_timing(const nc_px_mode_t *mode, uint32_t steps_total, bool 
     const nc_system_cfg_t *sys = nc_cfg_system();
     s_c.frame_ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
                        ? sys->frame_interval_ms : 20u;
-    ESP_LOGI(TAG, "mode 步數：total=%u 步 × %u ms = %u ms（maxF=%u）",
+    ESP_LOGD(TAG, "mode 步數：total=%u 步 × %u ms = %u ms（maxF=%u）",
              (unsigned)s_c.steps_total, (unsigned)s_c.frame_ms,
              (unsigned)((uint64_t)s_c.steps_total * s_c.frame_ms),
              (unsigned)((mode != NULL) ? mode->maxF : 0u));
@@ -475,7 +475,7 @@ static void refresh_timing(const nc_px_mode_t *mode, uint32_t steps_total, bool 
 static void restart_current(const nc_px_mode_t *mode)
 {
     request_mode(mode, NC_CONTENT_REQ_RESTART);
-    ESP_LOGI(TAG, "重播 mode：%s（第 %u 次、pass %u%s）",
+    ESP_LOGD(TAG, "重播 mode：%s（第 %u 次、pass %u%s）",
              (mode != NULL) ? nc_px_name_dict_global_str(mode->name_id) : "?",
              (unsigned)s_c.q_repeat, (unsigned)s_c.q_pass,
              ((mode != NULL) && mode->play_count < 0) ? "、無限連播" : "");

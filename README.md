@@ -255,7 +255,7 @@ idf.py -B ../artifacts/build/P4_ESP32-P4-ETH \
   （4 位 hex，例：`layout_0001.ncst`；舊未補零名 boot 清走）、
   NCLAYOUT ver 5、same-mode_id 覆寫唔再累積）。`store.ncst` 權威 DB／pinned；`sys/cache` 的
   `nc_cache_tbl` registry／diagnostics（7 slots）；NCMANIF CRC／validate／reconcile；cache 檔自動入索引（SET／DEL）；
-  cfg snapshot ver 2、UI NCRED ver 2；host 47 支（權威＝`tools/hosttest/run_all.sh`）。
+  cfg snapshot ver 2、UI NCRED ver 2；host 48 支（權威＝`tools/hosttest/run_all.sh`）。
   WebMaster 快取頁＋`/api/cache*` 配套工具；最終 build／上板數字見 status §7.780–§7.784
   （layout 檔名 4 位 hex 補正見 §7.781；機器檔檢視器見 §7.782；cache close-out 見 §7.783）；
 快取階段已收尾；下一階段 state producer／控制範圍方向見 `docs/00_pm/state-ownership-plan.md`（草案）。

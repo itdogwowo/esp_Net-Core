@@ -168,3 +168,30 @@
 - 中途試 WebMaster API upload 時 page 上傳會 504 timeout→30 s err_busy，但 retry
   後成功；最終唔靠嗰個 partial upload（OTA factory reset 已清走），fresh boot
   證明係 firmware seeder 自己出齊。
+
+### 2026-12-23 熱載入 log 分層（CP-F 真機）
+
+- 用家真機 log：`ui_spec` 每秒 `熱載入：theme.json 有變`，之後 theme／icons／
+  OSD／page 全層 rebuild；status `reloads=1237 / up_s=1243` 證明係每秒循環。
+- 根因：`nc_ui_tick` 的 1 s watcher 先用同一個 `struct stat tst` stat theme，
+  再 stat icons 覆蓋 `tst`，theme 比較實際攞咗 icons 的 mtime／size → 永遠
+  「有變」；該 branch 每次再重讀 icons／OSD＋full page。
+- 修：每層一個 `nc_ui_file_stamp_t`（`nc_ui_watch.h`）＋ `ui_watch_poll`；
+  只 reload 真變的 layer，theme 成功才重算 OSD 顏色；icons／fonts 成功 →
+  同一個 tick 只 rebuild page 一次（用記憶體 page JSON，唔重讀／唔 fallback
+  embed）；OSD 獨立 watch。theme／icons parse 先 temporary 全量驗證才 commit；
+  壞版本（mtime＋size）記住只試一次。
+- Log tier：routine parse／per-pass（theme 色數、icons、binfont、OSD 幾何、
+  page widgets、每秒計時／倒數、mode mirror、pixel plan／pool／重播、mode
+  步數）改 `ESP_LOGD`；INFO 只留實際 commit 的一行摘要
+  `UI 熱載入：theme.json → page home 已重建`、page 切換、生命週期、WARN／
+  ERROR。`CONFIG_LOG_MAXIMUM_LEVEL=3` 時 DEBUG 全部 compile 走。
+- 驗證：新 host regression `uiWatch_test` PASS（獨立 stamp、mtime／size／
+  存在性、壞版本只一次）；full suite portable Zig 35 OK／13 FAIL（同之前
+  baseline 34/47 的 13 個 Windows portability fail 相同，加新 test = +1 OK）。
+  CP-F `lv-json-base-6`（app `c5f394ab`，image 2,028,672 B，sha256
+  `d19c1533…3bca`）build rc=0、USB NC4 OTA 40.24 s success。真機 10 s quiet
+  window：ui_spec／px_effect／px_content **0 行、total 0 行**，`reloads=1→1`、
+  draws 21→21，mixed_demo `steps 74/144` 有前進；強制改一次 `/ui/theme.json`
+  後 3 s 內只有 **1** 行 `ui_spec: UI 熱載入：theme.json → page home 已重建`，
+  draws 21→22、errors=0，之後 5 s UI／pixel **0 行**、reloads 1→1。
