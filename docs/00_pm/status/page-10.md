@@ -1524,6 +1524,21 @@
   claim，寫完 `file_mode:0` 交返碟；`/data` 唯讀視圖 `/ro` 仍可讀。今次只改 CP-F；
   其他 S3 項目未改（用家可再決定要唔要全部預設 msc:1）。
 
+<a id="7-947"></a>
+
+### 7.947 2026-12-24 全部 S3 都設 USB 磁碟（usb0 msc:1）
+
+- 用家：「我全部都要設定 usb 磁碟」。接 §7.946，9 塊 S3 嘅 `system.json` 現在全部
+  `usb0 msc:1`：CP-F 已有；其餘 8 塊（16IO／NoPSRAM／PSRAM／Matrix／Mini-Nano／
+  N16R8／SuperMini／Zero-Show）由 0 改 1，N16R8／SuperMini 原本缺省（預設 0）
+  補上 `"msc":1`。CDC 設定維持全 S3：`otg-fs`／`console:none`／`cdc_log:1`。
+- 注意：`msc:1` 開機 `storage.mode=usb`，FAT 由 USB host 擁有；device `app_ready=0`、
+  UI 用 embed fallback、讀 `/ro`、寫檔要先 `file_mode=1`。Matrix 之前為 pixel 讀
+  `/data` 特意 `msc:0`，現按用家要求跟其他 S3 一樣改 1。
+- 驗證：board.py check 0 error；JSON 全 valid；Matrix build rc=0（`0x108e10` = 1,084,944 B、
+  sha `363f5311…`、修 `msc:1` 後帶 dirty）。其他 8 塊未逐塊 OTA（只有 CP-F 連接住）。
+  CP-F 仍然係已經 OTA 嘅 `fw=v0.1.0-26-gbc5e3863-dirty`、`app=b7f6ce43`、`/Volumes/NC-9830`。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

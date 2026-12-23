@@ -43,7 +43,7 @@
   "nc4": {
     "links": [
       {
-        "name": "usb0","kind": "usb","index": 0
+        "name": "usb0","kind": "usb","index": 0,"msc": 1
       },
       {
         "name": "uart0","kind": "uart","index": 0

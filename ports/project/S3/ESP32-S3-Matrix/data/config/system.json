@@ -7,7 +7,7 @@
     "USB：hardware phy=otg-fs（GPIO19/20）；link 寫 {kind:\"usb\",index:0,msc:1}：personality 由 USB.list[0].phy 決定（otg-fs → cdc，MSC 可行）。",
     "links[].name：可省略或用 \"name\":\"\" → 自動生成；有非空 name 就用。links[].msc：USB link 的 MSC 開關（只 OTG）。",
     "links[].rx 唔寫 = 用固件預設（已按 2026-11-08 buffer-tightening＋2026-11-15 net 量測最優化）；只有特殊負載才覆寫。",
-    "2026-12-22：usb0 msc 改 0 —— 裝置要自己讀 /data/pixel；msc:1 會 FAT 交 USB host → 讀唔到資產。"
+    "2026-12-24：用家要 USB 磁碟 → usb0 msc 1（FAT 交 host；device 讀 /ro，寫檔先 file_mode=1）。"
   ],
   "version": 1,
   "cID": "",
@@ -16,7 +16,7 @@
   "nc4": {
     "links": [
       {
-        "name": "usb0","kind": "usb","index": 0,"msc": 0
+        "name": "usb0","kind": "usb","index": 0,"msc": 1
       },
       {
         "name": "wifi_tcp0","kind": "wifi_tcp","index": 0,"port": 80

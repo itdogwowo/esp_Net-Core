@@ -96,7 +96,8 @@
 > `app=b7f6ce43`；macOS 見 `/Volumes/NC-9830`（host 讀寫 OK）、`storage.mode="usb"`、
 > `app_ready=0`、CDC 仍在 `/dev/cu.usbmodem68EE8F4198301`、display src cache fail0、
 > UI embed fallback errors0。host 有 FAT 時裝置寫檔要 claim `file_mode=1`→`0`。
-> 只改 CP-F，其他 S3 未改。詳情 status §7.946。
+> 2026-12-24 晚用家要全部 S3 都有 USB 磁碟：其餘 8 塊 S3 system.json 都 `usb0 msc=1`
+> （config 已改；只有 CP-F 連接住所以已 OTA）。詳情 status §7.946／§7.947。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
