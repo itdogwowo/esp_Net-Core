@@ -1418,8 +1418,14 @@
 - **未決（下一步想用家拍板）**：
   1. WiFi build：4MB 板（5 個有 pixel）冇 `CONFIG_NETCORE_WIFI`；16MB Mini-Nano 都冇。
      要唔要「16MB 全部補 WiFi」？4MB 係咪因 app partition 1.5MB 唔開？
-  2. Pixel capability 目前 5 塊 S3 開；CP-F／N16R8／Mini-Nano／SuperMini 未開
-     `CONFIG_NETCORE_PIXEL`。要唔要全部 S3 開？定係保留現狀、tasks 唔設 4。
+  2. Pixel capability：`CONFIG_NETCORE_PIXEL`／`CONFIG_NETCORE_CONTENT` 係 Kconfig 的
+     compile-time feature gate，唔係另一個 runtime switch。tasks.json level 4 只會
+     加入 component；Kconfig 未開時 pixel_effect_task source 被
+     `#if CONFIG_NETCORE_CONTENT` 包成空 object、pixel_encode_task 被
+     `#if CONFIG_NETCORE_PIXEL` 包成空 object → 唔會 `NC_TASK_AUTO_REG`，runtime 冇
+     呢個 task。要真正有 pixel：Kconfig 開 **＋** task level>=0 兩層都要。目前 5 塊
+     S3 已開；CP-F／N16R8／Mini-Nano／SuperMini 未開 `CONFIG_NETCORE_PIXEL`（CP-F
+     之前 level 4 就係咁樣唔生效）。要唔要全部 S3 開？
   3. 共用方式：CP-F／N16R8 嘅 `CONFIG_NETCORE_WIFI=y` 寫喺 project sdkconfig；
      P4 用 profile；要唔要搬去一個共用 native-wifi profile／hardware defaults？
   4. network.json 8 個 S3 project 仲係舊 minimal 形狀；要唔要用 N16R8 嗰份做 canonical。

@@ -77,6 +77,9 @@
 > seed list／CP-F hardware.json／driver 死 USB 段／cID／Mini-Nano msc 清埋。
 > **未決**：WiFi／pixel capability 係唔係所有 S3 都開、共用 profile 化、network.json
 > canonical 形狀。詳情 status §7.942。
+> 註：pixel 有兩層閘——`CONFIG_NETCORE_PIXEL`（＋`CONFIG_NETCORE_CONTENT`）係 Kconfig
+> 的 compile-time gate，tasks.json level 只係 task 開關；Kconfig 未開時 task source
+> 係空 object，level 4 都唔會登記。兩層都要開先真正有 pixel task。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
