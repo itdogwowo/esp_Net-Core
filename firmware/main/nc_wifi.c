@@ -2,6 +2,7 @@
 #include "sdkconfig.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "cJSON.h"
@@ -88,8 +89,6 @@ static volatile bool s_scanning;
 static EventGroupHandle_t s_evt;
 static TaskHandle_t s_task;
 static volatile bool s_wake;
-
-static wifi_ap_record_t s_aps[WIFI_CRED_MAX_SCAN];   // 32 筆很大，唔好放 task stack
 
 // ── 連線 / 掃描 ─────────────────────────────────────────────────────────
 
@@ -184,6 +183,15 @@ static int scan_aps(wifi_ap_record_t *out, int max)
 static void wifi_mgr_task(void *arg)
 {
     (void)arg;
+    // Scan results 只在真正啟用 WiFi 的 manager task 用；放 heap，唔用 static
+    // BSS（32 筆 ≈ 2.9 KB）。wifi.enable=0 時 task 根本唔開，一粒 RAM 都唔用。
+    wifi_ap_record_t *aps = malloc(sizeof(*aps) * WIFI_CRED_MAX_SCAN);
+    if (aps == NULL) {
+        ESP_LOGE(TAG, "WiFi scan buffer 配置失敗（%u bytes）→ WiFi manager 停用",
+                 (unsigned)(sizeof(*aps) * WIFI_CRED_MAX_SCAN));
+        vTaskDelete(NULL);
+        return;
+    }
     for (;;) {
         if (s_connected) {
             vTaskDelay(pdMS_TO_TICKS(1000));
@@ -196,18 +204,18 @@ static void wifi_mgr_task(void *arg)
         }
 
         s_scanning = true;
-        const int n = scan_aps(s_aps, WIFI_CRED_MAX_SCAN);
+        const int n = scan_aps(aps, WIFI_CRED_MAX_SCAN);
         s_scanning = false;
         for (int a = 0; a < n; a++) {
             ESP_LOGW(TAG, "scan[%d] \"%s\" rssi=%d ch=%u auth=%d",
-                     a, (const char *)s_aps[a].ssid, s_aps[a].rssi,
-                     (unsigned)s_aps[a].primary, (int)s_aps[a].authmode);
+                     a, (const char *)aps[a].ssid, aps[a].rssi,
+                     (unsigned)aps[a].primary, (int)aps[a].authmode);
         }
         bool tried[NC_CRED_MAX] = {false};
 
         // ① 掃描得到、又有憑證的，按 RSSI 強弱試。
         for (int a = 0; a < n; a++) {
-            const char *ssid = (const char *)s_aps[a].ssid;
+            const char *ssid = (const char *)aps[a].ssid;
             if (ssid[0] == '\0') {
                 continue;
             }
@@ -221,7 +229,7 @@ static void wifi_mgr_task(void *arg)
                     continue;
                 }
                 tried[c] = true;
-                ESP_LOGI(TAG, "掃描配對：%s（RSSI %d）", ssid, s_aps[a].rssi);
+                ESP_LOGI(TAG, "掃描配對：%s（RSSI %d）", ssid, aps[a].rssi);
                 if (try_connect(ssid, c_pw, 15000)) {
                     (void)nc_cred_mark_good(ssid);      // 最近成功 → 排最後
                     goto connected;

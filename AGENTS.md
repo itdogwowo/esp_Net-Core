@@ -31,6 +31,12 @@
 > 套去 IDF runtime level＋mask；quiet 連 hook 都唔入、full 即時見細節。
 > final CP-F `lv-json-base-8`（app `959e3098`）真機 quiet 8 s 0 行、full 3 s 186 行、
 > 切返 quiet 6 s 0 行；詳情 status §7.935／§7.936。
+> **2026-12-23 晚（16 MB CP-F WiFi 要編入、但 runtime 唔啟動）**：project defaults 用
+> 原生 S3 WiFi（`NETCORE_WIFI=y`、`ESP_WIFI_REMOTE_ENABLED=n`、關 WiFi IRAM opts），
+> `network.json:wifi.enable=0` 時連 `nc4_espnow_boot()` 都唔會偷 `esp_wifi_init`；
+> 用 heap／PSRAM 放 UI parse temp、`s_cmd_binds`、WiFi scan buffer，final
+> `lv-json-base-9`（app `e4ab5425`，2,613,696 B）真機 `wifi.compiled=1/state=off_config/
+> enabled=0`、heap 30,871、`ui.page=home errors=0`、mixed_demo 播放中；詳情 status §7.937。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

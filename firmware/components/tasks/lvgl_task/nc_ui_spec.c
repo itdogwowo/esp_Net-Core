@@ -58,6 +58,7 @@ static const char *cp_mode_name(int idx);
 #include <sys/stat.h>
 
 #include "cJSON.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "lvgl.h"
 #include "nc_ui_data.h"
@@ -337,7 +338,10 @@ typedef struct {
     uint8_t  nsteps;
     ui_cmd_step_t steps[UI_MAX_CMD_STEPS];
 } ui_cmd_bind_t;
-static ui_cmd_bind_t s_cmd_binds[UI_MAX_CMD_BINDS];
+// 18 KB 靜態陣列唔要再佔 internal RAM；第一次有 page 用 direct command
+// descriptor 才由 PSRAM 配一次（default 8 頁全部冇用，0 B）。事件 callback
+// 會保存 &s_cmd_binds[i]，所以 lifetime 要跟成個 runtime（唔 free）。
+static ui_cmd_bind_t *s_cmd_binds;
 static int s_n_cmd_binds;
 
 static const char *jstr(const cJSON *o, const char *k);
@@ -641,9 +645,22 @@ static bool parse_theme(const char *json, size_t len)
         return false;
     }
     // 先 parse 落 temporary，通過驗證才一次過 commit：壞 theme 唔會留低半套色。
-    static ui_color_t tmp_colors[UI_MAX_COLORS];
-    static ui_num_t tmp_radii[UI_MAX_NUMS];
-    static ui_num_t tmp_fonts[UI_MAX_NUMS];
+    // 唔用 static BSS：呢幾支 temporary 只在 parse 其間用得著（最多 ~3.4 KB），
+    // 用完 free；唔好長期佔 internal RAM（WiFi 已編入的 16 MB 版本要留位）。
+    ui_color_t *tmp_colors = malloc(sizeof(*tmp_colors) * UI_MAX_COLORS);
+    ui_num_t *tmp_radii = malloc(sizeof(*tmp_radii) * UI_MAX_NUMS);
+    ui_num_t *tmp_fonts = malloc(sizeof(*tmp_fonts) * UI_MAX_NUMS);
+    if (tmp_colors == NULL || tmp_radii == NULL || tmp_fonts == NULL) {
+        ESP_LOGE(TAG, "theme temp 配置失敗（%u bytes）",
+                 (unsigned)(sizeof(*tmp_colors) * UI_MAX_COLORS +
+                            sizeof(*tmp_radii) * UI_MAX_NUMS +
+                            sizeof(*tmp_fonts) * UI_MAX_NUMS));
+        cJSON_Delete(root);
+        free(tmp_colors);
+        free(tmp_radii);
+        free(tmp_fonts);
+        return false;
+    }
     char id[sizeof(s_theme_id)];
     int ncolors = 0;
     int nradii = 0;
@@ -697,6 +714,9 @@ static bool parse_theme(const char *json, size_t len)
     cJSON_Delete(root);
     if (ncolors == 0) {
         ESP_LOGE(TAG, "theme.json 冇 colors");
+        free(tmp_colors);
+        free(tmp_radii);
+        free(tmp_fonts);
         return false;
     }
     memcpy(s_colors, tmp_colors, (size_t)ncolors * sizeof(s_colors[0]));
@@ -708,6 +728,9 @@ static bool parse_theme(const char *json, size_t len)
     snprintf(s_theme_id, sizeof(s_theme_id), "%s", id);
     s_focus_w = focus_w;
     s_focus_pad = focus_pad;
+    free(tmp_colors);
+    free(tmp_radii);
+    free(tmp_fonts);
     return true;
 }
 
@@ -718,7 +741,13 @@ static bool parse_icons(const char *json, size_t len)
         ESP_LOGE(TAG, "icons.json 不是合法 JSON");
         return false;
     }
-    static ui_icon_t tmp_icons[UI_MAX_ICONS];
+    ui_icon_t *tmp_icons = malloc(sizeof(*tmp_icons) * UI_MAX_ICONS);
+    if (tmp_icons == NULL) {
+        ESP_LOGE(TAG, "icons temp 配置失敗（%u bytes）",
+                 (unsigned)(sizeof(*tmp_icons) * UI_MAX_ICONS));
+        cJSON_Delete(root);
+        return false;
+    }
     int nicons = 0;
     const cJSON *icons = cJSON_GetObjectItemCaseSensitive(root, "icons");
     const cJSON *it = NULL;
@@ -733,10 +762,12 @@ static bool parse_icons(const char *json, size_t len)
     cJSON_Delete(root);
     if (nicons == 0) {
         ESP_LOGE(TAG, "icons.json 冇 icons");
+        free(tmp_icons);
         return false;
     }
     memcpy(s_icons, tmp_icons, (size_t)nicons * sizeof(s_icons[0]));
     s_nicons = nicons;
+    free(tmp_icons);
     return true;
 }
 
@@ -1374,6 +1405,19 @@ static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code
             ESP_LOGE(TAG, "%s：command 綁定超過 %d 個", where, UI_MAX_CMD_BINDS);
             s_errors++;
             return;
+        }
+        if (s_cmd_binds == NULL) {
+            s_cmd_binds = heap_caps_malloc(sizeof(*s_cmd_binds) * UI_MAX_CMD_BINDS,
+                                           MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (s_cmd_binds == NULL) {
+                s_cmd_binds = malloc(sizeof(*s_cmd_binds) * UI_MAX_CMD_BINDS);
+            }
+            if (s_cmd_binds == NULL) {
+                ESP_LOGE(TAG, "%s：command 綁定 buffer 配置失敗（%u B）", where,
+                         (unsigned)(sizeof(*s_cmd_binds) * UI_MAX_CMD_BINDS));
+                s_errors++;
+                return;
+            }
         }
         ui_cmd_bind_t *cb = &s_cmd_binds[s_n_cmd_binds];
         memset(cb, 0, sizeof(*cb));

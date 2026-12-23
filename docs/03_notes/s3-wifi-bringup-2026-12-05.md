@@ -121,3 +121,15 @@ Wi-Fi 啟動問題的根因與修正，以及 ESP32-P4-WIFI6-DB（板載 ESP32-C
 
 - 另一條線改過 IDF 本體 `components/esp_wifi/remote/Kconfig.remote`（`ESP_WIFI_REMOTE_IN_IDF`
   default y→n）。repo 層已用 `CONFIG_ESP_WIFI_REMOTE_ENABLED=n` 擋住；建議還原 IDF 改動。
+
+## 2026-12-23 後續：16 MB CP-F 都要編入 WiFi（runtime off）
+
+- CP-F 係 16 MB flash＋8 MB PSRAM 的 S3，產品要求 WiFi **編譯入映像**，但
+  `network.json:wifi.enable=0` 時唔可以 `esp_wifi_init/start`。
+- `ports/project/S3/ESP32-S3-Control-Panel-F/sdkconfig.defaults` 用返原生 S3 路徑
+  （`CONFIG_NETCORE_WIFI=y`、`CONFIG_ESP_WIFI_REMOTE_ENABLED=n`）；為 pixel+LVGL
+  internal RAM 關 `ESP_WIFI_IRAM_OPT`／`ESP_WIFI_RX_IRAM_OPT`。`nc4_espnow_boot()`
+  gate 在 `nc_wifi_used()`，wifi.enable=0 時連 ESP-NOW 都唔會偷開 radio。
+- 實測 final `lv-json-base-9`：`status wifi.compiled=1、state=off_config、enabled=0`；
+  heap 30,871 B、UI page=home errors=0、mixed_demo 播放中。詳細 build 數字／
+  memory 改動見 status §7.937。

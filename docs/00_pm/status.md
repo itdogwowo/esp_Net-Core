@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.929 2026-12-23（feat/lv-json-base Round 4：portable Zig host-test fallback，34/47）](status/page-10.md#7-929)
 - [7.930 2026-12-23（feat/lv-json-base Round 5：acceptance audit，hardware gate blocker）](status/page-10.md#7-930)
 - [7.931 2026-12-23（feat/lv-json-base 真機驗收＋final lv-json-base-2）](status/page-10.md#7-931)
 - [7.932 2026-12-23（feat/lv-json-base correction：8 頁真正 seed 入 `/data/ui`；final v4）](status/page-10.md#7-932)
@@ -21,6 +20,7 @@
 - [7.934 2026-12-23（WebMaster `.bin` 唔可以自動下載，只用下載掣；cache bust）](status/page-10.md#7-934)
 - [7.935 2026-12-23（UI 熱載入 log 分層：修 theme／icons 共用 stat 的 1 s 重載迴圈）](status/page-10.md#7-935)
 - [7.936 2026-12-23（用家提醒：既有 `log_debug_mode` 要真正控制 DEBUG 層；final v8）](status/page-10.md#7-936)
+- [7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）](status/page-10.md#7-937)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.936 | 2026-12-22 – 2026-12-23 | 36 | 85 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.937 | 2026-12-22 – 2026-12-23 | 37 | 88 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.936**
+**page-10.md · §7.901–§7.937**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -995,6 +995,7 @@
 - [7.934 2026-12-23（WebMaster `.bin` 唔可以自動下載，只用下載掣；cache bust）](status/page-10.md#7-934)
 - [7.935 2026-12-23（UI 熱載入 log 分層：修 theme／icons 共用 stat 的 1 s 重載迴圈）](status/page-10.md#7-935)
 - [7.936 2026-12-23（用家提醒：既有 `log_debug_mode` 要真正控制 DEBUG 層；final v8）](status/page-10.md#7-936)
+- [7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）](status/page-10.md#7-937)
 
 ---
 

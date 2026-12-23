@@ -1154,6 +1154,49 @@
   ＋ **1 行** `ui_spec: UI 熱載入：theme.json → page home 已重建`），
   draws 22→23、errors=0；再 5 s **0 行**。
 
+<a id="7-937"></a>
+
+### 7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）
+
+- 用家：「wifi 在十六 mb 版本的是要有的,只是不啓動」。之前 v8 的 ignored build
+  sdkconfig 係 `CONFIG_NETCORE_WIFI=n` → `status.wifi.compiled=0`，唔符合產品要求。
+- **Build config**（tracked `ports/project/S3/ESP32-S3-Control-Panel-F/sdkconfig.defaults`）：
+  `CONFIG_NETCORE_WIFI=y`（原本已有）＋ `CONFIG_ESP_WIFI_REMOTE_ENABLED=n`（S3 原生
+  radio，唔要 remote shim）＋ 關 `CONFIG_ESP_WIFI_IRAM_OPT`／`CONFIG_ESP_WIFI_RX_IRAM_OPT`
+  （約省 18 KB DIRAM；WiFi 仍可用，IRAM speed 少少慢）。ignored build sdkconfig 同步
+  一樣；pixel tasks 仍是 build preset 臨時啟用（tracked default 還原）。
+- **真係唔啟動**：`nc4_espnow.c` 的 `nc4_espnow_boot()` 加
+  `if (!nc_wifi_used()) return ESP_ERR_INVALID_STATE`：`wifi.enable=0` 時
+  `nc_wifi_boot()` 唔 init，ESP-NOW boot 亦唔可以繞過佢 `esp_wifi_init/start`。
+  未加 gate 前 v9 一 boot 就被 ESP-NOW 偷開 WiFi，internal heap 跌到 3,099 B、
+  UI `page="-" src="none"` 起唔到。
+- **DRAM 空間**（WiFi 編入後 linker 最初 `dram0_0_seg` overflow 4,464 B）：
+  1. `nc_ui_spec.c` theme／icons parse temporary（~3.4 KB）由 static BSS 改
+     malloc/free；2. `s_cmd_binds`（18,208 B static）改第一次有 direct command
+     descriptor 才由 `heap_caps_malloc(SPIRAM)` 配（default 8 頁 0 個 → 0 B；事件
+     callback 指針 lifetime 到 reboot）；3. `nc_wifi.c` `s_aps[32]`（2,944 B）
+     改在 `wifi_mgr_task` 內 malloc（只有 WiFi 真開才有）；4. 以上 IRAM opt n。
+  最後 DIRAM 303,426 / 341,760 B（88.78%，剩 38,334 B），boot 後 internal heap
+  **30,871 B**。
+- **Build／OTA**：`lv-json-base-9`、app `e4ab5425`、image **2,613,696 B**
+  (`0x27e1c0`)、sha256 `8cb0c4d3e9857e5f7a97fe581d76b241f11f6024dc0476ca72a825a9d3095142`；
+  IDF v6.1.1（Windows .idf）rc=0；`idf.py size`: Flash Code 1,616,028 B、Flash Data
+  864,700 B、Total 2,613,582 B（.bin pad 114 B）、DIRAM 303,426 B（剩 38,334 B）。
+  4 MB app partition 剩 `0x181e40` = 1,581,632 B（37.71%）。USB NC4 OTA 52.69 s
+  success；factory reset 後 pre-OTA backup 還原 32/32 非 cache 檔（hash 全 match），
+  reboot 後 `up_s=7`、heap 30,871。
+- **真機（final）**：`fw=lv-json-base-9 app=e4ab5425`、`ui.src=fat page=home
+  theme=traework widgets=10 reloads=1 errors=0 draws=21`、mixed_demo
+  `steps 113/144 state0` 播放中；`status wifi` = `{compiled:1, state:"off_config",
+  enabled:0, ssid:"", ip:0}`；`display.ui.espnow={ready:0, stage:-1, err:259}`。
+  boot log 見 `wifi: Wi-Fi：wifi.enable=0 → 唔初始化（0 B 靜態以外、0 B heap）`、
+  `espnow: Wi-Fi 未啟用（network.json wifi.enable=0）→ 唔啟動 Wi-Fi／ESP-NOW`、
+  `netcore: ESP-NOW boot：ESP_ERR_INVALID_STATE`；冇 `esp_wifi_init`／WiFi driver task。
+- 註：此 16 MB CP-F 的 pixel+LVGL＋WiFi 編入，只驗 `wifi.enable=0`（唔啟動）；
+  `wifi.enable=1`／ESP-NOW 實際起 radio 的 heap 餘裕未在此 build 驗。
+- Host suite final：35 OK／13 FAIL（同前 13 個 Windows/POSIX portability fail 相同；
+  `uiWatch_test` PASS）；`ui_spec.py check-baseline` OK、status 分頁 928 節 check OK。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
