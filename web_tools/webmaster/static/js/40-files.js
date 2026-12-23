@@ -243,8 +243,8 @@ async function openFile(path) {
     const buf = new Uint8Array(await r.arrayBuffer());
     const text = decodeText(buf);
     if (text === null) {
-      toast("二進位檔：改為下載", "warn");
-      downloadFile(path);
+      // 唔可以自動下載：檔案列本身已有「下載」掣，開檔只可以顯示或明示失敗。
+      toast("二進位檔：唔會自動下載；請用「下載」掣", "warn", 5000);
       return;
     }
     state.file = path;

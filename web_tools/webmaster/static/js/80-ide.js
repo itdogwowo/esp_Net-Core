@@ -172,6 +172,11 @@ function ideActivate(path) {
 async function ideOpen(path) {
   const existing = state.ideTabs.find((t) => t.path === path);
   if (existing) { ideActivate(path); return; }
+  if (window.FontBinViewer && window.FontBinViewer.canOpen(path)) {
+    switchView("files");
+    await window.FontBinViewer.open(path);
+    return;
+  }
   try {
     // .nct／.nce／.nca：唔開文字編輯器，開容器檢視器（header／manifest／meta）
     if (isContainerPath(path)) {
@@ -198,8 +203,8 @@ async function ideOpen(path) {
     const buf = new Uint8Array(await r.arrayBuffer());
     const text = decodeText(buf);
     if (text === null) {
-      toast("二進位檔：改為下載", "warn");
-      downloadFile(path);
+      // 唔可以自動下載：下載只可以由用家撳 IDE 嘅下載掣觸發。
+      toast("二進位檔：唔會自動下載；請用「下載」掣", "warn", 5000);
       return;
     }
     state.ideTabs.push({ path, text, dirty: false, mode: ideModeFor(path) });

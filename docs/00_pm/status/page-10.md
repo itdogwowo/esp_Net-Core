@@ -1038,6 +1038,29 @@
     （PYTHONUTF8=1）**35 passed**；server studio filter／home 改名 test expectations
     已更新；`py_compile` PASS。未 push。
 
+<a id="7-934"></a>
+
+### 7.934 2026-12-23（WebMaster `.bin` 唔可以自動下載，只用下載掣；cache bust）
+
+- 用家：「重新啟動伺服器他都是下載了，不要讓我自動下載，這裏本來就有下載按鈕」。
+  原因兩層：(1) `index.html` 只 bump 咗 `41-fontbin.js` 的 query，`40-files.js`
+  仍舊 `v=20261211a`，browser HTTP cache 繼續用舊 openFile → binary fallback
+  自動 `downloadFile()`；(2) 我保留嘅 fallback 本身仍然會自動下載，違反用家規則。
+- Fix：`40-files.js openFile` 非文字檔 fallback 改只 toast「二進位檔：唔會自動下載；
+  請用『下載』掣」並 return，唔再 call downloadFile。`80-ide.js ideOpen` 同樣移除
+  自動下載；IDE 打開 font `.bin` 直接 switch files＋FontBinViewer。所有下載只剩
+  用家主動按：file row 下載、editor 下載、IDE 下載、font inspector 下載掣。
+- Cache bust：index 三個相關 script query bump `40-files…20261223c`、
+  `41-fontbin…20261223c`、`80-ide…20261223c`。`node --check` 3 支 PASS；
+  `test_frontend.py` 8 passed（全套 frontend＋studio 之前已35 passed）。
+- 真 browser（8011 reload `?nocache=fontfix1`）確認載到 c 版本；monkeypatch
+  `downloadFile` 計數：`openFile('/ui/fonts/zh_hant_16.bin')` → dl **0**、
+  inspector 顯示 zh coverage 8/8 pages 25 labels 41 unique 缺0；強制 decodeText
+  null open `/ui/ui.json` → dl **0**、只見 toast「唔會自動下載；請用『下載』掣」；
+  `ideOpen('/ui/fonts/icons_16.bin')` → dl **0**、inspector title icons_16.bin。
+- 今次只改 WebMaster static JS／index／docs，唔改 firmware，board 仍
+  `lv-json-base-5/app=3f5e6a30 page=home src=fat`。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
