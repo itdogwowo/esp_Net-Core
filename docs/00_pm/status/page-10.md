@@ -788,6 +788,33 @@
   （例 `FILE_BEGIN white_breath` 後 panic）；已按 example 清 `.nce`→reboot，最後用 MSC D:
   抄檔完成還原，呢個 race 未修。
 
+<a id="7-926"></a>
+
+### 7.926 2026-12-23（feat/lv-json-base 第一刀：external page 熱更新變交易式）
+
+- 用家定案：唔照抄 mpy，直接以現有 `nc_ui_spec`（JSON→LVGL）做自家翻譯器基座；
+  現有 8 頁 JSON 已係第一批 migration corpus。計劃：`docs/00_pm/lv-json-base-plan.md`。
+- **盤點真正缺口**：pages/theme/icons/fonts/OSD 已可熱載；但 current 由內嵌供應時，
+  同名 FAT page 新出現唔會被 watch；FAT override 刪除唔會即時回內嵌；
+  `build_page()` 有 spec error 仍回 true；失敗將舊 screen 清咗／fallback 去內嵌，
+  唔係保留現畫面；同一個壞檔每秒重試。
+- **改 `nc_ui_spec.c`**：
+  - `build_page()` 要 `page_errors==0 && widgets>0` 才算成功。
+  - `load_page_from_fat()` 先留上一頁 JSON；新頁被拒且已 destruct → 由 RAM 副本
+    rebuild rollback 上一頁（focus 還原；page-local 其他 state 會 reset）。壞版本
+    mtime／size 記住，檔案唔再變就只試一次。
+  - current page 無論 embed／FAT 都監察同名 `pages/<id>.json`：出現即覆蓋、有變重載、
+    刪除即回內嵌（唔再 call `load_page_any()` 將壞檔 silent fallback 內嵌）。
+  - 更新 `nc_ui_spec.h`、`lvgl-ui-framework.md`；計劃 Phase 1 的前 3 個 code item 已做。
+- **驗證**：CP-F `S3/ESP32-S3-Control-Panel-F`（`NC_DISPLAY=ON`、release）原生 IDF
+  v6.1.1 build **rc=0**；映像 **2,373,120 B（0x243600）**、sha256
+  `ac4cae57fb78a7e56d907066ae2f82f7b3b41a0d561047256fd9db6c4546ae9f`；
+  只有既有 LVGL deprecation／ncm_boot unused warning。`ui_spec.py check` PASS（8 頁、0 error）。
+  **未上板**：COM5 仍係 Matrix（`lvgl_task` level=-1），未有 display 板可 OTA，
+  hot-reload 時序未量。Host C compiler 仍 blocked（缺 cc1）。
+- **下一刀**：`ui.json` 熱更新（categories／refresh，壞檔保留舊）→ runtime 校驗 external
+  actions/bindings → generic behavior primitives → page reuse/cache → 逐頁 migrate。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

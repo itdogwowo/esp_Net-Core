@@ -2156,7 +2156,9 @@ static bool build_page(const char *json, size_t len, const char *src, bool from_
     if (page_errors > 0) {
         ESP_LOGE(TAG, "spec 有 %u 個錯（畫面可能唔完整；唔會靜默）", (unsigned)page_errors);
     }
-    return s_nwidgets > 0;
+    // 有任何 spec error 都唔算成功：呼叫者（尤其 FAT 熱更新）要保留上一頁，
+    // 唔可以靜靜接受一個半完成畫面。
+    return page_errors == 0 && s_nwidgets > 0;
 }
 
 static const nc_ui_page_src_t *find_page_src(const char *id)
@@ -2466,13 +2468,39 @@ static bool load_page_from_fat(const char *id)
         s_errors++;
         return false;
     }
+    // build_page() 會先 page_reset()（清目前的 screen）。為咗遇到壞檔都可以
+    // 保留上一頁，先抄低上一頁的 JSON；新頁被拒就由呢份 RAM 副本重建返。
+    // 正常成功路徑唔會用副本，所以零額外 flash 讀取。
+    char *prev_json = (s_page != NULL) ? cJSON_PrintUnformatted(s_page) : NULL;
+    const uint32_t prev_loads = s_loads;
+    const bool prev_from_fat = s_from_fat;
+    const int prev_focus = s_nav_focus;
     const bool ok = build_page(buf, len, "fat", true);
     free(buf);
+    // s_loads 只會喺 build_page 行到 commit（已 page_reset／換咗 s_page）才 ++；
+    // 用佢判有冇破壞性 commit，唔好對 freed 指針做比較。
+    if (!ok && s_loads != prev_loads) {
+        ESP_LOGW(TAG, "FAT page %s 無效 → rollback 上一頁", path);
+        if (prev_json != NULL) {
+            s_pending_focus = prev_focus;
+            if (!build_page(prev_json, strlen(prev_json), "rollback", prev_from_fat)) {
+                ESP_LOGE(TAG, "rollback page %s 都失敗", id);
+            }
+        }
+    }
+    if (prev_json != NULL) {
+        cJSON_free(prev_json);
+    }
     if (ok) {
         snprintf(s_fat_path, sizeof(s_fat_path), "%s", path);
         s_fat_mtime = (uint32_t)st.st_mtime;
         s_fat_size = (long)st.st_size;
         s_reloads++;
+    } else if (strcmp(id, s_page_id) == 0) {
+        // 同一個壞版本只試一次；等檔案再變（mtime／size）才重試，唔好每秒刷 log／重繪。
+        snprintf(s_fat_path, sizeof(s_fat_path), "%s", path);
+        s_fat_mtime = (uint32_t)st.st_mtime;
+        s_fat_size = (long)st.st_size;
     }
     return ok;
 }
@@ -2488,7 +2516,17 @@ static bool load_page_embedded(const char *id)
     if (!build_page(src->json, src->len, "embed", false)) {
         return false;
     }
-    s_fat_path[0] = '\0';
+    // 就算而家由內嵌供應，仍然監察同名 FAT 路徑：外部檔一出現就係覆蓋，
+    // 唔需要切頁／手動 ui.reload 才會生效。mtime=0 = 呢刻未有 FAT 覆蓋。
+    snprintf(s_fat_path, sizeof(s_fat_path), "%s/%s.json", UI_PAGES_DIR, id);
+    struct stat st;
+    if (stat(s_fat_path, &st) == 0) {
+        s_fat_mtime = (uint32_t)st.st_mtime;
+        s_fat_size = (long)st.st_size;
+    } else {
+        s_fat_mtime = 0;
+        s_fat_size = 0;
+    }
     return true;
 }
 
@@ -3108,13 +3146,40 @@ void nc_ui_tick(uint32_t now_ms)
         (void)reload_theme_and_page("ui.reload action");
     } else if (now_ms - s_last_watch_ms >= 1000u) {
         s_last_watch_ms = now_ms;
-        // (1) 現時 page 的 FAT 覆蓋有變 → 熱載入同一頁
+        // (1) 現時 page 的 FAT 覆蓋有變 → 熱載入同一頁。
+        // 監察由「上次成功／失敗的檔案版本」出發，所以三種變化都追到：
+        //   embed → 出現 FAT 覆蓋、FAT 檔案有變、FAT 被刪 → 回到 embed。
+        // 注意：呢度唔可以 call load_page_any()！佢失敗會 fallback 去內嵌，
+        // 而熱更新規矩係壞檔要保留「而家」嘅舊畫面，唔係換板。
         struct stat st;
-        if (s_fat_path[0] != '\0' && stat(s_fat_path, &st) == 0 &&
-            ((uint32_t)st.st_mtime != s_fat_mtime || (long)st.st_size != s_fat_size)) {
-            ESP_LOGI(TAG, "熱載入：%s 有變", s_fat_path);
-            if (!load_page_any(s_page_id)) {
-                ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
+        if (s_fat_path[0] != '\0') {
+            if (stat(s_fat_path, &st) == 0) {
+                if ((uint32_t)st.st_mtime != s_fat_mtime || (long)st.st_size != s_fat_size) {
+                    ESP_LOGI(TAG, "熱載入：%s 有變%s", s_fat_path,
+                             s_from_fat ? "" : "（外部覆蓋出現）");
+                    bool ok;
+                    if (strcmp(s_fat_path, UI_PAGE_PATH) == 0) {
+                        ok = load_page_any(s_page_id);   // 舊 settings dev 路徑
+                    } else {
+                        ok = load_page_from_fat(s_page_id);
+                    }
+                    if (!ok) {
+                        // load_page_from_fat 已經 rollback 上一頁。記住呢個壞版本
+                        // 的 mtime／size，檔案唔再變就唔會每秒重試。
+                        s_fat_mtime = (uint32_t)st.st_mtime;
+                        s_fat_size = (long)st.st_size;
+                        ESP_LOGW(TAG, "FAT page 載入失敗 → 保留目前畫面");
+                    }
+                }
+            } else if (s_from_fat || s_fat_mtime != 0 || s_fat_size != 0) {
+                s_fat_mtime = 0;
+                s_fat_size = 0;
+                if (s_from_fat) {
+                    ESP_LOGI(TAG, "FAT 覆蓋已刪 → 回到內嵌 %s", s_page_id);
+                    if (!load_page_embedded(s_page_id)) {
+                        ESP_LOGW(TAG, "FAT 覆蓋刪除後載入內嵌失敗 → 保留目前畫面");
+                    }
+                }
             }
         }
         // (1b) theme／icons FAT 有變（或刪除）→ 熱載入＋rebuild 當前頁

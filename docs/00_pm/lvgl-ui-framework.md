@@ -53,6 +53,15 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
 - `load_page_any(id)`：FAT `pages/<id>.json` → 舊 `page.json`（settings）→ embedded pack。
 - 每次 page 切換仍然 `lv_obj_clean()` rebuild（state 唔保留）；這是下一批「page cache」要處理的。
 - 現階段 page JSON 要有 `nav`（可空 array）同 `update`（可 `{"every":20}`）；否則 runtime 可能只載入到部分頁。
+- **2026-12-23（dve 後／`feat/lv-json-base` Phase 1）current page 熱更新 contract**：
+  - 無論 current 由 embedded 定 FAT 供應，每秒都睇同名 `pages/<id>.json`。內嵌頁
+    一有同名 FAT 檔（合法）就 1 秒內套用；FAT 有變就重載；FAT 刪除就即時回內嵌。
+  - `build_page()` 有任何 spec error 當失敗，唔接受半完成畫面。`load_page_from_fat()`
+    喺 destruct 前抄低上一頁 JSON；新頁被拒就重建上一頁 rollback（page-local
+    focus／edit 等狀態會 reset，但 widget／binding／action 保持可用）。
+  - 同一個壞檔案版本（mtime＋size）只試一次；檔案再改才重試。唔會每秒清畫面／刷 log。
+  - 限制：舊 `page.json` settings dev 覆蓋仍然係舊 fallback 路徑；其他資產
+    theme／icons／fonts／OSD 已各自熱載入。`ui.json` 仲係開機一次。
 
 ## 5. Command（已落地第一批）
 

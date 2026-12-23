@@ -7,6 +7,12 @@
 // 所以改版面／文字／顏色唔使 rebuild：FAT `/data/ui/*.json` 熱載入（mtime 監測），
 // 冇 FAT 檔就用 firmware 內嵌的設計（開機一定有畫面）。
 //
+// Page 熱更新 contract（2026-12-23）：
+//   · current 無論內嵌／FAT，每秒監察同名 `/data/ui/pages/<id>.json`：
+//     出現＝即時覆蓋、有變＝重載、刪除＝即時回內嵌。
+//   · 新 page 有任何 parse／spec error 都唔 commit；已清嘅畫面由上一頁 RAM JSON
+//     重建 rollback，保留舊畫面（page-local 狀態會 reset），同一個壞版本只試一次。
+//
 // 只可以由 display task 呼叫（LVGL 唔係 thread-safe）。
 #pragma once
 

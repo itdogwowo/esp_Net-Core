@@ -1,0 +1,83 @@
+# LV JSON 基座（自家翻譯器）計劃
+
+> 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 實作中。
+>
+> **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
+> 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：
+> **外部檔係 UI 真相、LVGL 只負責畫；改外部檔即刻生效，唔使改 C／rebuild。**
+> 現有 firmware 8 頁 JSON 就係第一批 migration corpus 同 regression baseline。
+
+## 1. 現況（實測／程式碼盤點）
+
+- `firmware/components/ui/lvgl/`：8 頁 JSON（`ui_spec.py check` PASS），theme／icons／
+  fonts／OSD／actions／bindings 都係資料；C 只做具名 action／binding provider。
+- `nc_ui_spec.c` 已係 runtime translator：JSON→LVGL widgets、nav、binding、定時、
+  FAT 熱載入 pages／theme／icons／fonts／OSD，內嵌 pack fallback。
+- 所以**唔會再做一次「頁面搬入 JSON」**：8 頁本身已經係 JSON，且 C 已有對應
+  action（部分 flow 由 C 提供）。「餘下」係翻譯器 contract 未完整：
+  1. FAT 熱更新唔係交易式；壞 spec 可能清咗舊 screen 或偷偷 fallback 去內嵌。
+  2. 內嵌 current page 新出現同名 FAT override 時，watch 唔會即時 reload。
+  3. FAT override 被刪，唔會即時回內嵌（要切頁／reboot）。
+  4. `ui.json` 仍然開機讀一次（分類／refresh 等設定未熱更新）。
+  5. 新頁面可以引用現有 primitive actions／bindings，但未做到 mpy 般「頁面自己嘅
+     行為」全部由外部資料描述；部分具名 flow 仲綁喺 C（`nc_ui_data.c`／`nc_ui_spec.c`）。
+  6. 每次頁面切換都 `lv_obj_clean()` rebuild，冇 mpy `app.build_all` 式 screen 重用／state。
+
+## 2. 分期（每期獨立可驗收）
+
+### Phase 1 — 現頁外部檔即時更新 contract（做緊）
+
+- [x] Baseline：8 頁 `ui_spec.py check` PASS；找出現有 watch 只在 current 已由 FAT
+  載入時才觸發、無交易 rollback、FAT 刪除無回內嵌。
+- [x] `build_page()` 有任何 spec error 都當失敗，唔接受一半 widget 嘅畫面。
+- [x] `load_page_from_fat()` 先保留上一頁 JSON；新頁被拒就 rollback 上一頁（而家 screen
+  state 可能被 reset，起碼視覺／binding／action 可回舊頁）。
+- [x] current page 無時都監察同名 `pages/<id>.json` 出現；FAT 改／刪→即時切換／回內嵌。
+- [x] 同一個壞版本只試一次（記住 mtime/size），檔案再改才再試，避免每秒刷 log。
+- [x] 驗證：CP-F（`NC_DISPLAY=ON`）IDF v6.1.1 build rc=0（2,373,120 B、含新 rollback
+  marker）；`ui_spec.py check` PASS（8 頁、0 error）。
+- [ ] 真機（未做）：現時只接住 ESP32-S3-Matrix（冇顯示／`lvgl_task` level=-1），
+  未有 display 板可 OTA；壞檔／刪檔／overlay 的實機時序未量，唔當已驗。
+
+**Acceptance**：current page 由內嵌 → 上傳同名 FAT 頁 → 1s 內轉 FAT；改壞 JSON →
+舊畫面／舊 binding 保持、只 log 一次；修好或刪檔 → 1s 內回可用 spec。
+
+### Phase 2 — 全域設定都外部化（下一步）
+
+- `ui.json`（start/refresh/categories/on_end）FAT 修改熱更新：parse 成功才 commit，
+  壞檔保留上一份；categories gen 變時 launcher 自動重建。
+- `actions.json`／`bindings.json` 導入 runtime 驗證：external page 引用唔存在嘅 key／
+  action 載入前 reject，唔可以等到按落去才失敗。
+- 不改 C：新增 page+ui.json 的常用 UI 更新流程要成功；文件更新 `lvgl-ui-framework.md`。
+
+### Phase 3 — 行為也外部化（通用 primitive）
+
+- 把 mpy `ui_common`／nav 的常用互動（set local value、toggle、select item、page flow）
+  做成穩定 JSON primitive action/binding contract；外部 JSON 可定義新互動而唔改 C。
+- 現有具名 action 保留作 compatibility；逐頁 migrate 到 primitive，C 只留硬件／服務
+  adapter。
+
+### Phase 4 — Page 生命週期／cache
+
+- 參考 mpy `app.build_all`：screen 重用、保留 page-local state；external 變更只
+  invalidate 受影響 screen，reload 失敗保留舊 cached screen；記憶體上限跟 PSRAM 預算。
+
+### Phase 5 — 工具鏈一鍵部署
+
+- WebMaster／UI Studio：驗證→寫 `/data/ui`→自動 reload→讀 `status display ui` 確認；
+  失敗 rollback，不用人手抄 repo／rebuild。
+
+## 3. 本輪檔案
+
+- Modify: `firmware/components/tasks/lvgl_task/nc_ui_spec.c`（Phase 1）
+- Update: `firmware/components/tasks/lvgl_task/include/nc_ui_spec.h`、
+  `docs/00_pm/lvgl-ui-framework.md`、`docs/00_pm/status/page-10.md`（完成後）
+- Branch: `feat/lv-json-base`（由 `dve` 開；未 push）
+
+## 4. 驗證限制（本機）
+
+- Windows 原生 ESP-IDF v6.1.1 build 用 `.testenv/idf.cmd`（需要 full access）。
+- 現時只有 ESP32-S3-Matrix 接 COM5，冇 TFT／LVGL task；CP-F 只可 build，真機畫面
+  驗證要等有 display 板，文件明確標「未上板」。
+- Host C compiler 仍未齊（MinGW gcc 缺 `cc1.exe`），host tests 唔可以當過；
+  Python gates 仍可跑。
