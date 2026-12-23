@@ -16,7 +16,11 @@
 | `actions.json`／`bindings.json` | 全域契約 | 具名 action／data key；page 只引用名 |
 
 - 開機頁優先次序：`/data/ui/start`（dev 熱切頁，最高）→ `ui.json.start` → `project.start` → 第一個 page。
-- `ui.json` 只開機讀一次；`/data/ui/start` 仍然係 dev 即時切頁。
+- `ui.json`（FAT `/data/ui/ui.json`）同 pages 一樣 1 秒熱更新（2026-12-23）：parse 成功
+  才 commit；壞檔保留上一份並記住壞版本，檔案再改才重試；刪除即回內嵌。成功 commit
+  會 gen++，launcher 自動重建；`start` 供下次開機／回首頁用，`on_end` 即時被讀；
+  `refresh_ms`／`page_cache` 會更新並可由 getter 讀（現時 runtime 尚未有 consumer）。
+  `/data/ui/start` 仍然係 dev 即時切頁。
 - 加頁**唔使**改 `project.json.pages[]`：packer 自動 glob `pages/*.json`。
 
 ## 2. 自動登記（舊 `@register` 的等價物）
@@ -61,7 +65,7 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
     focus／edit 等狀態會 reset，但 widget／binding／action 保持可用）。
   - 同一個壞檔案版本（mtime＋size）只試一次；檔案再改才重試。唔會每秒清畫面／刷 log。
   - 限制：舊 `page.json` settings dev 覆蓋仍然係舊 fallback 路徑；其他資產
-    theme／icons／fonts／OSD 已各自熱載入。`ui.json` 仲係開機一次。
+    theme／icons／fonts／OSD 已各自熱載入；`ui.json` 已於 2026-12-23 加入 1 s 熱更新。
 
 ## 5. Command（已落地第一批）
 

@@ -1,6 +1,7 @@
 # LV JSON 基座（自家翻譯器）計劃
 
-> 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 實作中。
+> 2026-12-23／branch `feat/lv-json-base`／狀態：Phase 1 code／build 完成（真機待 display 板）；
+> Phase 2 `ui.json` 熱更新 code／build 完成。
 >
 > **用家定案**：唔要照抄 `lv_binding_micropython`／`lvgl_micropython`，也唔另建一套
 > 抽象基座。以現有 `nc_ui_spec`（JSON→LVGL interpreter）直接做我哋自己版本的翻譯器：
@@ -18,7 +19,7 @@
   1. FAT 熱更新唔係交易式；壞 spec 可能清咗舊 screen 或偷偷 fallback 去內嵌。
   2. 內嵌 current page 新出現同名 FAT override 時，watch 唔會即時 reload。
   3. FAT override 被刪，唔會即時回內嵌（要切頁／reboot）。
-  4. `ui.json` 仍然開機讀一次（分類／refresh 等設定未熱更新）。
+  4. `ui.json` 原本開機讀一次（2026-12-23 已補熱更新，Phase 2）。
   5. 新頁面可以引用現有 primitive actions／bindings，但未做到 mpy 般「頁面自己嘅
      行為」全部由外部資料描述；部分具名 flow 仲綁喺 C（`nc_ui_data.c`／`nc_ui_spec.c`）。
   6. 每次頁面切換都 `lv_obj_clean()` rebuild，冇 mpy `app.build_all` 式 screen 重用／state。
@@ -42,10 +43,11 @@
 **Acceptance**：current page 由內嵌 → 上傳同名 FAT 頁 → 1s 內轉 FAT；改壞 JSON →
 舊畫面／舊 binding 保持、只 log 一次；修好或刪檔 → 1s 內回可用 spec。
 
-### Phase 2 — 全域設定都外部化（下一步）
+### Phase 2 — 全域設定都外部化（做緊）
 
-- `ui.json`（start/refresh/categories/on_end）FAT 修改熱更新：parse 成功才 commit，
-  壞檔保留上一份；categories gen 變時 launcher 自動重建。
+- [x] `ui.json`（start/refresh/categories/on_end）FAT 修改熱更新：temporary parse 成功
+  才 commit，壞檔保留上一份並記壞版本；categories gen 變時 launcher 自動重建；
+  刪檔回內嵌；`refresh_ms`／`page_cache` 更新 getter（consumer 仍未接）。
 - `actions.json`／`bindings.json` 導入 runtime 驗證：external page 引用唔存在嘅 key／
   action 載入前 reject，唔可以等到按落去才失敗。
 - 不改 C：新增 page+ui.json 的常用 UI 更新流程要成功；文件更新 `lvgl-ui-framework.md`。

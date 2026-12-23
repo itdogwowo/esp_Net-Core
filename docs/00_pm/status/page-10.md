@@ -815,6 +815,29 @@
 - **下一刀**：`ui.json` 熱更新（categories／refresh，壞檔保留舊）→ runtime 校驗 external
   actions/bindings → generic behavior primitives → page reuse/cache → 逐頁 migrate。
 
+<a id="7-927"></a>
+
+### 7.927 2026-12-23（feat/lv-json-base Phase 2a：ui.json transaction 熱更新）
+
+- `nc_ui_registry.c`：`load_ui_cfg()` 改為 parse 入 temporary `ui_cfg_t`，成功才
+  `ui_cfg_commit()` 落 `s_start/s_refresh_ms/s_page_cache/s_mode_on_end/s_cat`；
+  壞 FAT 只會喺開機 fallback 內嵌；執行期 `ui_cfg_watch_file()` 喺 registry tick
+  1 秒睇 `/data/ui/ui.json` mtime/size：
+  - 有效新版 → commit、`s_gen++` → `nc_ui_tick` 按 gen 重建 launcher（categories／
+    start 生效）；`on_end` 每次即時讀。`refresh_ms`／`page_cache` 會更新並有 getter，
+    但目前 runtime 未接 consumer（如實記）。
+  - 壞 JSON → 保留上一份已生效 cfg、記住壞 mtime/size，檔案再變才重試，不 fallback。
+  - 刪檔 → 回內嵌 ui.json；一樣 gen++。
+  - `refresh_ms` 等 optional 欄位無效／缺失行為同原本 boot parse baseline（defaults），
+    只係 FAT parse 失敗才保留舊。
+- **驗證**：CP-F `NC_DISPLAY=ON` IDF v6.1.1 increment build **rc=0**；
+  映像 **2,373,968 B（0x243950）**、sha256
+  `b10d346356295bc5d90c1a752736c95967999f35e280d46f67fc11f0d3115c6c`，binary 含
+  `熱載入 ui.json`。第一次 build 因為 `cJSON_Delete` 接到 const pointer 被
+  `-Werror=discarded-qualifiers` 擋，已修 `cJSON *root`；再 build 綠。
+- 未上板（仍冇 display 板）；host C compiler 仍缺 cc1。未做：external
+  actions／bindings runtime 驗證、generic behavior primitives、page cache／逐頁 migrate。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

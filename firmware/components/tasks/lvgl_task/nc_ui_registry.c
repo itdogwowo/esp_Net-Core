@@ -143,41 +143,33 @@ static bool parse_page_meta(const char *id, const char *path, nc_ui_reg_entry_t 
     return true;
 }
 
-static void load_ui_cfg(void)
+typedef struct {
+    char start[NC_UI_REG_ID_MAX];
+    uint32_t refresh_ms;
+    uint32_t page_cache;
+    int8_t mode_on_end;
+    int ncat;
+    nc_ui_reg_cat_t cat[NC_UI_CAT_MAX];
+} ui_cfg_t;
+
+static void ui_cfg_defaults(ui_cfg_t *c)
 {
-    char *buf = read_alloc(UI_CFG_PATH, NULL);
-    const char *src = "fat";
-    if (buf == NULL) {
-        const char *emb = nc_ui_global_json();
-        const size_t el = strlen(emb);
-        buf = (char *)malloc(el + 1);
-        if (buf != NULL) {
-            memcpy(buf, emb, el + 1);
-        }
-        src = "embed";
-    }
-    if (buf == NULL) {
-        return;
-    }
+    memset(c, 0, sizeof(*c));
+    c->refresh_ms = 16;
+    c->page_cache = 3;
+    c->mode_on_end = -1;
+}
+
+// 解析去 temporary：FAT 檔壞／半寫時可以完整保留上一份已生效 ui.json。
+static bool parse_ui_cfg(const char *buf, ui_cfg_t *out)
+{
     cJSON *root = cJSON_Parse(buf);
-    if (root == NULL && strcmp(src, "fat") == 0) {
-        free(buf);
-        const char *emb = nc_ui_global_json();
-        const size_t el = strlen(emb);
-        buf = (char *)malloc(el + 1);
-        if (buf != NULL) {
-            memcpy(buf, emb, el + 1);
-        }
-        src = "embed-fallback";
-        if (buf != NULL) {
-            root = cJSON_Parse(buf);
-        }
+    if (root == NULL || !cJSON_IsObject(root)) {
+        cJSON_Delete(root);
+        return false;
     }
-    if (root == NULL) {
-        free(buf);
-        ESP_LOGW(TAG, "ui.json 壞 → 用內建預設");
-        return;
-    }
+    ui_cfg_t t;
+    ui_cfg_defaults(&t);
     const cJSON *start = cJSON_GetObjectItemCaseSensitive(root, "start");
     if (cJSON_IsString(start) && start->valuestring != NULL) {
         char tmp[NC_UI_REG_ID_MAX];
@@ -191,32 +183,31 @@ static void load_ui_cfg(void)
             *dot = '\0';
         }
         if (tmp[0] != '\0') {
-            copy_s(s_start, sizeof(s_start), tmp);
+            copy_s(t.start, sizeof(t.start), tmp);
         }
     }
     const cJSON *refresh = cJSON_GetObjectItemCaseSensitive(root, "refresh_ms");
     if (cJSON_IsNumber(refresh) && refresh->valueint >= 5 && refresh->valueint <= 1000) {
-        s_refresh_ms = (uint32_t)refresh->valueint;
+        t.refresh_ms = (uint32_t)refresh->valueint;
     }
     const cJSON *cache = cJSON_GetObjectItemCaseSensitive(root, "page_cache");
     if (cJSON_IsNumber(cache) && cache->valueint >= 0 && cache->valueint <= 8) {
-        s_page_cache = (uint32_t)cache->valueint;
+        t.page_cache = (uint32_t)cache->valueint;
     }
     const cJSON *on_end = cJSON_GetObjectItemCaseSensitive(root, "on_end");
     if (cJSON_IsString(on_end) && on_end->valuestring != NULL) {
         if (strcmp(on_end->valuestring, "next") == 0) {
-            s_mode_on_end = 1;
+            t.mode_on_end = 1;
         } else if (strcmp(on_end->valuestring, "stop") == 0) {
-            s_mode_on_end = 2;
+            t.mode_on_end = 2;
         } else if (strcmp(on_end->valuestring, "loop") == 0) {
-            s_mode_on_end = 0;
+            t.mode_on_end = 0;
         }
     }
-    s_ncat = 0;
     const cJSON *cats = cJSON_GetObjectItemCaseSensitive(root, "categories");
     const cJSON *c = NULL;
     cJSON_ArrayForEach(c, cats) {
-        if (s_ncat >= NC_UI_CAT_MAX || !cJSON_IsObject(c)) {
+        if (t.ncat >= NC_UI_CAT_MAX || !cJSON_IsObject(c)) {
             break;
         }
         const cJSON *id = cJSON_GetObjectItemCaseSensitive(c, "id");
@@ -224,7 +215,7 @@ static void load_ui_cfg(void)
             strcmp(id->valuestring, "main") == 0) {
             continue;
         }
-        nc_ui_reg_cat_t *d = &s_cat[s_ncat++];
+        nc_ui_reg_cat_t *d = &t.cat[t.ncat++];
         memset(d, 0, sizeof(*d));
         copy_s(d->id, sizeof(d->id), id->valuestring);
         const cJSON *title = cJSON_GetObjectItemCaseSensitive(c, "title");
@@ -234,10 +225,108 @@ static void load_ui_cfg(void)
         copy_s(d->icon, sizeof(d->icon), cJSON_IsString(icon) ? icon->valuestring : "layout-dashboard");
         d->order = cJSON_IsNumber(order) ? (uint16_t)order->valueint : 1000;
     }
-    ESP_LOGI(TAG, "ui.json（%s）：start=%s、refresh=%u ms、categories=%d",
-             src, s_start[0] ? s_start : "(default)", (unsigned)s_refresh_ms, s_ncat);
     cJSON_Delete(root);
+    *out = t;
+    return true;
+}
+
+static void ui_cfg_commit(const ui_cfg_t *c)
+{
+    copy_s(s_start, sizeof(s_start), c->start);
+    s_refresh_ms = c->refresh_ms;
+    s_page_cache = c->page_cache;
+    s_mode_on_end = c->mode_on_end;
+    s_ncat = c->ncat;
+    for (int i = 0; i < c->ncat; i++) {
+        s_cat[i] = c->cat[i];
+    }
+}
+
+// 記住最後一次見到的 FAT 版本（包括壞版本）：同一個 mtime／size 唔重試；
+// 刪檔就 mtime=size=0。叫之前做過 stat 的地方可以傳 0 用這個 snapshot。
+static uint32_t s_ui_cfg_mtime;
+static long s_ui_cfg_size;
+
+static void ui_cfg_watch_snapshot(void)
+{
+    struct stat st;
+    if (stat(UI_CFG_PATH, &st) == 0) {
+        s_ui_cfg_mtime = (uint32_t)st.st_mtime;
+        s_ui_cfg_size = (long)st.st_size;
+    } else {
+        s_ui_cfg_mtime = 0;
+        s_ui_cfg_size = 0;
+    }
+}
+
+static void load_ui_cfg(void)
+{
+    ui_cfg_t cfg;
+    char *buf = read_alloc(UI_CFG_PATH, NULL);
+    const bool had_fat = (buf != NULL);
+    const char *src = "fat";
+    bool ok = had_fat && parse_ui_cfg(buf, &cfg);
     free(buf);
+    if (!ok) {
+        src = had_fat ? "embed-fallback" : "embed";
+        ok = parse_ui_cfg(nc_ui_global_json(), &cfg);
+    }
+    if (!ok) {
+        ESP_LOGW(TAG, "ui.json 壞 → 用內建預設");
+        ui_cfg_defaults(&cfg);
+    }
+    ui_cfg_commit(&cfg);
+    ESP_LOGI(TAG, "ui.json（%s）：start=%s、refresh=%u ms、page_cache=%u、on_end=%d、categories=%d",
+             src, s_start[0] ? s_start : "(default)", (unsigned)s_refresh_ms,
+             (unsigned)s_page_cache, (int)s_mode_on_end, s_ncat);
+    ui_cfg_watch_snapshot();
+}
+
+// 熱更新：FAT 新版先 parse 落 temporary；成功才 commit 並 gen++（launcher／category
+// 由 nc_ui_tick 按 gen 重建）。parse 失敗 caller 會保留舊 cfg 並記住壞版本。
+static bool ui_cfg_reload_from_fat(void)
+{
+    ui_cfg_t cfg;
+    char *buf = read_alloc(UI_CFG_PATH, NULL);
+    if (buf == NULL) {
+        return false;
+    }
+    const bool ok = parse_ui_cfg(buf, &cfg);
+    free(buf);
+    if (!ok) {
+        return false;
+    }
+    ui_cfg_commit(&cfg);
+    s_gen++;
+    ESP_LOGI(TAG, "熱載入 ui.json：start=%s、refresh=%u ms、page_cache=%u、on_end=%d、categories=%d",
+             s_start[0] ? s_start : "(default)", (unsigned)s_refresh_ms,
+             (unsigned)s_page_cache, (int)s_mode_on_end, s_ncat);
+    return true;
+}
+
+static void ui_cfg_watch_file(void)
+{
+    struct stat st;
+    if (stat(UI_CFG_PATH, &st) == 0) {
+        if ((uint32_t)st.st_mtime != s_ui_cfg_mtime || (long)st.st_size != s_ui_cfg_size) {
+            if (!ui_cfg_reload_from_fat()) {
+                ESP_LOGW(TAG, "ui.json 新版無效 → 保留上一份（%s）", UI_CFG_PATH);
+            }
+            s_ui_cfg_mtime = (uint32_t)st.st_mtime;
+            s_ui_cfg_size = (long)st.st_size;
+        }
+    } else if (s_ui_cfg_mtime != 0 || s_ui_cfg_size != 0) {
+        ui_cfg_t cfg;
+        s_ui_cfg_mtime = 0;
+        s_ui_cfg_size = 0;
+        if (parse_ui_cfg(nc_ui_global_json(), &cfg)) {
+            ui_cfg_commit(&cfg);
+            s_gen++;
+            ESP_LOGI(TAG, "ui.json 已刪 → 回到內嵌設定");
+        } else {
+            ESP_LOGE(TAG, "ui.json 刪除後內嵌設定都 parse 唔到");
+        }
+    }
 }
 
 static uint32_t fnv1a(uint32_t h, const void *data, size_t n)
@@ -757,6 +846,9 @@ void nc_ui_registry_tick(uint32_t now_ms)
     }
     s_last_scan = now_ms;
     const uint32_t gen0 = s_gen;
+    // ui.json（start／categories／refresh／on_end）同 pages 用同一個 1 s cadence；
+    // 只有 parse 成功才 commit，壞版本保留上一份並記住 mtime/size 唔重試。
+    ui_cfg_watch_file();
     scan_fat();
     rebuild_categories();
     if (s_gen != gen0) {
