@@ -82,6 +82,9 @@
 > 係空 object，level 4 都唔會登記。兩層都要開先真正有 pixel task。
 > **2026-12-24 project.json 簡單開關**：top-level bool `"pixel"` → `CONFIG_NETCORE_PIXEL=y`
 > （CONTENT default y）／false → pixel＋content not set；`"wifi"` → `CONFIG_NETCORE_WIFI=y`。
+> `"cdc"` → `CONFIG_TINYUSB_CDC_ENABLED=y`＋`CONFIG_TINYUSB_CDC_COUNT=1`（false → enabled
+> not set；USB PHY 人格仍由 wiring `USB.list[].phy` 定）。S3 9 塊全部 `cdc:true`；
+> FireBeetle2／WIFI6-DB true；C3／P4-ETH／P4-NANO false。
 > Builder 寫 `<build>/project_features.defaults` 經 `NC_EXTRA_DEFAULTS` 最後追加；開關同
 > sdkconfig 唔一致會自動刪 sdkconfig 重套 defaults。`display` 原本已有。**pixel flag 係
 > compile gate**；要真跑仍要 tasks.json level>=0。14 個 project 已加 flag（同原 capability

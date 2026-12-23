@@ -5,6 +5,7 @@
   "hardware": "P4/ESP32-P4-ETH",
   "pixel": false,
   "wifi": false,
+  "cdc": false,
   "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true
 }

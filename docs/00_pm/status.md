@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.937 2026-12-23（16 MB CP-F WiFi 要編入映像，但 `wifi.enable=0` 真係唔啟動；final v9）](status/page-10.md#7-937)
 - [7.938 2026-12-23（CP-F 系統級能力預設齊全；USB 改 OTG CDC；PSRAM BSS 補 internal RAM）](status/page-10.md#7-938)
 - [7.939 2026-12-23 v11（ESP-NOW 系統能力預設恢復 active；WiFi STA/AP 仍 off_config）](status/page-10.md#7-939)
 - [7.940 2026-12-23 v15（澄清：tasks.json 係控制「邊啲 task 編入 firmware」；自動 reconfigure）](status/page-10.md#7-940)
@@ -21,6 +20,7 @@
 - [7.942 2026-12-24 14 project 設定盤點＋第一批統一（CDC／預設／seed／stale）](status/page-10.md#7-942)
 - [7.943 2026-12-24 project.json 簡單開關（pixel／wifi／display）](status/page-10.md#7-943)
 - [7.944 2026-12-24 CP-F USB-CDC OTA 驗證（新 project.json 開關版本）](status/page-10.md#7-944)
+- [7.945 2026-12-24 project.json 加 cdc 開關（S3 9 塊預設 true）](status/page-10.md#7-945)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.944 | 2026-12-22 – 2026-12-24 | 44 | 110 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.945 | 2026-12-22 – 2026-12-24 | 45 | 111 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.944**
+**page-10.md · §7.901–§7.945**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1003,6 +1003,7 @@
 - [7.942 2026-12-24 14 project 設定盤點＋第一批統一（CDC／預設／seed／stale）](status/page-10.md#7-942)
 - [7.943 2026-12-24 project.json 簡單開關（pixel／wifi／display）](status/page-10.md#7-943)
 - [7.944 2026-12-24 CP-F USB-CDC OTA 驗證（新 project.json 開關版本）](status/page-10.md#7-944)
+- [7.945 2026-12-24 project.json 加 cdc 開關（S3 9 塊預設 true）](status/page-10.md#7-945)
 
 ---
 

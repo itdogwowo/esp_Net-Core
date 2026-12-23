@@ -5,6 +5,7 @@
   "hardware": "P4/ESP32-P4-FireBeetle2",
   "pixel": false,
   "wifi": true,
+  "cdc": true,
   "seed": ["hardware","system","network","tasks","resources"],
   "aliases": ["ESP32-P4-C6","P4-C6"],
   "default": true

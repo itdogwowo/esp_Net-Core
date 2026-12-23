@@ -60,6 +60,7 @@ ports/
   "display": false,                // optional 簡單開關（見 config guide §6.1a）
   "pixel": false,                  // true → CONFIG_NETCORE_PIXEL=y（compile gate）
   "wifi": false,                   // true → CONFIG_NETCORE_WIFI=y（compile gate）
+  "cdc": false,                    // true → CONFIG_TINYUSB_CDC_ENABLED=y + CDC_COUNT=1
   "default": true                  // 可選：`build <硬體板>` 冇 --project 時用這個
 }
 ```
