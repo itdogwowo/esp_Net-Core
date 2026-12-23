@@ -1502,6 +1502,28 @@
     USB 唔代表冇 driver。
 - 如用家睇嘅係 Windows Device Manager／macOS System Information 另一個位置，需再問清楚。
 
+<a id="7-946"></a>
+
+### 7.946 2026-12-24 CP-F 開 USB 磁碟（usb0 msc:1）＋CDC 並存
+
+- 用家澄清：要嘅係「USB 手指」——主機見到可掛載嘅 USB 磁碟（MSC）。之前所講
+  「S3 要 CDC 唔要 USB」係指 personality：S3 用 OTG CDC，唔係 USB-Serial-JTAG；
+  `kind:"usb"` 只係 hardware class，經 `USB.list[0].phy=otg-fs` 解析成 CDC。
+- 改動：`ports/project/S3/ESP32-S3-Control-Panel-F/data/config/system.json`
+  的 `usb0` link `"msc": 0 → 1`（同 link 仍係 CDC），build（image 2,477,952 B、
+  sha256 `1c3eeb01…`）再 OTA。CDC 與 MSC 同一 composite device（303A:4003）並存。
+- OTA：BEGIN 2.8 s → WRITE 11.3 s（213.4 KB/s）→ END ok → APPLY reboot；新
+  `fw=v0.1.0-26-gbc5e3863-dirty`、`app=b7f6ce43`、`cid=38960`、`heap=64,451`、
+  `h_dma=56,663`、`up_s=31`。
+- 結果：macOS 見 **`/Volumes/NC-9830`**（6.9 MB，FAT，內容 cache／config／pixel／
+  tasks／tft／ui），可以 host 讀寫（host-write test OK）；`status storage` =
+  `mode:"usb"`、`app_ready:0`、`boot.fw_new:1`（換版 factory reset 後 seed 了 msc:1）。
+  CDC 仍在 `/dev/cu.usbmodem68EE8F4198301`，status sys 可用。display `en=1 src=cache
+  fail=0`；ui 因 storage=usb 用 embed fallback（page home、src embed、errors 0）。
+- 注意：USB host 擁有 FAT 時，裝置寫檔要先 `STATUS_SET {"System":{"file_mode":1}}`
+  claim，寫完 `file_mode:0` 交返碟；`/data` 唯讀視圖 `/ro` 仍可讀。今次只改 CP-F；
+  其他 S3 項目未改（用家可再決定要唔要全部預設 msc:1）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

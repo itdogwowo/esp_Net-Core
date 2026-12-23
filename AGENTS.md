@@ -91,6 +91,12 @@
 > `3a81b901…`）；BEGIN 3.1 s、WRITE 44.9 s（53.9 KB/s）、END ok、APPLY reboot；
 > reboot 後 port 變 `/dev/cu.usbmodem68EE8F4198301`、`heap=81,783`、display en1
 > errors0、wifi compiled1 off_config。詳情 status §7.944。
+> **2026-12-24 CP-F USB 磁碟模式**：用家要 USB 手指（MSC）；CP-F `system.json` usb0
+> `msc:0→1`（同一 link 仍係 CDC），build 再 OTA → `fw=v0.1.0-26-gbc5e3863-dirty`
+> `app=b7f6ce43`；macOS 見 `/Volumes/NC-9830`（host 讀寫 OK）、`storage.mode="usb"`、
+> `app_ready=0`、CDC 仍在 `/dev/cu.usbmodem68EE8F4198301`、display src cache fail0、
+> UI embed fallback errors0。host 有 FAT 時裝置寫檔要 claim `file_mode=1`→`0`。
+> 只改 CP-F，其他 S3 未改。詳情 status §7.946。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
