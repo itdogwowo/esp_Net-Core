@@ -72,3 +72,107 @@ def test_project_links_to_hardware_and_default_sorted_first(workdir):
     assert c["projects"] == ["Board-A", "Z-Proj"]
     assert [p["name"] for p in c["boards"][0]["projects"]] == ["Board-A", "Z-Proj"]
     assert c["boards"][0]["projects"][0]["default"] is True
+
+
+def _mini_catalog(workdir, monkeypatch):
+    src = workdir / "main-ports"
+    _board(src, "S3", "Board-A")
+    _project(src, "S3", "Board-A", "S3/Board-A", default=True,
+             seed=["hardware"], display=False, pixel=False, wifi=False)
+    _write(src / "project/S3/Board-A/data/config/system.json",
+           json.dumps({"name": "sys", "n": 1}))
+    dest = workdir / "catalog" / "ports"
+    meta = workdir / "catalog" / "meta.json"
+    monkeypatch.setattr(web_catalog, "PORTS_DIR", dest)
+    monkeypatch.setattr(web_catalog, "META_PATH", meta)
+    web_catalog.sync_from_ports(source_ports=src, dest_ports=dest, meta_path=meta)
+    return src, dest, meta
+
+
+def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
+    src, dest, meta = _mini_catalog(workdir, monkeypatch)
+    d = web_catalog.get_project("Board-A")          # 空 project → default
+    assert d["project"] == "Board-A" and d["isDefault"] is True
+    assert "data/config/system.json" in d["editableFiles"]
+    assert "project.json" not in d["editableFiles"]
+
+    out = web_catalog.save_project("Board-A", "Board-A", {
+        "display": True, "pixel": True, "wifi": False,
+        "seed": ["hardware", "system", "network"]})
+    pj = out["projectJson"]
+    assert pj["display"] is True and pj["pixel"] is True and pj["wifi"] is False
+    assert pj["seed"] == ["hardware", "system", "network"]
+    # 只寫網頁副本
+    mp = json.loads((src / "project/S3/Board-A/project.json").read_text(encoding="utf-8"))
+    assert mp["display"] is False and mp["pixel"] is False and mp["wifi"] is False
+    assert mp["seed"] == ["hardware"]
+    assert web_catalog.source_status(src, meta)["changed"] is True
+    # 唔准經 patch 改 name／hardware
+    for bad in ({"name": "x"}, {"display": "yes"}, {"seed": "hardware"}):
+        try:
+            web_catalog.save_project("Board-A", "Board-A", bad)
+            raise AssertionError(f"應該拒絕 {bad}")
+        except ValueError:
+            pass
+
+
+def test_project_file_read_write_validation(workdir, monkeypatch):
+    src, dest, meta = _mini_catalog(workdir, monkeypatch)
+    got = web_catalog.read_project_file("Board-A", "Board-A", "data/config/system.json")
+    assert json.loads(got["content"]) == {"name": "sys", "n": 1}
+    wr = web_catalog.write_project_file(
+        "Board-A", "Board-A", "data/config/system.json",
+        '{"name":"web","n":2}')
+    assert wr["size"] > 0
+    assert json.loads(web_catalog.read_project_file(
+        "Board-A", "Board-A", "data/config/system.json")["content"]) == {"name": "web", "n": 2}
+    # 主程式原本文件冇變
+    assert json.loads((src / "project/S3/Board-A/data/config/system.json")
+                      .read_text(encoding="utf-8"))["n"] == 1
+    bad_cases = [
+        ("data/config/system.json", "{bad json"),
+        ("../Board-B/project.json", "{}"),
+        ("project.json", "{}"),
+        ("data/config/missing.json", "{}"),
+    ]
+    for path, content in bad_cases:
+        try:
+            web_catalog.write_project_file("Board-A", "Board-A", path, content)
+            raise AssertionError(f"應該拒絕 {path}")
+        except ValueError:
+            pass
+    try:
+        web_catalog.write_project_file("Board-A", "Board-A", "data/config/x.txt", "x")
+        raise AssertionError("txt 應該拒絕")
+    except ValueError:
+        pass
+
+
+def test_create_project_copies_template_into_web_copy_only(workdir, monkeypatch):
+    src, dest, meta = _mini_catalog(workdir, monkeypatch)
+    out = web_catalog.create_project("Board-A", "My-Demo", template="Board-A",
+                                     fields={"display": True, "pixel": False, "wifi": True})
+    assert out["project"] == "My-Demo" and out["isDefault"] is False
+    pj = out["projectJson"]
+    assert pj["name"] == "My-Demo" and pj["hardware"] == "S3/Board-A"
+    assert pj["display"] is True and pj["pixel"] is False and pj["wifi"] is True
+    assert "data/config/system.json" in out["files"]
+    assert (dest / "project/S3/My-Demo/data/config/system.json").is_file()
+    assert not (src / "project/S3/My-Demo").exists()
+    assert web_catalog.source_status(src, meta)["changed"] is True
+    names = [p["name"] for p in web_catalog.get_project("Board-A", "Board-A")["board"]["projects"]]
+    assert "My-Demo" in names
+    # template project 本身冇被改
+    assert json.loads((src / "project/S3/Board-A/project.json").read_text(encoding="utf-8"))["name"] == "Board-A"
+
+    for bad_name in ("1bad", "a", "has space", "../evil"):
+        try:
+            web_catalog.create_project("Board-A", bad_name, template="Board-A")
+            raise AssertionError(f"應該拒絕 {bad_name!r}")
+        except ValueError:
+            pass
+    try:
+        web_catalog.create_project("Board-A", "My-Demo", template="Board-A")
+        raise AssertionError("重複 project 應該拒絕")
+    except ValueError:
+        pass

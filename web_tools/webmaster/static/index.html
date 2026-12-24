@@ -1556,6 +1556,61 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <pre id="buildLog" class="result build-log">未建置。按 Build 開始（最長 600 秒）。</pre>
               </div>
             </div>
+            <div class="card" id="projCatalogCard">
+              <div class="card-h">
+                <span class="label">0b · Project 細節設定（WebMaster ports 副本）</span>
+                <span class="grow"></span>
+                <span class="chip" id="projCatalogState">—</span>
+              </div>
+              <div class="card-b">
+                <div class="small muted" id="projCatalogHint">先喺上面揀 board／project；呢度只改 WebMaster 自己嗰份副本，唔會改主程式 ports/。</div>
+                <div id="projCatalogEditor" class="hidden">
+                  <div class="grid2" style="margin-top:10px">
+                    <div class="field"><label>Project 名稱</label><input id="projName" readonly></div>
+                    <div class="field"><label>板型（hardware）</label><input id="projBoard" readonly></div>
+                    <div class="field span2"><label>功能開關（project.json → build 的 project flags）</label>
+                      <div class="btn-row">
+                        <label class="chip"><input type="checkbox" id="projDisplay"> display（TFT/LVGL）</label>
+                        <label class="chip"><input type="checkbox" id="projPixel"> pixel</label>
+                        <label class="chip"><input type="checkbox" id="projWifi"> wifi</label>
+                      </div>
+                    </div>
+                    <div class="field span2"><label>seed（逗號分隔；runtime config layer）</label><input id="projSeed" placeholder="hardware, system, network, tasks, resources"></div>
+                  </div>
+                  <div class="btn-row" style="margin-top:10px">
+                    <button id="btnProjSave" class="btn sm primary">儲存 project.json</button>
+                    <span class="small muted" id="projSaveHint">改完要再按上面 Build 才會影響 firmware。</span>
+                  </div>
+                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
+                  <div class="grid2">
+                    <div class="field"><label>細節設定檔（data/config/*.json、sdkconfig.defaults…）</label>
+                      <select id="projFileSelect" class="sel"></select>
+                    </div>
+                    <div class="field"><label>檔案操作</label>
+                      <div class="btn-row">
+                        <button id="btnProjFileLoad" class="btn sm">讀取</button>
+                        <button id="btnProjFileSave" class="btn sm primary">儲存檔案</button>
+                        <span class="small muted" id="projFileHint"></span>
+                      </div>
+                    </div>
+                  </div>
+                  <textarea id="projFileContent" class="editor" style="width:100%;min-height:180px;margin-top:8px" spellcheck="false" placeholder="揀檔案後按『讀取』；JSON 會先驗證才寫入 WebMaster 副本"></textarea>
+                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
+                  <div class="small muted">新增 project — 用上方揀咗嘅板型；由同一塊板嘅模板 copy 一份入 WebMaster 副本（唔改主程式 ports/）。</div>
+                  <div class="grid2" style="margin-top:8px">
+                    <div class="field"><label>新 project 名稱</label><input id="newProjName" placeholder="例如 My-Board-Demo"></div>
+                    <div class="field"><label>模板（同一塊板）</label><select id="newProjTemplate" class="sel"></select></div>
+                  </div>
+                  <div class="btn-row" style="margin-top:8px">
+                    <label class="chip"><input type="checkbox" id="newProjDisplay"> display</label>
+                    <label class="chip"><input type="checkbox" id="newProjPixel"> pixel</label>
+                    <label class="chip"><input type="checkbox" id="newProjWifi"> wifi</label>
+                    <button id="btnProjCreate" class="btn sm primary">＋ 新增 project</button>
+                    <span class="small muted" id="newProjHint"></span>
+                  </div>
+                </div>
+              </div>
+            </div>
             <div class="card"><div class="card-h"><span class="label">1 · 揀 .bin</span></div><div class="card-b">
               <div id="fwDrop" class="drop">拖拉 <code>.bin</code> 入嚟，或 <button id="btnPickFw" class="btn sm">揀檔案</button>
                 <input id="fwPicker" type="file" accept=".bin" class="hidden">
@@ -1883,7 +1938,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
-<script src="/static/js/61-build.js?v=20261224g"></script>
+<script src="/static/js/61-build.js?v=20261224h"></script>
+<script src="/static/js/62-catalog.js?v=20261224a"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>

@@ -104,6 +104,8 @@ const BuildApi = (function () {
       sel.appendChild(o);
     });
     if (want && projectOptions().some((p) => p.name === want)) sel.value = want;
+    sel.onchange = notifyBuildSelection;
+    notifyBuildSelection();
   }
 
   function fillBoards() {
@@ -182,7 +184,7 @@ const BuildApi = (function () {
     let text = "選項來源：WebMaster 自有 ports 副本（" + (c.boardCount || 0) + " 板／"
       + (c.projectCount || 0) + " project" + (c.files ? "，" + c.files + " 檔" : "")
       + "；匯入 " + when + "）— build 用副本，唔讀主程式 ports";
-    if (c.sourceChanged) text += " · ⚠ 主程式 ports 有更新，可撳「匯入 ports」同步";
+    if (c.sourceChanged) text += " · 副本同主程式 ports 有差異（可能已客製化）；按「匯入 ports」會用主程式覆蓋副本";
     el.textContent = text;
     el.style.color = c.sourceChanged ? "var(--amber)" : "";
   }
@@ -225,6 +227,7 @@ const BuildApi = (function () {
       fillBoards();
       fillBackends();
       renderInfo();
+      document.dispatchEvent(new CustomEvent("espwm:build-info", { detail: S.info }));
         return S.info;
       } catch (e) {
         setChip("#buildState", "讀唔到 build 環境", "amber");
@@ -247,6 +250,12 @@ const BuildApi = (function () {
       fresh: !!($("#buildFresh") && $("#buildFresh").checked),
       backend: ($("#buildBackend") && $("#buildBackend").value) || "auto",
     };
+  }
+
+  function notifyBuildSelection() {
+    document.dispatchEvent(new CustomEvent("espwm:build-selection", {
+      detail: selectedOptions(),
+    }));
   }
 
   function renderLog(lines, max) {

@@ -1969,6 +1969,76 @@ def create_app(sim_root: str | Path | None = None,
                        boards=res.get("boards"), projects=res.get("projects"))
         return {"ok": True, "data": res}
 
+    # ── Project 細節管理（只寫 WebMaster ports 副本；唔碰主程式 ports/）──────
+    def _catalog_write_guard():
+        if state.build_job.running:
+            raise HTTPException(
+                status_code=409,
+                detail="build 進行中，等佢完成先改 WebMaster project 設定")
+
+    @app.get("/api/build/catalog/project")
+    def api_build_catalog_project(board: str = Query(...), project: str = ""):
+        try:
+            return {"ok": True, "data": web_catalog.get_project(board, project or None)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/build/catalog/project/save")
+    def api_build_catalog_project_save(body: dict | None = Body(None),
+                                       x_actor: str = Header("")):
+        _catalog_write_guard()
+        data = body or {}
+        try:
+            out = web_catalog.save_project(str(data.get("board") or ""),
+                                           str(data.get("project") or ""),
+                                           data.get("patch") or {})
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, "data": out}
+
+    @app.post("/api/build/catalog/project/new")
+    def api_build_catalog_project_new(body: dict | None = Body(None),
+                                      x_actor: str = Header("")):
+        _catalog_write_guard()
+        data = body or {}
+        if not bool(data.get("confirm")):
+            raise HTTPException(status_code=400,
+                                detail="要明確確認（confirm: true）才會新增 project 入 WebMaster 副本")
+        try:
+            out = web_catalog.create_project(
+                str(data.get("board") or ""), str(data.get("name") or ""),
+                template=data.get("template") or None,
+                fields=data.get("fields") or None)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        state.activity(x_actor or "ui", "build/project-new",
+                       board=out["board"]["name"], project=out["project"])
+        return {"ok": True, "data": out}
+
+    @app.get("/api/build/catalog/project/file")
+    def api_build_catalog_project_file_get(board: str = Query(...),
+                                           project: str = Query(...),
+                                           path: str = Query(...)):
+        try:
+            return {"ok": True, "data": web_catalog.read_project_file(
+                board, project, path)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    @app.post("/api/build/catalog/project/file")
+    def api_build_catalog_project_file_save(body: dict | None = Body(None),
+                                            x_actor: str = Header("")):
+        _catalog_write_guard()
+        data = body or {}
+        try:
+            out = web_catalog.write_project_file(
+                str(data.get("board") or ""), str(data.get("project") or ""),
+                str(data.get("path") or ""),
+                str(data.get("content") if data.get("content") is not None else ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return {"ok": True, "data": out}
+
     @app.post("/api/build")
     def api_build(body: dict | None = Body(None), x_actor: str = Header("")):
         """Synchronous build（API／AI）：等 build 完先回完整 result。
@@ -2158,6 +2228,11 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "GET", "path": "/api/build/job?since=0"},
                 {"method": "GET", "path": "/api/build/catalog"},
                 {"method": "POST", "path": "/api/build/catalog/sync", "body": {"confirm": True}},
+                {"method": "GET", "path": "/api/build/catalog/project?board=ESP32-S3-Matrix&project=ESP32-S3-Matrix"},
+                {"method": "POST", "path": "/api/build/catalog/project/save", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix", "patch": {"display": False}}},
+                {"method": "POST", "path": "/api/build/catalog/project/new", "body": {"board": "ESP32-S3-Matrix", "name": "My-Demo", "template": "ESP32-S3-Matrix", "confirm": True}},
+                {"method": "GET", "path": "/api/build/catalog/project/file?board=ESP32-S3-Matrix&project=ESP32-S3-Matrix&path=data/config/system.json"},
+                {"method": "POST", "path": "/api/build/catalog/project/file", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix", "path": "data/config/system.json", "content": "{}"}},
                 {"method": "GET", "path": "/api/build/artifact?path=artifacts/ESP32-S3-Matrix.bin"},
                 {"method": "POST", "path": "/api/cmd", "body": {"cmd": "0xF06B", "payload_hex": "", "expect": ["0xF06C"], "timeout": 5}},
                 {"method": "GET", "path": "/api/flash/info?chip=esp32p4&before=usb_reset"},

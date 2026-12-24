@@ -316,12 +316,53 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
   比較主程式 ports 的內容 hash，用嚟提示有更新；**唔會自動同步**。
 - UI Build 卡顯示「選項來源：WebMaster 自有 ports 副本（14 板／14 project，
   224 檔；匯入時間）— build 用副本，唔讀主程式 ports」＋「⟳ 匯入 ports」掣
-  （confirm）；主程式 ports 有更新會轉 amber 提示。
+  （confirm）；副本同主程式 ports 有差異（可能已客製化）會轉 amber 提示。
 - 測試：`tests/test_web_catalog.py`＋API isolation test（fake repo 加 board 後
   WebMaster 選項唔變，直到 confirm sync）。實機：經 UI auto→WSL build 成功
   70.64 s、1,084,944 B、rc0；build log／`project_description.json` 證實
   SDKCONFIG defaults 嚟自 `web_tools/webmaster/catalog/ports/...`；
   `sourceChanged:false`。
+
+**中央工具：Project 細節設定（2026-12-24）**
+
+- Build 卡下面新增 `#projCatalogCard`（`static/js/62-catalog.js`）：
+  - 跟住上面揀嘅 board／project 讀 `GET /api/build/catalog/project?board=…&project=…`
+    → 顯示 `projName`／`projBoard`、`project.json` 的 `display`／`pixel`／`wifi`／
+    `seed`（表單）＋可編輯細節檔清單（`data/config/*.json`、`sdkconfig.defaults`…）。
+  - 「儲存 project.json」→ `POST /api/build/catalog/project/save`
+    body `{board, project, patch:{display?, pixel?, wifi?, seed?}}`；只准呢四個
+    key，bool／string list 要正確；改完會 rehash meta。`name`／`hardware` 唯讀。
+  - 細節檔：`GET /api/build/catalog/project/file?board=…&project=…&path=…` 讀、
+    `POST /api/build/catalog/project/file` body `{board, project, path, content}` 寫。
+    只准 project 目錄內 `.json`／`.defaults`，唔准 `project.json`、`..`、absolute、
+    非文字；`.json` 會先 `json.loads` validate（parse 後 canonical indent 2）。
+  - 「＋ 新增 project」→ `POST /api/build/catalog/project/new`
+    body `{board, name, template?, fields?:{display?,pixel?,wifi?}, confirm:true}`。
+    `name` 2–64 字元 `[A-Za-z][A-Za-z0-9._-]*`；由同一塊板嘅 template（預設該板
+    default project）copy 一份入 `catalog/ports/project/<chip>/<name>/`，
+    `project.json` 改 `name`／`hardware`、`default:false`、套 fields；重複／錯名
+    400；**唔會寫主程式 `ports/`**。成功後 UI 會自動 build-info refresh、揀新
+    project、顯示細節。
+  - **build 進行中**（`state.build_job.running`）所有 project 寫入 API → 409；
+    診斷／讀取照得。
+  - 改完 project 後 `sourceChanged`（copy hash vs source hash）會變 true amber；
+    因為副本已客製化，唔代表主程式有更新。想還原就用「匯入 ports」（confirm，
+    會覆蓋副本；主程式不受影響）。
+- 實機 UI 測試（之後已還原）：
+  - `#projCatalogCard` 顯示 `ESP32-S3-Matrix` default：`pixel:true`、`display:false`、
+    `wifi:false`、seed 6 層、6 個 data/config 檔；`data/config/system.json` 自動
+    讀入。
+  - 按「儲存 project.json」→ hint「已儲存到 WebMaster 副本；再按 Build 才會影響
+    firmware。」（只有副本改，主程式 project.json 不變）。
+  - 填新名 `WebMaster-Test`，template `ESP32-S3-Matrix`、pixel=true → 新增成功，
+    `#buildProject` 自動揀新 project、`#projName` 顯示 WebMaster-Test、catalogInfo
+    變「14 板／15 project，231 檔」＋差異 amber 提示；確認主程式
+    `ports/project/S3/WebMaster-Test` 唔存在。之後已刪測試 project 並
+    `git checkout -- web_tools/webmaster/catalog` 還原。
+  - pytest：**454 passed／2 skipped／2 failed**（同 baseline 同一對舊
+    `test_lvgl_studio` assertion）；新 tests：`test_web_catalog.py`（get/save 欄位、
+    檔案 validation、create template copy）＋ API edit/create/isolation/blocked-while-
+    building；`test_frontend.py` 模組清單加 `62-catalog.js`。
 
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
@@ -346,6 +387,11 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `GET /api/build/job?since=N` | 背景 build 進度：`{data:{running,lines[],total,elapsed,result,…}}`；`since`＝已讀行數 |
 | `GET /api/build/catalog` | WebMaster ports 副本：完整 boards／projects／meta＋`sourceChanged` |
 | `POST /api/build/catalog/sync` | body `{confirm:true}`；由主程式 `ports/` 快照覆蓋 WebMaster 副本（唔改主程式） |
+| `GET /api/build/catalog/project?board=…&project=…` | project.json、seed、可編輯檔案清單（空 project＝default） |
+| `POST /api/build/catalog/project/save` | body `{board, project, patch:{display?,pixel?,wifi?,seed?}}`（只改副本） |
+| `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
+| `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
+| `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 
 ```bash

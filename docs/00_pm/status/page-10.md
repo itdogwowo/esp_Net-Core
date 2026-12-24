@@ -1859,6 +1859,66 @@ COM6 仍 online（auto reconnect）。
   「匯入 ports」confirm 才會更新副本。呢個係中央工具隔離的第一步；其餘
   （更多中央選項／profiles 管理等）可再喺同一 objective 下加強。
 
+<a id="7-954"></a>
+
+### 7.954 2026-12-24 WebMaster 中央工具：Project 細節設定＋新增 project（只寫網頁副本）
+
+**① 用家方向**：「我應該仲有一些選擇和選項可以設定，例如 project 裡邊嘅細節設定…
+而家已獨立分開，可以內部做更多客製化設定，例如新增一個 project，喺選擇完版型之後」。
+
+**② 後端（`web_catalog.py`＋`server.py`；全部只寫 `web_tools/webmaster/catalog/ports`）**
+- `get_project(board, project|None)`：讀 project.json（預設 project 可傳空）＋
+  `files`／`editableFiles`（project 內 `.json`／`.defaults`，唔包 project.json）＋
+  `seed`。新 API：`GET /api/build/catalog/project?board=…&project=…`。
+- `save_project(board, project, patch)`：只准 `display`／`pixel`／`wifi`（bool）＋
+  `seed`（非空字串 list）；唔准改 `name`／`hardware`；寫 project.json 後 refresh
+  meta treeHash/files（capturedAt 保留）。API：`POST /api/build/catalog/project/save`。
+- `read_project_file`／`write_project_file`：只准 project 目錄內 `.json`／`.defaults`；
+  擋 `..`／absolute／`project.json`／非文字；`.json` 先 `json.loads`（invalid→400，
+  成功後 canonical indent 2）；atomic write。API：`GET`／`POST /api/build/catalog/project/file`。
+- `create_project(board, name, template?, fields?)`：name 2–64 字元
+  `[A-Za-z][A-Za-z0-9._-]*`；由同一塊板嘅 template（預設該板 default project）copy
+  成 `catalog/ports/project/<chip>/<name>/`；`project.json` 改 name／hardware、
+  `default:false`，套 fields（display／pixel／wifi）；重複／錯名 400；只寫 web 副本，
+  主程式 `ports/` 唔存在新 dir。API：`POST /api/build/catalog/project/new`
+  （要 `{confirm:true}`）。
+- **build 進行中**（`state.build_job.running`）所有 project 寫入 API → 409；
+  GET 照得。改完任何副本檔會更新 meta treeHash，所以 `sourceChanged` 對比主程式
+  會係 true（amber = 副本同 source 有差異／可能已客製化；唔再寫「主程式有更新」）。
+- `/api/ai` 已加上述 endpoint 文件。
+
+**③ UI（`index.html`＋新 `static/js/62-catalog.js`；cache-bust 62-catalog v=20261224a、61-build v=20261224h）**
+- Build 卡下新增 `#projCatalogCard`「0b · Project 細節設定（WebMaster ports 副本）」：
+  - 跟 `#buildBoard`／`#buildProject` 的選擇（61-build.js 經 `espwm:build-selection`
+    / `espwm:build-info` events）讀 project 細節。
+  - 表單：`projName`／`projBoard`（唯讀）、`projDisplay`／`projPixel`／`projWifi`、
+    `projSeed`（逗號分隔）；「儲存 project.json」→ save API → reload info。
+  - 細節檔：`projFileSelect`（6 個 data/config/*.json＋sdkconfig.defaults…）、
+    「讀取」／「儲存檔案」＋ `projFileContent` textarea；JSON 無效 server 400。
+  - 新增 project：`newProjName`、`newProjTemplate`（同一塊板的 projects）、
+    `newProjDisplay/Pixel/Wifi`、`btnProjCreate`（confirm）；成功後自動 reload
+    info、`#buildProject` 揀新 project、`#projName` 顯示新名、細節載入。
+  - Build 進行中 server 會 409；UI 正常顯示錯誤 toast。
+- 額外：`61-build.js` fillProjects 加 onchange notify；`catalogInfo` 差異字句改
+  「副本同主程式 ports 有差異（可能已客製化）；按『匯入 ports』會用主程式覆蓋副本」。
+  `test_frontend.py` EXPECTED 加 `62-catalog.js`。
+
+**④ 驗證**
+- pytest：**454 passed／2 skipped／2 failed**（2 failed 同 baseline 同一對舊
+  `test_lvgl_studio` assertion）；新增 `test_web_catalog.py` 3 個（get/save 欄位、
+  檔案 validation、create copy）＋ API edit/create/isolation/blocked-while-building 2 個；
+  `test_frontend` 模組清單更新後全過。
+- 真 UI（browser，`#projCatalogCard`；之後已還原）：
+  - 預設 `ESP32-S3-Matrix`：`pixel:true`／`display:false`／`wifi:false`、seed 6 層、
+    6 個 data/config 檔；自動讀入 `data/config/system.json`。
+  - 按「儲存 project.json」→ hint「已儲存到 WebMaster 副本；再按 Build 才會影響
+    firmware。」；主程式 `ports` 的 project.json 不變。
+  - 填 `WebMaster-Test`、template `ESP32-S3-Matrix`、pixel=true → 成功；`#buildProject`
+    自動揀新 project、`#projName`＝WebMaster-Test、catalogInfo 變「14 板／15 project，
+    231 檔」＋amber 差異提示；主程式 `ports/project/S3/WebMaster-Test` 唔存在。
+  - 測試後已刪 `WebMaster-Test` 並 `git checkout -- web_tools/webmaster/catalog` 還原
+    （clean tree、sourceChanged 返 false）。冇改任何 firmware；冇 OTA／flash。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

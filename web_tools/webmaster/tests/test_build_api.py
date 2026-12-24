@@ -40,6 +40,8 @@ def fake_repo(workdir, monkeypatch):
     _write(root / "ports/project/S3/ESP32-S3-Matrix/project.json",
            json.dumps({"name": BOARD, "hardware": "S3/ESP32-S3-Matrix",
                        "default": True, "seed": ["hardware"]}))
+    _write(root / "ports/project/S3/ESP32-S3-Matrix/data/config/system.json",
+           json.dumps({"name": "fake-system", "n": 1}))
     _write(root / "ports/project/S3/ESP32-S3-Matrix-Show/project.json",
            json.dumps({"name": PROJECT, "hardware": "S3/ESP32-S3-Matrix"}))
     # 中央工具選項來源＝網頁自己嘅 ports 副本（每 test 用獨立 catalog，synced from fake repo ports）。
@@ -152,6 +154,89 @@ def test_build_catalog_isolated_from_repo_ports_until_sync(client, fake_repo):
     info2 = client.get("/api/build/info").json()["data"]
     assert "ESP32-S3-New" in [b["name"] for b in info2["boards"]]
     assert info2["catalog"]["sourceChanged"] is False
+
+
+def test_catalog_project_edit_create_and_file_isolation(client, fake_repo):
+    """Project 細節設定／新增 project／改 config 檔：只寫網頁副本，主程式 ports 唔變。"""
+    root = fake_repo["root"]
+    q = {"board": BOARD}
+    r = client.get("/api/build/catalog/project", params=q)
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["project"] == BOARD and d["isDefault"] is True
+    assert "data/config/system.json" in d["editableFiles"]
+    assert "project.json" not in d["editableFiles"]
+
+    # 改 project.json：display／pixel／wifi／seed
+    save = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"display": True, "pixel": True, "wifi": False,
+                  "seed": ["hardware", "system", "network", "tasks", "resources", "driver"]}})
+    assert save.status_code == 200, save.text
+    pj = save.json()["data"]["projectJson"]
+    assert pj["display"] is True and pj["pixel"] is True and pj["wifi"] is False
+    assert pj["seed"] == ["hardware", "system", "network", "tasks", "resources", "driver"]
+    # 主程式 ports 的 project.json 冇被改（隔離）
+    main_pj = json.loads((root / "ports/project/S3/ESP32-S3-Matrix/project.json")
+                         .read_text(encoding="utf-8"))
+    assert "display" not in main_pj and "pixel" not in main_pj
+    bad = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD, "patch": {"name": "Hacked"}})
+    assert bad.status_code == 400
+
+    # 改細節 config 檔（只准 web 副本）
+    getf = client.get("/api/build/catalog/project/file", params={
+        "board": BOARD, "project": BOARD, "path": "data/config/system.json"})
+    assert getf.status_code == 200
+    assert json.loads(getf.json()["data"]["content"])["n"] == 1
+    wf = client.post("/api/build/catalog/project/file", json={
+        "board": BOARD, "project": BOARD, "path": "data/config/system.json",
+        "content": json.dumps({"name": "edited", "n": 2})})
+    assert wf.status_code == 200, wf.text
+    getf2 = client.get("/api/build/catalog/project/file", params={
+        "board": BOARD, "project": BOARD, "path": "data/config/system.json"})
+    assert json.loads(getf2.json()["data"]["content"]) == {"name": "edited", "n": 2}
+    assert json.loads((root / "ports/project/S3/ESP32-S3-Matrix/data/config/system.json")
+                      .read_text(encoding="utf-8"))["n"] == 1
+    inv = client.post("/api/build/catalog/project/file", json={
+        "board": BOARD, "project": BOARD, "path": "data/config/system.json",
+        "content": "{not json"})
+    assert inv.status_code == 400
+    trav = client.get("/api/build/catalog/project/file", params={
+        "board": BOARD, "project": BOARD, "path": "../ESP32-S3-Matrix-Show/project.json"})
+    assert trav.status_code == 400
+
+    # 新增 project（由預設 project copy）；要 confirm；只出現在 web 副本
+    no_confirm = client.post("/api/build/catalog/project/new", json={
+        "board": BOARD, "name": "My-Demo", "template": BOARD})
+    assert no_confirm.status_code == 400
+    newr = client.post("/api/build/catalog/project/new", json={
+        "board": BOARD, "name": "My-Demo", "template": BOARD, "confirm": True,
+        "fields": {"display": True, "pixel": False, "wifi": True}})
+    assert newr.status_code == 200, newr.text
+    newd = newr.json()["data"]
+    assert newd["project"] == "My-Demo" and newd["isDefault"] is False
+    assert newd["projectJson"]["name"] == "My-Demo"
+    assert newd["projectJson"]["hardware"] == "S3/ESP32-S3-Matrix"
+    assert newd["projectJson"]["display"] is True
+    assert "data/config/system.json" in newd["files"]
+    info = client.get("/api/build/info").json()["data"]
+    b = next(x for x in info["boards"] if x["name"] == BOARD)
+    assert "My-Demo" in [p["name"] for p in b["projects"]]
+    assert "My-Demo" in info["projects"]
+    assert not (root / "ports/project/S3/My-Demo").exists()
+    assert (root / "ports/project/S3/ESP32-S3-Matrix/project.json").is_file()
+
+
+def test_catalog_project_write_blocked_while_build_running(client):
+    job = client.app.state.esp.build_job
+    job.running = True
+    try:
+        r = client.post("/api/build/catalog/project/save", json={
+            "board": BOARD, "project": BOARD, "patch": {"display": False}})
+        assert r.status_code == 409
+    finally:
+        job.running = False
 
 
 # ── POST /api/build ────────────────────────────────────

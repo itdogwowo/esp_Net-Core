@@ -123,6 +123,14 @@
 > ports 快照覆蓋副本（唔寫主程式）；`sourceChanged` 係唯讀比較提示。
 > 真 build via UI（auto→WSL）：70.64 s、1,084,944 B、rc=0；build log 證實
 > SDKCONFIG defaults 來自 catalog。詳情 status §7.953。
+> **2026-12-24 WebMaster 中央工具：Project 細節設定**：Build 卡下面新增
+> `#projCatalogCard`（`62-catalog.js`）——跟 board/project 顯示 project.json
+> （display/pixel/wifi/seed）、可編輯 data/config/*.json＋sdkconfig.defaults、
+> 「＋新增 project」（由同板模板 copy 入 web catalog，default:false）。
+> APIs `/api/build/catalog/project(+ /save /new /file)` 只寫 web 副本；name 2–64
+> 字元、JSON 先 validate、build 進行中寫入→409；主程式 ports 不變。真 UI 測過
+> 儲存 project.json 同新增 `WebMaster-Test`（之後已還原）；pytest 454 passed。
+> 詳情 status §7.954。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

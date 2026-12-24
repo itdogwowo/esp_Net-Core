@@ -15,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -25,6 +26,9 @@ PORTS_DIR = BASE / "ports"
 META_PATH = BASE / "meta.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = 1
+PROJECT_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
+PROJECT_FIELDS = ("display", "pixel", "wifi")
+PROJECT_EDIT_KEYS = {"display", "pixel", "wifi", "seed"}
 
 
 def _read_json(path: Path) -> dict:
@@ -228,3 +232,212 @@ def catalog_payload(source_ports: Path | str | None = None) -> dict:
     src = source_status(source_ports)
     return {**_summary(cat, src), "boards": cat.get("boards") or [],
             "projects": cat.get("projects") or [], "meta": cat.get("meta")}
+
+
+# ── Project 細節管理（只寫 WebMaster ports 副本；項目名／路徑全部驗證）────────
+
+def _find_board(cat: dict, board_query: str) -> dict:
+    q = str(board_query or "").strip()
+    for b in cat.get("boards") or []:
+        if q in (b.get("name"), b.get("dir")) or q.lower() in (
+                str(b.get("name", "")).lower(), str(b.get("dir", "")).lower()):
+            return b
+    raise ValueError(f"搵唔到板：{q!r}")
+
+
+def _project_record(board: dict, project_name: str | None) -> dict:
+    ps = board.get("projects") or []
+    if project_name:
+        rec = next((p for p in ps if p.get("name") == project_name), None)
+    else:
+        rec = (next((p for p in ps if p.get("default")), None)
+               or next((p for p in ps if p.get("name") == board.get("name")), None)
+               or (ps[0] if ps else None))
+    if rec is None:
+        raise ValueError(f"{board.get('name')} 冇 project {project_name or '（default）'}")
+    return rec
+
+
+def _project_path(board: dict, name: str) -> Path:
+    chip_key = str(board["dir"]).split("/")[0]
+    return Path(PORTS_DIR) / "project" / chip_key / name
+
+
+def _refresh_catalog_meta() -> None:
+    """改完副本內容：更新 meta 的 treeHash／files（capturedAt 保持上次 sync 時間）。"""
+    mp = Path(META_PATH)
+    meta = _read_json(mp) or {"schema": SCHEMA, "kind": "webmaster-ports-copy",
+                              "source": "ports/"}
+    meta["treeHash"] = tree_hash(PORTS_DIR)
+    meta["files"] = sum(1 for p in Path(PORTS_DIR).rglob("*") if p.is_file())
+    meta["editedAt"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    _write_json_atomic(mp, meta)
+
+
+def get_project(board_query: str, project_name: str | None = None) -> dict:
+    """回一個 project 的 project.json＋可編輯檔案清單（預設 project 可傳空）。"""
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    rec = _project_record(board, project_name)
+    pdir = _project_path(board, rec["name"])
+    pj = _read_json(pdir / "project.json")
+    if not pdir.is_dir() or not pj:
+        raise ValueError(f"{board['name']} / {rec['name']} 的 project.json 唔存在或壞咗")
+    files = sorted(p.relative_to(pdir).as_posix()
+                   for p in pdir.rglob("*") if p.is_file())
+    editable = [f for f in files
+                if f != "project.json"
+                and (f.endswith(".json") or f.endswith(".defaults"))]
+    return {
+        "board": board,
+        "project": rec["name"],
+        "isDefault": bool(rec.get("default")),
+        "projectDir": f"{str(board['dir']).split('/')[0]}/{rec['name']}",
+        "projectJson": pj,
+        "seed": pj.get("seed") or rec.get("seed") or [],
+        "files": files,
+        "editableFiles": editable,
+    }
+
+
+def save_project(board_query: str, project_name: str, patch: dict) -> dict:
+    """改 project.json 的 display／pixel／wifi／seed（只限網頁副本）。"""
+    if not isinstance(patch, dict):
+        raise ValueError("patch 要係 JSON object")
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    rec = _project_record(board, project_name)
+    pdir = _project_path(board, rec["name"])
+    pj = _read_json(pdir / "project.json")
+    if not pj:
+        raise ValueError(f"{rec['name']} 的 project.json 唔存在或壞咗")
+    for key, value in patch.items():
+        if key not in PROJECT_EDIT_KEYS:
+            raise ValueError(f"project.json 唔可以經呢度改 {key!r}"
+                             f"（可改：{sorted(PROJECT_EDIT_KEYS)}）")
+        if key == "seed":
+            if not isinstance(value, list) or not all(
+                    isinstance(x, str) and x.strip() for x in value):
+                raise ValueError("seed 要係非空字串陣列")
+            pj["seed"] = [x.strip() for x in value]
+        else:
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} 要係 true／false")
+            pj[key] = value
+    _write_json_atomic(pdir / "project.json", pj)
+    _refresh_catalog_meta()
+    return get_project(board["name"], rec["name"])
+
+
+def create_project(board_query: str, name: str, template: str | None = None,
+                   fields: dict | None = None) -> dict:
+    """由同一塊板的一個 template copy 新 project 入 WebMaster 副本。
+
+    只會寫 `web_tools/webmaster/catalog/ports/project/...`，唔掂主程式 ports/。
+    """
+    name = str(name or "").strip()
+    if not PROJECT_NAME_RE.match(name):
+        raise ValueError("project 名只准 2–64 字元：英文字母開頭，之後英數 . _ -")
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    chip_key = str(board["dir"]).split("/")[0]
+    dest = _project_path(board, name)
+    if dest.exists():
+        raise ValueError(f"project {name!r} 已存在")
+
+    # template：指定的一定要係同一塊板的 project；否則用呢塊板嘅 default。
+    trec = None
+    if template:
+        trec = _project_record(board, template)
+    else:
+        ps = board.get("projects") or []
+        trec = (next((p for p in ps if p.get("default")), None)
+                or next((p for p in ps if p.get("name") == board.get("name")), None)
+                or (ps[0] if ps else None))
+    src_dir = _project_path(board, trec["name"]) if trec else None
+    if src_dir is not None and not src_dir.is_dir():
+        raise ValueError(f"模板 project {trec['name']!r} 目錄唔存在")
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        if src_dir is not None:
+            shutil.copytree(src_dir, dest)
+            pj = _read_json(dest / "project.json")
+        else:
+            dest.mkdir(parents=True, exist_ok=True)
+            pj = {}
+        pj["name"] = name
+        pj["hardware"] = board["dir"]
+        pj["default"] = False
+        for key, value in (fields or {}).items():
+            if key not in PROJECT_FIELDS:
+                raise ValueError(f"唔可以設定 {key!r}（可設：{PROJECT_FIELDS}）")
+            if not isinstance(value, bool):
+                raise ValueError(f"{key} 要係 true／false")
+            pj[key] = value
+        _write_json_atomic(dest / "project.json", pj)
+    except Exception:
+        if dest.exists():
+            shutil.rmtree(dest, ignore_errors=True)
+        raise
+    _refresh_catalog_meta()
+    return get_project(board["name"], name)
+
+
+def _safe_project_file(pdir: Path, rel: str) -> tuple[Path, str]:
+    rel_norm = str(rel or "").replace("\\", "/").strip()
+    if (not rel_norm or rel_norm.startswith("/") or ".." in rel_norm.split("/")
+            or rel_norm == "project.json"):
+        raise ValueError("檔案路徑唔允許（只可以 project 內既 .json／.defaults，project.json 用表單）")
+    p = (pdir / rel_norm).resolve()
+    try:
+        p.relative_to(pdir.resolve())
+    except ValueError:
+        raise ValueError("檔案路徑走出 project 目錄")
+    if not p.is_file():
+        raise ValueError(f"檔案唔存在：{rel_norm}")
+    if not (rel_norm.endswith(".json") or rel_norm.endswith(".defaults")):
+        raise ValueError("只可以編輯 .json／.defaults 文字檔")
+    return p, rel_norm
+
+
+def read_project_file(board_query: str, project_name: str, rel: str) -> dict:
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    rec = _project_record(board, project_name)
+    pdir = _project_path(board, rec["name"])
+    p, rel_norm = _safe_project_file(pdir, rel)
+    return {"path": rel_norm, "content": p.read_text(encoding="utf-8")}
+
+
+def write_project_file(board_query: str, project_name: str, rel: str,
+                       content: str) -> dict:
+    """寫 project 內一個文字檔（只限 .json／.defaults；JSON 要先 validate）。"""
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    rec = _project_record(board, project_name)
+    pdir = _project_path(board, rec["name"])
+    p, rel_norm = _safe_project_file(pdir, rel)
+    text = str(content if content is not None else "")
+    if rel_norm.endswith(".json"):
+        try:
+            parsed = json.loads(text)
+        except ValueError as exc:
+            raise ValueError(f"JSON 無效：{exc}")
+        if not isinstance(parsed, (dict, list)):
+            raise ValueError("JSON 根要係 object／array")
+        text = json.dumps(parsed, ensure_ascii=False, indent=2) + "\n"
+    tmp = p.with_name(p.name + f".tmp-{os.getpid()}")
+    tmp.write_text(text, encoding="utf-8")
+    os.replace(tmp, p)
+    _refresh_catalog_meta()
+    return {"path": rel_norm, "size": p.stat().st_size}
