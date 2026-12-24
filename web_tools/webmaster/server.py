@@ -823,6 +823,40 @@ def _safe_artifact_path(path: str) -> Path:
     return resolved
 
 
+def _list_build_artifacts(board_query: str, project_name: str | None = None) -> dict:
+    """搵 board／project 已 build 嘅映像（artifacts/*.json sidecar 配對 .bin，新→舊）。"""
+    owner = web_catalog.artifact_owner_name(board_query, project_name)
+    out_dir = Path(REPO_ROOT) / "artifacts"
+    items: list[dict[str, Any]] = []
+    try:
+        jsons = list(out_dir.glob("*.json"))
+    except OSError:
+        jsons = []
+    for jp in jsons:
+        meta = _read_json_file(jp)
+        if meta.get("board") != owner["outputName"]:
+            continue
+        bp = jp.with_suffix(".bin")
+        try:
+            if not bp.is_file():
+                continue
+            st = bp.stat()
+        except OSError:
+            continue
+        items.append({
+            "path": f"artifacts/{bp.name}", "name": bp.name,
+            "size": int(meta.get("size") or st.st_size),
+            "builtAt": meta.get("built_at"), "mtime": st.st_mtime,
+            "chip": meta.get("chip") or meta.get("target") or owner.get("chip") or "",
+            "sha256": meta.get("sha256"), "git": meta.get("git"),
+            "latest": bp.name == f"{owner['outputName']}.bin",
+        })
+    items.sort(key=lambda x: (x.get("mtime") or 0, x.get("latest") or False),
+               reverse=True)
+    return {"board": owner["boardName"], "project": owner["project"],
+            "outputName": owner["outputName"], "items": items[:30]}
+
+
 # ── 快取字典（NCDICT v1）輔助 ───────────────────────────────────────────
 # 統一 cache key 字典：`/cache/keys.ncst`（firmware `nc_cache_dict.c`）。
 # payload 一律 `/cache/<basename>`（`.ncst`）；目錄索引（keys.ncst）唔入 NCMANIF。
@@ -2166,6 +2200,16 @@ def create_app(sim_root: str | Path | None = None,
                             filename=file_path.name,
                             headers={"Cache-Control": "no-store"})
 
+    @app.get("/api/build/artifacts")
+    def api_build_artifacts(board: str = Query(""), project: str = Query("")):
+        """燒錄用：board／project 已 build 嘅映像清單（最新排先；用 /api/build/artifact 攞 blob）。"""
+        if not str(board or "").strip():
+            raise HTTPException(status_code=400, detail="缺 board")
+        try:
+            return {"ok": True, "data": _list_build_artifacts(board, project or None)}
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
     # ── 共享 log／activity（Web UI 與 AI 同一份）──
     def _events_of(device: str):
         if device:
@@ -2234,6 +2278,7 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "GET", "path": "/api/build/catalog/project/file?board=ESP32-S3-Matrix&project=ESP32-S3-Matrix&path=data/config/system.json"},
                 {"method": "POST", "path": "/api/build/catalog/project/file", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix", "path": "data/config/system.json", "content": "{}"}},
                 {"method": "GET", "path": "/api/build/artifact?path=artifacts/ESP32-S3-Matrix.bin"},
+                {"method": "GET", "path": "/api/build/artifacts?board=ESP32-S3-Matrix&project="},
                 {"method": "POST", "path": "/api/cmd", "body": {"cmd": "0xF06B", "payload_hex": "", "expect": ["0xF06C"], "timeout": 5}},
                 {"method": "GET", "path": "/api/flash/info?chip=esp32p4&before=usb_reset"},
                 {"method": "POST", "path": "/api/flash/esptool?offset=0x0&baud=460800&chip=esp32p4&before=usb_reset", "body": "bin"},

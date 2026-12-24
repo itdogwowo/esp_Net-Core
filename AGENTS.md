@@ -131,6 +131,15 @@
 > 字元、JSON 先 validate、build 進行中寫入→409；主程式 ports 不變。真 UI 測過
 > 儲存 project.json 同新增 `WebMaster-Test`（之後已還原）；pytest 454 passed。
 > 詳情 status §7.954。
+> **2026-12-24 WebMaster 固件頁引導流程（第一版）**：`63-flow.js`＋HTML wrapper，
+> Step 0 揀「燒錄」（預設）或「建立固件」；`#flowFlash` 顯示來源卡（`#flashBoard`／
+> `#flashProject` → `/api/build/artifacts` 已 build 映像，或自己上傳 .bin）＋
+> 方法 tabs（NC4 OTA 預設／Server ESPTOOL／Web Serial）；`#flowBuild` 保留
+> buildCard＋projCatalogCard。用 artifact 會同步 `state.fwFile`＋`state.espFile`；
+> `65-browser-flash` 用 `state.fwFile || bfPickBin()`。新 API
+> `GET /api/build/artifacts?board=&project=`。真 UI 驗證過 mode／method／來源，
+> 冇真 flash；pytest 479 passed／2 skipped／2 failed（同一對舊 lvgl assert）。
+> 未做：新增版型、更細 config 表單。詳情 status §7.955。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

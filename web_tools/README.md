@@ -364,6 +364,43 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     檔案 validation、create template copy）＋ API edit/create/isolation/blocked-while-
     building；`test_frontend.py` 模組清單加 `62-catalog.js`。
 
+**固件頁引導流程（2026-12-24，第一版）**
+
+- 100% 前端控制：新增 `static/js/63-flow.js`（`FlowUI`）同 HTML 外層 wrapper，
+  **保留所有既有 id／按鈕行為**（Build、project 設定、OTA/esptool/browser flash 不變）。
+  - Step 0 `#flashModeCard`：`#btnFlowModeFlash`（預設 active）／`#btnFlowModeBuild`；
+    `#flowFlash` 預設顯示、`#flowBuild` 初始 `hidden`（包住 `buildCard`＋
+    `projCatalogCard`）。`#flowModeState`／`#flowModeHint` 會跟 mode 更新。
+  - 燒錄流程：`#flashSourceCard`（Step 1 來源）→ `#fwUploadCard`（自己上傳 .bin）→
+    `#flashMethodCard`（Step 2 方法 tabs：`#btnMethodOta` 預設、`#btnMethodEsp`、
+    `#btnMethodBrowser`）→ 對應 panel `.flash-method[data-flash-method]`
+    （OTA `#flashOtaPanel`；ESPTOOL `#espCard`；Web Serial `#browserFlashCard`）。
+  - 建立固件流程：`#flowBuild` 內原本 buildCard + projCatalogCard（新增 project 照舊）。
+- **燒錄來源「板＋project 的已 build 映像」**：
+  - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
+    `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
+    由 `artifacts/*.json` sidecar 配對同名 `.bin`；`latest` = canonical
+    `<outputName>.bin`；sort mtime 新→舊、cap 30。`outputName` 同 ncbuild
+    `Port.output_name` 一致：default project → board 名；非 default →
+    `board__project`。搵唔到 project/board → 400；冇 items → `items:[]`。
+  - UI：`#flashBoard`／`#flashProject` 由 `BuildApi.info()`（web catalog）填；
+    `#flashArtifactSelect` 顯示最新排先；`#btnFlashUseArtifact` →
+    `GET /api/build/artifact?path=…` blob → `new File` →
+    `pickFirmware(file)`＋`pickEspFile(file)`，`state.fwFile`／`state.espFile` 同步；
+    `#flashSourceState`／`#flashSourceHint` 顯示狀態。
+  - 自己上傳：原本 `#fwPicker`／`#fwDrop` 加 listener，會額外 `pickEspFile`，
+    等 ESPTOOL 方法用同一份；`65-browser-flash.js` 的 `bfFlash` 改
+    `state.fwFile || await bfPickBin()`（有揀來源就用同一份，冇就照舊自己揀）。
+- 實機 UI 驗證：reload 預設 `flowModeState=燒錄`、flowBuild hidden、OTA panel 顯示；
+  Matrix artifacts 7 個、最新 `ESP32-S3-Matrix.bin`；按「用呢個映像」→
+  `state.fwFile`／`state.espFile` 都係 `ESP32-S3-Matrix.bin`（1,084,944 B）＋
+  sha256 顯示；上傳 dummy `upload-test.bin` → 兩個 state 都同步；三個 method tab
+  切換只有對應 panel 顯示；切「建立固件」→ buildCard＋projCatalogCard 顯示、
+  flash group 隱藏；冇真 flash。測試：**479 passed／2 skipped／2 failed**（同一對
+  舊 lvgl assertion）。
+- 未做（下一輪）：新增版型（board）UI／API、更細的 config 表單
+  （wifi／GPIO mapping／tasks）、build 完自動帶去燒錄 flow 已 build 映像。
+
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
 `GET /api/build/job?since=N` 拎新 output 行；snapshot＝
@@ -393,6 +430,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
+| `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：該板／project 已 build 的 `.bin` 清單（最新排先） |
 
 ```bash
 # 可建咩（唔會 build，快）

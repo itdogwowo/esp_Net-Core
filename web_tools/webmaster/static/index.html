@@ -299,6 +299,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .btn.ghost:hover { color: var(--bench-100); background: var(--bench-850); }
 .btn.sm { height: 26px; padding: 0 10px; font-size: 11px; }
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.flow-mode-btn { height: auto; padding: 10px 14px; text-align: left; display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 230px; line-height: 1.35; }
+.flow-mode-btn b { font-size: 13px; }
+.flow-mode-btn.active { border-color: var(--led); color: var(--led); background: rgb(47 224 168 / .10); }
+.flow-mode-btn[data-flow-mode="build"].active { border-color: var(--solder); color: var(--solder); background: rgb(88 196 220 / .10); }
 
 .chip {
   display: inline-flex; align-items: center; flex: 0 0 auto;
@@ -1404,7 +1408,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <div class="btn-row">
                   <button id="btnFlowLoad" class="btn sm">1 · 載入 /pixel</button>
                   <button id="btnFlowPreview" class="btn sm">2 · 預覽 8×8</button>
-                  <button id="btnFlowBuild" class="btn sm primary"
+                <button id="btnFlowBuild" class="btn sm primary"
                           title="POST /api/build；用固件頁 Build 卡揀的板／project">3 · Build</button>
                   <button id="btnFlowOta" class="btn sm" disabled
                           title="用剛 build 出的 artifact 呼叫 POST /api/firmware">4 · OTA 剛建好的 image</button>
@@ -1512,7 +1516,26 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
         <section class="view" data-view="flash">
           <div class="pad wiz">
             <h1>固件</h1>
-            <p class="sub">NC4 OTA（0x22xx）：唔需要 download mode、唔需要按鍵。燒錄期間唔好拔線。</p>
+            <p class="sub">Step 0 先揀「燒錄」或「建立固件」，下面只顯示相關步驟。NC4 OTA（0x22xx）：唔需要 download mode、唔需要按鍵。燒錄期間唔好拔線。</p>
+            <div class="card" id="flashModeCard">
+              <div class="card-h">
+                <span class="label">Step 0 · 你想做咩？</span>
+                <span class="grow"></span>
+                <span class="chip led" id="flowModeState">燒錄</span>
+              </div>
+              <div class="card-b">
+                <div class="btn-row" style="gap:10px">
+                  <button id="btnFlowModeFlash" class="btn flow-mode-btn active" data-flow-mode="flash" aria-pressed="true">
+                    <b>① 燒錄 firmware</b><span class="small muted">預設 · 用現成映像或者自己上傳 .bin</span>
+                  </button>
+                  <button id="btnFlowModeBuild" class="btn flow-mode-btn" data-flow-mode="build" aria-pressed="false">
+                    <b>② 建立固件</b><span class="small muted">揀版型／project → 改設定 → Build</span>
+                  </button>
+                </div>
+                <div class="small muted" id="flowModeHint" style="margin-top:8px">而家係「燒錄」。下面只顯示燒錄需要嘅步驟；想改／建立 firmware 就揀「建立固件」。</div>
+              </div>
+            </div>
+            <div id="flowBuild" class="flow-group hidden">
             <div class="card" id="buildCard">
               <div class="card-h">
                 <span class="label">0 · 建置 firmware（repo 根 make.py build）</span>
@@ -1611,19 +1634,62 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 </div>
               </div>
             </div>
-            <div class="card"><div class="card-h"><span class="label">1 · 揀 .bin</span></div><div class="card-b">
+            </div>
+            <div id="flowFlash" class="flow-group">
+            <div class="card" id="flashSourceCard">
+              <div class="card-h">
+                <span class="label">1 · 揀 firmware 來源</span>
+                <span class="grow"></span>
+                <span class="chip" id="flashSourceState">未揀映像</span>
+              </div>
+              <div class="card-b">
+                <div class="small muted" style="margin-top:0">用 WebMaster 已 build 出嘅映像（板＋project），或者下面自己上傳 .bin。</div>
+                <div class="grid2" style="margin-top:10px">
+                  <div class="field"><label for="flashBoard">板（WebMaster ports 副本）</label>
+                    <select id="flashBoard" class="sel"></select></div>
+                  <div class="field"><label for="flashProject">project</label>
+                    <select id="flashProject" class="sel"></select></div>
+                  <div class="field span2"><label for="flashArtifactSelect">已 build 嘅映像</label>
+                    <select id="flashArtifactSelect" class="sel"></select></div>
+                </div>
+                <div class="btn-row" style="margin-top:10px">
+                  <button id="btnFlashUseArtifact" class="btn sm primary" disabled>用呢個映像</button>
+                  <span class="small muted" id="flashSourceHint">—</span>
+                </div>
+              </div>
+            </div>
+            <div class="card" id="fwUploadCard"><div class="card-h"><span class="label">或者：自己上傳 .bin</span></div><div class="card-b">
+
               <div id="fwDrop" class="drop">拖拉 <code>.bin</code> 入嚟，或 <button id="btnPickFw" class="btn sm">揀檔案</button>
                 <input id="fwPicker" type="file" accept=".bin" class="hidden">
               </div>
               <div id="fwInfo" class="fwinfo hidden" style="margin-top:12px"></div>
             </div></div>
-            <div class="card"><div class="card-h"><span class="label">2 · 選項</span></div><div class="card-b">
+            <div class="card" id="flashMethodCard">
+              <div class="card-h">
+                <span class="label">2 · 揀燒錄方法</span>
+                <span class="grow"></span>
+                <span class="chip" id="flashMethodState">NC4 OTA</span>
+              </div>
+              <div class="card-b">
+                <div class="btn-row">
+                  <button id="btnMethodOta" class="btn sm primary" data-flash-method="ota" aria-pressed="true">NC4 OTA（推薦）</button>
+                  <button id="btnMethodEsp" class="btn sm" data-flash-method="esptool" aria-pressed="false">Server ESPTOOL</button>
+                  <button id="btnMethodBrowser" class="btn sm" data-flash-method="browser" aria-pressed="false">頁面燒錄（Web Serial）</button>
+                </div>
+                <div class="small muted" id="flashMethodHint" style="margin-top:8px">NC4 OTA 唔使 download mode；S3 日常用呢個。其他方法要睇板／韌體支援。</div>
+              </div>
+            </div>
+            <div id="flashOtaPanel" class="flash-method" data-flash-method="ota">
+            <div class="card"><div class="card-h"><span class="label">NC4 OTA 設定</span></div><div class="card-b">
+
               <label class="chip"><input type="checkbox" id="fwApply" checked> 完成後 APPLY（切換分區）</label>
               <div class="btn-row" style="margin-top:12px"><button id="btnOta" class="btn primary" disabled>開始 OTA</button></div>
               <div class="bar hidden" id="otaProgressWrap" style="margin-top:14px"><i id="otaProgress"></i></div>
               <pre id="otaResult" class="result hidden"></pre>
             </div></div>
-            <div class="card"><div class="card-h"><span class="label">3 · ESPTOOL（ROM／USB-Serial-JTAG）</span><span class="chip amber">進階</span></div><div class="card-b">
+            </div>
+            <div class="card flash-method hidden" id="espCard" data-flash-method="esptool"><div class="card-h"><span class="label">Server ESPTOOL（ROM／USB-Serial-JTAG）</span><span class="chip amber">進階</span></div><div class="card-b">
               <p class="small muted" style="margin-top:0">同 esptool-js 同等功能，但由 server 暫放序列埠再燒，所以 UI／AI 可以共用同一條線。
                 <b>S3 的 TinyUSB CDC 請用上面 NC4 OTA</b>；呢個係 P4 USJ／ROM 模式或已經入 download mode 的板。</p>
               <div class="grid2">
@@ -1644,8 +1710,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
               <pre id="espResult" class="result hidden"></pre>
             </div></div>
 
-            <div class="card" id="browserFlashCard"><div class="card-h">
-              <span class="label">4 · 頁面燒錄（esptool-js／Web Serial）</span>
+            <div class="card flash-method hidden" id="browserFlashCard" data-flash-method="browser"><div class="card-h">
+              <span class="label">頁面燒錄（esptool-js／Web Serial）</span>
               <span class="grow"></span>
               <span class="chip" id="bfState">檢查環境…</span>
             </div><div class="card-b">
@@ -1686,6 +1752,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 </div>
               </div>
             </div></div>
+            </div>
           </div>
         </section>
 
@@ -1940,6 +2007,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/60-flash.js?v=20261208q"></script>
 <script src="/static/js/61-build.js?v=20261224h"></script>
 <script src="/static/js/62-catalog.js?v=20261224a"></script>
+<script src="/static/js/63-flow.js?v=20261224a"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>

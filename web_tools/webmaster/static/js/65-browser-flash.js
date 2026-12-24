@@ -156,7 +156,7 @@ async function bfFlash() {
     bfLog(`偵測到晶片：${chip}`, "ok");
 
     // (b) 讀 .bin：用同一個 file picker（唔需要另開卡片）
-    const file = await bfPickBin();
+    const file = state.fwFile || await bfPickBin();
     if (!file) { bfLog("冇揀 .bin，取消"); bfSetProgress(null); return; }
     const data = new Uint8Array(await file.arrayBuffer());
     if (!data.length) throw new Error("檔案係空");

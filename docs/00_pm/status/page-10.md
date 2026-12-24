@@ -1919,6 +1919,80 @@ COM6 仍 online（auto reconnect）。
   - 測試後已刪 `WebMaster-Test` 並 `git checkout -- web_tools/webmaster/catalog` 還原
     （clean tree、sourceChanged 返 false）。冇改任何 firmware；冇 OTA／flash。
 
+<a id="7-955"></a>
+
+### 7.955 2026-12-24 WebMaster 固件頁引導流程第一版：Step 0 燒錄（預設）／建立固件＋來源／方法分流
+
+**① 用家描述的完整流程（本輪理解）**
+- 第一步揀 **燒錄**（預設）或者 **建立固件**，唔好再一版過晒所有工具。
+- 燒錄：先揀 **板＋project**（用已 build 映像）**或者自己上傳 .bin**；再揀燒錄方法
+  （NC4 OTA／Server ESPTOOL／Web Serial 頁面燒錄）；然後正式燒錄。
+- 建立固件：同樣先揀版型；因為已用網頁自己的 ports 副本，可以 **新增版型、新增
+  project**；再設定／修改內部細節（config、開唔開 wifi、IO 設定等）→ Build。
+- 現時固件頁係一版過，太多工具／太趕；要分區/引導。詳細 implementation plan 寫咗喺
+  `docs/superpowers/plans/2026-12-24-webmaster-guided-flow.md`。
+
+**② 本輪已做（第一 slice；保留所有舊 id／行為）**
+- 後端：`web_catalog.artifact_owner_name(board, project)`（同 ncbuild Port.output_name
+  一致：default → board 名；非 default → `board__project`）；server
+  `_list_build_artifacts` 由 `artifacts/*.json` sidecar 配 `.bin`，回
+  `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`，
+  新→舊、cap 30。新 API `GET /api/build/artifacts?board=&project=`（board 缺→400；
+  unknown→400；冇 items→[]）；已加 `/api/ai`。
+- HTML（`index.html`）＋ CSS `.flow-mode-btn`：
+  - `#flashModeCard`（Step 0）`#btnFlowModeFlash`（預設 active）／`#btnFlowModeBuild`；
+    `#flowModeState`、`#flowModeHint`。注意：舊 mode 頁已有 `#btnFlowBuild`／
+    `#btnFlowOta`（showFlowCard），所以新 flow mode 掣用 **`btnFlowMode*`** 唔撞名。
+  - `#flowBuild`（初始 `hidden`）包住 buildCard＋projCatalogCard；
+    `#flowFlash` 預設顯示包住燒錄 cards。
+  - `#flashSourceCard`：`#flashBoard`、`#flashProject`、`#flashArtifactSelect`、
+    `#btnFlashUseArtifact`、`#flashSourceState`、`#flashSourceHint`。
+    原本 `1 · 揀 .bin` 改「或者：自己上傳 .bin」（`#fwUploadCard`；保留
+    `#fwDrop`／`#fwPicker`／`#fwInfo`）。
+  - `#flashMethodCard`（Step 2）`#btnMethodOta` 預設／`#btnMethodEsp`／`#btnMethodBrowser`；
+    `#flashOtaPanel`（OTA options）、`#espCard`（`.flash-method hidden`）、
+    `#browserFlashCard`（同樣 hidden／class）。label 改成不用號碼嘅 method 名。
+- 新 `static/js/63-flow.js`（`FlowUI`，load 次序 61→62→63→65）：
+  - `setMode`（flash 預設）toggle groups/active/aria/hints；`setMethod` toggle
+    `.flash-method[data-flash-method]` 同 buttons（OTA 預設）。
+  - 監聽 `espwm:build-info`（61-build 已 dispatch）→ 填 `#flashBoard`／
+    `#flashProject`（同 web catalog）→ `refreshFlashArtifacts`（`/api/build/artifacts`）
+    → `#flashArtifactSelect` 最新排先標「最新 · …」；冇 items hint「未搵到已 build
+    嘅映像…自己上傳或去建立固件」。
+  - `#btnFlashUseArtifact` → `GET /api/build/artifact?path=…` blob → File →
+    `pickFirmware(file)`＋`pickEspFile(file)`（兩個 state 同步）→ source state
+    「已揀映像」。
+  - `#fwPicker` change／`#fwDrop` drop 加 listener → 也 `pickEspFile`＋source hint
+    「已揀上傳 .bin」。
+  - `65-browser-flash.js`：`const file = state.fwFile || await bfPickBin();`
+    （有 source 就用，冇就照舊自己揀）。
+- tests：`test_build_api.py` 新 artifact list test（default/non-default project、
+  outputName mapping、latest 排先、400、empty）；`test_frontend_build.py`
+  `GUIDED_FLOW_IDS` 存在／唯一 + mode default test；`test_frontend.py` EXPECTED
+  加 `63-flow.js`。pytest **479 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio` assertion）。
+
+**③ 真 UI 驗證（ego page；冇真 flash）**
+- reload `#flash`：`flowModeState=燒錄`、`flowFlash` 可見、`flowBuild` hidden；
+  `#flashSourceCard` + `#flashMethodCard` + OTA panel 見；buildCard 唔見。
+- 預設 `flashBoard=ESP32-S3-Matrix`；`/api/build/artifacts` 回 7 個映像，第一
+  「最新 · ESP32-S3-Matrix.bin · 1.03 MiB · 2026-12-24 14:07」；sourceHint
+  「搵到 7 個映像；最新：ESP32-S3-Matrix.bin」。
+- 按「用呢個映像」→ `state.fwFile` 同 `state.espFile` 都係 `ESP32-S3-Matrix.bin`
+  1,084,944 B；`#fwInfo` 顯示 sha256 `e59dec04…`；`#espFileInfo` 同步；
+  source state「已揀映像」；btnOta／btnEspFlash enabled。
+- 上傳 dummy `upload-test.bin` via `#fwPicker` change → 兩 state 都係 4 B file；
+  source state「已揀上傳 .bin」。
+- `btnMethodEsp` → 只 `#espCard` 可見；`btnMethodBrowser` → 只
+  `#browserFlashCard`；`btnMethodOta` → 只 `#flashOtaPanel`；state 字樣跟住變。
+- `btnFlowModeBuild` → flowFlash hidden、flowBuild 顯示 buildCard＋projCatalogCard、
+  `#projCatalogState=已載入（default project）`；再按 flash 返嚟。冇 JS error；
+  冇做任何燒錄。
+
+**④ 未做（下一輪）**：新增版型（board）UI／API（由 template copy board 入 web
+catalog）、更細 config 表單（wifi／GPIO／tasks 等）、build 完成後自動帶去燒錄
+flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 OTA／flash。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

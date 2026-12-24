@@ -31,6 +31,14 @@ FLOW_IDS = [
     "showFlowCard", "flowState", "flowLog", "btnFlowLoad", "btnFlowPreview",
     "btnFlowBuild", "btnFlowOta", "btnFlowRead", "btnFlowReset",
 ]
+GUIDED_FLOW_IDS = [
+    "flashModeCard", "flowModeState", "btnFlowModeFlash", "btnFlowModeBuild",
+    "flowModeHint", "flowBuild", "flowFlash", "flashSourceCard",
+    "flashSourceState", "flashSourceHint", "flashBoard", "flashProject",
+    "flashArtifactSelect", "btnFlashUseArtifact", "fwUploadCard",
+    "flashMethodCard", "btnMethodOta", "btnMethodEsp", "btnMethodBrowser",
+    "flashMethodState", "flashMethodHint", "flashOtaPanel", "espCard",
+]
 
 
 def html() -> str:
@@ -47,15 +55,27 @@ def script_srcs() -> list[str]:
 
 # ── id 存在 ────────────────────────────────────────────
 
-@pytest.mark.parametrize("ident", BUILD_IDS + MATRIX_IDS + FLOW_IDS)
+@pytest.mark.parametrize("ident", BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS)
 def test_new_card_ids_exist_in_index(ident):
     assert re.search(rf'\bid="{ident}"', html()), f"index.html 缺 #{ident}"
 
 
 def test_id_list_has_no_duplicates():
     page = html()
-    for ident in BUILD_IDS + MATRIX_IDS + FLOW_IDS:
+    for ident in BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS:
         assert page.count(f'id="{ident}"') == 1, f"#{ident} 重複"
+
+
+def test_guided_flow_defaults_to_flash_and_build_hidden():
+    page = html()
+    assert '<div id="flowFlash" class="flow-group">' in page
+    assert '<div id="flowBuild" class="flow-group hidden">' in page
+    flash_btn = page.split('id="btnFlowModeFlash"', 1)[1].split(">", 1)[0]
+    build_btn = page.split('id="btnFlowModeBuild"', 1)[1].split(">", 1)[0]
+    assert 'aria-pressed="true"' in flash_btn
+    assert 'aria-pressed="false"' in build_btn
+    assert "63-flow.js" in script_srcs()
+    assert script_srcs().index("63-flow.js") > script_srcs().index("61-build.js")
 
 
 def test_build_card_is_in_flash_view():

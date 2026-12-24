@@ -239,6 +239,44 @@ def test_catalog_project_write_blocked_while_build_running(client):
         job.running = False
 
 
+def test_build_artifacts_lists_by_board_project(client, fake_repo):
+    """燒錄來源：已 build 映像清單由 artifacts sidecar 搵返 board／project 對應的 .bin。"""
+    root = fake_repo["root"]
+    art = root / "artifacts"
+    art.mkdir(exist_ok=True)
+
+    def add(bin_name: str, board_meta: str, built_at: str, mtime: float) -> None:
+        bp = art / bin_name
+        bp.write_bytes(b"\x00" * 16)
+        os.utime(bp, (mtime, mtime))
+        (art / bin_name.replace(".bin", ".json")).write_text(json.dumps({
+            "board": board_meta, "file": bin_name, "size": 16,
+            "built_at": built_at, "chip": "esp32s3", "sha256": "abc",
+        }), encoding="utf-8")
+
+    add(f"{BOARD}.bin", BOARD, "2026-12-24T10:00:00", 1_800_000_200)
+    add(f"{BOARD}_2026_12_23_10_00_00.bin", BOARD, "2026-12-23T10:00:00", 1_800_000_100)
+    add(f"{BOARD}__{PROJECT}.bin", f"{BOARD}__{PROJECT}", "2026-12-24T09:00:00", 1_800_000_150)
+
+    r = client.get("/api/build/artifacts", params={"board": BOARD})
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["board"] == BOARD and d["project"] == BOARD
+    assert d["outputName"] == BOARD
+    names = [i["name"] for i in d["items"]]
+    assert names == [f"{BOARD}.bin", f"{BOARD}_2026_12_23_10_00_00.bin"]
+    assert d["items"][0]["latest"] is True and d["items"][0]["size"] == 16
+    assert d["items"][0]["path"] == f"artifacts/{BOARD}.bin"
+
+    r2 = client.get("/api/build/artifacts", params={"board": BOARD, "project": PROJECT})
+    assert r2.status_code == 200
+    d2 = r2.json()["data"]
+    assert d2["outputName"] == f"{BOARD}__{PROJECT}"
+    assert [i["name"] for i in d2["items"]] == [f"{BOARD}__{PROJECT}.bin"]
+    assert client.get("/api/build/artifacts").status_code == 400
+    assert client.get("/api/build/artifacts", params={"board": "No-Such"}).status_code == 400
+
+
 # ── POST /api/build ────────────────────────────────────
 
 def test_build_runs_make_py_without_shell(client, fake_repo, monkeypatch):

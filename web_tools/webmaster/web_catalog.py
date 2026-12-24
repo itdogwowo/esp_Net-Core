@@ -441,3 +441,16 @@ def write_project_file(board_query: str, project_name: str, rel: str,
     os.replace(tmp, p)
     _refresh_catalog_meta()
     return {"path": rel_norm, "size": p.stat().st_size}
+
+
+def artifact_owner_name(board_query: str, project_name: str | None = None) -> dict:
+    """board／project → 佢 build 出嘅 artifact 名（同 ncbuild Port.output_name 一致）。"""
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    board = _find_board(cat, board_query)
+    rec = _project_record(board, project_name)
+    output_name = (board["name"] if rec.get("default")
+                   else f"{board['name']}__{rec['name']}")
+    return {"boardName": board["name"], "project": rec["name"],
+            "outputName": output_name, "chip": board.get("chip") or ""}
