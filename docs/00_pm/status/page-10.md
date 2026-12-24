@@ -2087,6 +2087,57 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   click ota 回 OTA 綠。aria-pressed 同步正確。pytest（frontend）81 passed；
   full pytest 489 passed／2 skipped／2 failed（同 baseline 同一對舊 lvgl assertion）。
 
+<a id="7-958"></a>
+
+### 7.958 2026-12-24 已 build 映像位置＋燒錄來源只列 WebMaster build（CLI build 唔列；artifacts 不進 git）
+
+**用家問／建議**：「已 build 嘅映像你是放在哪裏的，我建議用網頁建立的才放進去，不要指令的也放進去，
+並且也不會上傳 git」。
+
+**答：映像位置**
+- Repo 根 `artifacts/`：
+  - 最新 `artifacts/<outputName>.bin`（default project → board 名；非 default →
+    `<board>__<project>`）；
+  - 舊 archive `artifacts/<outputName>_<timestamp>.bin`；
+  - 每個 `.bin` 有同名 `.json` sidecar（board／file／size／sha256／built_at／git／chip…
+    `origin=webmaster` 係新加 mark，見下）；
+  - build 中間檔 `artifacts/build/`、log `artifacts/logs/`。
+- 全部 gitignored：`.gitignore` 第 32 行 `artifacts/`；`git ls-files artifacts` = **0 個**；
+  commit 冇任何映像／sidecar／log。
+
+**改動**
+- Server `_finalize_build`：成功（`returncode == 0` 且 `_find_artifact` 搵到 artifact）之後
+  叫 `_mark_webmaster_artifact(result["artifact"], prep, x_actor)` → 讀同路徑 `.json`
+  sidecar，加 `origin:"webmaster"` 同 `webmaster:{actor, board, project, backend,
+  backendLabel, tests, fresh, marked_at}`，atomic（tmp→os.replace）寫返 sidecar。
+  sync `POST /api/build` 同背景 `POST /api/build/start` 都會經 `_finalize_build`，兩者都 mark。
+  呢啲改動只寫 `artifacts/`（ignored）；唔掂 ports、唔 commit。
+- `_list_build_artifacts`：加 filter `meta.get("origin") == "webmaster"` →
+  `GET /api/build/artifacts` 只列經 WebMaster（UI／API）成功 build 嘅映像；
+  CLI `python make.py build` 寫的 sidecar 冇 origin → 唔會出現（即使有 `.bin`）。
+  舊 artifacts（改動前 build，全部冇 marker）都唔會列 → 清單暫時空；rebuild 一次
+  via WebMaster 就會出現新嘅一個，舊歷史檔唔會補 mark。
+- UI：label 改「已 build 嘅映像（只列 WebMaster build）」；空清單 hint 改
+  「未搵到 WebMaster build 過嘅映像 — 可以用下面自己上傳 .bin，或者去『建立固件』。」；
+  found hint「搵到 N 個 WebMaster 映像；最新：…」；cache-bust `63-flow.js?v=20261224c`。
+- tests：`test_build_api.py` success build 加 assert sidecar origin=webmaster +
+  webmaster board/project/backend；artifact list test 加 CLI sidecar（冇 origin）assert
+  唔出現；新 `test_webmaster_build_enters_artifact_list_cli_build_does_not`。
+
+**驗證**
+- pytest：**490 passed／2 skipped／2 failed**（同 baseline 同一對舊
+  `test_lvgl_studio` assertion）。
+- restart server 之後：`/api/build/artifacts?board=ESP32-S3-Matrix` = **0 items**；
+  reload UI（63-flow?v=20261224c）見 label 新字、select「（未有已 build 映像）」、
+  hint 新字。
+- 經 UI 一次真 Build（build mode、ESP32-S3-Matrix、auto→WSL）：ok rc0 **65.4 s**、
+  1,084,944 B、artifact `artifacts/ESP32-S3-Matrix.bin`；sidecar 讀到
+  `origin=webmaster`、`webmaster.actor=ui`、`webmaster.board=ESP32-S3-Matrix`、
+  `webmaster.backend=wsl:Ubuntu`；切返燒錄 flow → 清單 **1 item**
+  「最新 · ESP32-S3-Matrix.bin · 1.03 MiB · 2026-12-24 15:19」；
+  舊 7 個（改動前）Matrix artifacts 冇 origin，全部唔出現。
+- `git status` 乾淨（artifacts 全部 ignored）；冇 OTA／flash。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

@@ -379,6 +379,8 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
+    **只列 sidecar `origin:"webmaster"` 嘅映像**（WebMaster build 成功後由 server 蓋記；
+    直接 CLI `make.py build` 冇呢個 marker → 唔會在燒錄來源清單出現）。
     由 `artifacts/*.json` sidecar 配對同名 `.bin`；`latest` = canonical
     `<outputName>.bin`；sort mtime 新→舊、cap 30。`outputName` 同 ncbuild
     `Port.output_name` 一致：default project → board 名；非 default →
@@ -391,6 +393,36 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
   - 自己上傳：原本 `#fwPicker`／`#fwDrop` 加 listener，會額外 `pickEspFile`，
     等 ESPTOOL 方法用同一份；`65-browser-flash.js` 的 `bfFlash` 改
     `state.fwFile || await bfPickBin()`（有揀來源就用同一份，冇就照舊自己揀）。
+
+**已 build 映像放邊＋只列 WebMaster build（2026-12-24）**
+
+- 檔案全部喺 repo 根 `artifacts/`（`.gitignore` 有 `artifacts/`，
+  `git ls-files artifacts` 係 **0**，build 映像永遠唔會入 git）：
+  - 最新：`artifacts/<outputName>.bin`（default project：board 名；非 default：
+    `<board>__<project>`）；
+  - 舊映像 archive 成 `artifacts/<outputName>_<YYYY_MM_DD_HH_MM_SS>.bin`；
+  - 每個 `.bin` 隔離有個同名 `.json` sidecar（board／file／size／sha256／built_at／git／chip…）；
+  - 中間檔喺 `artifacts/build/`、log 喺 `artifacts/logs/`（一樣 gitignored）。
+- `_finalize_build` 喺某次 build **成功**（sync `/api/build` 同背景 `/api/build/start` 都經呢度）
+  之後叫 `_mark_webmaster_artifact(...)`：讀 result artifact 的 sidecar，加
+  `origin:"webmaster"`＋`webmaster:{actor, board, project, backend, backendLabel, tests, fresh, marked_at}`，
+  再 atomic 寫返。呢啲 sidecar 喺 `artifacts/` 入面，所以唔會 commit。
+- `_list_build_artifacts` 只收 `meta.origin == "webmaster"` 嘅 sidecar：
+  - 經 WebMaster（UI／API）build 成功 → 會出現；
+  - 直接 `python make.py build …` 嘅 CLI build → 有 `.bin`／sidecar 但冇 origin →
+    **唔會**入燒錄來源清單；
+  - 呢個改變之前已有嘅舊 artifacts 都冇 origin marker → 一開始條清單會變空；
+    再經 WebMaster build 一次就會有一個新映像入返去（舊歷史映像唔會補 mark）。
+- UI label 已改「已 build 嘅映像（只列 WebMaster build）」；空清單 hint 改
+  「未搵到 WebMaster build 過嘅映像…」；cache-bust `63-flow.js?v=20261224c`。
+- 實測：restart server 後 `/api/build/artifacts?board=ESP32-S3-Matrix` = 0 items；
+  reload UI 見「（未有已 build 映像）」＋新 hint；經 UI Build（auto→WSL）成功
+  65.4 s、1,084,944 B、rc0 → sidecar `origin=webmaster`、
+  `webmaster.actor=ui`、`backend=wsl:Ubuntu`；切返燒錄 flow → 清單 **1 item**
+  「最新 · ESP32-S3-Matrix.bin · 1.03 MiB · 2026-12-24 15:19」；舊冇 marker 的
+  artifacts 仍然唔出現。pytest **490 passed／2 skipped／2 failed**（同一對舊 lvgl
+  assertion）；新 test：`test_webmaster_build_enters_artifact_list_cli_build_does_not`
+  ＋成功 build 側錄 marker 斷言＋artifact list 的 CLI 排除。
 - 實機 UI 驗證：reload 預設 `flowModeState=燒錄`、flowBuild hidden、OTA panel 顯示；
   Matrix artifacts 7 個、最新 `ESP32-S3-Matrix.bin`；按「用呢個映像」→
   `state.fwFile`／`state.espFile` 都係 `ESP32-S3-Matrix.bin`（1,084,944 B）＋
@@ -479,7 +511,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
 | `POST /api/build/catalog/board/new` | body `{template, name, confirm:true}`；copy 新版型＋預設 project 入 web 副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
-| `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：該板／project 已 build 的 `.bin` 清單（最新排先） |
+| `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：該板／project 的 **WebMaster build** 映像（sidecar origin=webmaster；CLI build 唔列；最新排先） |
 
 ```bash
 # 可建咩（唔會 build，快）

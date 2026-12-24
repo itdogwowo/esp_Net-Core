@@ -153,6 +153,12 @@
 > `.active`，但綠色係 `.btn.primary`；已改為同時 toggle `.primary`（cache-bust b）。
 > 真 browser 驗證 initial/切 ESP／browser／OTA 時只有 active 掣係 rgb(47,224,168)。
 > 詳情 status §7.957。
+> **2026-12-24 已 build 映像只列 WebMaster build**：映像全部喺 repo `artifacts/`
+> （.gitignore，git ls-files artifacts=0，永不 commit）；`_finalize_build` 成功寫 sidecar
+> `origin=webmaster`＋webmaster{actor,board,project,backend,tests,fresh}；
+> `_list_build_artifacts` 只收呢個 marker → CLI `make.py build` 唔列，舊冇 marker 唔列。
+> UI label/hint 改（63-flow v=20261224c）；真 UI 重新 build 65.4s ok 後清單 1 item。
+> 詳情 status §7.958。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

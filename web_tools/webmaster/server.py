@@ -824,7 +824,10 @@ def _safe_artifact_path(path: str) -> Path:
 
 
 def _list_build_artifacts(board_query: str, project_name: str | None = None) -> dict:
-    """搵 board／project 已 build 嘅映像（artifacts/*.json sidecar 配對 .bin，新→舊）。"""
+    """搵 board／project 經 **WebMaster** build 出嘅映像（sidecar 要有 origin=webmaster）。
+
+    CLI 直接 `make.py build` 出嘅 artifact 冇呢個 marker → 唔會出現喺燒錄來源清單。
+    """
     owner = web_catalog.artifact_owner_name(board_query, project_name)
     out_dir = Path(REPO_ROOT) / "artifacts"
     items: list[dict[str, Any]] = []
@@ -835,6 +838,8 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
     for jp in jsons:
         meta = _read_json_file(jp)
         if meta.get("board") != owner["outputName"]:
+            continue
+        if meta.get("origin") != "webmaster":
             continue
         bp = jp.with_suffix(".bin")
         try:
@@ -855,6 +860,42 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
                reverse=True)
     return {"board": owner["boardName"], "project": owner["project"],
             "outputName": owner["outputName"], "items": items[:30]}
+
+
+def _mark_webmaster_artifact(artifact_path: str | None, prep: dict,
+                             x_actor: str) -> bool:
+    """WebMaster build 成功後喺 artifact sidecar 蓋 origin=webmaster（俾燒錄來源清單篩）。"""
+    if not artifact_path:
+        return False
+    p = Path(REPO_ROOT) / str(artifact_path)
+    side = p.with_suffix(".json")
+    meta = _read_json_file(side)
+    if not p.is_file() or not meta:
+        return False
+    chosen = prep.get("chosen") or {}
+    meta["origin"] = "webmaster"
+    meta["webmaster"] = {
+        "actor": x_actor or "ui",
+        "board": prep.get("board"),
+        "project": prep.get("project") or None,
+        "backend": chosen.get("id"),
+        "backendLabel": chosen.get("label"),
+        "tests": bool(prep.get("tests")),
+        "fresh": bool(prep.get("fresh")),
+        "marked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+    }
+    try:
+        tmp = side.with_name(side.name + f".tmp-{os.getpid()}")
+        tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
+                       encoding="utf-8")
+        os.replace(tmp, side)
+    except OSError:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        return False
+    return True
 
 
 # ── 快取字典（NCDICT v1）輔助 ───────────────────────────────────────────
@@ -1930,6 +1971,10 @@ def create_app(sim_root: str | Path | None = None,
             "backendLabel": chosen["label"],
             "backendKind": chosen["kind"],
         }
+        if result["ok"] and artifact:
+            # 只會經 WebMaster 成功 build 嘅 artifact 先有 origin=webmaster →
+            # 燒錄來源「已 build 嘅映像」清單只列呢啲；CLI build 唔會入。
+            _mark_webmaster_artifact(result["artifact"], prep, x_actor)
         state.last_build = {
             "board": board, "project": project or None, "tests": prep["tests"],
             "fresh": prep["fresh"], "ok": result["ok"], "returncode": returncode,

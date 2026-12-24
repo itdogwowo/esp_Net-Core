@@ -240,22 +240,30 @@ def test_catalog_project_write_blocked_while_build_running(client):
 
 
 def test_build_artifacts_lists_by_board_project(client, fake_repo):
-    """燒錄來源：已 build 映像清單由 artifacts sidecar 搵返 board／project 對應的 .bin。"""
+    """燒錄來源：已 build 映像清單 by board/project，且只列 origin=webmaster 的（唔列 CLI）。"""
     root = fake_repo["root"]
     art = root / "artifacts"
     art.mkdir(exist_ok=True)
 
-    def add(bin_name: str, board_meta: str, built_at: str, mtime: float) -> None:
+    def add(bin_name: str, board_meta: str, built_at: str, mtime: float,
+            origin: str | None = "webmaster") -> None:
         bp = art / bin_name
         bp.write_bytes(b"\x00" * 16)
         os.utime(bp, (mtime, mtime))
-        (art / bin_name.replace(".bin", ".json")).write_text(json.dumps({
+        meta = {
             "board": board_meta, "file": bin_name, "size": 16,
             "built_at": built_at, "chip": "esp32s3", "sha256": "abc",
-        }), encoding="utf-8")
+        }
+        if origin:
+            meta["origin"] = origin
+        (art / bin_name.replace(".bin", ".json")).write_text(
+            json.dumps(meta), encoding="utf-8")
 
     add(f"{BOARD}.bin", BOARD, "2026-12-24T10:00:00", 1_800_000_200)
     add(f"{BOARD}_2026_12_23_10_00_00.bin", BOARD, "2026-12-23T10:00:00", 1_800_000_100)
+    # CLI 直接 make.py build 產生（冇 origin）：唔可以出現喺燒錄來源清單
+    add(f"{BOARD}_2026_12_22_10_00_00.bin", BOARD, "2026-12-22T10:00:00",
+        1_800_000_050, origin=None)
     add(f"{BOARD}__{PROJECT}.bin", f"{BOARD}__{PROJECT}", "2026-12-24T09:00:00", 1_800_000_150)
 
     r = client.get("/api/build/artifacts", params={"board": BOARD})
@@ -267,6 +275,7 @@ def test_build_artifacts_lists_by_board_project(client, fake_repo):
     assert names == [f"{BOARD}.bin", f"{BOARD}_2026_12_23_10_00_00.bin"]
     assert d["items"][0]["latest"] is True and d["items"][0]["size"] == 16
     assert d["items"][0]["path"] == f"artifacts/{BOARD}.bin"
+    assert f"{BOARD}_2026_12_22_10_00_00.bin" not in names
 
     r2 = client.get("/api/build/artifacts", params={"board": BOARD, "project": PROJECT})
     assert r2.status_code == 200
@@ -275,6 +284,41 @@ def test_build_artifacts_lists_by_board_project(client, fake_repo):
     assert [i["name"] for i in d2["items"]] == [f"{BOARD}__{PROJECT}.bin"]
     assert client.get("/api/build/artifacts").status_code == 400
     assert client.get("/api/build/artifacts", params={"board": "No-Such"}).status_code == 400
+
+
+def test_webmaster_build_enters_artifact_list_cli_build_does_not(
+        client, fake_repo, monkeypatch):
+    """成功 build 後 sidecar 有 origin=webmaster → 清單見到；CLI build 冇 → 唔見。"""
+    root = fake_repo["root"]
+    calls = []
+
+    def create_artifact():
+        art = root / "artifacts" / f"{BOARD}.bin"
+        art.parent.mkdir(parents=True, exist_ok=True)
+        art.write_bytes(b"\x00" * 7)
+        art.with_suffix(".json").write_text(json.dumps({
+            "board": BOARD, "file": f"{BOARD}.bin", "chip": "esp32s3", "size": 7,
+        }), encoding="utf-8")
+
+    stdout = (
+        "✔ 建置完成  ESP32-S3-Matrix  (12s)\n"
+        f"  產物    artifacts/{BOARD}.bin，+12 B vs 上一顆\n"
+    )
+    _mock_run(monkeypatch, calls, stdout=stdout, before=create_artifact)
+    r = client.post("/api/build", json={"board": BOARD})
+    assert r.status_code == 200 and r.json()["ok"] is True
+    items = client.get("/api/build/artifacts", params={"board": BOARD}).json()["data"]["items"]
+    assert [i["name"] for i in items] == [f"{BOARD}.bin"]
+
+    # 模擬直接 CLI make.py build：有 .bin＋sidecar，但冇 origin → 唔列
+    cli_bin = root / "artifacts" / f"{BOARD}_cli.bin"
+    cli_bin.write_bytes(b"\x01" * 8)
+    cli_side = cli_bin.with_suffix(".json")
+    cli_side.write_text(json.dumps({
+        "board": BOARD, "file": cli_bin.name, "chip": "esp32s3", "size": 8,
+    }), encoding="utf-8")
+    items2 = client.get("/api/build/artifacts", params={"board": BOARD}).json()["data"]["items"]
+    assert [i["name"] for i in items2] == [f"{BOARD}.bin"]
 
 
 def test_catalog_board_new_clones_board_default_project(client, fake_repo):
@@ -366,6 +410,13 @@ def test_build_runs_make_py_without_shell(client, fake_repo, monkeypatch):
     assert client.app.state.esp.last_build["artifact"] == f"artifacts/{BOARD}.bin"
     info = client.get("/api/build/info").json()["data"]
     assert info["lastBuild"]["ok"] is True
+    # WebMaster 成功 build 會喺 sidecar 蓋 origin=webmaster（CLI build 冇）
+    side = json.loads((fake_repo["root"] / "artifacts" / f"{BOARD}.json")
+                      .read_text(encoding="utf-8"))
+    assert side["origin"] == "webmaster"
+    assert side["webmaster"]["board"] == BOARD
+    assert side["webmaster"]["project"] == PROJECT
+    assert side["webmaster"]["backend"] == body["backend"]
 
 
 def test_build_board_query_alias(client, fake_repo, monkeypatch):

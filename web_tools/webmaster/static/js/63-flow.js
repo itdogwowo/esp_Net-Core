@@ -191,7 +191,7 @@ const FlowUI = (function () {
         sel.appendChild(o);
         sel.disabled = true;
         use.disabled = true;
-        setSourceHint("搵唔到已 build 映像 — 可以用下面自己上傳 .bin，或者去「建立固件」。", "");
+        setSourceHint("未搵到 WebMaster build 過嘅映像 — 可以用下面自己上傳 .bin，或者去「建立固件」。", "");
         return;
       }
       items.forEach((it, i) => {
@@ -204,7 +204,7 @@ const FlowUI = (function () {
       });
       sel.disabled = false;
       use.disabled = false;
-      setSourceHint("搵到 " + items.length + " 個映像；最新：" + items[0].name, "");
+      setSourceHint("搵到 " + items.length + " 個 WebMaster 映像；最新：" + items[0].name, "");
     } catch (e) {
       if (seq !== S.seq) return;
       sel.innerHTML = "";
