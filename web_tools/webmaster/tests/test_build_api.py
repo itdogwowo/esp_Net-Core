@@ -9,6 +9,7 @@
 5. artifact endpoint 只准 `repo/artifacts/*.bin`（path traversal／非 .bin 要拒絕）。
 """
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +47,13 @@ def fake_repo(workdir, monkeypatch):
     (idf / "tools" / "idf.py").write_text("# fake idf.py\n", encoding="utf-8")
     monkeypatch.setattr(server, "REPO_ROOT", root)
     monkeypatch.setattr(server, "_resolve_build_idf", lambda: (idf, "test"))
+    # Windows 本機 backend 的「真係行得通」檢查喺測試入面用 fake；WSL 一律話冇，
+    # 免得測試受主機有冇安裝／用唔用到 WSL 影響。
+    monkeypatch.setattr(server.env, "native_build_ready", lambda _idf: (True, "test"))
+    monkeypatch.setattr(server.wsl_env, "probe", lambda force=False, win_repo=None: {
+        "supported": os.name == "nt", "exe": None, "distros": [],
+        "usable": False, "error": "test: 冇 WSL", "checkedAt": 0,
+    })
     return {"root": root, "idf": idf}
 
 
@@ -244,6 +252,85 @@ def test_build_recorded_in_activity(client, fake_repo, monkeypatch):
     assert last["board"] == BOARD
     assert last["ok"] is True
     assert last["returncode"] == 0
+
+
+def _wsl_ok():
+    return {
+        "supported": True, "exe": "wsl.exe", "usable": True, "error": None,
+        "checkedAt": 0,
+        "distros": [{
+            "name": "Ubuntu", "version": 2, "default": True,
+            "state": "ok", "usable": True, "wslRepo": "/mnt/c/repo",
+            "repoOk": True, "py3": True, "error": None,
+            "idfs": [{"path": "/home/user/esp/esp-idf", "version": "v6.1.1"}],
+        }],
+    }
+
+
+def test_build_info_lists_backends_and_auto_picks_local(client, fake_repo, monkeypatch):
+    monkeypatch.setattr(server.wsl_env, "probe",
+                        lambda force=False, win_repo=None: _wsl_ok())
+    data = client.get("/api/build/info").json()["data"]
+    ids = [b["id"] for b in data["backends"]]
+    assert ids == ["make", "wsl:Ubuntu"]
+    assert data["canBuild"] is True
+    assert data["defaultBackend"] == "make"
+    wsl = data["backends"][1]
+    assert wsl["ok"] is True and wsl["kind"] == "wsl"
+    assert wsl["idf"] == "/home/user/esp/esp-idf"
+    assert wsl["idfVersion"] == "v6.1.1"
+
+
+def test_build_without_any_backend_is_400_not_false_hope(client, monkeypatch):
+    monkeypatch.setattr(server, "_build_backends", lambda idf: [{
+        "id": "make", "label": "make.py", "kind": "local", "ok": False,
+        "detail": "冇 IDF Python env", "idf": None,
+    }])
+    info = client.get("/api/build/info").json()["data"]
+    assert info["canBuild"] is False and info["defaultBackend"] is None
+    r = client.post("/api/build", json={"board": BOARD})
+    assert r.status_code == 400
+    assert "冇可用建置方式" in r.json()["detail"]
+
+
+def test_build_wsl_backend_runs_make_py_inside_distro(client, fake_repo, monkeypatch):
+    monkeypatch.setattr(server.wsl_env, "probe",
+                        lambda force=False, win_repo=None: _wsl_ok())
+    calls = []
+    _mock_run(monkeypatch, calls, stdout="✔ 建置完成\n")
+    r = client.post("/api/build", json={
+        "board": BOARD, "project": PROJECT, "tests": True, "fresh": True,
+        "backend": "wsl:Ubuntu"})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    cmd, kwargs = calls[0]
+    assert cmd == body["cmd"]
+    assert cmd[0].lower().endswith("wsl.exe")
+    assert cmd[1:6] == ["-d", "Ubuntu", "--", "bash", "-lc"]
+    script = cmd[6]
+    import shlex
+    assert "cd " + shlex.quote(server.wsl_env.win_to_wsl(fake_repo["root"])) in script
+    assert "IDF_PATH=/home/user/esp/esp-idf" in script
+    assert f"python3 make.py build {BOARD}" in script
+    assert f"--project {PROJECT}" in script
+    assert "--tests" in script and "--fresh" in script
+    assert kwargs["env"]["WSL_UTF8"] == "1"
+    assert body["backend"] == "wsl:Ubuntu"
+    assert body["backendKind"] == "wsl"
+    assert body["idf"] == "/home/user/esp/esp-idf"
+    assert client.app.state.esp.last_build["backend"] == "wsl:Ubuntu"
+
+
+def test_build_wsl_backend_rejects_unavailable_backend(client, fake_repo, monkeypatch):
+    bad = _wsl_ok()
+    bad["usable"] = False
+    bad["distros"][0].update({"usable": False, "state": "error",
+                              "error": "存取被拒。錯誤碼: Wsl/E_ACCESSDENIED"})
+    monkeypatch.setattr(server.wsl_env, "probe",
+                        lambda force=False, win_repo=None: bad)
+    r = client.post("/api/build", json={"board": BOARD, "backend": "wsl:Ubuntu"})
+    assert r.status_code == 400
+    assert "唔可用" in r.json()["detail"]
 
 
 # ── artifact endpoint（一鍵 OTA 用）────────────────────

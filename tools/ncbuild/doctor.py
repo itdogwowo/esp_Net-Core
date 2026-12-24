@@ -22,7 +22,7 @@ class Check:
 
 
 def _board_check() -> Check:
-    rc, out = env.bash_capture(f'"{sys.executable}" "{env.TOOLS / "board.py"}" check',
+    rc, out = env.run_capture([sys.executable, env.TOOLS / "board.py", "check"],
                               cwd=env.ROOT, timeout=120)
     if rc == 0:
         tail = out.strip().splitlines()[-1] if out.strip() else ""
@@ -152,19 +152,20 @@ def run_checks(cfg: dict, board_query: str | None = None, quick: bool = False) -
     idf = env.idf_path_for(chip, cfg)
 
     # 3) IDF 目錄
-    if (idf / "export.sh").exists():
+    if (idf / env.IDF_MARKER).exists():
         checks.append(Check("ESP-IDF", OK, f"{idf} ({env.idf_version(idf) or '版本未知'})"))
     else:
         checks.append(Check("ESP-IDF", FAIL, f"找不到 {idf}",
                             "設定 IDF_PATH，或 make_config.json 的 idf.path / idf.per_chip"))
 
-    # 4/5) idf.py 與 esptool（要 source export.sh，慢一點）
-    if not quick and (idf / "export.sh").exists():
-        rc, out = env.bash_capture(f'{env.export_prefix(idf)} && idf.py --version', timeout=120)
+    # 4/5) idf.py 與 esptool。Windows 用 IDF 自己的 python 直接跑（唔經 bash）；
+    #      POSIX 行 export.sh。兩邊都由 env.idf_capture／idf_python_capture 揀路。
+    if not quick and (idf / env.IDF_MARKER).exists():
+        rc, out = env.idf_capture(idf, ["--version"], timeout=120)
         checks.append(Check("idf.py", OK if rc == 0 else FAIL,
                             out.splitlines()[-1] if out else "無輸出",
-                            "" if rc == 0 else "source export.sh 失敗；看 docs/02_guides/build_and_flash.md"))
-        rc, out = env.bash_capture(f'{env.export_prefix(idf)} && python -m esptool version', timeout=120)
+                            "" if rc == 0 else "idf.py 跑唔到；看 docs/02_guides/build_and_flash.md"))
+        rc, out = env.idf_python_capture(idf, ["-m", "esptool", "version"], timeout=120)
         ver = next((ln for ln in out.splitlines() if ln.strip().startswith("esptool")), out[:60])
         checks.append(Check("esptool", OK if rc == 0 else FAIL, ver or "無輸出",
                             "" if rc == 0 else "IDF 的 python env 裡沒有 esptool"))
@@ -172,7 +173,8 @@ def run_checks(cfg: dict, board_query: str | None = None, quick: bool = False) -
         checks.append(Check("idf.py / esptool", WARN, "已跳過（--quick）"))
 
     # 6) 主機端工具需要的 pyserial
-    rc, out = env.bash_capture(f'"{sys.executable}" -c "import serial; print(serial.__version__)"', timeout=30)
+    rc, out = env.run_capture([sys.executable, "-c", "import serial; print(serial.__version__)"],
+                              timeout=30)
     checks.append(Check("pyserial", OK if rc == 0 else WARN, out or "未安裝",
                         "" if rc == 0 else "tools/*.py 需要：pip3 install pyserial"))
 

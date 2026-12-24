@@ -98,6 +98,11 @@
 > UI embed fallback errors0。host 有 FAT 時裝置寫檔要 claim `file_mode=1`→`0`。
 > 2026-12-24 晚用家要全部 S3 都有 USB 磁碟：其餘 8 塊 S3 system.json 都 `usb0 msc=1`
 > （config 已改；只有 CP-F 連接住所以已 OTA）。詳情 status §7.946／§7.947。
+> **2026-12-24 WebMaster 建置 backend**：`#env` 加 WSL 自動探測＋建置方式下拉
+> （本機 make.py／WSL）；Windows `make.py build`／`doctor` 唔再經 bash
+> （`tools/ncbuild/env.py::idf_run()` 直接用 IDF Python＋env PATH）。本機 WSL 回
+> `Wsl/E_ACCESSDENIED` 已如實顯示；Windows 原生真 build 成功（Matrix 97 s、
+> 1,084,944 B、rc=0）。詳情 status §7.948。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -182,6 +187,9 @@
 
 - 2026-11-26 實測：這台 Windows 機是後者（repo `.idf/esp-idf` 也是 v6.1.1，但 Windows 側
   `make.py` 的 bash 指令帶 `C:\` 一律失敗）。建置記錄一樣要寫 `idf=v6.1.1 (WSL)`。
+  **2026-12-24 起**：`make.py build`／`doctor` 已改 direct subprocess（`ncbuild/env.py`
+  `idf_run()`／`idf_capture()`），Windows 原生用 IDF 自己的 Python＋bundled 工具鏈，
+  唔經 bash；上面 bash 問題只再影響 host test／舊 script。WebMaster 亦會自動探 WSL。
 - 判斷方法：`bash -c 'uname -a'`（見到 `microsoft-standard-WSL2` 就是 WSL）＋
   `(Get-Command bash).Source`。
 - **版本要小心 `-dirty`**：Windows 的 git 通常 `core.autocrlf=true`（checkout 成 CRLF）；
@@ -801,8 +809,14 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
 - **NCE 模組**：`python3 tools/ncm_build.py dvd_effects` → `modules/out/dvd_effects.nce`——只 build 個 `.nce`，
   **唔使** build firmware／OTA；上載 `.nce`＋mode＋registry → **reboot**。
 - 建置前確認 `IDF_PATH`：macOS `$HOME/esp/esp-idf`（v6.1.1）；WSL `/home/user/esp/esp-idf`（v6.1.1）——記錄寫 `idf=`。
-- ⚠ 2026-12-22 Windows 本機 session：WSL `E_ACCESSDENIED`、`make.py`（用 bash）行唔到；用
-  `.testenv/idf.cmd`＋Windows native IDF（需 sandbox 全存取；`TEMP/TMP` 指 workspace）build。見 status §7.913／§7.915。
+- **Windows 原生建置（2026-12-24）**：`make.py build`／`doctor` 唔再經 bash——`tools/ncbuild/env.py`
+  的 `idf_run()` 用 IDF Python（`IDF_PYTHON_ENV_PATH`）＋`idf_env()` PATH（bundled
+  cmake／ninja／gcc）直接跑 `tools/idf.py`；WebMaster `/api/build/info` 會回
+  `backends[]`（`make`＝本機；`wsl:<distro>`＝WSL 探到 IDF）＋`defaultBackend`。
+  WSL 用唔到（例如 `Wsl/E_ACCESSDENIED`）會逐個 distro 顯示原因、backend disabled；
+  UI `#env` 有「WSL 建置環境（自動查找）」卡。真 build：Matrix 97 s、1,084,944 B、
+  rc=0，backend=`make`（Windows 原生）。舊 `.testenv/idf.cmd` 只係歷史應急方法。
+  見 status §7.948。
 
 ---
 

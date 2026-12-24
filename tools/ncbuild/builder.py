@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 import shutil
 import time
 from pathlib import Path
@@ -27,14 +26,14 @@ def _current_target(sdkconfig: Path) -> str | None:
     return m.group(1) if m else None
 
 
-def _env_prefix(port: env.Port) -> str:
-    """把兩層身分帶進 idf.py 的環境。
+def _port_env(port: env.Port) -> dict[str, str]:
+    """把兩層身分帶進 idf.py 的環境（env dict；Windows 直接 subprocess 都用得）。
 
     IDF 6.1 的 component_get_requirements 會在**另一個 CMake context** 重新 include
     main/CMakeLists.txt，那時 -DPORT／-DPROJECT 的 cache 變數不一定見得到；
     環境變數一定繼承得到，所以 codegen 用 NC_PORT／NC_PROJECT。
     """
-    return f'NC_PORT="{port.hw_rel}" NC_PROJECT="{port.pj_rel}" '
+    return {"NC_PORT": port.hw_rel, "NC_PROJECT": port.pj_rel}
 
 
 def _wifi_defaults(build: Path, wifi: bool) -> Path:
@@ -129,9 +128,9 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
     args = [f'-DPORT={port.hw_rel}', f'-DPROJECT={port.pj_rel}',
             f'-DIDF_TARGET={port.chip}',
             # 每次明確傳版本：build dir 會 cache PROJECT_VER，不傳就可能沿用舊值。
-            f'-DPROJECT_VER={shlex.quote(env.project_ver())}',
+            f'-DPROJECT_VER={env.project_ver()}',
             # 每個 build dir 自己的 sdkconfig：多塊板並存時不用互相切 target。
-            f'-DSDKCONFIG={shlex.quote(str(build / "sdkconfig"))}']
+            f'-DSDKCONFIG={build / "sdkconfig"}']
     if minimal:
         args.append("-DNETCORE_MINIMAL=1")
     # 明確傳：CMake 的 cache 會記住上一次的值，靠「不傳」＝靠運氣。
@@ -140,7 +139,7 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
     # 測試 ID（0=公共，1=measure，2=network，3=pixel，4=ncm）；冇指定 = CMake 預設 "0"。
     # 一定要每次明確傳：cache 會記住上一次的值，同 NC_ENABLE_TESTS 同一個坑。
     if tests and tests_ids:
-        args.append("-DNC_TEST_IDS=" + shlex.quote(tests_ids))
+        args.append("-DNC_TEST_IDS=" + str(tests_ids))
     flags = _project_flags(port)
     extra = []
     feature_defaults = _feature_defaults(build, flags)
@@ -150,7 +149,7 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
         extra.append(str(_wifi_defaults(build, wifi)))
     if extra:
         # NC_EXTRA_DEFAULTS 是 CMake list；用 ; 串，後者（--wifi CLI）贏 project 開關。
-        args.append("-DNC_EXTRA_DEFAULTS=" + shlex.quote(";".join(extra)))
+        args.append("-DNC_EXTRA_DEFAULTS=" + ";".join(extra))
     # 顯示（TFT＋LVGL）：project.json 的 "display": true → CMake gate NC_DISPLAY。
     # 一定要每次明確傳：CMake cache 會記住上一次的值（同 NC_ENABLE_TESTS 同一個坑）。
     args.append("-DNC_DISPLAY=" + ("ON" if flags.get("display", False) else "OFF"))
@@ -158,16 +157,15 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
 
 
 def _prepare_target(port: env.Port, cfg: dict, idf: Path, log: Path | None,
-                    args: list[str], env_prefix: str = "") -> None:
+                    args: list[str]) -> None:
     """這個 build dir 的 sdkconfig 記的是上一次的 target；不符就重設。"""
     build = env.build_dir(cfg, port)
     now = _current_target(build / "sdkconfig")
     if now == port.chip or now is None:
         return
     print(f"→ target 由 {now} 改成 {port.chip}：重設 {build.name}/sdkconfig")
-    cmd = (f'{env.export_prefix(idf)} && cd "{env.FIRMWARE}" && '
-           f'{env_prefix}idf.py -B "{build}" {" ".join(args)} set-target {port.chip}')
-    env.bash(cmd, log=log)
+    env.idf_run(idf, ["-B", str(build), *args, "set-target", port.chip],
+                extra_env=_port_env(port), cwd=env.FIRMWARE, log=log)
 
 
 def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
@@ -215,18 +213,19 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
     ts = artifacts.stamp()
     log = out_dir / "logs" / f"{board}_{ts}{'_minimal' if minimal else ''}.log"
 
-    _prepare_target(port, cfg, idf, log, args, _env_prefix(port))
+    _prepare_target(port, cfg, idf, log, args)
 
     jobs = jobs if jobs is not None else (cfg.get("build") or {}).get("jobs")
-    jobs_env = f"CMAKE_BUILD_PARALLEL_LEVEL={int(jobs)} " if jobs else ""
+    extra_env = _port_env(port)
+    if jobs:
+        extra_env["CMAKE_BUILD_PARALLEL_LEVEL"] = str(int(jobs))
 
     print(f"→ 建置 {board}（{chip}，IDF {env.idf_version(idf) or '?'}"
           f"{'，minimal' if minimal else ''}）")
     print(f"  build   {build}")
     t0 = time.monotonic()
-    cmd = (f'{env.export_prefix(idf)} && cd "{env.FIRMWARE}" && '
-           f'{_env_prefix(port)}{jobs_env}idf.py -B "{build}" {" ".join(args)} build')
-    rc = env.bash(cmd, log=log)
+    rc = env.idf_run(idf, ["-B", str(build), *args, "build"],
+                     extra_env=extra_env, cwd=env.FIRMWARE, log=log)
     dur = time.monotonic() - t0
 
     if rc != 0:
@@ -355,13 +354,13 @@ def flash(cfg: dict, board_query: str | None, *, port: str | None = None,
         print(f"✘ 未知的燒錄模式：{mode}")
         return 1
 
-    cmd = (f'{env.export_prefix(idf)} && cd "{env.FIRMWARE}" && '
-           f'{_env_prefix(pt)}idf.py -B "{bdir}" {" ".join(args)} -p "{p}" {cmd_map[mode]}')
+    argv = ["-B", str(bdir), *args, "-p", p, *cmd_map[mode].split()]
     if dry_run:
-        print(f"→ 會執行（dry-run，{board} → {p}）：\n  {cmd}")
+        shown = env.idf_shell_command(idf, argv, _port_env(pt), env.FIRMWARE)
+        print(f"→ 會執行（dry-run，{board} → {p}）：\n  {shown}")
         return 0
     print(f"→ {mode} 到 {p}（{board}）")
-    return env.bash(cmd)
+    return env.idf_run(idf, argv, extra_env=_port_env(pt), cwd=env.FIRMWARE)
 
 
 def monitor(cfg: dict, board_query: str | None, port: str | None = None,
@@ -374,13 +373,12 @@ def monitor(cfg: dict, board_query: str | None, port: str | None = None,
     if not p:
         print("✘ 找不到序列埠；用 --port 指定")
         return 1
-    cmd = (f'{env.export_prefix(idf)} && cd "{env.FIRMWARE}" && '
-           f'idf.py -B "{build}" -p "{p}" monitor')
+    argv = ["-B", str(build), "-p", p, "monitor"]
     if dry_run:
-        print(f"→ 會執行（dry-run）：\n  {cmd}")
+        print(f"→ 會執行（dry-run）：\n  {env.idf_shell_command(idf, argv)}")
         return 0
     print(f"→ {p}（Ctrl+] 離開）")
-    return env.bash(cmd)
+    return env.idf_run(idf, argv)
 
 
 # ───────────────────────── 清理 / 資訊 ─────────────────────────

@@ -162,6 +162,77 @@ function envRenderAuto(data) {
   }
 }
 
+/**
+ * 顯示 WSL 自動探測（Windows）：每個 distro 有冇 ESP-IDF、見唔見到 repo、用唔用到。
+ * 為什麼要獨立一張卡：Windows 主機可能有兩個 IDF（本機同 WSL 入面）。以前只探
+ * Windows 路徑，會睇漏 WSL 嗰個；而 WSL 裝了唔等於用得到（E_ACCESSDENIED），
+ * 所以每個 distro 獨立顯示 state／錯誤，唔會靜靜當冇事。
+ */
+function envRenderWsl(data) {
+  const box = $("#envWslBody");
+  const chip = $("#envWslState");
+  if (!box) return;
+  const w = data.wsl || {};
+  box.innerHTML = "";
+  box.className = "small";
+  const add = (text, cls) => {
+    const div = document.createElement("div");
+    div.textContent = text;
+    div.style.marginBottom = "3px";
+    if (cls) div.className = cls;
+    box.appendChild(div);
+    return div;
+  };
+  if (!w.supported) {
+    if (chip) { chip.textContent = "唔需要"; chip.className = "chip"; }
+    add((w.reason || "非 Windows：唔需要 WSL") + "。本機 make.py 直接用 export.sh 建置。");
+    return;
+  }
+  const ds = w.distros || [];
+  const usable = ds.filter((d) => d.usable);
+  if (chip) {
+    chip.textContent = usable.length
+      ? `搵到 ${usable.length} 個可用`
+      : (ds.length ? "未搵到可用" : "未安裝");
+    chip.className = "chip " + (usable.length ? "ok" : "amber");
+  }
+  if (!ds.length) {
+    add(w.error || "WSL 未安裝任何 distro。");
+    add("冇 WSL 都可以用上面「建置 firmware」嘅本機 Windows 原生 IDF。");
+    return;
+  }
+  const stateText = {
+    ok: "可用", error: "用唔到", "no-idf": "未搵到 ESP-IDF",
+    "no-repo": "見唔到 repo", "no-python": "冇 python3",
+  };
+  for (const d of ds) {
+    const head = document.createElement("div");
+    const badge = document.createElement("span");
+    badge.className = "chip " + (d.usable ? "ok" : "amber");
+    badge.textContent = stateText[d.state] || d.state || "?";
+    const name = document.createElement("b");
+    name.textContent = " " + (d.name || "?")
+      + (d.version ? "（WSL" + d.version + (d.default ? "，預設" : "") + "）" : "");
+    head.append(badge, name);
+    head.style.marginBottom = "2px";
+    box.appendChild(head);
+    if (d.wslRepo && d.state !== "error") {
+      add("　repo：" + d.wslRepo + (d.repoOk ? " ✓" : " ✗"));
+    }
+    for (const it of (d.idfs || [])) {
+      add("　ESP-IDF：" + it.path + "（" + (it.version || "?") + "）");
+    }
+    if (d.error) {
+      add("　" + d.error, "err");
+    } else if (d.usable) {
+      add("　→ 去「固件」頁，建置方式揀「WSL · " + d.name + "」。");
+    }
+  }
+  if (!usable.length && w.error && !ds.some((d) => d.error === w.error)) {
+    add("WSL 狀態：" + w.error, "err");
+  }
+}
+
 /** 為工具列加「修正」按鈕：直接帶到安裝卡並預選項目。 */
 function envRowAction(tool) {
   const btn = document.createElement("button");
@@ -228,13 +299,14 @@ async function envSaveConfig() {
   }
 }
 
-async function envLoad() {
+async function envLoad(refresh) {
   try {
-    const j = await api("/api/env");
+    const j = await api("/api/env" + (refresh ? "?refresh=1" : ""));
     envReport = j.data;
     envRenderReady(envReport);
     envRenderTools(envReport);
     envRenderAuto(envReport);
+    envRenderWsl(envReport);
     if (!envTargetsRendered) { envRenderTargets(envReport); envTargetsRendered = true; }
   } catch (e) {
     $("#envSummary").textContent = "讀唔到";
@@ -445,7 +517,7 @@ async function envInstall() {
 
 function bindEnv() {
   if (!$("#btnEnvRefresh")) return;
-  $("#btnEnvRefresh").onclick = () => { toast("重新檢查…", "ok", 1200); envLoad(); };
+  $("#btnEnvRefresh").onclick = () => { toast("重新檢查…", "ok", 1200); envLoad(true); };
   $("#btnEnvInstall").onclick = envInstall;
   const pick = $("#btnEnvPickWritable");
   if (pick) pick.onclick = envPickWritable;

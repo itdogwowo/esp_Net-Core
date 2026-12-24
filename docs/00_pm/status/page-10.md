@@ -1539,6 +1539,77 @@
   sha `363f5311…`、修 `msc:1` 後帶 dirty）。其他 8 塊未逐塊 OTA（只有 CP-F 連接住）。
   CP-F 仍然係已經 OTA 嘅 `fw=v0.1.0-26-gbc5e3863-dirty`、`app=b7f6ce43`、`/Volumes/NC-9830`。
 
+<a id="7-948"></a>
+
+### 7.948 2026-12-24 WebMaster：WSL 自動查找＋Windows 原生 IDF build（真 build 98s）
+
+**① 起因（先實測，唔靠估）**：`#env` 舊 formula 只睇 `idf`／`cmake`／`ninja`／工具鏈
+`status` → 呢部機顯示「建置 firmware：可用」，但 `POST /api/build` 其實 0.53 s 就
+`ok:false rc:1`：`make.py` doctor 內 `bash -c ...` 回
+`Bash/E_ACCESSDENIED`。原因：Windows 的 `bash` 係 WSL；WSL 裝了 Ubuntu（WSL2）但
+`wsl.exe -d Ubuntu` 回 `Wsl/E_ACCESSDENIED`，所以 build 唔止未用 WSL，係完全行唔到。
+WSL 入面有冇 ESP-IDF，之前 env 頁完全冇探。
+
+**② 改動**
+- 新增 `web_tools/webmaster/wsl_env.py`：Windows registry `HKCU\...\Lxss` 拎 distro
+  （名／WSL1|2／預設）；`wsl.exe -d <distro> -- sh -c ...` 只讀探測
+  `$HOME/esp/esp-idf`、`$HOME/esp-idf`、`/opt/esp-idf`、`$HOME/esp/esp-idf-*` 有冇
+  `tools/idf.py`、見唔見到 repo（Windows→`/mnt/<drive>/...`）、有冇 `python3`。
+  每 distro 有 state（ok／error／no-idf／no-repo／no-python）＋error；`WSL_UTF8=1`
+  解 wsl.exe 的錯誤輸出；60 s cache。
+- `env.py` report 加 `wsl{...}`、`build{backends[],ready}`；`ready.build_firmware`
+  改跟真正行得通的 backend（Windows：`native_build_ready()`＝IDF `tools/idf.py`
+  ＋IDF Python env＋env PATH 有 cmake／ninja；或者 WSL usable）。`idf_env()` 補
+  bundled ninja／idf-exe 的版本目錄、`ESP_ROM_ELF_DIR`、`IDF_COMPONENT_CACHE_PATH`。
+- `tools/ncbuild/env.py`：Windows 的 `idf_run()`／`idf_capture()` 用 IDF 自己的 Python
+  （`IDF_PYTHON_ENV_PATH`）＋`idf_env()` PATH（bundled cmake／ninja／gcc）直接跑
+  `tools/idf.py`，唔經 bash；`idf_version`／`git_rev`／`project_ver`／`git_dirty`
+  改 direct `subprocess`（唔經 `bash_capture`）；builder 的 args 改 argv list
+  （POSIX 才由 `idf_shell_command()` shlex.quote）；doctor 的 board check／pyserial／
+  `idf.py --version`／`python -m esptool version` 全部 direct 或 IDF python。
+- `server.py`：`/api/build/info` 加 `backends[]`／`defaultBackend`／`canBuild`＝
+  有冇 ok backend（唔再係檔案存在）；`POST /api/build` 加 optional `backend`
+  （`auto` 預設，或 `make`／`wsl:<distro>`；指定唔可用 → 400 + 原因）。WSL backend
+  係 `wsl.exe -d <distro> -- bash -lc 'cd /mnt/... && env IDF_PATH=... python3 make.py build ...'`；
+  回傳加 `backend`／`backendLabel`／`backendKind`，`last_build` 亦記低。`/api/env?refresh=1`
+  會強制重探 WSL（UI「重新檢查」）。
+- 前端：`#env` 新增「WSL 建置環境（自動查找）」卡（distro／路徑／錯誤／可用狀態）；
+  固件頁 Build 卡新增 `#buildBackend`（自動＝本機 make.py 優先，其次 WSL；唔可用
+  distro disabled）＋ backend hint；`61-build.js`／`90-env.js` cache-bust
+  `v=20261224b`。`index.html` 的 Build `buildState` 改睇 `canBuild`。
+  `env._check_toolchain()` 亦改為先睇 `idf_env()` 的 PATH——bundled gcc 搵到就報
+  OK（之前本土 PATH 冇 gcc 就 warn「已安裝但未 export」＋叫跑 export.ps1，誤導）。
+
+**③ 驗證**
+- `GET /api/build/info`：`canBuild:true`、`defaultBackend:"make"`；
+  backends＝`make ok:true`（Windows 原生 IDF，`IDF Python：python.exe`）＋
+  `wsl:Ubuntu ok:false`（`存取被拒。錯誤碼: Wsl/E_ACCESSDENIED`）。`#env` 卡
+  顯示「未搵到可用／Ubuntu WSL2（預設）／用唔到／E_ACCESSDENIED」，唔會扮得。
+- **真 build（經 WebMaster API，Windows 原生）**：`POST /api/build`
+  `{"board":"ESP32-S3-Matrix","backend":"auto"}` → `ok:true rc:0 elapsed:98.19 s
+  backend:"make" kind:"local"`、artifact `artifacts/ESP32-S3-Matrix.bin`
+  **1,084,944 B**（0x108e10，分區剩 31%）、sha256
+  `9688421c39065fae5963099765fd52ff5168ce16ee70fe97a8335a737210e4a6`、lines 1882、
+  idf v6.1.1（Windows 原生）。build dir `artifacts/build/S3_ESP32-S3-Matrix`
+  （新 dir，Windows 路徑；log `artifacts/logs/ESP32-S3-Matrix_2026_12_24_11_19_40.log`）。
+  同一次 run 係經 server 的 unsandboxed 子進程；喺 DSH 沙箱內直接跑同一 command
+  會在 idf.py 的 cmake asyncio pipe 撞 `WinError 5`（沙箱限制，唔係產品 bug）。
+- `python make.py doctor ESP32-S3-Matrix`（非 quick）：`idf.py ESP-IDF v6.1.1`、
+  `esptool v5.6.0`、`pyserial 3.5`、板子設定 0 error，全部經 direct 路徑 PASS。
+- WebMaster pytest：**431 passed／2 skipped**（baseline 415 passed）＋新 16 個測試
+  （`test_wsl_env.py` 8、`test_build_api.py` 4、`test_env.py` 4）；全量仍有 2 failed
+  與 6 errors，同 baseline 完全一樣（`test_lvgl_studio` 的舊 watchdog／Unicode
+  assertion 同 pytest tmp ACL，非本改動引入）。`test_frontend.py`／
+  `test_frontend_build.py`／`test_env*`／`test_build_api.py` 全過。
+- 前端 reload 後：`#flash` 的 `#buildBackend` options＝auto／make（可用）／
+  `wsl:Ubuntu（唔可用，disabled）`；`#buildState`「就緒（14 塊板）」；
+  `#env` WSL 卡內容如上。Server 由 `run.py --no-open` 重開，COM6 自動重連
+  （online、device app、free 6.45 MiB）。
+
+**④ 備註**：WSL 的 IDF（如果日後修好 WSL 權限）只會探到就列 backend；本機
+WSL 現時用唔到，所以 Windows 原生係今次真正用嚟完成 build 嘅路。冇改任何 firmware
+／冇 OTA／冇上板燒錄；只係本機 build 驗證。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

@@ -29,8 +29,11 @@ import time
 from pathlib import Path
 from typing import Callable
 
+import wsl_env
+
 BASE = Path(__file__).resolve().parent
 TOOL_ROOT = BASE.parent
+REPO_ROOT = TOOL_ROOT.parent
 
 # 每個工具：id → (中文標籤, 缺咗有咩後果)
 TOOL_INFO: dict[str, tuple[str, str]] = {
@@ -257,15 +260,28 @@ def idf_env(idf_dir: Path | None = None) -> dict:
     # 工具鏈／cmake／ninja 的 bin 目錄
     tdir = tools / "tools"
     if tdir.is_dir():
-        for pat in ("**/bin", "*/*/bin"):
-            for b in tdir.glob(pat):
-                if b.is_dir():
-                    name = b.parent.name.lower()
-                    if "bin" in str(b).lower() and any(
-                            k in str(b).lower() for k in
-                            ("gcc", "cmake", "ninja", "riscv", "xtensa",
-                             "openocd", "esp-rom", "python")):
-                        extra.append(str(b))
+        # gcc／cmake 在 <tool>/<version>/bin；ninja／idf-exe／ccache 的 exe 直接
+        # 放喺版本目錄。兩款都要入 PATH，否則 idf.py 會搵唔到 bundled ninja。
+        for b in list(tdir.glob("*/*/bin")) + list(tdir.glob("*/*/*/bin")):
+            if b.is_dir():
+                extra.append(str(b))
+        for exe_name in ("ninja.exe", "idf.py.exe", "ccache.exe"):
+            try:
+                for hit in tdir.glob(f"**/{exe_name}"):
+                    extra.append(str(hit.parent))
+            except OSError:
+                pass
+        rom_root = tdir / "esp-rom-elfs"
+        if rom_root.is_dir():
+            try:
+                vers = sorted(p for p in rom_root.iterdir() if p.is_dir())
+            except OSError:
+                vers = []
+            if vers:
+                env2["ESP_ROM_ELF_DIR"] = str(vers[-1]) + os.sep
+
+    env2.setdefault("IDF_COMPONENT_CACHE_PATH",
+                    str(REPO_ROOT / "artifacts" / "build" / "_cmp_cache"))
     # 暫存目錄：gcc／cmake 會喺 %TEMP% 寫中間檔；受限環境寫唔到會令
     # CMake 的 compiler check 報「<gcc> - broken」（實測）。
     tmp_dir = tools / "tmp"
@@ -282,8 +298,53 @@ def idf_env(idf_dir: Path | None = None) -> dict:
             if e not in seen:
                 seen.add(e)
                 uniq.append(e)
-        env2["PATH"] = ";".join(uniq + [env2.get("PATH", "")])
+        env2["PATH"] = os.pathsep.join(uniq + [env2.get("PATH", "")])
     return env2
+
+
+def idf_python_exe(idf_dir: Path | None) -> Path | None:
+    """IDF 自己個 Python（Windows 原生跑 idf.py 用；POSIX 都有 bin/python）。"""
+    if not idf_dir:
+        return None
+    try:
+        e2 = idf_env(Path(idf_dir))
+    except Exception:
+        return None
+    penv = e2.get("IDF_PYTHON_ENV_PATH")
+    if not penv:
+        return None
+    root = Path(penv)
+    for rel in ("Scripts/python.exe", "Scripts/python", "bin/python", "bin/python3"):
+        p = root / rel
+        if p.is_file():
+            return p
+    return None
+
+
+def native_build_ready(idf_dir: Path | None) -> tuple[bool, str]:
+    """Windows 原生（唔經 bash／WSL）建置可用？回 (ok, 原因／路徑)。
+
+    要求：IDF repo（tools/idf.py）＋ IDF 自己的 Python env ＋ env PATH 有
+    cmake／ninja（IDF 通常 bundled 喺 .idf/tools/tools）。呢個係 make.py 喺
+    Windows 真正會行嘅路（tools/ncbuild/env.py::idf_run）。
+    """
+    if not idf_dir:
+        return False, "搵唔到 ESP-IDF（IDF_PATH／repo .idf）"
+    d = Path(idf_dir)
+    if not (d / "tools" / "idf.py").is_file():
+        return False, f"{d} 唔似 ESP-IDF（冇 tools/idf.py）"
+    py = idf_python_exe(d)
+    if py is None:
+        return False, "搵唔到 IDF 的 Python env（install 未完成？）"
+    try:
+        e2 = idf_env(d)
+    except Exception as e:
+        return False, f"砌 IDF env 失敗：{e}"
+    path = e2.get("PATH", "")
+    for tool in ("cmake", "ninja"):
+        if not shutil.which(tool, path=path):
+            return False, f"IDF env 入面冇 {tool}"
+    return True, f"{d}（IDF Python：{py.name}；Windows 原生，唔經 bash）"
 
 
 def _check_idf() -> dict:
@@ -341,6 +402,28 @@ def _check_toolchain() -> dict:
     if found:
         return {"id": "idf_toolchain", "status": "ok",
                 "version": ", ".join(found), "detail": ""}
+    # 2026-12-24：Windows 原生建置（ncbuild env.idf_run）會自己用 IDF env 的 PATH；
+    # global PATH 冇 gcc 唔代表用唔到。用 idf_env 再睇 bundled 工具鏈，有就報 OK
+    # （之前一律 warn「已安裝但未 export」＋叫用戶跑 export.ps1，已過時）。
+    try:
+        cands: list[Path] = list(_idf_candidates())
+    except Exception:
+        cands = []
+    auto_dir = default_idf_dir()
+    if auto_dir not in cands:
+        cands.append(auto_dir)
+    for cand in cands[:4]:
+        try:
+            e2 = idf_env(cand)
+        except Exception:
+            continue
+        path2 = e2.get("PATH", "")
+        hits2 = [w for w in ("xtensa-esp-elf-gcc", "riscv32-esp-elf-gcc")
+                 if shutil.which(w, path=path2)]
+        if hits2:
+            return {"id": "idf_toolchain", "status": "ok",
+                    "version": ", ".join(hits2) + "（IDF env）",
+                    "detail": str(cand), "fix": ""}
     # 未 export 環境時，工具鏈可能在 ~/.espressif/tools 或 <idf_dir>/../tools
     bases = [Path.home() / ".espressif" / "tools"]
     env_tools = os.environ.get("IDF_TOOLS_PATH")
@@ -680,17 +763,46 @@ def report() -> dict:
     def ok(i: str) -> bool:
         return by_id.get(i, {}).get("status") == "ok"
 
-    # 四種「能力」：分清楚「燒得到」同「建置得到」
+    # 建置能力：分清楚「靜態有 IDF」同「真係行得通嘅建置路徑」。
+    # 2026-12-24 實測：Windows 上 IDF／gcc 都存在，但 make.py 用 `bash -c` → WSL
+    # E_ACCESSDENIED，舊公式照樣報 build_firmware 可用＝講大話。所以按 OS 分開計：
+    # Windows 用 IDF 自己的 Python（tools/ncbuild/env.py::idf_run，唔經 bash），
+    # 或者 WSL 入面嘅 IDF；POSIX 照舊行 make.py（export.sh）。
+    wsl_info = wsl_env.probe()
+    idf_root = Path(by_id["idf"]["detail"]) if ok("idf") else None
+    backends: list[dict] = []
+    if _is_windows():
+        native_ok, native_detail = native_build_ready(idf_root)
+        if not (REPO_ROOT / "make.py").is_file():
+            native_ok, native_detail = False, "repo 根冇 make.py"
+        backends.append({"id": "native", "label": "Windows 原生 ESP-IDF（idf.py）",
+                         "ok": bool(native_ok), "detail": native_detail})
+        wsl_ok = bool(wsl_info.get("usable"))
+        if wsl_ok:
+            good = [d for d in wsl_info["distros"] if d.get("usable")]
+            wsl_detail = "；".join(
+                f"{d['name']}：{d['idfs'][0]['path']} {d['idfs'][0]['version']}"
+                for d in good if d.get("idfs"))
+        else:
+            wsl_detail = wsl_info.get("error") or "WSL 未安裝／用唔到"
+        backends.append({"id": "wsl", "label": "WSL 入面嘅 ESP-IDF",
+                         "ok": wsl_ok, "detail": wsl_detail})
+        build_ok = bool(native_ok or wsl_ok)
+    else:
+        build_ok = ok("idf") and ok("cmake") and ok("ninja") and (
+            ok("idf_toolchain")
+            or by_id.get("idf_toolchain", {}).get("status") == "warn")
+        backends.append({"id": "make", "label": "make.py（export.sh）",
+                         "ok": bool(build_ok),
+                         "detail": str(idf_root) if idf_root is not None else "搵唔到 ESP-IDF"})
+
+    # 五種「能力」：分清楚「燒得到」同「建置得到」
     ready = {
         "run_server": ok("deps"),
         "flash_nc4_ota": ok("deps") and ok("serial_driver"),
         "flash_esptool": ok("esptool") and ok("serial_driver"),
         "flash_browser": True,          # 只取決於瀏覽器，server 側唔知
-        # 工具鏈「已安裝但未 export」（warn）都算可用——建置前 export 就得。
-        # 只有 missing 才算唔可建置。
-        "build_firmware": ok("idf") and ok("cmake") and ok("ninja") and (
-            ok("idf_toolchain")
-            or by_id.get("idf_toolchain", {}).get("status") == "warn"),
+        "build_firmware": bool(build_ok),
     }
     return {
         "os": {"platform": platform.platform(), "machine": platform.machine(),
@@ -712,6 +824,8 @@ def report() -> dict:
         },
         "updates": _updates_cache,
         "auto": {"last": auto_last(), "cooldownSec": AUTO_COOLDOWN},
+        "wsl": wsl_info,
+        "build": {"backends": backends, "ready": bool(build_ok)},
     }
 
 

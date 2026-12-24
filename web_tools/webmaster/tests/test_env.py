@@ -7,6 +7,7 @@
 4. 一次只准一個安裝工作。
 """
 import json
+import os
 from pathlib import Path
 
 import pytest
@@ -16,11 +17,23 @@ import env
 import server
 
 
+@pytest.fixture(autouse=True)
+def _no_real_wsl(monkeypatch):
+    """環境報告測試唔應該真係開 WSL（慢／受主機安裝影響）；需要 WSL 的測試自己 override。"""
+    monkeypatch.setattr(env.wsl_env, "probe", lambda force=False, win_repo=None: {
+        "supported": False, "exe": None, "distros": [], "usable": False,
+        "error": None, "checkedAt": 0, "reason": "test",
+    })
+
+
 # ── 探測 ────────────────────────────────────────────────
 
 def test_report_shape():
     r = env.report()
     assert "os" in r and "tools" in r and "ready" in r
+    assert "wsl" in r and "build" in r
+    assert r["build"]["backends"], "要講清楚有咩建置路徑（本機／WSL）"
+    assert r["ready"]["build_firmware"] == r["build"]["ready"]
     assert isinstance(r["tools"], list) and len(r["tools"]) >= 8
     assert set(r["ready"]) == {
         "run_server", "flash_nc4_ota", "flash_esptool",
@@ -60,6 +73,69 @@ def test_build_ready_requires_idf(workdir, monkeypatch):
     assert r["ready"]["build_firmware"] is False
     assert r["ready"]["flash_nc4_ota"] is True      # 燒錄唔靠 IDF
     assert "idf" in r["missing"]
+
+
+def test_native_build_ready_needs_idf_python(workdir, monkeypatch):
+    idf = workdir / "idf"
+    (idf / "tools").mkdir(parents=True)
+    (idf / "tools" / "idf.py").write_text("# idf\n", encoding="utf-8")
+    monkeypatch.setattr(env, "idf_python_exe", lambda _d: None)
+    ok, why = env.native_build_ready(idf)
+    assert ok is False and "Python" in why
+
+
+def test_native_build_ready_ok_with_python_and_bundled_tools(workdir, monkeypatch):
+    idf = workdir / "idf2"
+    (idf / "tools").mkdir(parents=True)
+    (idf / "tools" / "idf.py").write_text("# idf\n", encoding="utf-8")
+    bindir = workdir / "fakebin"
+    bindir.mkdir()
+    names = (["cmake.exe", "ninja.exe"] if os.name == "nt" else ["cmake", "ninja"])
+    for name in names:
+        p = bindir / name
+        p.write_text("", encoding="utf-8")
+        if os.name != "nt":
+            p.chmod(0o755)
+    monkeypatch.setattr(env, "idf_python_exe", lambda _d: bindir / names[0])
+    monkeypatch.setattr(env, "idf_env", lambda _d: {"PATH": str(bindir)})
+    ok, why = env.native_build_ready(idf)
+    assert ok is True and "原生" in why
+
+
+def test_toolchain_detected_via_idf_env(monkeypatch):
+    """Windows 原生建置唔使 export：IDF env PATH 有 gcc 就報 OK，唔好再 warn「未 export」。"""
+    monkeypatch.setattr(env, "_tool", lambda _name: None)
+    monkeypatch.setattr(env, "_idf_candidates", lambda: [Path("/fake-idf")])
+    monkeypatch.setattr(env, "default_idf_dir", lambda: Path("/fake-idf2"))
+    monkeypatch.setattr(env, "idf_env", lambda _d: {"PATH": "/fakebin"})
+    monkeypatch.setattr(env.shutil, "which", lambda name, path=None: (
+        "/fakebin/" + name if path == "/fakebin" and "esp-elf-gcc" in name else None))
+    c = env._check_toolchain()
+    assert c["status"] == "ok" and "IDF env" in c["version"]
+
+
+def test_build_firmware_uses_wsl_when_local_not_ready(monkeypatch):
+    """Windows 冇本機 IDF 但 WSL 入面有可用的 IDF → build_firmware 要係 True。"""
+    monkeypatch.setattr(env, "_is_windows", lambda: True)
+    monkeypatch.setattr(env, "native_build_ready", lambda _d: (False, "冇本機 IDF python"))
+    monkeypatch.setattr(env, "_check_idf", lambda: {
+        "id": "idf", "status": "ok", "version": "v6.1.1", "detail": "C:/fake-idf",
+        "fix": ""})
+    monkeypatch.setattr(env, "_idf_candidates", lambda: [Path("C:/fake-idf")])
+    monkeypatch.setattr(env, "default_idf_dir", lambda: Path("C:/fake-idf"))
+    wsl_ok = {
+        "supported": True, "exe": "wsl.exe", "usable": True, "error": None,
+        "checkedAt": 0,
+        "distros": [{"name": "Ubuntu", "version": 2, "default": True,
+                     "state": "ok", "usable": True, "idfs": [
+                         {"path": "/home/user/esp/esp-idf", "version": "v6.1.1"}],
+                     "error": None}],
+    }
+    monkeypatch.setattr(env.wsl_env, "probe", lambda force=False, win_repo=None: wsl_ok)
+    r = env.report()
+    assert r["ready"]["build_firmware"] is True
+    wsl_row = next(b for b in r["build"]["backends"] if b["id"] == "wsl")
+    assert wsl_row["ok"] is True and "Ubuntu" in wsl_row["detail"]
 
 
 # ── 安裝命令組裝（唔執行）──────────────────────────────

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -332,7 +333,7 @@ def idf_version(idf: Path) -> str | None:
     if vf.exists():
         return vf.read_text().strip()
     if (idf / ".git").exists():
-        rc, out = bash_capture("git describe --tags --always", cwd=idf)
+        rc, out = _git_capture(["describe", "--tags", "--always"], cwd=idf)
         if rc == 0 and out:
             return out.strip()
     return None
@@ -340,6 +341,47 @@ def idf_version(idf: Path) -> str | None:
 
 def export_prefix(idf: Path) -> str:
     return f'. "{idf}/export.sh" >/dev/null 2>&1'
+
+
+def run_capture(argv: list, cwd: Path | None = None, timeout: float = 60,
+                env: dict | None = None) -> tuple[int, str]:
+    """直接執行 argv（唔經 shell／bash）；回 (rc, 合併輸出)。"""
+    try:
+        r = subprocess.run(
+            [str(x) for x in argv],
+            cwd=str(cwd) if cwd else None,
+            env=env,
+            capture_output=True, text=True, timeout=timeout,
+            encoding="utf-8", errors="replace",
+        )
+        out = (r.stdout or "") + (r.stderr or "")
+        return r.returncode, out.strip()
+    except subprocess.TimeoutExpired:
+        return 124, "timeout"
+    except OSError as e:
+        return 127, str(e)
+
+
+def _stream_process(p: subprocess.Popen, log: Path | None, echo: bool,
+                    header: str) -> int:
+    """把子進程的 stdout（已含 stderr）同時寫去 console 同 log。"""
+    fh = None
+    if log:
+        log.parent.mkdir(parents=True, exist_ok=True)
+        fh = log.open("w", encoding="utf-8")
+        fh.write(f"# {header}\n\n")
+    try:
+        assert p.stdout is not None
+        for line in p.stdout:
+            if echo:
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            if fh:
+                fh.write(line)
+    finally:
+        if fh:
+            fh.close()
+    return p.wait()
 
 
 def bash(cmd: str, cwd: Path | None = None, log: Path | None = None,
@@ -357,23 +399,7 @@ def bash(cmd: str, cwd: Path | None = None, log: Path | None = None,
         errors="replace",
         bufsize=1,
     )
-    fh = None
-    if log:
-        log.parent.mkdir(parents=True, exist_ok=True)
-        fh = log.open("w", encoding="utf-8")
-        fh.write(f"# {cmd}\n\n")
-    try:
-        assert p.stdout is not None
-        for line in p.stdout:
-            if echo:
-                sys.stdout.write(line)
-                sys.stdout.flush()
-            if fh:
-                fh.write(line)
-    finally:
-        if fh:
-            fh.close()
-    return p.wait()
+    return _stream_process(p, log, echo, cmd)
 
 
 def bash_capture(cmd: str, cwd: Path | None = None, timeout: int = 60) -> tuple[int, str]:
@@ -387,6 +413,169 @@ def bash_capture(cmd: str, cwd: Path | None = None, timeout: int = 60) -> tuple[
         return 124, "timeout"
 
 
+def idf_env(idf_dir: Path | None = None) -> dict:
+    """砌出「可以直接跑 idf.py」的環境（Windows 原生唔經 bash）。
+
+    同 web_tools/webmaster/env.py 的 idf_env 一樣：唔行 export.ps1（佢在非互動
+    subprocess 會 psutil.NoSuchProcess），直接組 IDF_PATH／工具鏈 PATH／
+    IDF_PYTHON_ENV_PATH。2026-11-18 hello_world 實測 set-target 19.1s＋build 27.7s。
+    """
+    d = Path(idf_dir) if idf_dir else (ROOT / ".idf" / "esp-idf")
+    tools = Path(os.environ.get("IDF_TOOLS_PATH") or (d.parent / "tools"))
+    e = dict(os.environ)
+    e["IDF_PATH"] = str(d)
+    e["IDF_TOOLS_PATH"] = str(tools)
+    e["PYTHONIOENCODING"] = "utf-8"
+    e["PYTHONUTF8"] = "1"
+
+    ver = None
+    vf = d / "version.txt"
+    if vf.exists():
+        try:
+            ver = vf.read_text(encoding="utf-8").strip()
+        except OSError:
+            ver = None
+    if not ver and (d / ".git").exists():
+        rc, out = _git_capture(["describe", "--tags", "--always"], cwd=d, timeout=8)
+        if rc == 0 and out:
+            ver = out.splitlines()[0].strip()
+    if ver:
+        e["ESP_IDF_VERSION"] = ver.lstrip("v")
+
+    extra: list[str] = []
+    penv_root = tools / "python_env"
+    if penv_root.is_dir():
+        for c in sorted(penv_root.glob("idf*_py*_env")):
+            e["IDF_PYTHON_ENV_PATH"] = str(c)
+            for sub in ("Scripts", "bin"):
+                if (c / sub).is_dir():
+                    extra.append(str(c / sub))
+            break
+
+    tdir = tools / "tools"
+    if tdir.is_dir():
+        # gcc／cmake 等工具在 <tool>/<version>/bin；ninja／idf-exe／ccache 則直接
+        # 放 exe 在版本目錄。兩款都要入 PATH，否則 idf.py 會搵系統版或者話冇 ninja。
+        for b in list(tdir.glob("*/*/bin")) + list(tdir.glob("*/*/*/bin")):
+            if b.is_dir():
+                extra.append(str(b))
+        for exe_name in ("ninja.exe", "idf.py.exe", "ccache.exe"):
+            try:
+                for hit in tdir.glob(f"**/{exe_name}"):
+                    extra.append(str(hit.parent))
+            except OSError:
+                pass
+        rom_root = tdir / "esp-rom-elfs"
+        if rom_root.is_dir():
+            vers = sorted(p for p in rom_root.iterdir() if p.is_dir())
+            if vers:
+                e["ESP_ROM_ELF_DIR"] = str(vers[-1]) + os.sep
+
+    # component manager 的 cache 預設喺 %LOCALAPPDATA%／~/.espressif；受限帳戶
+    # 或沙箱可能寫唔到 → 指去 repo 內（唔係原始碼）的 cache。已設定就尊重。
+    e.setdefault("IDF_COMPONENT_CACHE_PATH",
+                 str(ROOT / "artifacts" / "build" / "_cmp_cache"))
+
+    tmp_dir = tools / "tmp"
+    try:
+        tmp_dir.mkdir(parents=True, exist_ok=True)
+        e["TMP"] = str(tmp_dir)
+        e["TEMP"] = str(tmp_dir)
+    except OSError:
+        pass
+
+    if extra:
+        seen, uniq = set(), []
+        for p in extra:
+            if p not in seen:
+                seen.add(p)
+                uniq.append(p)
+        e["PATH"] = os.pathsep.join(uniq + [e.get("PATH", "")])
+    return e
+
+
+def idf_python(idf: Path) -> Path | None:
+    """IDF 自己的 python（Windows 原生跑 idf.py 用）。"""
+    try:
+        penv = idf_env(idf).get("IDF_PYTHON_ENV_PATH")
+    except Exception:
+        return None
+    if not penv:
+        return None
+    root = Path(penv)
+    for rel in ("Scripts/python.exe", "Scripts/python", "bin/python", "bin/python3"):
+        cand = root / rel
+        if cand.is_file():
+            return cand
+    return None
+
+
+def idf_shell_command(idf: Path, args: list, extra_env: dict | None = None,
+                      cwd: Path | None = None) -> str:
+    """POSIX（macOS／Linux／真 bash）行 idf.py 的 shell 命令。"""
+    env_prefix = "".join(f"{k}={shlex.quote(str(v))} "
+                         for k, v in (extra_env or {}).items())
+    return (f'{export_prefix(idf)} && cd {shlex.quote(str(cwd or FIRMWARE))} && '
+            f'{env_prefix}idf.py '
+            + " ".join(shlex.quote(str(a)) for a in args))
+
+
+def idf_run(idf: Path, args: list, *, extra_env: dict | None = None,
+            cwd: Path | None = None, log: Path | None = None,
+            echo: bool = True) -> int:
+    """跑 idf.py：Windows 直接 subprocess（唔經 bash／WSL），POSIX 用 export.sh。
+
+    為什麼 Windows 要繞過 bash：Windows 的 `bash` 通常係 WSL，讀唔到 `C:\\...`
+    路徑；Git Bash 又唔一定有。直接叫 IDF 自己的 python＋idf_env 最可靠。
+    args 係未加引號的參數 list；shell quoting 只喺 POSIX 分支做。
+    """
+    cwd = cwd or FIRMWARE
+    if os.name == "nt":
+        e = idf_env(idf)
+        py = idf_python(idf)
+        if py is None:
+            print(f"✘ 搵唔到 IDF 的 python env（{idf}）")
+            return 127
+        e.update({str(k): str(v) for k, v in (extra_env or {}).items()})
+        idfpy = idf / IDF_MARKER
+        argv = [str(py), str(idfpy), *[str(a) for a in args]]
+        p = subprocess.Popen(
+            argv, cwd=str(cwd), env=e,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace", bufsize=1,
+        )
+        return _stream_process(p, log, echo, f"{py} {idfpy} " + " ".join(argv[2:]))
+    cmd = idf_shell_command(idf, args, extra_env, cwd)
+    return bash(cmd, log=log, echo=echo)
+
+
+def idf_capture(idf: Path, args: list, *, timeout: float = 120) -> tuple[int, str]:
+    """跑 idf.py 並收回輸出（doctor 用）。"""
+    if os.name == "nt":
+        e = idf_env(idf)
+        py = idf_python(idf)
+        if py is None:
+            return 127, "搵唔到 IDF 的 python env"
+        return run_capture([py, idf / IDF_MARKER, *args], cwd=FIRMWARE,
+                           timeout=timeout, env=e)
+    cmd = (f'{export_prefix(idf)} && cd {shlex.quote(str(FIRMWARE))} && idf.py '
+           + " ".join(shlex.quote(str(a)) for a in args))
+    return bash_capture(cmd, timeout=int(timeout))
+
+
+def idf_python_capture(idf: Path, args: list, *, timeout: float = 120) -> tuple[int, str]:
+    """用 IDF python 跑 `python ...`（例如 `-m esptool version`）。"""
+    if os.name == "nt":
+        e = idf_env(idf)
+        py = idf_python(idf)
+        if py is None:
+            return 127, "搵唔到 IDF 的 python env"
+        return run_capture([py, *args], cwd=FIRMWARE, timeout=timeout, env=e)
+    cmd = (f'{export_prefix(idf)} && cd {shlex.quote(str(FIRMWARE))} && python '
+           + " ".join(shlex.quote(str(a)) for a in args))
+    return bash_capture(cmd, timeout=int(timeout))
+
+
 # ───────────────────────── 雜項 ─────────────────────────
 
 def human(n: int | float) -> str:
@@ -397,9 +586,14 @@ def human(n: int | float) -> str:
     return f"{n:.1f} GB"
 
 
+def _git_capture(args: list[str], cwd: Path = ROOT, timeout: float = 20) -> tuple[int, str]:
+    """直接跑 git（唔經 bash）——Windows 冇可用 bash 時版本／dirty 仍然準。"""
+    return run_capture(["git", *args], cwd=cwd, timeout=timeout)
+
+
 def git_rev() -> str:
-    rc, out = bash_capture("git rev-parse --short HEAD", cwd=ROOT)
-    return out if rc == 0 else "unknown"
+    rc, out = _git_capture(["rev-parse", "--short", "HEAD"])
+    return out.splitlines()[-1] if rc == 0 and out.strip() else "unknown"
 
 
 def project_ver() -> str:
@@ -409,12 +603,12 @@ def project_ver() -> str:
     idf.py 都明確傳 -DPROJECT_VER，否則改完 code 但 build dir 重 configure 時
     可能沿用舊版本（status／OTA／image 三方版本就會唔一致）。
     """
-    rc, out = bash_capture("git describe --tags --always --dirty", cwd=ROOT)
+    rc, out = _git_capture(["describe", "--tags", "--always", "--dirty"])
     return out.strip() if rc == 0 and out.strip() else git_rev()
 
 
 def git_dirty() -> bool:
-    rc, out = bash_capture("git status --porcelain", cwd=ROOT)
+    rc, out = _git_capture(["status", "--porcelain"])
     return rc == 0 and bool(out)
 
 

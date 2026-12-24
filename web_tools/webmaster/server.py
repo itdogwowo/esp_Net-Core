@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import re
+import shlex
 import shutil
 import struct
 import subprocess
@@ -39,6 +40,7 @@ import nccachedict
 import ota
 import scripts
 import settings
+import wsl_env
 from link import LinkError, SerialLink, SimLink, find_board_port, is_likely_board, list_ports
 from sim import SimDevice
 
@@ -506,6 +508,92 @@ def _resolve_build_idf() -> tuple[Path | None, str]:
         if _looks_like_idf(path):
             return path, source
     return None, ""
+
+
+def _build_backends(idf: Path | None) -> list[dict]:
+    """兩類建置路徑：本機 make.py（Windows 入面用原生 idf.py）＋ WSL distro。
+
+    `ok` 係「真係行得通」唔係「檔案存在」：Windows 上 make.py 以前用 bash、遇
+    到 WSL E_ACCESSDENIED 即死；所以用 env.native_build_ready()（IDF python env
+    ＋ bundled cmake/ninja）。WSL 就靠 wsl_env.probe() 的每個 distro 結果。
+    """
+    out: list[dict] = []
+    make_py = Path(REPO_ROOT) / "make.py"
+    if idf is None:
+        local_ok, local_detail = False, "搵唔到 ESP-IDF（IDF_PATH／repo .idf／~/esp）"
+    elif not make_py.is_file():
+        local_ok, local_detail = False, "repo 根冇 make.py"
+    elif os.name == "nt":
+        local_ok, local_detail = env.native_build_ready(idf)
+    else:
+        local_ok, local_detail = True, str(idf)
+    out.append({
+        "id": "make",
+        "label": "make.py（Windows 原生 IDF）" if os.name == "nt" else "make.py（export.sh）",
+        "kind": "local",
+        "ok": bool(local_ok),
+        "detail": local_detail,
+        "idf": str(idf) if idf is not None else None,
+    })
+
+    wsl_info = wsl_env.probe()
+    for d in (wsl_info.get("distros") or []):
+        idfs = d.get("idfs") or []
+        first = idfs[0] if idfs else None
+        ok = (bool(d.get("usable")) and first is not None
+              and (Path(REPO_ROOT) / "make.py").is_file())
+        if ok:
+            detail = f"{first['path']}（{first['version']}）"
+        else:
+            detail = d.get("error") or "WSL 未準備好"
+        vers = f" · WSL{d.get('version')}" if d.get("version") else ""
+        out.append({
+            "id": f"wsl:{d.get('name', '')}",
+            "label": f"WSL · {d.get('name', '?')}{vers}",
+            "kind": "wsl",
+            "ok": ok,
+            "detail": detail,
+            "distro": d.get("name"),
+            "idf": first["path"] if first else None,
+            "idfVersion": first["version"] if first else None,
+        })
+    if wsl_info.get("supported") and not (wsl_info.get("distros") or []):
+        out.append({
+            "id": "wsl", "label": "WSL", "kind": "wsl", "ok": False,
+            "detail": wsl_info.get("error") or "WSL 未安裝任何 distro",
+            "distro": None, "idf": None,
+        })
+    return out
+
+
+def _pick_build_backend(backends: list[dict], requested: str | None) -> dict | None:
+    """揀 backend：指定嘅要 ok；auto＝第一個 ok（本機 make 優先，再 WSL）。"""
+    req = str(requested or "auto").strip()
+    if req and req != "auto":
+        for b in backends:
+            if b.get("id") == req and b.get("ok"):
+                return b
+        return None
+    return next((b for b in backends if b.get("ok")), None)
+
+
+def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
+                   project: str = "", tests: bool = False,
+                   fresh: bool = False) -> list[str]:
+    """砌 `wsl.exe -d <distro> -- bash -lc '… make.py build …'`（argv，唔經 Windows shell）。"""
+    exe = wsl_env._wsl_exe() or "wsl.exe"
+    repo_wsl = wsl_env.win_to_wsl(repo)
+    parts = [
+        f"cd {shlex.quote(repo_wsl)}",
+        f"env IDF_PATH={shlex.quote(idf_path)} python3 make.py build {shlex.quote(board)}",
+    ]
+    if project:
+        parts[-1] += f" --project {shlex.quote(project)}"
+    if tests:
+        parts[-1] += " --tests"
+    if fresh:
+        parts[-1] += " --fresh"
+    return [exe, "-d", distro, "--", "bash", "-lc", " && ".join(parts)]
 
 
 def _scan_build_targets(repo: Path | None = None) -> dict:
@@ -1683,6 +1771,8 @@ def create_app(sim_root: str | Path | None = None,
         make_py = repo / "make.py"
         targets = _scan_build_targets(repo)
         idf, idf_source = _resolve_build_idf()
+        backends = _build_backends(idf)
+        default_backend = _pick_build_backend(backends, "auto")
         candidates = [{"path": str(path), "source": source,
                        "exists": _looks_like_idf(path)}
                       for path, source in _build_idf_candidates()]
@@ -1697,7 +1787,9 @@ def create_app(sim_root: str | Path | None = None,
             "idfCandidates": candidates,
             "boards": targets["boards"],
             "projects": targets["projects"],
-            "canBuild": bool(make_py.is_file() and idf is not None),
+            "canBuild": bool(default_backend),
+            "backends": backends,
+            "defaultBackend": default_backend.get("id") if default_backend else None,
             "lastBuild": state.last_build,
         }}
 
@@ -1720,28 +1812,51 @@ def create_app(sim_root: str | Path | None = None,
                 detail="缺 board（板名／project 名／<chip>/<board>）")
         tests = bool(data.get("tests"))
         fresh = bool(data.get("fresh"))
+        backend_req = str(data.get("backend") or "auto").strip()
         repo = Path(REPO_ROOT)
         make_py = repo / "make.py"
         if not make_py.is_file():
             raise HTTPException(status_code=400,
                                 detail=f"搵唔到 {make_py}（repo 根要有 make.py）")
-
-        cmd = [sys.executable, str(make_py), "build", board]
-        if project:
-            cmd += ["--project", project]
-        if tests:
-            cmd.append("--tests")
-        if fresh:
-            cmd.append("--fresh")
-
-        # IDF_PATH：由 IDF_PATH 環境變數／settings／慣例目錄揀第一個似 IDF 的。
-        # make.py 內部的 export_prefix 會自己砌 PATH，所以呢度只需要 IDF_PATH。
-        child_env = dict(os.environ)
         idf, _idf_source = _resolve_build_idf()
-        if idf is not None:
-            child_env["IDF_PATH"] = str(idf)
+        backends = _build_backends(idf)
+        chosen = _pick_build_backend(backends, backend_req)
+        if chosen is None:
+            if backend_req != "auto":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"建置方式唔可用：{backend_req}（睇 /api/build/info 的 backends）")
+            raise HTTPException(
+                status_code=400,
+                detail="冇可用建置方式：" + "；".join(
+                    f"{b.get('label')}：{b.get('detail')}" for b in backends))
+
+        child_env = dict(os.environ)
         child_env.setdefault("PYTHONIOENCODING", "utf-8")
         child_env["PYTHONUTF8"] = "1"        # 子進程 output 用 UTF-8（Windows cp950 會爛）
+        if chosen["kind"] == "wsl":
+            # 喺 WSL 入面跑 repo 的 make.py；IDF_PATH 用 WSL 探到嗰個（POSIX 路徑）。
+            cmd = _wsl_build_cmd(chosen.get("distro") or "", repo,
+                                 chosen.get("idf") or "", board=board,
+                                 project=project, tests=tests, fresh=fresh)
+            child_env["WSL_UTF8"] = "1"
+            used_idf = chosen.get("idf")
+        else:
+            if not make_py.is_file():
+                raise HTTPException(status_code=400,
+                                    detail=f"搵唔到 {make_py}（repo 根要有 make.py）")
+            cmd = [sys.executable, str(make_py), "build", board]
+            if project:
+                cmd += ["--project", project]
+            if tests:
+                cmd.append("--tests")
+            if fresh:
+                cmd.append("--fresh")
+            # IDF_PATH：由 IDF_PATH 環境變數／settings／慣例目錄揀第一個似 IDF 的。
+            # make.py 內部會自己砌 PATH；Windows 用 IDF 自己的 python（唔經 bash）。
+            if idf is not None:
+                child_env["IDF_PATH"] = str(idf)
+            used_idf = str(idf) if idf is not None else None
 
         if not state.build_lock.acquire(blocking=False):
             raise HTTPException(status_code=409,
@@ -1795,20 +1910,25 @@ def create_app(sim_root: str | Path | None = None,
             "project": project or None,
             "chip": chip,
             "repo": str(repo),
-            "idf": str(idf) if idf is not None else None,
+            "idf": used_idf,
             "cmd": cmd,
+            "backend": chosen["id"],
+            "backendLabel": chosen["label"],
+            "backendKind": chosen["kind"],
         }
         state.last_build = {
             "board": board, "project": project or None, "tests": tests,
             "fresh": fresh, "ok": result["ok"], "returncode": returncode,
             "artifact": result["artifact"], "size": result["size"],
             "chip": chip, "elapsed": elapsed, "timeout": timed_out,
+            "backend": chosen["id"], "backendLabel": chosen["label"],
             "at": time.time(),
         }
         state.activity(x_actor or "ui", "build",
                        board=board, project=project or None, tests=tests,
                        fresh=fresh, ok=result["ok"], returncode=returncode,
-                       artifact=result["artifact"], elapsed=elapsed)
+                       artifact=result["artifact"], elapsed=elapsed,
+                       backend=chosen["id"])
         return result
 
     @app.get("/api/build/artifact")
@@ -2081,8 +2201,10 @@ def create_app(sim_root: str | Path | None = None,
 
     # ── 環境（doctor）＋安裝（IDF／deps／esptool）────────────────────
     @app.get("/api/env")
-    def api_env():
+    def api_env(refresh: int = 0):
         """環境自檢：缺咩、缺咗有咩後果、點補。只讀，唔會裝任何東西。"""
+        if refresh:
+            wsl_env.probe(force=True)        # 「重新檢查」：唔用 60s 的 WSL cache
         rep = env.report()
         # 把「設定檔已選的晶片」也帶回去，UI 才可以預先勾好（例如 S31）
         try:

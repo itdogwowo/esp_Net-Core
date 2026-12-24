@@ -83,17 +83,65 @@ const BuildApi = (function () {
     fillProjects();
   }
 
+  function renderBackendHint() {
+    const hint = $("#buildBackendHint");
+    const sel = $("#buildBackend");
+    if (!hint || !sel || !S.info) return;
+    const list = S.info.backends || [];
+    const chosen = sel.value === "auto"
+      ? (list.find((x) => x.id === S.info.defaultBackend) || list[0])
+      : list.find((x) => x.id === sel.value);
+    if (!chosen) {
+      hint.textContent = "冇可用建置方式 — 去「環境」頁睇缺咩";
+      return;
+    }
+    hint.textContent = (sel.value === "auto" ? "自動 → " : "")
+      + (chosen.label || chosen.id || "")
+      + (chosen.ok ? "：" + (chosen.detail || "") : "（唔可用：" + (chosen.detail || "") + "）");
+  }
+
+  function fillBackends() {
+    const sel = $("#buildBackend");
+    if (!sel || !S.info) return;
+    const keep = sel.value || "auto";
+    sel.innerHTML = "";
+    const auto = document.createElement("option");
+    auto.value = "auto";
+    auto.textContent = "自動（本機優先，WSL 後備）";
+    sel.appendChild(auto);
+    for (const b of (S.info.backends || [])) {
+      const o = document.createElement("option");
+      o.value = b.id;
+      o.textContent = (b.label || b.id) + (b.ok ? "" : "（唔可用）");
+      o.disabled = !b.ok;
+      o.title = b.detail || "";
+      sel.appendChild(o);
+    }
+    const exists = [].some.call(sel.options, (o) => o.value === keep && !o.disabled);
+    sel.value = exists ? keep : "auto";
+    sel.onchange = renderBackendHint;
+    renderBackendHint();
+  }
+
   function renderInfo() {
     if (!S.info) return;
-    setChip("#buildIdf", S.info.idfPath ? "IDF " + S.info.idfPath : "IDF 未找到",
-      S.info.idfPath ? "led" : "amber");
+    const backends = S.info.backends || [];
+    const chosen = backends.find((b) => b.id === S.info.defaultBackend) || null;
+    const idfPath = (chosen && chosen.idf) ? chosen.idf : (S.info.idfPath || "");
+    setChip("#buildIdf", idfPath ? "IDF 已找到" : "IDF 未找到",
+      idfPath ? "led" : "amber");
     const idf = $("#buildIdf");
-    if (idf) idf.title = S.info.idfPath || "（IDF_PATH／~/esp/esp-idf／<repo>/.idf/esp-idf）";
-    if (S.info.makePyExists && S.info.idfPath) {
+    if (idf) {
+      idf.title = (chosen && chosen.detail)
+        || S.info.idfPath || "（IDF_PATH／~/esp/esp-idf／<repo>/.idf/esp-idf）";
+    }
+    if (S.info.canBuild) {
       setChip("#buildState", "就緒（" + ((S.info.boards || []).length) + " 塊板）", "led");
     } else {
-      setChip("#buildState", S.info.makePyExists ? "IDF 未找到" : "make.py 缺失", "amber");
+      setChip("#buildState", S.info.makePyExists ? "冇可用建置方式" : "make.py 缺失", "amber");
     }
+    renderBackendHint();
+    refreshButtons();
   }
 
   // ── GET /api/build/info ──────────────────────────────
@@ -106,6 +154,7 @@ const BuildApi = (function () {
         const r = await api("/api/build/info");
         S.info = r.data || {};
         fillBoards();
+        fillBackends();
         renderInfo();
         return S.info;
       } catch (e) {
@@ -127,6 +176,7 @@ const BuildApi = (function () {
       project: projSel ? projSel.value : "",
       tests: !!($("#buildTests") && $("#buildTests").checked),
       fresh: !!($("#buildFresh") && $("#buildFresh").checked),
+      backend: ($("#buildBackend") && $("#buildBackend").value) || "auto",
     };
   }
 
@@ -161,7 +211,7 @@ const BuildApi = (function () {
     const flowOta = $("#btnFlowOta");
     if (flowOta) flowOta.disabled = !(S.last && S.last.ok && S.last.artifact);
     const build = $("#btnBuild");
-    if (build) build.disabled = S.busy;
+    if (build) build.disabled = S.busy || !(S.info && S.info.canBuild);
   }
 
   // ── POST /api/build ──────────────────────────────────
@@ -175,6 +225,7 @@ const BuildApi = (function () {
     const project = opts.project !== undefined ? (opts.project || "") : sel.project;
     const tests = opts.tests !== undefined ? !!opts.tests : sel.tests;
     const fresh = opts.fresh !== undefined ? !!opts.fresh : sel.fresh;
+    const backend = opts.backend !== undefined ? (opts.backend || "auto") : sel.backend;
 
     S.busy = true;
     S.last = null;
@@ -185,9 +236,11 @@ const BuildApi = (function () {
       pre.textContent = "→ python make.py build " + board
         + (project ? " --project " + project : "")
         + (tests ? " --tests" : "") + (fresh ? " --fresh" : "")
+        + "\n→ 建置方式：" + backend
         + "\n（IDF build 通常 30–180 秒；--fresh 會再慢少少）";
     }
-    const body = { board: board, project: project || null, tests: tests, fresh: fresh };
+    const body = { board: board, project: project || null, tests: tests,
+                   fresh: fresh, backend: backend };
     try {
       const r = await api("/api/build", {
         method: "POST",
@@ -199,6 +252,7 @@ const BuildApi = (function () {
         toast("建置完成：" + (r.artifact || "（冇 archive）")
           + " · " + fmtSeconds(r.elapsed), "ok", 6000);
         logLine("BUILD 完成：" + board + (project ? " / " + project : "")
+          + (r.backendLabel ? "（" + r.backendLabel + "）" : "")
           + (r.artifact ? " → " + r.artifact : ""), "info");
       } else {
         toast("建置失敗（rc=" + r.returncode + "），睇固件頁 Build 卡的 log", "err", 9000);

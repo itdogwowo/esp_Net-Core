@@ -270,13 +270,35 @@ curl -s http://127.0.0.1:8011/api/scripts | python -m json.tool | head -30
 
 完整流程係「改 `/pixel` → build → OTA → 睇燈」。build 一定要喺 repo 根跑
 `make.py`（板子真相喺 `ports/`、project 喺 `ports/project/`），所以由 server
-開子進程：**唔用 `shell=True`**，Windows／macOS／Linux 都係
-`sys.executable make.py build …`，cwd＝repo 根、timeout 600s。
+開子進程：**唔用 `shell=True`**，本機路徑係 `sys.executable make.py build …`，
+cwd＝repo 根、timeout 600s。
+
+**Windows 上 `make.py` 唔再經 bash**（2026-12-24）：`tools/ncbuild/env.py` 的
+`idf_run()` 會用 IDF 自己個 Python（`IDF_PYTHON_ENV_PATH`）＋ `idf_env()` 砌的
+PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_DIR`）
+直接跑 `tools/idf.py`。原因：Windows 的 `bash` 通常係 WSL，讀唔到 `C:\...` 路徑；
+實測 WSL 服務／權限失敗時 `make.py build` 會在 doctor 就直接
+`Bash/E_ACCESSDENIED`。而家同一部機都可以 Windows 原生建置（唔使 WSL）。
+
+**建置方式（backend）自動查找**：`GET /api/build/info` 回 `backends[]`，
+每項 `{id, label, kind, ok, detail, idf, …}`：
+
+| id | 意思 |
+|---|---|
+| `make` | 本機 `make.py`；Windows 用原生 IDF（上面），macOS／Linux 用 `export.sh` |
+| `wsl:<distro>` | WSL 入面（`$HOME/esp/esp-idf` 等）有 IDF，喺 distro 內用 `python3 make.py build …` |
+
+`defaultBackend` 係第一個 `ok`（本機優先，之後 WSL）；`canBuild` 係
+「有至少一個 `ok`」而唔再係「檔案存在」。`POST /api/build` 加 optional
+`backend`（預設 `"auto"`；指定唔可用會 400 + 原因）。WSL 路徑係
+`wsl.exe -d <distro> -- bash -lc 'cd /mnt/... && env IDF_PATH=... python3 make.py …'`，
+回傳多 `backend`／`backendLabel`／`backendKind`。UI 固件頁第 0 卡有「建置方式」
+下拉（`#buildBackend`）：自動（本機 → WSL）或者指定某個 distro（唔可用會 disabled）。
 
 | API | 作用 |
 |---|---|
-| `GET /api/build/info` | repo／make.py 存在／IDF 路徑＋候選／boards／projects／上次 build |
-| `POST /api/build` | body `{board, project?, tests?, fresh?, board_query?}` → `{ok, returncode, lines, artifact, size, elapsed, timeout, chip, cmd}` |
+| `GET /api/build/info` | repo／make.py 存在／IDF 路徑＋候選／boards／projects／**`backends[]`／`defaultBackend`**／上次 build |
+| `POST /api/build` | body `{board, project?, tests?, fresh?, backend?, board_query?}` → `{ok, returncode, lines, artifact, size, elapsed, timeout, chip, cmd, backend, backendLabel, backendKind}` |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 
 ```bash
@@ -658,6 +680,20 @@ curl -s http://127.0.0.1:8011/api/env | python -m json.tool | head -40
 - `ready{}`：**五種能力分開講**，因為「燒得到」不等於「建置得到」：
   `run_server`／`flash_nc4_ota`／`flash_esptool`／`flash_browser`／`build_firmware`。
   例如沒有 ESP-IDF 時 `build_firmware=false`，但三種燒錄仍然 `true`。
+- `wsl{}`：**WSL 自動探測**（只讀）——`{supported, exe, distros[], usable, error, checkedAt}`。
+  每個 distro 有 `name`／`version`／`default`／`state`（`ok`／`error`／`no-idf`／
+  `no-repo`／`no-python`）／`usable`／`error`／`idfs[{path,version}]`／`wslRepo`。
+  探測方法：Windows 註冊表拎 distro 清單 → `wsl.exe -d <name> -- sh -c …` 睇
+  `$HOME/esp/esp-idf`、`$HOME/esp-idf`、`/opt/esp-idf`、`$HOME/esp/esp-idf-*` 有冇
+  `tools/idf.py`、repo 路徑見到未、有冇 `python3`。**唔會**自動裝 WSL／改設定。
+  有 60s cache；撳「重新檢查」會 `GET /api/env?refresh=1` 強制再探。實測
+  `Wsl/E_ACCESSDENIED` 會如實顯示喺該 distro 的 `error`（唔會扮搵到／扮可用）。
+  UI「環境」頁有「WSL 建置環境（自動查找）」卡（`#envWslCard`）。
+- `build{backends[], ready}`：每個 backend 有 `{id, label, ok, detail}`。
+  **`ready.build_firmware` 會跟真正行得通的 backend**：Windows 要
+  `native_build_ready()`（IDF `tools/idf.py`＋IDF Python env＋env PATH 有 cmake／ninja）
+  或者 WSL `usable`；POSIX 就 IDF＋cmake＋ninja＋工具鏈。以前 Windows 上 IDF／gcc
+  存在但 `bash` 唔可用，舊公式照報「可用」＝假陽性；已修。
 - `installDir`：IDF 預設安裝位置（`~/esp/esp-idf`，可用 `ESPWM_IDF_DIR` 覆寫）。
 
 安裝（**一定要 `confirm: true`**，一次只准一個工作，輸出即時可讀）：
@@ -849,6 +885,12 @@ C:\Users\<你>\esp\esp-idf\export.ps1
   小專案（hello_world）只係 27.7 s，唔算「慢好多」。
 - **最差組合**：原始碼放 `C:` 但用 WSL 建置（`/mnt/c` I/O 慢 8 倍）。
 - WSL 燒錄要 `usbipd-win` 轉發埠，多一層脆弱點；本工具本質係 Windows（COM＋UI）。
+- **2026-12-24 起**：WebMaster 會自動探 WSL（`env.py` 的 `wsl` 報告）並列出可用
+  distro 做 backend；如果 WSL 權限唔得（實測 `Wsl/E_ACCESSDENIED`），WSL 下拉會
+  disabled，自動改用 Windows 原生 IDF（`make.py` → `ncbuild/env.py::idf_run()`，
+  唔經 bash／WSL）。Windows 原生建置需要 IDF 自己的 Python env；`idf_env()` 自己
+  砌 PATH（bundled cmake／ninja／gcc）。`make.py doctor` 亦改成 direct
+  subprocess（board check／pyserial／idf.py --version／esptool）。
 - 想加速（Windows 上）：開 `ccache`（IDF 支援 `CCACHE_ENABLE`）、
   把 `.idf` 同 `build` 目錄加入防毒排除。
 
