@@ -1,5 +1,10 @@
-## 官方新的 esp_new_jpeg（ESP_NEW_JPEG）— 只隨 jpeg_bench lab 拉入，release 唔會見。
-## 2026-12-24 用家指定：唔用舊 tjpgd／nanojpeg 嗰類 decoder。
+## JPEG 解碼對比 lab — 只隨 jpeg_bench 拉入（release 唔會見）。
+## 2026-12-24 用家指定：官方新 decoder esp_new_jpeg；另加兩個「其他」對照：
+##   esp_jpeg（TJpgDec）＋ libjpeg-turbo（portable C）。
 dependencies:
   espressif/esp_new_jpeg:
     version: "1.0.2"
+  espressif/esp_jpeg:
+    version: "1.3.2"
+  espressif/libjpeg-turbo:
+    version: "3.2.0~1"

@@ -7,7 +7,12 @@
 
 用法：
   python3 tools/bench/jpeg_bench.py --port /dev/cu.usbmodem10X --addr 0x9830 --reps 10
+  python3 tools/bench/jpeg_bench.py ... --decoder esp_jpeg   # 對照 decoder
   python3 tools/bench/jpeg_bench.py ... --raw     # 直接印裝置 JSON
+
+--decoder：new（esp_new_jpeg 1.0.2，預設）／esp_jpeg（TJpgDec 1.3.2）／
+libjpeg（libjpeg-turbo 3.2.0~1）。全部輸出 RGB565_LE；med 是完整 decode call，
+cmed 是 decode 核心（定義見頂層 timing）。
 """
 import argparse
 import json
@@ -28,6 +33,7 @@ def main() -> int:
     ap.add_argument("--port", required=True)
     ap.add_argument("--addr", type=lambda v: int(v, 0), required=True)
     ap.add_argument("--reps", type=int, default=5)
+    ap.add_argument("--decoder", choices=["new", "esp_jpeg", "libjpeg"], default="new")
     ap.add_argument("--timeout", type=float, default=30.0)
     ap.add_argument("--raw", action="store_true")
     a = ap.parse_args()
@@ -35,7 +41,8 @@ def main() -> int:
     reps = max(1, min(64, a.reps))
     with open_serial(a.port, 115200) as s:
         time.sleep(0.5)
-        s.write(pack(CMD_REQ, struct.pack("<H", reps), a.addr))
+        dec = {"new": 0, "esp_jpeg": 1, "libjpeg": 2}[a.decoder]
+        s.write(pack(CMD_REQ, struct.pack("<HB", reps, dec), a.addr))
         f = Reader(s).wait_for({CMD_RSP}, a.timeout)
     if f is None:
         print("冇收到 0xF091 回覆（板 idle？映像係 --tests？有冇 /data/jpeg_bench/*.jpg？）",
@@ -53,14 +60,15 @@ def main() -> int:
         print(json.dumps(obj, ensure_ascii=False))
         return 1
     print(f"dec {obj.get('dec')} {obj.get('ver')}  reps={obj.get('reps')}")
-    print(f"{'file':<30} {'w':>4} {'h':>4} {'in B':>8} {'med us':>8} {'fps':>6}  chk")
+    print(f"timing: {obj.get('timing')}")
+    print(f"{'file':<30} {'w':>4} {'h':>4} {'in B':>8} {'med us':>8} {'core us':>8} {'fps':>6}  chk")
     for it in obj.get("items", []):
         if "err" in it:
             print(f"{it.get('f', '?'):<30} ERR {it['err']}")
             continue
         print(f"{it['f']:<30} {it['w']:>4} {it['h']:>4} {it['in']:>8} "
-              f"{it['med']:>8} {it['fps']:>6.1f}  {it['chk']} "
-              f"stable={it.get('stable')}")
+              f"{it['med']:>8} {it.get('cmed', 0):>8} {it['fps']:>6.1f}  "
+              f"{it['chk']} stable={it.get('stable')}")
     return 0
 
 

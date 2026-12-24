@@ -1,30 +1,38 @@
-// jpeg_bench — 0xF090 JPEGBENCH：用官方 esp_new_jpeg（ESP_NEW_JPEG）解 /data/jpeg_bench/*.jpg
+// jpeg_bench — 0xF090 JPEGBENCH：JPEG 解碼速度對比（/data/jpeg_bench/*.jpg）
 //
-// 只作量測（--tests 映像）。讀取一張 JPEG，loop reps 次：每次 fresh decoder handle
-// （open → parse header → process → close），只計 jpeg_dec_process 時間；
-// 輸出 RGB565_LE（同 CP-F ST7789 的顯示格式對齊）並用 FNV-1a 檢查每次 output 一樣。
+// 只作量測（--tests 映像）。三種 decoder：
+//   decoder 0 = esp_new_jpeg 1.0.2（官方新 decoder，SIMD；ESP_NEW_JPEG）
+//   decoder 1 = esp_jpeg 1.3.2（TJpgDec backend；S3 預設可能走 ROM）
+//   decoder 2 = libjpeg-turbo 3.2.0~1（portable C，JCS_RGB565）
+//
+// payload：[reps:u16 LE]（可省，預設 5, 1..64）＋ [decoder:u8]（可省，預設 0）。
+// 回覆 0xF091 JSON：每張圖 reps 次 fresh handle，全部輸出 RGB565_LE；
+//   med/avg/min = 「完整 decode call」時間（見 timing），另列 c* = decode 核心；
+//   chk = FNV-1a（每次 output 要一樣，stable=1）。
 //
 // 為什麼用 esp_new_jpeg：2026-12-24 用家指定官方新的 decoder，唔用舊 tjpgd／nanojpeg。
 // component dependency 喺 jpeg_bench/idf_component.yml（release 唔會拉到）。
-//
-// payload：[reps:u16 LE]（可省，預設 5, 1..64）。回覆 0xF091 JSON。
 
 #include "sdkconfig.h"
 
 #include <dirent.h>
+#include <setjmp.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
-#include <sys/stat.h>
 
+#include "esp_task_wdt.h"
 #include "esp_jpeg_dec.h"
 #include "esp_jpeg_version.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "jerror.h"
+#include "jpeglib.h"
+#include "jpeg_decoder.h"
 #include "nc_action.h"
 #include "nc_task.h"
 #include "nc4.h"
@@ -32,13 +40,22 @@
 #define NC4_CMD_JPEG_BENCH   0xF090
 #define NC4_CMD_JPEG_RSP     0xF091
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
-#define JPEG_BENCH_MAX_FILES 8
+#define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
 #define JPEG_BENCH_MAX_BYTES (1024 * 1024)
+#define JPEG_BENCH_MAX_OUT   (640 * 480 * 2)
+
+enum {
+    JB_DEC_NEW = 0,
+    JB_DEC_ESP_JPEG = 1,
+    JB_DEC_LJT = 2,
+};
 
 static char     s_json[NC4_REPLY_JSON_MAX];
 static char     s_names[JPEG_BENCH_MAX_FILES][64];
-static uint32_t s_samples[JPEG_BENCH_MAX_REPS];
+static uint32_t s_tot[JPEG_BENCH_MAX_REPS];
+static uint32_t s_core[JPEG_BENCH_MAX_REPS];
+static uint8_t *s_outbuf;
 
 static uint32_t fnv1a32(const uint8_t *p, size_t n)
 {
@@ -60,6 +77,24 @@ static int cmp_u32(const void *a, const void *b)
     const uint32_t x = *(const uint32_t *)a;
     const uint32_t y = *(const uint32_t *)b;
     return (x > y) - (x < y);
+}
+
+static void jb_stats(const uint32_t *src, int n, uint32_t *min, uint32_t *med, uint32_t *avg)
+{
+    uint32_t a[JPEG_BENCH_MAX_REPS];
+    uint64_t sum = 0;
+    uint32_t lo = 0xFFFFFFFFu;
+    for (int i = 0; i < n; i++) {
+        a[i] = src[i];
+        sum += src[i];
+        if (src[i] < lo) {
+            lo = src[i];
+        }
+    }
+    qsort(a, (size_t)n, sizeof(a[0]), cmp_u32);
+    *min = lo;
+    *med = a[n / 2];
+    *avg = (uint32_t)(sum / (uint64_t)n);
 }
 
 static void json_add(size_t *off, const char *fmt, ...)
@@ -96,17 +131,86 @@ static void bench_reply(nc4_ctx_t *ctx)
     }
 }
 
+/* ── decoder 2：libjpeg-turbo 3.x（classic libjpeg C API，JCS_RGB565） ── */
+struct jb_jerr {
+    struct jpeg_error_mgr pub;
+    jmp_buf jb;
+};
+
+static void jb_ljt_error_exit(j_common_ptr cinfo)
+{
+    struct jb_jerr *e = (struct jb_jerr *)cinfo->err;
+    longjmp(e->jb, 1);
+}
+
+static bool jb_ljt_once(const uint8_t *in, size_t inlen, int *ow, int *oh,
+                        int *olen, uint32_t *core_us, uint32_t *tot_us, int *errcode)
+{
+    struct jpeg_decompress_struct cinfo;
+    struct jb_jerr jerr;
+    memset(&cinfo, 0, sizeof(cinfo));
+    cinfo.err = jpeg_std_error(&jerr.pub);
+    jerr.pub.error_exit = jb_ljt_error_exit;
+    *errcode = 0;
+
+    if (setjmp(jerr.jb)) {
+        jpeg_destroy_decompress(&cinfo);
+        *errcode = -1;
+        return false;
+    }
+    const int64_t t0 = esp_timer_get_time();
+    jpeg_create_decompress(&cinfo);
+    jpeg_mem_src(&cinfo, (unsigned char *)in, (unsigned long)inlen);
+    (void)jpeg_read_header(&cinfo, TRUE);
+    cinfo.out_color_space = JCS_RGB565;   // espressif libjpeg-turbo extension
+    const int64_t c0 = esp_timer_get_time();
+    (void)jpeg_start_decompress(&cinfo);
+    const int w = (int)cinfo.output_width;
+    const int h = (int)cinfo.output_height;
+    if (w <= 0 || h <= 0 || (uint64_t)w * (uint64_t)h * 2u > (uint64_t)JPEG_BENCH_MAX_OUT) {
+        jpeg_destroy_decompress(&cinfo);
+        *errcode = -2;
+        return false;
+    }
+    while (cinfo.output_scanline < cinfo.output_height) {
+        const uint32_t y = cinfo.output_scanline;
+        JSAMPROW row = s_outbuf + (size_t)y * (size_t)w * 2u;
+        (void)jpeg_read_scanlines(&cinfo, &row, 1);
+    }
+    (void)jpeg_finish_decompress(&cinfo);
+    const int64_t c1 = esp_timer_get_time();
+    jpeg_destroy_decompress(&cinfo);
+    const int64_t t1 = esp_timer_get_time();
+
+    *ow = w;
+    *oh = h;
+    *olen = w * h * 2;
+    *core_us = (uint32_t)(c1 - c0);
+    *tot_us = (uint32_t)(t1 - t0);
+    return true;
+}
+
+/* ── 0xF090 handler ── */
 static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     int reps = 5;
+    int dec = JB_DEC_NEW;
     if (f->len >= 2) {
         reps = (int)((unsigned)f->data[0] | ((unsigned)f->data[1] << 8));
+    }
+    if (f->len >= 3) {
+        dec = f->data[2];
     }
     if (reps < 1) {
         reps = 1;
     }
     if (reps > JPEG_BENCH_MAX_REPS) {
         reps = JPEG_BENCH_MAX_REPS;
+    }
+    if (dec < JB_DEC_NEW || dec > JB_DEC_LJT) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"decoder\"}");
+        bench_reply(ctx);
+        return;
     }
 
     DIR *d = opendir(JPEG_BENCH_DIR);
@@ -138,9 +242,32 @@ static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     qsort(s_names, (size_t)nf, sizeof(s_names[0]), cmp_str);
 
+    if (s_outbuf == NULL) {
+        s_outbuf = jpeg_calloc_align(JPEG_BENCH_MAX_OUT, 16);
+        if (s_outbuf == NULL) {
+            snprintf(s_json, sizeof(s_json), "{\"err\":\"no_mem_out\"}");
+            bench_reply(ctx);
+            return;
+        }
+    }
+
+    static const char *k_dec_name[] = { "esp_new_jpeg", "esp_jpeg", "libjpeg-turbo" };
+    static const char *k_dec_ver[]  = { ESP_JPEG_VERION, "1.3.2", "3.2.0~1" };
+    static const char *k_timing[] = {
+        "tot=open+parse+process+close;core=jpeg_dec_process",
+        "tot=core=esp_jpeg_decode",
+        "tot=create+read_header+decode+destroy;core=start_decompress..finish",
+    };
+    // esp_jpeg(TJpgDec) 解 100% 雪花 q100 4:4:4 可以單次 >5 s：decode0 有 task WDT
+    // （5 s，唔會喺 decoder 入面 reset）→ 量測期間暫時退訂，完先重新訂返。
+    const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_delete(NULL);
+    }
+
     size_t off = 0;
-    json_add(&off, "{\"dec\":\"esp_new_jpeg\",\"ver\":\"%s\",\"reps\":%d,\"items\":[",
-             ESP_JPEG_VERION, reps);
+    json_add(&off, "{\"dec\":\"%s\",\"ver\":\"%s\",\"reps\":%d,\"timing\":\"%s\",\"items\":[",
+             k_dec_name[dec], k_dec_ver[dec], reps, k_timing[dec]);
 
     for (int i = 0; i < nf; i++) {
         char path[128];
@@ -173,88 +300,96 @@ static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
             continue;
         }
 
-        uint8_t *outbuf = NULL;
-        int outcap = 0;
-        int w = 0, h = 0, outlen = 0, got = 0, err = 0;
+        int got = 0, err = 0, w = 0, h = 0, outlen = 0;
         uint32_t chk = 0;
-        uint64_t sum_us = 0;
-        uint32_t min_us = 0xFFFFFFFFu;
         bool stable = true;
 
         for (int r = 0; r < reps; r++) {
-            jpeg_dec_config_t cfg = DEFAULT_JPEG_DEC_CONFIG();
-            cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
-            jpeg_dec_handle_t dec = NULL;
-            jpeg_error_t er = jpeg_dec_open(&cfg, &dec);
-            if (er != JPEG_ERR_OK) {
-                err = (int)er;
-                break;
-            }
-            jpeg_dec_io_t io;
-            memset(&io, 0, sizeof(io));
-            jpeg_dec_header_info_t info;
-            memset(&info, 0, sizeof(info));
-            io.inbuf = inbuf;
-            io.inbuf_len = (int)fsize;
+            uint32_t core_us = 0, tot_us = 0;
+            int ow = 0, oh = 0, olen = 0;
+            int e = 0;
 
-            er = jpeg_dec_parse_header(dec, &io, &info);
-            if (er != JPEG_ERR_OK) {
-                err = (int)er;
-                jpeg_dec_close(dec);
-                break;
-            }
-            const int need = (int)info.width * (int)info.height * 2;
-            if (need <= 0) {
-                err = (int)JPEG_ERR_BAD_DATA;
-                jpeg_dec_close(dec);
-                break;
-            }
-            if (need > outcap) {
-                if (outbuf != NULL) {
-                    jpeg_free_align(outbuf);
-                    outbuf = NULL;
-                    outcap = 0;
-                }
-                outbuf = jpeg_calloc_align((size_t)need, 16);
-                if (outbuf == NULL) {
-                    err = (int)JPEG_ERR_NO_MEM;
-                    jpeg_dec_close(dec);
-                    break;
-                }
-                outcap = need;
-            }
-            w = info.width;
-            h = info.height;
-            outlen = need;
-            io.outbuf = outbuf;
-            io.out_size = need;
+            if (dec == JB_DEC_NEW) {
+                jpeg_dec_config_t cfg = DEFAULT_JPEG_DEC_CONFIG();
+                cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
+                jpeg_dec_handle_t dh = NULL;
+                jpeg_dec_io_t io;
+                jpeg_dec_header_info_t info;
+                memset(&io, 0, sizeof(io));
+                memset(&info, 0, sizeof(info));
 
-            const int64_t t0 = esp_timer_get_time();
-            er = jpeg_dec_process(dec, &io);
-            const int64_t t1 = esp_timer_get_time();
-            jpeg_dec_close(dec);
+                const int64_t t0 = esp_timer_get_time();
+                jpeg_error_t je = jpeg_dec_open(&cfg, &dh);
+                if (je == JPEG_ERR_OK) {
+                    io.inbuf = inbuf;
+                    io.inbuf_len = (int)fsize;
+                    je = jpeg_dec_parse_header(dh, &io, &info);
+                    if (je == JPEG_ERR_OK) {
+                        ow = (int)info.width;
+                        oh = (int)info.height;
+                        olen = ow * oh * 2;
+                        if (olen <= 0 || olen > JPEG_BENCH_MAX_OUT) {
+                            je = JPEG_ERR_INVALID_PARAM;
+                        } else {
+                            io.outbuf = s_outbuf;
+                            io.out_size = olen;
+                            const int64_t c0 = esp_timer_get_time();
+                            je = jpeg_dec_process(dh, &io);
+                            core_us = (uint32_t)(esp_timer_get_time() - c0);
+                        }
+                    }
+                    (void)jpeg_dec_close(dh);
+                }
+                tot_us = (uint32_t)(esp_timer_get_time() - t0);
+                e = (int)je;
+            } else if (dec == JB_DEC_ESP_JPEG) {
+                esp_jpeg_image_cfg_t cfg;
+                esp_jpeg_image_output_t outimg;
+                memset(&cfg, 0, sizeof(cfg));
+                memset(&outimg, 0, sizeof(outimg));
+                cfg.indata = inbuf;
+                cfg.indata_size = (uint32_t)fsize;
+                cfg.out_format = JPEG_IMAGE_FORMAT_RGB565;
+                cfg.out_scale = JPEG_IMAGE_SCALE_0;
+                cfg.flags.swap_color_bytes = 1;   // 同 RGB565_LE 對齊
+                cfg.outbuf = s_outbuf;
+                cfg.outbuf_size = JPEG_BENCH_MAX_OUT;
+
+                const int64_t t0 = esp_timer_get_time();
+                const esp_err_t se = esp_jpeg_decode(&cfg, &outimg);
+                tot_us = (uint32_t)(esp_timer_get_time() - t0);
+                core_us = tot_us;
+                if (se == ESP_OK) {
+                    ow = (int)outimg.width;
+                    oh = (int)outimg.height;
+                    olen = (int)outimg.output_len;
+                } else {
+                    e = (int)se;
+                }
+            } else { // JB_DEC_LJT
+                if (!jb_ljt_once(inbuf, (size_t)fsize, &ow, &oh, &olen,
+                                 &core_us, &tot_us, &e)) {
+                    e = e ? e : -1;
+                }
+            }
+
             nc_task_beat();
-
-            if (er != JPEG_ERR_OK) {
-                err = (int)er;
+            if (e != 0) {
+                err = e;
                 break;
             }
-            const uint32_t dt = (uint32_t)(t1 - t0);
-            s_samples[r] = dt;
-            sum_us += dt;
-            if (dt < min_us) {
-                min_us = dt;
-            }
-            const uint32_t c = fnv1a32(outbuf, (size_t)need);
-            if (r == 0) {
+            w = ow;
+            h = oh;
+            outlen = olen;
+            s_tot[got] = tot_us;
+            s_core[got] = core_us;
+            const uint32_t c = fnv1a32(s_outbuf, (size_t)olen);
+            if (got == 0) {
                 chk = c;
             } else if (c != chk) {
                 stable = false;
             }
             got++;
-        }
-        if (outbuf != NULL) {
-            jpeg_free_align(outbuf);
         }
         jpeg_free_align(inbuf);
 
@@ -263,18 +398,24 @@ static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
                      i ? "," : "", s_names[i], err, fsize);
             continue;
         }
-        qsort(s_samples, (size_t)got, sizeof(s_samples[0]), cmp_u32);
-        const uint32_t med_us = s_samples[got / 2];
-        const uint32_t avg_us = (uint32_t)(sum_us / (uint64_t)got);
+        uint32_t tmin, tmed, tavg, cmin, cmed, cavg;
+        jb_stats(s_tot, got, &tmin, &tmed, &tavg);
+        jb_stats(s_core, got, &cmin, &cmed, &cavg);
         json_add(&off,
                  "%s{\"f\":\"%s\",\"w\":%d,\"h\":%d,\"in\":%ld,\"out\":%d,\"n\":%d,"
-                 "\"min\":%u,\"med\":%u,\"avg\":%u,\"fps\":%.1f,\"chk\":\"%08x\",\"stable\":%d}",
+                 "\"min\":%u,\"med\":%u,\"avg\":%u,"
+                 "\"cmin\":%u,\"cmed\":%u,\"cavg\":%u,"
+                 "\"fps\":%.1f,\"chk\":\"%08x\",\"stable\":%d}",
                  i ? "," : "", s_names[i], w, h, fsize, outlen, got,
-                 (unsigned)min_us, (unsigned)med_us, (unsigned)avg_us,
-                 med_us ? 1e6 / (double)med_us : 0.0,
+                 (unsigned)tmin, (unsigned)tmed, (unsigned)tavg,
+                 (unsigned)cmin, (unsigned)cmed, (unsigned)cavg,
+                 tmed ? 1e6 / (double)tmed : 0.0,
                  (unsigned)chk, stable ? 1 : 0);
     }
 
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_add(NULL);
+    }
     json_add(&off, "]}");
     bench_reply(ctx);
 }

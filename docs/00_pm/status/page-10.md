@@ -2333,3 +2333,51 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   內容熵」差距好大**；噪聲圖是 stress 最壞情況，唔可以拿單一圖做「player fps」。
 - 未包：LVGL draw、display stage／lcd_out／SPI 送出；亦未量 block（streaming）
   decoder。MAX 640×480 噪聲解碼用 output buffer 614,400 B（PSRAM 足夠）。
+
+<a id="7-963"></a>
+
+### 7.963 2026-12-24 100% 雪花 stress：esp_new_jpeg vs esp_jpeg vs libjpeg-turbo
+
+**用家**：「希望是 100% 的雪花圖，這樣才是真正的壓力測試，順便把其他解碼器也對比一下。」
+
+**新圖（全部固定 seed、baseline、整張 100% random；`modules/lab/data/jpeg_bench/`）**
+
+| 圖 | 尺寸 | B | 內容 |
+|---|---:|---:|---|
+| snow_160x120_q80_420.jpg | 160×120 | 13,613 | random RGB, q80, 4:2:0 |
+| snow_320x240_q80_420.jpg | 320×240 | 51,884 | 同上 |
+| snow_640x480_q80_420.jpg | 640×480 | 205,689 | 同上 |
+| snow_320x240_q100_444.jpg | 320×240 | 316,195 | **q100 4:4:4**（最大 entropy，最壞） |
+| snow_gray_320x240_q100_444.jpg | 320×240 | 121,304 | 灰度 random, q100 4:4:4 |
+
+**三個 decoder（同一個 0xF090，payload 加 `[decoder:u8]`）**
+
+- `0` = **esp_new_jpeg 1.0.2**：tot = open＋parse＋process＋close；core = `jpeg_dec_process`。
+- `1` = **esp_jpeg 1.3.2**（TJpgDec；S3 的 `CONFIG_JD_USE_ROM=1` → ROM 版）：tot = core = `esp_jpeg_decode`。
+- `2` = **libjpeg-turbo 3.2.0~1**：`JCS_RGB565`、`CONFIG_LIBJPEG_TURBO_ALLOC_PREFER_SPIRAM=1`；
+  tot = create→read_header→decode→destroy；core = `jpeg_start_decompress`→`finish`。
+
+`tools/bench/jpeg_bench.py` 加 `--decoder new|esp_jpeg|libjpeg`。三個都輸出 RGB565_LE。
+（`esp_jpeg` 對灰度 4:4:4 圖回 `ERR -1`。）
+
+**實測（CP-F、fw v0.1.0-43-g92aebddf-dirty／app 7b2b28a4、idf v6.1.1、reps=3、med µs／fps）**
+
+| 雪花圖 | esp_new_jpeg | esp_jpeg (ROM TJpgDec) | libjpeg-turbo |
+|---|---:|---:|---:|
+| 160×120 q80 420 | **8,511 µs／117.5** | 32,817／30.5 | 18,860／53.0 |
+| 320×240 q80 420 | **33,668／29.7** | 127,628／7.8 | 70,854／14.1 |
+| 320×240 q100 444 | **96,551／10.4** | 447,392／2.2 | 133,577／7.5 |
+| 640×480 q80 420 | **134,674／7.4** | 510,623／2.0 | 282,075／3.5 |
+| 320×240 gray q100 444 | **36,248／27.6** | ERR | 46,978／21.3 |
+
+- esp_new_jpeg 最快：比 esp_jpeg 快 **3.8–4.6×**（灰度無得比），比 libjpeg-turbo 快
+  **1.3–2.2×**。
+- **100% 雪花真係好重**：320×240 q80 420 都得 29.7 fps；q100 4:4:4 得 10.4 fps。
+  之前 mixed-content gradient／shapes 112／73 fps 唔可以用嚟當 worst case。
+- 第一次跑 esp_jpeg 時，q100 444 單次 decode >5 s，decode0 的 task WDT 5 s 無得
+  reset → rst=6 重開。修正：benchmark 期間 `esp_task_wdt_delete(NULL)` 退訂、
+  loop 完 `esp_task_wdt_add(NULL)` 訂返（只係 lab；新 decoder 本身 <100 ms）。
+- build：`--tests --tests-ids 0`，image **2,709,472 B**、sha256 `a9754ec3…ed97`；
+  OTA 12.4 s（214.2 KB/s）。圖片上 `/data/jpeg_bench/`（舊 junk_* 已唔上）。
+- 結果 JSON：`result-snow-new-20261224.json`／`result-snow-esp_jpeg-20261224.json`／
+  `result-snow-libjpeg-20261224.json`（各 reps=3；n=3 checksum stable）。
