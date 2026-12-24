@@ -1,0 +1,38 @@
+# ESP32-S3-Mini-Nano — 硬體事實（改這裡要重新 build）
+# 對應 board.json；tools/board.py check 會驗證兩者一致。
+# 通用白牌 S3-N16R8 Nano 板：16 MB flash + 8 MB octal PSRAM，無自訂分割表
+# （用 firmware/partitions.csv，16 MB 表）。
+
+# ── flash ──
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# ── PSRAM ──
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+
+# ── CPU ──
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# ── console：none ──
+# 這塊板改用 TinyUSB OTG（MSC 隨身碟 + CDC log）；S3 的 OTG 與 USJ 共用同一條
+# PHY，所以不能同時用 USJ console。App log 由 CDC（B09 之後）出；bootloader 的
+# 早期訊息不會有。要拿回 USJ console 就把這行改回 USB_SERIAL_JTAG，並把
+# system.json 的 USB link kind 改回 usb_jtag（MSC 會失效）。
+CONFIG_ESP_CONSOLE_NONE=y
+# 診斷提示（外部任務／WAMR bring-up）：console=none 之下，USB 之前（B01–B08）
+# 的 log 同 panic backtrace 一律收唔到，症狀只係「USB 唔見咗」。懷疑有開機
+# crash 時，暫時把上面一行換成：
+#   # CONFIG_ESP_CONSOLE_NONE=y
+#   CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# 用 USJ console 拿 B01–B08／panic 訊息，修好之後記得還原（OTG/CDC 行為不變，
+# 但 USJ 會在 USB 列舉前多一段 console 視窗）。
+# 不要 USJ secondary：OTG 與 USJ 共用 PHY
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# ── Wi-Fi：預設不開（Kconfig NETCORE_WIFI=n，esp_wifi 完全唔 link）──
+# 建置開關在 **project 層**：ports/project/<chip>/<board>/sdkconfig.defaults
+#   加 CONFIG_NETCORE_WIFI=y 才會編入（這塊板的 project 目前冇加 → 關）。
+# 執行期再有一層：project/data/config/network.json 的 wifi.enable。

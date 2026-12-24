@@ -1,0 +1,131 @@
+# ESP32-P4-FireBeetle2 — 硬體事實（改這裡要重新 build）
+# 舊名 ESP32-P4-C6／P4-C6（aliases）；DFRobot FireBeetle 2 ESP32-P4（DFR1172）。
+# 板子冇乙太網 PHY：eth-rmii 能力碎片留在 profiles 只是為了讓 P4 的 EMAC 程式碼保持可編，
+# runtime 由 wiring 的 ETH.enable=0 關閉（見 docs/03_notes/ports-layout.md）。
+# 由 tools/board.py new 產生；tools/board.py check 會驗證與 board.json 一致
+
+# ── flash ──
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESPTOOLPY_FLASHFREQ_40M=y
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+
+# ── PSRAM ──
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_HEX=y
+CONFIG_SPIRAM_SPEED_200M=y
+
+# ── CPU ──
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y
+
+# ── console ──
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+
+# ── 晶片版本：這顆是 P4 rev v1.0（pre-rev3）────────────────────────────
+# 由能力碎片 p4-pre-rev3 提供（見檔尾 sync 區塊）：官方預設只支援 rev3+，
+# 這顆 pre-rev3 會被直接拒絕開機（"requires chip revision in range [v3.1 - v3.99]
+# （this chip is revision v1.0）"）。這組就是官方 boards/sdkconfig.p4_pre_rev3。
+
+# ── IDF 6.1 的 P4 sleep-clock ICG（rev1.0 + esp_hosted + PSRAM 的開機 abort）──
+# 症狀：sleep_clock_icg_init() 要向 retention 記憶體要 32 個 REGDMA link，
+#       早期內部 DRAM 不足 → ESP_ERR_NO_MEM(0x101) → abort。
+# 設 n 讓那個 .c 完全不編；代價只是 light sleep 時數位周邊不做 clock gating。
+CONFIG_PM_SLEEP_CLK_ICG_ENABLE=n
+
+# ── USB OTG HS（UTMI pin 49/50）──
+# board.json features.usb = "otg-hs"；TinyUSB 預設唔會揀 HS，要這個符號。
+CONFIG_NETCORE_USB_OTG_HS=y
+
+# ── Wi-Fi 協處理器（外掛 ESP32-C6）──
+# SDIO 腳位係板子事實，唔跟能力碎片走（碎片只提供 slave target／緩衝）。
+# ⚠ 未在實機驗證（這塊板要另外接 C6）：暫時沿用官方 P4-Function-EV-Board
+#   的 C6 腳位組 18/19/14/15/16/17 + reset 54。接法唔同就改成
+#   ESP_HOSTED_P4_DEV_BOARD_NONE + 明寫 HOST_SDIO_PIN_*／HOST_RESET_GPIO。
+CONFIG_ESP_HOSTED_P4_DEV_BOARD_FUNC_BOARD=y
+
+# ─── 能力碎片（由 tools/board.py sync 產生，不要手改這段）───
+# 來源：ports/_profiles/*.defaults；hardware/board.json 的 profiles 決定要哪些
+# >>> profile: eth-rmii
+# 能力碎片：RMII 乙太網（ESP32 內建 EMAC + 外部 PHY）
+#
+# 這是「有 Ethernet」的板子共用的建置設定。board.json 的 profiles 寫上 eth-rmii
+# 之後由 tools/board.py sync 寫進 ports/<board>/sdkconfig.defaults。
+#
+# 需要調整的代表性數字（見 docs/03_notes/p4-bringup.md）：
+#   ETH_DMA_BUFFER_SIZE=1600   512 B 對 MTU 1500 太小（實測掉到 1.9 MB/s）
+#   LWIP_TCP_WND_DEFAULT=65535 預設 5744 B 會被 RTT 鎖死在 1 MB/s
+
+CONFIG_ETH_ENABLED=y
+CONFIG_ETH_USE_ESP32_EMAC=y
+CONFIG_ETH_ESP32_EMAC_DEFAULT_CONFIG=y
+
+CONFIG_ETH_DMA_BUFFER_SIZE=1600
+CONFIG_ETH_DMA_RX_BUFFER_NUM=16
+CONFIG_ETH_DMA_TX_BUFFER_NUM=16
+
+CONFIG_LWIP_TCP_MSS=1440
+CONFIG_LWIP_TCP_WND_DEFAULT=65535
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65535
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+CONFIG_LWIP_MEMP_NUM_TCP_SEG=64
+CONFIG_LWIP_TCP_SACK_OUT=y
+# <<< profile: eth-rmii
+# >>> profile: wifi-hosted-c6
+# 能力碎片：ESP32-P4 + 外掛 ESP32-C6（Wi-Fi via ESP-Hosted / SDIO）
+#
+# 由 board.json 的 profiles 引用，tools/board.py sync 寫進
+# ports/<board>/sdkconfig.defaults 的 marker 區塊。
+#
+# 來源：MicroPython ports/esp32/boards/sdkconfig.p4_wifi_common
+# （只取 Wi-Fi 部分；BLE 未接，所以拿掉 NimBLE／BT 那組）。
+#
+# ★ 協處理器型號是這個 profile 的軸，不是 firmware 的軸：
+#     wifi-hosted-c6 → CONFIG_SLAVE_IDF_TARGET_ESP32C6
+#     wifi-hosted-c5 → CONFIG_SLAVE_IDF_TARGET_ESP32C5
+#   換型號 = 換 profile（重建 sdkconfig），firmware 程式碼完全不動。
+#
+# ★ 前提：協處理器上要跑**版本匹配**的 esp_hosted slave firmware。
+#   版本差太遠時 host 會握手失敗（boot 時 log 會講）。
+
+CONFIG_NETCORE_WIFI=y
+CONFIG_NETCORE_WIFI_HOSTED=y
+
+CONFIG_ESP_HOSTED_ENABLED=y
+CONFIG_ESP_WIFI_REMOTE_ENABLED=y
+CONFIG_ESP_WIFI_REMOTE_LIBRARY_HOSTED=y
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+
+# SDIO 腳位係板子的事，不是能力的事：esp_hosted 的「板子符號」
+# （CONFIG_ESP_HOSTED_*_BOARD）一次決定 CLK/CMD/D0..D3 + reset 整組腳位，
+# 所以那行寫在各板 sdkconfig.defaults，不要寫在這個碎片裡。
+# （寫在這裡的後果見 wifi-hosted-c5.defaults 的註解。）
+
+# 遠端 Wi-Fi 的緩衝是 WIFI_RMT_*；ESP_WIFI_* 那組是衍生值，寫了沒用。
+CONFIG_WIFI_RMT_STATIC_RX_BUFFER_NUM=16
+CONFIG_WIFI_RMT_DYNAMIC_RX_BUFFER_NUM=64
+CONFIG_WIFI_RMT_DYNAMIC_TX_BUFFER_NUM=64
+
+# lwIP：預設窗口太小，RTT 會把吞吐鎖死（同 eth-rmii 的理由）
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=65534
+CONFIG_LWIP_TCP_WND_DEFAULT=65534
+CONFIG_LWIP_TCP_RECVMBOX_SIZE=64
+CONFIG_LWIP_UDP_RECVMBOX_SIZE=64
+CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=64
+# <<< profile: wifi-hosted-c6
+# >>> profile: p4-pre-rev3
+# 能力碎片：ESP32-P4 rev < v3.0（v0.x／v1.x，例如 FireBeetle 2 的 v1.0 樣品）
+#
+# 同 p4-rev3 互斥（IDF：ESP32P4_SELECTS_REV_LESS_V3 一開，REV_MIN_300/301 就
+# 直接唔存在）。開了這個碎片，映像嘅 rev 上限就會由 v3.99 變 v1.99。
+#
+# 下限用最鬆的 REV_MIN_0：pre-rev3 樣品實際 rev 每塊都唔同（v0.x／v1.0），
+# 收緊到 v1.0 只會令 v0.x 樣品開唔到機，換唔到任何好處。
+# 真係要寫死下限 → 唔好改這個檔（其他板會跟住中招），另開一個碎片。
+#
+# ★ 連帶影響（唔係呢個檔寫得晒）：IDF 喺 pre-rev3 之下會關掉 80／120 MHz flash
+#   時脈選項（bootloader Kconfig 的 depends on !ESP32P4_REV_MIN_0 系列），所以
+#   走這個碎片的板子 sdkconfig 只能 40 MHz —— check 見到 40M 唔係寫錯。
+
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+# <<< profile: p4-pre-rev3

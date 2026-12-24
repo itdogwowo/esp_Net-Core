@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "_comment": [
+    "Driver 層：掛在匯流排上的晶片與行為。腳位在 hardware.json。",
+    "舊專案 Control_Panel_F 的模組：ST7789 TFT（SPI bus 0）、APA102（SPI bus 1）、PCA9685（I2C bus 0）、WS2812（GPIO3，舊專案單線）。",
+    "引用匯流排一律用 bus = { type, index }：type 選種類、index 選第幾個實例（-1 = 未接）。",
+    "USB 排最前：它不掛在任何匯流排上，跟 ETH 在 hardware 的地位對稱。",
+    "2026-12-17（cache 流程）：TFT 來源係 FAT /data/tft/<profile>.json；boot 由 tft_cache 掃描／merge 成 /data/cache/tft.ncst（NCTFT），loader 只讀 cache（status display.src=cache）；repo 型號庫 ports/TFT/、project seed data/tft/；profile＝檔名；腳位在 wiring.json 的 TFT 段，driver 只寫 profile／覆核尺寸／rotation override。"
+  ],
+  "TFT": {
+    "enable": 1,
+    "bus": {
+      "type": "spi","index": 0
+    },
+    "profile": "ST7789",
+    "width": 240,
+    "height": 320,
+    "rotation": 90,
+    "color_order": "RGB",
+    "invert": 0,
+    "init_variant": 0
+  },
+  "APA102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "spi","index": 1},"profile": "APA102"
+      }
+    ]
+  },
+  "PCA9685": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "i2c","index": 0},"profile": "PCA9685"
+      }
+    ]
+  },
+  "Audio": {
+    "mode": "block"
+  },
+  "PCM5102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "i2s","index": -1},"GPIO": {"xsmt": null},"profile": "PCM5102"
+      }
+    ]
+  },
+  "GT1151Q": {
+    "enable": 0,"bus": {"type": "i2c","index": -1},"int": null,"profile": "GT1151Q"
+  },
+  "HUSB238": {
+    "enable": 0,"bus": {"type": "i2c","index": -1},"profile": "HUSB238"
+  },
+  "uartMotor": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "uart","index": -1},"profile": "UART_MOTOR"
+      }
+    ]
+  }
+}

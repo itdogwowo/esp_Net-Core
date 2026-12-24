@@ -5,7 +5,15 @@ cmake_minimum_required(VERSION 3.16)
 # 這個 CMakeLists 是 ESP-IDF 工程的根；idf.py 必須在 firmware/ 下跑（或 idf.py -C firmware）。
 set(PORT "S3/ESP32-S3-N16R8" CACHE STRING "Hardware board under <repo>/ports/hardware/")
 set(PROJECT "" CACHE STRING "Project under <repo>/ports/project/ (optional)")
-set(PORT_DIR "${CMAKE_CURRENT_LIST_DIR}/../ports/hardware/${PORT}")
+# ports root：預設主程式 repo ports/；WebMaster 中央工具會用環境變數
+# NC_PORTS_ROOT 指去網頁內部獨立副本（web_tools/webmaster/catalog/ports），
+# 咁 build 選項同 build 本身都唔使讀主程式 ports。
+if(DEFINED ENV{NC_PORTS_ROOT} AND NOT "$ENV{NC_PORTS_ROOT}" STREQUAL "")
+    set(NC_PORTS_ROOT "$ENV{NC_PORTS_ROOT}")
+else()
+    set(NC_PORTS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../ports")
+endif()
+set(PORT_DIR "${NC_PORTS_ROOT}/hardware/${PORT}")
 
 if(NOT EXISTS "${PORT_DIR}")
     message(FATAL_ERROR "hardware port not found: ${PORT_DIR}")
@@ -16,7 +24,7 @@ endif()
 # 所以我們的 project 路徑一定要用 NC_ 前綴。
 set(NC_PROJECT_DIR "")
 if(PROJECT)
-    set(NC_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../ports/project/${PROJECT}")
+    set(NC_PROJECT_DIR "${NC_PORTS_ROOT}/project/${PROJECT}")
     if(NOT EXISTS "${NC_PROJECT_DIR}")
         message(FATAL_ERROR "project not found: ${NC_PROJECT_DIR}")
     endif()

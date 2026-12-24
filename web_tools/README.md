@@ -297,6 +297,32 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 下拉（`#buildBackend`）：自動（WSL → 本機）或者指定某個 distro（唔可用會 disabled）。
 指定 `backend:"make"` 仍可强制用本機 Windows 原生。
 
+**中央工具：WebMaster 自己的 ports 副本（2026-12-24）**
+
+- 選項（boards／projects）唔再掃主程式 `ports/`：WebMaster 讀自己嗰份
+  `web_tools/webmaster/catalog/ports/`（完整副本：hardware／project／_profiles／
+  _chips／TFT／README；224 檔、約 0.5 MB）＋`catalog/meta.json`
+  （schema／source／capturedAt／treeHash／files）。
+- 正常 build 由 server 傳 **`NC_PORTS_ROOT`** 指住呢份副本（Windows 係本機
+  路徑；WSL 係 `/mnt/<drive>/.../web_tools/webmaster/catalog/ports`）；
+  `tools/board.py` 同 `firmware/CMakeLists.txt` 都識讀（env 未設＝主程式 repo
+  `ports/`，舊 CLI／`make.py` 行為不變）。boards／projects／profiles／
+  `sdkconfig.defaults`／`tasks.json`／project flags 全部嚟自網頁副本；build
+  唔讀主程式 ports。產物仍然寫 repo 的 `artifacts/`（唔屬 ports）。
+- `GET /api/build/info` 多 `catalog{exists,path,boardCount,projectCount,files,
+  capturedAt,treeHash,sourceChanged,…}`；`GET /api/build/catalog` 回完整選項＋
+  meta；`POST /api/build/catalog/sync` body `{confirm:true}` 先會由主程式 `ports/`
+  快照覆蓋網頁副本（唯一寫副本入口；唔會寫主程式）。`sourceChanged` 只係唯讀
+  比較主程式 ports 的內容 hash，用嚟提示有更新；**唔會自動同步**。
+- UI Build 卡顯示「選項來源：WebMaster 自有 ports 副本（14 板／14 project，
+  224 檔；匯入時間）— build 用副本，唔讀主程式 ports」＋「⟳ 匯入 ports」掣
+  （confirm）；主程式 ports 有更新會轉 amber 提示。
+- 測試：`tests/test_web_catalog.py`＋API isolation test（fake repo 加 board 後
+  WebMaster 選項唔變，直到 confirm sync）。實機：經 UI auto→WSL build 成功
+  70.64 s、1,084,944 B、rc0；build log／`project_description.json` 證實
+  SDKCONFIG defaults 嚟自 `web_tools/webmaster/catalog/ports/...`；
+  `sourceChanged:false`。
+
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
 `GET /api/build/job?since=N` 拎新 output 行；snapshot＝
@@ -318,6 +344,8 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `POST /api/build` | body `{board, project?, tests?, fresh?, backend?, board_query?}` → `{ok, returncode, lines, artifact, size, elapsed, timeout, chip, cmd, backend, backendLabel, backendKind}` |
 | `POST /api/build/start` | 同上面 body；background 開始（202）→ `{ok:true, data:{id,running,lines…}}` |
 | `GET /api/build/job?since=N` | 背景 build 進度：`{data:{running,lines[],total,elapsed,result,…}}`；`since`＝已讀行數 |
+| `GET /api/build/catalog` | WebMaster ports 副本：完整 boards／projects／meta＋`sourceChanged` |
+| `POST /api/build/catalog/sync` | body `{confirm:true}`；由主程式 `ports/` 快照覆蓋 WebMaster 副本（唔改主程式） |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 
 ```bash

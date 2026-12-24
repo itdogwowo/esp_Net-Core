@@ -1801,6 +1801,64 @@ COM6 仍 online（auto reconnect）。
   舊 `test_lvgl_studio` assertion）。只改 `static/index.html`（inline CSS）＋test，
   唔使 restart server（reload 已生效）；冇 OTA／冇 flash。
 
+<a id="7-953"></a>
+
+### 7.953 2026-12-24 WebMaster 中央工具第一刀：build ports 副本同主程式 `ports/` 隔離
+
+**① 用家方向**：「幫我強化呢度功能…建立成一個中央工具…要同主程式嘅 ports 隔離
+分開，所有嘢喺網頁內部有獨立一份」。目標：WebMaster 的 board/project 選項同 build
+輸入，全部讀網頁自己一份；主程式 `ports/` 點改都唔會偷偷影響中央工具。
+
+**② 實作（first milestone）**
+- 新增 `web_tools/webmaster/web_catalog.py`＋`web_tools/webmaster/catalog/ports/`
+  （由主程式 `ports/` 完整快照：hardware／project／_profiles／_chips／TFT／README，
+  **224 檔／511,472 B**，14 boards／14 projects）＋`catalog/meta.json`
+  （schema=1、source=`ports/`、capturedAt=`2026-12-24T14:03:37+0800`、
+  treeHash=`27c9d964…`、files=224）。主程式 ports 本身冇改。
+- Server：`/api/build/info` 的 boards／projects 改讀 `web_catalog.load_catalog()`
+  （唔再掃主程式 ports）；回傳多 `catalog{exists,path,boardCount,projectCount,
+  files,capturedAt,treeHash,sourceChanged,sourceExists,sourceHash,…}`。新增
+  `GET /api/build/catalog`（完整副本＋來源狀態）＋`POST /api/build/catalog/sync`
+  body `{confirm:true}` 才由主程式 `ports/` 快照覆蓋網頁副本（唯一寫副本入口；
+  冇 confirm→400；唔會寫主程式）。`sourceChanged` 只係唯讀 tree hash 比較提示。
+  舊 `_scan_build_targets` 已移除；`_chip_hint` 同 LVGL demo 的 proj_dir 都改讀
+  web catalog；webmaster 正常操作唔再直接讀主程式 `ports/`（除 sync／source 比較）。
+- **Build 本身用副本**：`_prepare_build` 傳 `NC_PORTS_ROOT=<web_catalog.PORTS_DIR>`；
+  WSL backend 的 script 亦帶 `NC_PORTS_ROOT=/mnt/c/.../web_tools/webmaster/catalog/ports`。
+  `tools/board.py` 的 `PORTS`／`PANELS` 讀 `NC_PORTS_ROOT`；`firmware/CMakeLists.txt`
+  的 `PORT_DIR`／`NC_PROJECT_DIR` 改用 `NC_PORTS_ROOT`（env 未設＝主程式 repo
+  ports，舊 CLI／`make.py`／host 行為不變）。所以 profiles／sdkconfig.defaults／
+  tasks.json／project flags 都嚟自網頁副本；build 產物仍寫 repo `artifacts/`。
+- UI `61-build.js`（cache-bust `v=20261224g`）＋`index.html`：Build 卡新增
+  `#buildCatalogInfo`「選項來源：WebMaster 自有 ports 副本（14 板／14 project，
+  224 檔；匯入 2026-12-24 14:03:37）— build 用副本，唔讀主程式 ports」＋
+  `#btnBuildCatalogSync`「⟳ 匯入 ports」（confirm 後 POST sync，再 loadInfo）。
+  主程式 ports 有更新→`sourceChanged` 令文字轉 amber 提示，但唔會自動 sync；
+  catalog 未建立時 Build 按鈕 disabled，狀態「ports 副本未建立」。
+- tests：新增 `tests/test_web_catalog.py` 3 個（sync 獨立副本／missing／排序）；
+  `test_build_api.py` 加 `test_build_catalog_isolated_from_repo_ports_until_sync`
+  （主程式 ports 加新 board → /api/build/info 唔變、sourceChanged true；
+  未 confirm sync 400；confirm sync 後才見到新 board）＋既有 build tests 加
+  `NC_PORTS_ROOT` 斷言；fake_repo fixture 用獨立 temp catalog。pytest
+  **449 passed／2 skipped／2 failed**（同一對舊 `test_lvgl_studio` assertion）。
+
+**③ 真 build（經網頁 UI，auto→WSL，catalog 副本）**
+- server restart → `/api/build/info`：boards=14、projects=14、catalog.exists=true、
+  sourceChanged=false；reload UI 見到上方「選項來源…」文字＋「⟳ 匯入 ports」掣。
+- 直接按 Build（auto，fresh 冇剔）→ job `b-1798092365226`、backend=`wsl:Ubuntu`、
+  **ok rc:0、70.64 s、271 行、1,084,944 B**、artifact `artifacts/ESP32-S3-Matrix.bin`、
+  sha256 `e59dec04bca50f131b77267945cc689dcf8e4267239e7bad9999e80345cbaa60`。
+- 證實真係用 catalog：`artifacts/build/S3_ESP32-S3-Matrix__wsl/project_description.json`
+  的 `config_defaults` 係 `…/web_tools/webmaster/catalog/ports/hardware/S3/
+  ESP32-S3-Matrix/sdkconfig.defaults`；build log 都有 `Loading defaults file
+  …/web_tools/webmaster/catalog/ports/hardware/S3/ESP32-S3-Matrix/sdkconfig.defaults…`；
+  `VerifyGlobs.cmake` 都指去 catalog 的 TFT 目錄。build 後 `sourceChanged:false`
+  （build 冇改到副本／主程式 ports）。
+- 備註：`sourceChanged` 用整個 ports tree hash 比較；目前 source 同 copy hash 一樣
+  (`27c9d964…`)。若日後主程式 ports 改動，WebMaster 會提示 amber，但要按
+  「匯入 ports」confirm 才會更新副本。呢個係中央工具隔離的第一步；其餘
+  （更多中央選項／profiles 管理等）可再喺同一 objective 下加強。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

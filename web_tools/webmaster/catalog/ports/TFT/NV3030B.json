@@ -1,0 +1,149 @@
+{
+  "version": 2,
+  "desc": "240x240 NV3030B SPI; y_offset=20; legacy TFT.py (not on board)",
+  "transport": {
+    "kind": "spi","lanes": 1,"dc": true
+  },
+  "panel": {
+    "width": 240,
+    "height": 240,
+    "x_offset": 0,
+    "y_offset": 20,
+    "rotation": 0,
+    "color_order": "BGR",
+    "invert": true,
+    "color_format": "RGB565_BE",
+    "init_variant": 0,
+    "backlight_active": 1
+  },
+  "reset": {
+    "high_ms": 10,"low_ms": 10,"post_ms": 50,"wait_ms": 200
+  },
+  "madctl": {
+    "rot": ["0x00","0x60","0xC0","0xA0"],"bgr_bit": "0x08"
+  },
+  "colmod": {
+    "RGB565": "0x05","RGB888": "0x05"
+  },
+  "regs": {
+    "slpout": "0x11",
+    "slpin": "0x10",
+    "madctl": "0x36",
+    "colmod": "0x3A",
+    "caset": "0x2A",
+    "raset": "0x2B",
+    "ramwr": "0x2C",
+    "inv_on": "0x21",
+    "inv_off": "0x20",
+    "dispon": "0x29",
+    "dispoff": "0x28",
+    "teon": "0x35"
+  },
+  "init": [
+    {
+      "op": "cmd","cmd": "madctl","data": ["0x08"]
+    },
+    {
+      "op": "cmd","cmd": "0xFD","data": ["0x06","0x08"]
+    },
+    {
+      "op": "cmd","cmd": "0x61","data": ["0x07","0x04"]
+    },
+    {
+      "op": "cmd","cmd": "0x62","data": ["0x00","0x44","0x45"]
+    },
+    {
+      "op": "cmd","cmd": "0x63","data": ["0x41","0x07","0x12","0x12"]
+    },
+    {
+      "op": "cmd","cmd": "0x64","data": ["0x37"]
+    },
+    {
+      "op": "cmd","cmd": "0x65","data": ["0x09","0x10","0x21"]
+    },
+    {
+      "op": "cmd","cmd": "0x66","data": ["0x09","0x10","0x21"]
+    },
+    {
+      "op": "cmd","cmd": "0x67","data": ["0x20","0x40"]
+    },
+    {
+      "op": "cmd","cmd": "0x68","data": ["0x90","0x4C","0x7C","0x66"]
+    },
+    {
+      "op": "cmd","cmd": "0xB1","data": ["0x0F","0x02","0x01"]
+    },
+    {
+      "op": "cmd","cmd": "0xB4","data": ["0x01"]
+    },
+    {
+      "op": "cmd","cmd": "0xB5","data": ["0x02","0x02","0x0A","0x14"]
+    },
+    {
+      "op": "cmd","cmd": "0xB6","data": ["0x04","0x01","0x9F","0x00","0x02"]
+    },
+    {
+      "op": "cmd","cmd": "0xDF","data": ["0x11"]
+    },
+    {
+      "op": "cmd","cmd": "0xE2","data": ["0x13","0x00","0x00","0x30","0x33","0x3F"]
+    },
+    {
+      "op": "cmd","cmd": "0xE5","data": ["0x3F","0x33","0x30","0x00","0x00","0x13"]
+    },
+    {
+      "op": "cmd","cmd": "0xE1","data": ["0x00","0x57"]
+    },
+    {
+      "op": "cmd","cmd": "0xE4","data": ["0x58","0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0xE0","data": ["0x01","0x03","0x0E","0x0E","0x0C","0x15","0x19"]
+    },
+    {
+      "op": "cmd","cmd": "0xE3","data": ["0x1A","0x16","0x0C","0x0F","0x0E","0x0D","0x02","0x01"]
+    },
+    {
+      "op": "cmd","cmd": "0xE6","data": ["0x00","0xFF"]
+    },
+    {
+      "op": "cmd","cmd": "0xE7","data": ["0x01","0x04","0x03","0x03","0x00","0x12"]
+    },
+    {
+      "op": "cmd","cmd": "0xE8","data": ["0x00","0x70","0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0xEC","data": ["0x52"]
+    },
+    {
+      "op": "cmd","cmd": "0xF1","data": ["0x01","0x01","0x02"]
+    },
+    {
+      "op": "cmd","cmd": "0xF6","data": ["0x09","0x10","0x00","0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0xFD","data": ["0xFA","0xFC"]
+    },
+    {
+      "op": "cmd","cmd": "colmod","mode": "colmod"
+    },
+    {
+      "op": "cmd","cmd": "teon","data": ["0x00"]
+    },
+    {
+      "op": "cmd","cmd": "madctl","mode": "madctl"
+    },
+    {
+      "op": "inv"
+    },
+    {
+      "op": "cmd","cmd": "slpout","delay_ms": 200
+    },
+    {
+      "op": "cmd","cmd": "dispon","delay_ms": 10
+    }
+  ],
+  "display": {
+    "xy_bytes": 2
+  }
+}

@@ -5,7 +5,7 @@
    **冇 shell=True**、timeout=600、env 帶 `IDF_PATH`（同 `PYTHONUTF8`）；
 2. 輸出解析：`lines`／`artifact`（由 make.py 印的「產物 …」）／`size`／`elapsed`；
 3. 失敗／timeout 都係 HTTP 200 + ok:false（唔會 500），artifact 留空；
-4. `/api/build/info` 由 `ports/` 掃 boards/projects，唔跑 make.py；
+4. `/api/build/info` 由 WebMaster 自己的 ports 副本（web_catalog）讀 boards/projects；
 5. artifact endpoint 只准 `repo/artifacts/*.bin`（path traversal／非 .bin 要拒絕）。
 """
 import json
@@ -42,6 +42,11 @@ def fake_repo(workdir, monkeypatch):
                        "default": True, "seed": ["hardware"]}))
     _write(root / "ports/project/S3/ESP32-S3-Matrix-Show/project.json",
            json.dumps({"name": PROJECT, "hardware": "S3/ESP32-S3-Matrix"}))
+    # 中央工具選項來源＝網頁自己嘅 ports 副本（每 test 用獨立 catalog，synced from fake repo ports）。
+    cat_base = workdir / "catalog"
+    monkeypatch.setattr(server.web_catalog, "PORTS_DIR", cat_base / "ports")
+    monkeypatch.setattr(server.web_catalog, "META_PATH", cat_base / "meta.json")
+    server.web_catalog.sync_from_ports(source_ports=root / "ports")
     idf = workdir / "fake-idf"
     (idf / "tools").mkdir(parents=True)
     (idf / "tools" / "idf.py").write_text("# fake idf.py\n", encoding="utf-8")
@@ -107,6 +112,9 @@ def test_build_info_without_make_py(workdir, monkeypatch):
     empty.mkdir()
     monkeypatch.setattr(server, "REPO_ROOT", empty)
     monkeypatch.setattr(server, "_resolve_build_idf", lambda: (None, ""))
+    no_cat = workdir / "no-catalog"
+    monkeypatch.setattr(server.web_catalog, "PORTS_DIR", no_cat / "ports")
+    monkeypatch.setattr(server.web_catalog, "META_PATH", no_cat / "meta.json")
     app = server.create_app(sim_root=workdir / "fs2")
     with TestClient(app) as c:
         data = c.get("/api/build/info").json()["data"]
@@ -114,6 +122,36 @@ def test_build_info_without_make_py(workdir, monkeypatch):
     assert data["idfPath"] is None
     assert data["canBuild"] is False
     assert data["boards"] == [] and data["projects"] == []
+
+
+def test_build_catalog_isolated_from_repo_ports_until_sync(client, fake_repo):
+    """選項來自網頁副本：主程式 ports 加新 board 唔會自動影響 WebMaster；要 confirm sync。"""
+    data = client.get("/api/build/info").json()["data"]
+    cat = data["catalog"]
+    assert cat["exists"] is True
+    assert cat["boardCount"] == 2 and cat["projectCount"] == 2
+    assert cat["sourceChanged"] is False
+    full = client.get("/api/build/catalog").json()["data"]
+    assert sorted(b["name"] for b in full["boards"]) == sorted([BOARD, "ESP32-P4-ETH"])
+
+    root = fake_repo["root"]
+    _write(root / "ports/hardware/S3/ESP32-S3-New/board.json",
+           json.dumps({"name": "ESP32-S3-New", "chip": "esp32s3"}))
+    _write(root / "ports/project/S3/ESP32-S3-New/project.json",
+           json.dumps({"name": "ESP32-S3-New", "hardware": "S3/ESP32-S3-New"}))
+    info = client.get("/api/build/info").json()["data"]
+    assert "ESP32-S3-New" not in [b["name"] for b in info["boards"]]
+    assert info["catalog"]["sourceChanged"] is True
+
+    bad = client.post("/api/build/catalog/sync", json={})
+    assert bad.status_code == 400
+    assert "confirm" in bad.json()["detail"]
+    ok = client.post("/api/build/catalog/sync", json={"confirm": True})
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["data"]["boards"] == 3
+    info2 = client.get("/api/build/info").json()["data"]
+    assert "ESP32-S3-New" in [b["name"] for b in info2["boards"]]
+    assert info2["catalog"]["sourceChanged"] is False
 
 
 # ── POST /api/build ────────────────────────────────────
@@ -163,6 +201,8 @@ def test_build_runs_make_py_without_shell(client, fake_repo, monkeypatch):
     assert kwargs["stderr"] == subprocess.STDOUT
     assert kwargs["env"]["IDF_PATH"] == str(fake_repo["idf"])
     assert kwargs["env"]["PYTHONUTF8"] == "1"
+    # build 用網頁自己的 ports 副本，唔讀主程式 ports/
+    assert kwargs["env"]["NC_PORTS_ROOT"] == str(server.web_catalog.PORTS_DIR)
 
     # 結果記入 app.state，info 帶得到
     assert client.app.state.esp.last_build["artifact"] == f"artifacts/{BOARD}.bin"
@@ -332,6 +372,8 @@ def test_build_wsl_backend_runs_make_py_inside_distro(client, fake_repo, monkeyp
     assert "IDF_PATH=/home/user/esp/esp-idf" in script
     # WSL／Windows 原生嘅 CMakeCache 路徑唔可以共用 → WSL build dir 加 __wsl
     assert "NC_BUILD_SUFFIX=__wsl" in script
+    assert ("NC_PORTS_ROOT=" + shlex.quote(
+        server.wsl_env.win_to_wsl(str(server.web_catalog.PORTS_DIR)))) in script
     assert f"python3 make.py build {BOARD}" in script
     assert f"--project {PROJECT}" in script
     assert "--tests" in script and "--fresh" in script

@@ -1,0 +1,75 @@
+{
+  "version": 1,
+  "_comment": [
+    "Driver 層（S3-Matrix）：掛在匯流排上的晶片與行為。腳位在 hardware.json。",
+    "板載燈陣由 LED_WS2812 section 宣告，driver/drv_i80 直驅（GPIO 見 wiring.json I80）。",
+    "其餘全部 enable = 0，等有硬件再接。"
+  ],
+  "TFT": {
+    "enable": 0,
+    "bus": {
+      "type": "spi","index": -1
+    },
+    "pins": {
+      "dc": "tft_dc","cs": "tft_cs","rst": "tft_rst","bl": "tft_bl"
+    },
+    "xl9555": {
+      "rst": 0,"bl": 1
+    },
+    "profile": "ST7789"
+  },
+  "APA102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "spi","index": -1},"profile": "APA102"
+      }
+    ]
+  },
+  "PCA9685": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "i2c","index": -1},"profile": "PCA9685"
+      }
+    ]
+  },
+  "Audio": {
+    "mode": "block"
+  },
+  "PCM5102": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "i2s","index": -1},"GPIO": {"xsmt": null},"profile": "PCM5102"
+      }
+    ]
+  },
+  "GT1151Q": {
+    "enable": 0,"bus": {"type": "i2c","index": -1},"int": "touch_int","profile": "GT1151Q"
+  },
+  "HUSB238": {
+    "enable": 0,"bus": {"type": "i2c","index": -1},"profile": "HUSB238"
+  },
+  "uartMotor": {
+    "enable": 0,
+    "list": [
+      {
+        "bus": {"type": "uart","index": -1},"profile": "UART_MOTOR"
+      }
+    ]
+  },
+  "LED_WS2812": {
+    "_comment": [
+      "板載 8×8 WS2812B 燈陣（D0 = GPIO14）；定案系列形狀：一個 list item = 一條線。",
+      "bus 引用 wiring.json 的 I80；px=64；order=GRB；d_stay=0。",
+      "冇 backend／lanes／format／timing：格式同 driver 預設時序由 LED_WS2812 driver 決定。"
+    ],
+    "enable": 1,
+    "list": [
+      {
+        "bus": {"type": "i80","index": 0},"px": 64,"order": "GRB","d_stay": 0
+      }
+    ]
+  }
+}

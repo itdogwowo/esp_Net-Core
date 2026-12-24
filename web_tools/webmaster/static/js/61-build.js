@@ -169,6 +169,24 @@ const BuildApi = (function () {
     renderBackendHint();
   }
 
+  function renderCatalogInfo() {
+    const el = $("#buildCatalogInfo");
+    if (!el) return;
+    const c = (S.info && S.info.catalog) || {};
+    if (!c.exists) {
+      el.textContent = "選項來源：未建立 WebMaster ports 副本 — 按『匯入 ports』由主程式 ports/ 匯入一份";
+      el.style.color = "var(--amber)";
+      return;
+    }
+    const when = c.capturedAt ? String(c.capturedAt).replace("T", " ").slice(0, 19) : "?";
+    let text = "選項來源：WebMaster 自有 ports 副本（" + (c.boardCount || 0) + " 板／"
+      + (c.projectCount || 0) + " project" + (c.files ? "，" + c.files + " 檔" : "")
+      + "；匯入 " + when + "）— build 用副本，唔讀主程式 ports";
+    if (c.sourceChanged) text += " · ⚠ 主程式 ports 有更新，可撳「匯入 ports」同步";
+    el.textContent = text;
+    el.style.color = c.sourceChanged ? "var(--amber)" : "";
+  }
+
   function renderInfo() {
     if (!S.info) return;
     const backends = S.info.backends || [];
@@ -182,12 +200,15 @@ const BuildApi = (function () {
         || S.info.idfPath || "（IDF_PATH／~/esp/esp-idf／<repo>/.idf/esp-idf）";
     }
     if (!S.busy) {
-      if (S.info.canBuild) {
+      if (!(S.info.catalog && S.info.catalog.exists)) {
+        setChip("#buildState", "ports 副本未建立", "amber");
+      } else if (S.info.canBuild) {
         setChip("#buildState", "就緒（" + ((S.info.boards || []).length) + " 塊板）", "led");
       } else {
         setChip("#buildState", S.info.makePyExists ? "冇可用建置方式" : "make.py 缺失", "amber");
       }
     }
+    renderCatalogInfo();
     renderBackendHint();
     refreshButtons();
   }
@@ -260,8 +281,31 @@ const BuildApi = (function () {
     if (flowOta) flowOta.disabled = !(S.last && S.last.ok && S.last.artifact);
     const build = $("#btnBuild");
     if (build) {
-      build.disabled = S.busy || !(S.info && S.info.canBuild);
+      build.disabled = S.busy || !(S.info && S.info.canBuild)
+        || !(S.info && S.info.catalog && S.info.catalog.exists);
       build.textContent = S.busy ? "建置中…" : "Build";
+    }
+    const catBtn = $("#btnBuildCatalogSync");
+    if (catBtn) catBtn.disabled = S.busy;
+  }
+
+  async function syncCatalog() {
+    if (S.busy) { toast("建置中，完成後再匯入 ports", "warn", 4000); return; }
+    if (!confirm("由主程式 ports/ 重新匯入一份副本到 WebMaster 目錄？\n\n"
+      + "會覆蓋網頁內部副本（web_tools/webmaster/catalog/ports）；\n"
+      + "唔會改主程式 ports/。")) return;
+    try {
+      const r = await api("/api/build/catalog/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ confirm: true }),
+      });
+      const d = (r && r.data) || {};
+      toast("已匯入 WebMaster ports 副本：" + d.boards + " 板／" + d.projects + " project", "ok", 5000);
+      logLine("PORTS 副本已匯入：" + (d.boards || 0) + " 板／" + (d.projects || 0) + " project", "info");
+      await loadInfo(true);
+    } catch (e) {
+      toast("匯入 ports 失敗：" + e.message, "err", 9000);
     }
   }
 
@@ -482,6 +526,8 @@ const BuildApi = (function () {
   function bind() {
     const reload = $("#btnBuildReload");
     if (reload) reload.onclick = () => { loadInfo(); };
+    const catBtn = $("#btnBuildCatalogSync");
+    if (catBtn) catBtn.onclick = () => { syncCatalog(); };
     const buildBtn = $("#btnBuild");
     if (buildBtn) buildBtn.onclick = () => { build().catch(() => {}); };
     const otaBtn = $("#btnBuildOta");

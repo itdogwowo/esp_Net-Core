@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 
 import json_fmt
 import re
@@ -42,7 +43,9 @@ ROOT = Path(__file__).resolve().parent.parent
 def _write_json(path: Path, value) -> None:
     """WebMaster formatter 的 canonical JSON（LF）；新板／新 project 一產生就唔使格式化。"""
     path.write_bytes(json_fmt.dumps(value).encode("utf-8"))
-PORTS = ROOT / "ports"
+# NC_PORTS_ROOT：WebMaster 中央工具用網頁自己的 ports 副本（唔讀主程式 ports/）。
+# 預設唔設＝主程式 repo ports（舊行為不變）。
+PORTS = Path(os.environ.get("NC_PORTS_ROOT") or (ROOT / "ports")).expanduser()
 HW = PORTS / "hardware"
 PJ = PORTS / "project"
 PROFILES = PORTS / "_profiles"
@@ -107,7 +110,7 @@ DRV_KNOWN = {"version", "_comment", "USB", "TFT", "SDcard", "Audio", "PCM5102",
              "LED_WS2812", "LED_PWM", "LED_PCA9685", "LED_APA102",
              "GT1151Q", "HUSB238", "PCA9685", "APA102", "WS2812", "uartMotor",
              "LED", "IMU"}
-PANELS = ROOT / "ports" / "TFT"  # TFT 型號庫（唯一 source；唔入 firmware；boot 打包 /data/cache/tft.ncst，loader 只讀 cache）
+PANELS = PORTS / "TFT"  # TFT 型號庫（唯一 source；唔入 firmware；boot 打包 /data/cache/tft.ncst，loader 只讀 cache）
 # TFT.profile＝檔名（＝型號 id）：同 panel_check.PROFILE_RE／tools/tft_seed_gen.py NAME_RE 一致。
 TFT_PROFILE_RE = re.compile(r"^[A-Za-z0-9_\-]{1,23}$")
 BUS_KINDS = {"spi": "SPI", "i2c": "I2C", "uart": "UART", "i2s": "I2S",

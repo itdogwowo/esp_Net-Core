@@ -1,0 +1,39 @@
+{
+  "version": 1,
+  "_comment": [
+    "Tasks 層（Matrix）：只剩輸出層。",
+    "",
+    "2026-11-25 舊 pixel_task（8×8 內建六效果生產者）已退役 —— 它只是測試用。",
+    "Matrix：8×8 測試板。",
+    "render：環 → 畫波 → 推送（核心 1）。pixel_encode_task 係同一輸出層",
+    "                的畫波任務（核心 1），兩者都要開。",
+    "",
+    "冇生產者寫環時燈唔會更新（環係空）；要效果就要改用 Show 管線＋/data/pixel 資產。",
+    "affinity [0,1] = 只在 core1（只可以有一個 1）。",
+    "",
+    "2026-12-24 用家定案：列齊全部 task。build 只認 project tasks.json 嘅 level=-2 → 該 task 唔編入 firmware（板上見唔到）；level=-1 → 已編入，runtime 開關（唔啟動）；level>=0 → 編入，runtime 按 level／affinity 跑。-2 只喺建立項目用；firmware runtime 當負數（唔跑）。"
+  ],
+  "tasks": [
+    {
+      "name": "render_task","level": 4,"affinity": [0,1],"prio": 6,"watchdog": false
+    },
+    {
+      "name": "pixel_encode_task","level": 4,"affinity": [0,1],"prio": 6,"watchdog": false
+    },
+    {
+      "name": "pixel_paint_task","level": 4,"affinity": [0,1],"prio": 5,"watchdog": false
+    },
+    {
+      "name": "pixel_effect_task","level": 4,"affinity": [1,0],"prio": 5,"watchdog": false
+    },
+    {
+      "name": "lvgl_task","level": -2,"affinity": [1,0],"prio": 5,"watchdog": false
+    },
+    {
+      "name": "trigger_task","level": 2,"affinity": [1,0],"prio": 6,"watchdog": false
+    },
+    {
+      "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
+    }
+  ]
+}

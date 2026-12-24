@@ -1,0 +1,27 @@
+# ESP-NOW transport for 綁定 (0x1016) + scan (0x100D). Radio needs esp_wifi linked.
+CONFIG_NETCORE_WIFI=y
+# 16 MB CP-F：WiFi 要編入映像（只是 network.json:wifi.enable=0 → 開機唔啟動）。
+# S3 係原生 radio：唔要 esp_wifi_remote shim（同 N16R8 一樣）。
+CONFIG_ESP_WIFI_REMOTE_ENABLED=n
+# Pixel+LVGL 之後 internal SRAM 已经很緊；WiFi 的 IRAM speed opts 會佔 ~18 KB
+# DIRAM。關咗改放 flash（WiFi 仍可用，開了 wifi.enable 只係慢少少）。
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+# Display+LVGL leaves ~59 KB internal free. ESP-NOW only needs tiny frames, so
+# shrink WiFi's static RX/TX pools (was 10/16 static + large caches), and keep
+# no A-MPDU/encryption keys. (SPIRAM_TRY_ALLOCATE_WIFI_LWIP was tried and left
+# only 151 B internal; removed. General malloc goes to PSRAM via threshold 0 below.)
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=2
+CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_TX_BUFFER_TYPE=1
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_CACHE_TX_BUFFER_NUM=4
+CONFIG_ESP_WIFI_MGMT_SBUF_NUM=8
+CONFIG_ESP_WIFI_ESPNOW_MAX_ENCRYPT_NUM=0
+# CONFIG_ESP_WIFI_AMPDU_TX_ENABLED is not set
+# CONFIG_ESP_WIFI_AMPDU_RX_ENABLED is not set
+
+# 2026-12-20 用家回報 encoder（GPIO41/42）不穩：threshold=0 moves PCNT unit
+# allocations (MALLOC_CAP_DEFAULT) to PSRAM. Force PCNT driver allocations + ISR
+# back to internal RAM (PCNT_MEM_ALLOC_CAPS uses INTERNAL when IRAM-safe).
+CONFIG_PCNT_ISR_IRAM_SAFE=y

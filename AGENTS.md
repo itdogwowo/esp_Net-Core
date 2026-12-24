@@ -115,6 +115,14 @@
 > `_pick_build_backend("auto")` 先揀 `ok` 嘅 `wsl:*` backend，冇可用 WSL 才 fallback
 > 本機 `make`；`defaultBackend` 而家係 `wsl:Ubuntu`，UI auto 字樣「WSL 優先，本機後備」。
 > 詳情 status §7.951。
+> **2026-12-24 WebMaster 中央工具：ports 副本隔離**：build 選項同 build 輸入改用
+> 網頁內部自己嗰份 `web_tools/webmaster/catalog/ports/`（224 檔完整副本＋
+> `catalog/meta.json` treeHash）；正常 build 傳 `NC_PORTS_ROOT` 指住副本
+> （`tools/board.py` 同 `firmware/CMakeLists.txt` 識讀），唔讀主程式 `ports/`。
+> 只有 `POST /api/build/catalog/sync {confirm:true}`（UI「⟳ 匯入 ports」）才由主程式
+> ports 快照覆蓋副本（唔寫主程式）；`sourceChanged` 係唯讀比較提示。
+> 真 build via UI（auto→WSL）：70.64 s、1,084,944 B、rc=0；build log 證實
+> SDKCONFIG defaults 來自 catalog。詳情 status §7.953。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

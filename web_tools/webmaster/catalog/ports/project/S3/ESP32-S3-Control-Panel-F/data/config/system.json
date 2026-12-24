@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "中央示範（S3 通用，有 PSRAM）：system.json = 身份、節拍、通道與路由。",
+    "示範只開 USB 一條線（Wi-Fi 要 build 有 CONFIG_NETCORE_WIFI 才開得；見 network.json）。",
+    "links[].rx 唔寫 = 用固件預設（已按量測收緊）；只有特殊負載才覆寫。",
+    "routes[].in → out 的 decodeN 決定哪一核解；單核板會自動收斂 decode1→decode0。",
+    "ESP-NOW：config 放同名佔位 link（kind=espnow）令 router 接受 routes；transport 由 main/nc4_espnow.c 開機登記。outbound→ESPNOW = 本機→外（remote 查 mode／設 mode）；ESPNOW→decode0 = 收幀解碼。"
+  ],
+  "version": 1,
+  "cID": "",
+  "frame_interval_ms": 20,
+  "num_pixels": 0,
+  "nc4": {
+    "links": [
+      {
+        "name": "usb0","kind": "usb","index": 0,"msc": 1
+      },
+      {
+        "name": "ESPNOW","kind": "espnow","enable": 1,"index": 0
+      }
+    ],
+    "routes": [
+      {
+        "in": "nctx","out": ["decode0"]
+      },
+      {
+        "in": "usb0","out": ["decode0"]
+      },
+      {
+        "in": "ESPNOW","out": ["decode0"]
+      },
+      {
+        "in": "outbound","out": ["ESPNOW"]
+      }
+    ]
+  },
+  "usb": {
+    "cdc_log": 1
+  },
+  "log_debug_mode": 0
+}

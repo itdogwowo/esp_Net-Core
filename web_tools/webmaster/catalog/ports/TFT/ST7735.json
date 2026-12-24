@@ -1,0 +1,90 @@
+{
+  "version": 2,
+  "desc": "240x240 ST7735 SPI 1-line+DC; legacy TFT.py (not on board)",
+  "transport": {
+    "kind": "spi","lanes": 1,"dc": true
+  },
+  "panel": {
+    "width": 240,
+    "height": 240,
+    "x_offset": 0,
+    "y_offset": 0,
+    "rotation": 0,
+    "color_order": "RGB",
+    "invert": false,
+    "color_format": "RGB565_BE",
+    "init_variant": 0,
+    "backlight_active": 1
+  },
+  "madctl": {
+    "rot": ["0x00","0x60","0xC0","0xA0"],"bgr_bit": "0x08"
+  },
+  "colmod": {
+    "RGB565": "0x05","RGB888": "0x06"
+  },
+  "regs": {
+    "swreset": "0x01",
+    "slpout": "0x11",
+    "slpin": "0x10",
+    "madctl": "0x36",
+    "colmod": "0x3A",
+    "caset": "0x2A",
+    "raset": "0x2B",
+    "ramwr": "0x2C",
+    "inv_on": "0x21",
+    "inv_off": "0x20",
+    "dispon": "0x29",
+    "dispoff": "0x28"
+  },
+  "init_delay_ms": 10,
+  "init": [
+    {
+      "op": "cmd","cmd": "swreset"
+    },
+    {
+      "op": "cmd","cmd": "slpout"
+    },
+    {
+      "op": "cmd","cmd": "0xB1","data": ["0x01","0x2C","0x2D"]
+    },
+    {
+      "op": "cmd","cmd": "0xB2","data": ["0x01","0x2C","0x2D"]
+    },
+    {
+      "op": "cmd","cmd": "0xB3","data": ["0x01","0x2C","0x2D","0x01","0x2C","0x2D"]
+    },
+    {
+      "op": "cmd","cmd": "0xB4","data": ["0x07"]
+    },
+    {
+      "op": "cmd","cmd": "0xC0","data": ["0xA2","0x02","0x84"]
+    },
+    {
+      "op": "cmd","cmd": "0xC1","data": ["0xC5"]
+    },
+    {
+      "op": "cmd","cmd": "0xC2","data": ["0x0A","0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0xC3","data": ["0x8A","0x2A"]
+    },
+    {
+      "op": "cmd","cmd": "0xC4","data": ["0x8A","0xEE"]
+    },
+    {
+      "op": "cmd","cmd": "madctl","mode": "madctl"
+    },
+    {
+      "op": "cmd","cmd": "colmod","mode": "colmod"
+    },
+    {
+      "op": "inv"
+    },
+    {
+      "op": "cmd","cmd": "dispon"
+    }
+  ],
+  "display": {
+    "xy_bytes": 2
+  }
+}

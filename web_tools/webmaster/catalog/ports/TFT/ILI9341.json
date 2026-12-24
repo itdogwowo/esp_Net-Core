@@ -1,0 +1,117 @@
+{
+  "version": 2,
+  "desc": "240x320 ILI9341 SPI 1-line+DC; legacy TFT.py (not on board)",
+  "transport": {
+    "kind": "spi","lanes": 1,"dc": true
+  },
+  "panel": {
+    "width": 240,
+    "height": 320,
+    "x_offset": 0,
+    "y_offset": 0,
+    "rotation": 0,
+    "color_order": "RGB",
+    "invert": false,
+    "color_format": "RGB565_BE",
+    "init_variant": 0,
+    "backlight_active": 1
+  },
+  "reset": {
+    "high_ms": 5,"low_ms": 20,"post_ms": 150,"wait_ms": 200
+  },
+  "madctl": {
+    "rot": ["0x48","0x28","0x88","0xE8"],"bgr_bit": "0x08"
+  },
+  "colmod": {
+    "RGB565": "0x55","RGB888": "0x66"
+  },
+  "regs": {
+    "slpout": "0x11",
+    "slpin": "0x10",
+    "madctl": "0x36",
+    "colmod": "0x3A",
+    "caset": "0x2A",
+    "raset": "0x2B",
+    "ramwr": "0x2C",
+    "inv_on": "0x21",
+    "inv_off": "0x20",
+    "dispon": "0x29",
+    "dispoff": "0x28"
+  },
+  "init_delay_ms": 10,
+  "init": [
+    {
+      "op": "cmd","cmd": "0xCF","data": ["0x00","0xC1","0x30"]
+    },
+    {
+      "op": "cmd","cmd": "0xED","data": ["0x64","0x03","0x12","0x81"]
+    },
+    {
+      "op": "cmd","cmd": "0xE8","data": ["0x85","0x00","0x78"]
+    },
+    {
+      "op": "cmd","cmd": "0xCB","data": ["0x39","0x2C","0x00","0x34","0x02"]
+    },
+    {
+      "op": "cmd","cmd": "0xF7","data": ["0x20"]
+    },
+    {
+      "op": "cmd","cmd": "0xEA","data": ["0x00","0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0xC0","data": ["0x23"]
+    },
+    {
+      "op": "cmd","cmd": "0xC1","data": ["0x10"]
+    },
+    {
+      "op": "cmd","cmd": "0xC5","data": ["0x3E","0x28"]
+    },
+    {
+      "op": "cmd","cmd": "0xC7","data": ["0x86"]
+    },
+    {
+      "op": "cmd","cmd": "madctl","mode": "madctl"
+    },
+    {
+      "op": "cmd","cmd": "colmod","mode": "colmod"
+    },
+    {
+      "op": "cmd","cmd": "0xB1","data": ["0x00","0x18"]
+    },
+    {
+      "op": "cmd","cmd": "0xB6","data": ["0x08","0x82","0x27"]
+    },
+    {
+      "op": "cmd","cmd": "0xF2","data": ["0x00"]
+    },
+    {
+      "op": "cmd","cmd": "0x26","data": ["0x01"]
+    },
+    {
+      "op": "cmd",
+      "cmd": "0xE0",
+      "data": ["0x0F","0x31","0x2B","0x0C","0x0E","0x08","0x4E","0xF1","0x37","0x07","0x10","0x03","0x0E","0x09","0x00"]
+    },
+    {
+      "op": "cmd",
+      "cmd": "0xE1",
+      "data": ["0x00","0x0E","0x14","0x03","0x11","0x07","0x31","0xC1","0x48","0x08","0x0F","0x0C","0x31","0x36","0x0F"]
+    },
+    {
+      "op": "cmd","cmd": "slpout"
+    },
+    {
+      "op": "inv"
+    },
+    {
+      "op": "cmd","cmd": "dispon"
+    },
+    {
+      "op": "delay","delay_ms": 120
+    }
+  ],
+  "display": {
+    "xy_bytes": 2
+  }
+}

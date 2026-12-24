@@ -1540,6 +1540,11 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                     <div class="small muted" id="buildBackendHint" style="margin-top:4px"></div>
                   </div>
                 </div>
+                <div class="btn-row" style="margin-top:8px;align-items:center">
+                  <span id="buildCatalogInfo" class="small muted">選項來源：—</span>
+                  <button id="btnBuildCatalogSync" class="btn sm ghost"
+                          title="由主程式 ports/ 快照一份入 WebMaster 自己的 ports 副本（唔會改主程式 ports/）">⟳ 匯入 ports</button>
+                </div>
                 <div class="btn-row" style="margin-top:12px">
                   <button id="btnBuild" class="btn primary">Build</button>
                   <button id="btnBuildOta" class="btn" disabled
@@ -1878,7 +1883,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
-<script src="/static/js/61-build.js?v=20261224f"></script>
+<script src="/static/js/61-build.js?v=20261224g"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>

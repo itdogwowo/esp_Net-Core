@@ -40,6 +40,7 @@ import nccachedict
 import ota
 import scripts
 import settings
+import web_catalog
 import wsl_env
 from link import LinkError, SerialLink, SimLink, find_board_port, is_likely_board, list_ports
 from sim import SimDevice
@@ -661,10 +662,11 @@ def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
     """砌 `wsl.exe -d <distro> -- bash -lc '… make.py build …'`（argv，唔經 Windows shell）。"""
     exe = wsl_env._wsl_exe() or "wsl.exe"
     repo_wsl = wsl_env.win_to_wsl(repo)
+    ports_wsl = wsl_env.win_to_wsl(web_catalog.PORTS_DIR)
     parts = [
         f"cd {shlex.quote(repo_wsl)}",
         f"env IDF_PATH={shlex.quote(idf_path)} NC_BUILD_SUFFIX=__wsl "
-        f"PYTHONUNBUFFERED=1 "
+        f"PYTHONUNBUFFERED=1 NC_PORTS_ROOT={shlex.quote(ports_wsl)} "
         f"python3 make.py build {shlex.quote(board)}",
     ]
     if project:
@@ -674,67 +676,6 @@ def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
     if fresh:
         parts[-1] += " --fresh"
     return [exe, "-d", distro, "--", "bash", "-lc", " && ".join(parts)]
-
-
-def _scan_build_targets(repo: Path | None = None) -> dict:
-    """掃 `ports/` 得出可建 boards／projects（唔跑 make.py，快又唔會卡）。
-
-    板子真相：`ports/hardware/<chip>/<board>/board.json`
-    project：`ports/project/<chip>/<project>/project.json`（`hardware` 指回板子）
-    """
-    repo = Path(repo if repo is not None else REPO_ROOT)
-    boards: list[dict[str, Any]] = []
-    hw_root = repo / "ports" / "hardware"
-    try:
-        chip_dirs = sorted(p for p in hw_root.iterdir() if p.is_dir())
-    except OSError:
-        chip_dirs = []
-    for chip_dir in chip_dirs:
-        try:
-            board_dirs = sorted(p for p in chip_dir.iterdir() if p.is_dir())
-        except OSError:
-            continue
-        for bdir in board_dirs:
-            meta = _read_json_file(bdir / "board.json")
-            if not meta:
-                continue
-            boards.append({
-                "name": str(meta.get("name") or bdir.name),
-                "chip": str(meta.get("chip") or chip_dir.name).lower(),
-                "dir": f"{chip_dir.name}/{bdir.name}",
-                "projects": [],
-            })
-    by_dir = {b["dir"]: b for b in boards}
-    by_name = {b["name"]: b for b in boards if b["name"]}
-    projects: list[str] = []
-    proj_root = repo / "ports" / "project"
-    try:
-        p_chip_dirs = sorted(p for p in proj_root.iterdir() if p.is_dir())
-    except OSError:
-        p_chip_dirs = []
-    for chip_dir in p_chip_dirs:
-        try:
-            pdirs = sorted(p for p in chip_dir.iterdir() if p.is_dir())
-        except OSError:
-            continue
-        for pdir in pdirs:
-            meta = _read_json_file(pdir / "project.json")
-            if not meta:
-                continue            # 未寫完／壞的 project 當唔存在（make.py 一樣）
-            name = pdir.name
-            if name not in projects:
-                projects.append(name)
-            hw = str(meta.get("hardware") or "")
-            board = by_dir.get(hw) or by_name.get(hw) or by_name.get(name)
-            if board is None:
-                continue
-            # default 慣例：project.json default:true，或者 project 同硬體板同名
-            default = bool(meta.get("default")) or board["name"] == name
-            board["projects"].append({"name": name, "default": default,
-                                      "seed": meta.get("seed") or []})
-    for board in boards:
-        board["projects"].sort(key=lambda p: (not p["default"], p["name"]))
-    return {"boards": boards, "projects": sorted(projects)}
 
 
 def _clean_build_arg(value: Any, field: str) -> str:
@@ -842,7 +783,8 @@ def _chip_hint(repo: Path, board: str, project: str = "") -> str:
     """可由 board／project 參數猜到晶片（artifact sidecar 缺失時用）。"""
     query = (board or "").strip().lower()
     proj = (project or "").strip().lower()
-    targets = _scan_build_targets(repo)
+    # 用 WebMaster 自己的 ports 副本（唔讀主程式 ports/）。
+    targets = web_catalog.load_catalog()
     for item in targets["boards"]:
         if query in (item["name"].lower(), item["dir"].lower()):
             return item["chip"]
@@ -1876,6 +1818,12 @@ def create_app(sim_root: str | Path | None = None,
                 detail="冇可用建置方式：" + "；".join(
                     f"{b.get('label')}：{b.get('detail')}" for b in backends))
 
+        catalog = web_catalog.load_catalog()
+        if not catalog.get("exists"):
+            raise HTTPException(
+                status_code=400,
+                detail="WebMaster ports 副本未建立：先 POST /api/build/catalog/sync"
+                       "（confirm:true）或喺 Build 卡按「匯入 ports」")
         child_env = dict(os.environ)
         child_env.setdefault("PYTHONIOENCODING", "utf-8")
         child_env["PYTHONUTF8"] = "1"        # 子進程 output 用 UTF-8（Windows cp950 會爛）
@@ -1901,6 +1849,9 @@ def create_app(sim_root: str | Path | None = None,
             # make.py 內部會自己砌 PATH；Windows 用 IDF 自己的 python（唔經 bash）。
             if idf is not None:
                 child_env["IDF_PATH"] = str(idf)
+            # 中央工具用網頁自己的 ports 副本（唔讀主程式 ports/）；board.py 同
+            # firmware/CMakeLists.txt 都識讀 NC_PORTS_ROOT。
+            child_env["NC_PORTS_ROOT"] = str(web_catalog.PORTS_DIR)
             used_idf = str(idf) if idf is not None else None
         return {"board": board, "project": project, "tests": tests,
                 "fresh": fresh, "repo": repo, "idf": idf, "chosen": chosen,
@@ -1965,7 +1916,10 @@ def create_app(sim_root: str | Path | None = None,
         """可建咩：repo／make.py／IDF／boards／projects。只讀，唔會跑 build。"""
         repo = Path(REPO_ROOT)
         make_py = repo / "make.py"
-        targets = _scan_build_targets(repo)
+        # 選項（boards／projects）嚟自 WebMaster 自己的 ports 副本，唔係主程式 ports/。
+        targets = web_catalog.load_catalog()
+        catalog_info = web_catalog.catalog_info(
+            source_ports=Path(REPO_ROOT) / "ports")
         idf, idf_source = _resolve_build_idf()
         backends = _build_backends(idf)
         default_backend = _pick_build_backend(backends, "auto")
@@ -1981,8 +1935,9 @@ def create_app(sim_root: str | Path | None = None,
             "idfPath": str(idf) if idf is not None else None,
             "idfSource": idf_source,
             "idfCandidates": candidates,
-            "boards": targets["boards"],
-            "projects": targets["projects"],
+            "boards": targets.get("boards") or [],
+            "projects": targets.get("projects") or [],
+            "catalog": catalog_info,
             "canBuild": bool(default_backend),
             "backends": backends,
             "defaultBackend": default_backend.get("id") if default_backend else None,
@@ -1990,6 +1945,29 @@ def create_app(sim_root: str | Path | None = None,
             "buildJobId": state.build_job.id if state.build_job.running else None,
             "lastBuild": state.last_build,
         }}
+
+    @app.get("/api/build/catalog")
+    def api_build_catalog():
+        """完整 WebMaster ports 副本（中央工具的選項來源）＋主程式有冇更新。"""
+        return {"ok": True, "data": web_catalog.catalog_payload(
+            source_ports=Path(REPO_ROOT) / "ports")}
+
+    @app.post("/api/build/catalog/sync")
+    def api_build_catalog_sync(body: dict | None = Body(None),
+                               x_actor: str = Header("")):
+        """由主程式 ports/ 快照入 WebMaster 副本（唯一會覆蓋副本的入口，要 confirm）。"""
+        data = body or {}
+        if not bool(data.get("confirm")):
+            raise HTTPException(
+                status_code=400,
+                detail="要明確確認（confirm: true）才會由主程式 ports/ 匯入（會覆蓋網頁副本）")
+        try:
+            res = web_catalog.sync_from_ports(source_ports=Path(REPO_ROOT) / "ports")
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=f"匯入 ports 失敗：{exc}")
+        state.activity(x_actor or "ui", "build/catalog-sync",
+                       boards=res.get("boards"), projects=res.get("projects"))
+        return {"ok": True, "data": res}
 
     @app.post("/api/build")
     def api_build(body: dict | None = Body(None), x_actor: str = Header("")):
@@ -2178,6 +2156,8 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "POST", "path": "/api/build", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix-Show", "tests": False, "fresh": False}},
                 {"method": "POST", "path": "/api/build/start", "body": {"board": "ESP32-S3-Matrix", "backend": "auto"}},
                 {"method": "GET", "path": "/api/build/job?since=0"},
+                {"method": "GET", "path": "/api/build/catalog"},
+                {"method": "POST", "path": "/api/build/catalog/sync", "body": {"confirm": True}},
                 {"method": "GET", "path": "/api/build/artifact?path=artifacts/ESP32-S3-Matrix.bin"},
                 {"method": "POST", "path": "/api/cmd", "body": {"cmd": "0xF06B", "payload_hex": "", "expect": ["0xF06C"], "timeout": 5}},
                 {"method": "GET", "path": "/api/flash/info?chip=esp32p4&before=usb_reset"},
@@ -3022,7 +3002,7 @@ def create_app(sim_root: str | Path | None = None,
         routes: list[dict[str, Any]] = []
         # 有 project data config 就用真 system.json；冇就空 list（honest）
         try:
-            proj_dir = REPO_ROOT / "ports" / "project"
+            proj_dir = web_catalog.PORTS_DIR / "project"     # 用網頁自己的 ports 副本
             cfg = None
             for cand in sorted(proj_dir.glob("S3/*/data/config/system.json")):
                 if "Control-Panel" in str(cand):
