@@ -132,6 +132,13 @@ def test_build_module_calls_build_api():
     assert "buildProgressWrap" in text and "buildProgressText" in text
 
 
+def test_chip_height_not_clipped_by_led_dot_rule():
+    """全域 .led 係 8px 圓點；chip led 共用 class 會被鎖 8px 高，20px 字會溢出。
+    .chip 一定要 height:auto 蓋返。"""
+    block = html().split(".chip {", 1)[1].split("}", 1)[0]
+    assert "height: auto" in block
+
+
 def test_mode_module_has_matrix_white_and_device_frame():
     text = js("96-mode.js")
     assert "function drawMatrix" in text

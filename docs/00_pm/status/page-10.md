@@ -1784,6 +1784,23 @@ COM6 仍 online（auto reconnect）。
   `68e78de630a05cb0f165053416ae821f9cbbfa2746b370ba5ee181f66ccc5fd5`；畫面
   「建置成功（1.1 min）」／綠色 bar。冇 OTA／冇 flash。
 
+<a id="7-952"></a>
+
+### 7.952 2026-12-24 修 `.chip` 太矮（`.led` 8px 圓點撞 `chip led`）— IDF chip 20px 正常
+
+- 用家指出 `<span id="buildIdf" class="chip led">IDF 已找到</span>` 太矮／文字溢出。
+   Browser computed style 實測：`#buildIdf` rect **height 8px**，但 font line-height 16px
+  ＋ padding 1px 6px＋border 1px → 應為 20px。原因：全局 `.led { width:8px; height:8px }`
+  係狀態圓點；綠色 chip 用 `class="chip led"` 撞名 → `.led` 的 `height:8px` 無被
+  `.chip` override。所有綠色 chip（`#buildState`、`#sideMode`、`#buildIdf`…）都中招。
+- 修：`.chip { ... height: auto; }`（`.chip` 在 `.led` 之後，同 specificity，後者贏）。
+  修後實測：`#buildIdf` 62.14×**20px**、`#buildState` 20px、`#sideMode` 20px；
+  scrollHeight/clientHeight 都 fit（18/18 content）。Page reload 後 screenshot 正常。
+- Regression test：`test_chip_height_not_clipped_by_led_dot_rule`（assert `.chip`
+  block 有 `height: auto`）。pytest **445 passed／2 skipped／2 failed**（仍係同一對
+  舊 `test_lvgl_studio` assertion）。只改 `static/index.html`（inline CSS）＋test，
+  唔使 restart server（reload 已生效）；冇 OTA／冇 flash。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

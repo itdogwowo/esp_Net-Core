@@ -302,11 +302,13 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 
 .chip {
   display: inline-flex; align-items: center; flex: 0 0 auto;
-  width: max-content; max-width: 100%;
+  width: max-content; max-width: 100%; height: auto;
   padding: 1px 6px; border-radius: 99px;
   font: 500 10px/1.6 var(--font-ui); border: 1px solid var(--bench-600); color: var(--bench-200);
   white-space: nowrap;
 }
+/* ↑ height:auto 必留：全局 .led 圓點規則係 width/height:8px，chip led（綠色 chip）
+   同 .led 撞 class → 之前 height 被鎖 8px，文字高度 16px 會溢出／被裁；auto 先夠高。 */
 .chip.amber { color: var(--amber); border-color: rgb(240 165 60 / .45); background: rgb(240 165 60 / .08); }
 .chip.led { color: var(--led); border-color: rgb(47 224 168 / .45); background: rgb(47 224 168 / .08); }
 

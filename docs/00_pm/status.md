@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.944 2026-12-24 CP-F USB-CDC OTA 驗證（新 project.json 開關版本）](status/page-10.md#7-944)
 - [7.945 2026-12-24 澄清：系統 USB CDC driver（唔係 project.json 開關）](status/page-10.md#7-945)
 - [7.946 2026-12-24 CP-F 開 USB 磁碟（usb0 msc:1）＋CDC 並存](status/page-10.md#7-946)
 - [7.947 2026-12-24 全部 S3 都設 USB 磁碟（usb0 msc:1）](status/page-10.md#7-947)
@@ -21,6 +20,7 @@
 - [7.949 2026-12-24 WSL 真因＝Low integrity（唔使 admin）＋WSL 真 build 111.77 s](status/page-10.md#7-949)
 - [7.950 2026-12-24 WebMaster 網頁 Build 真 run（WSL backend）＋即時進度條](status/page-10.md#7-950)
 - [7.951 2026-12-24 用家指示：auto backend 改 **WSL 優先**（本機 fallback）](status/page-10.md#7-951)
+- [7.952 2026-12-24 修 `.chip` 太矮（`.led` 8px 圓點撞 `chip led`）— IDF chip 20px 正常](status/page-10.md#7-952)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.951 | 2026-12-22 – 2026-12-24 | 51 | 132 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.952 | 2026-12-22 – 2026-12-24 | 52 | 133 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.951**
+**page-10.md · §7.901–§7.952**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1010,6 +1010,7 @@
 - [7.949 2026-12-24 WSL 真因＝Low integrity（唔使 admin）＋WSL 真 build 111.77 s](status/page-10.md#7-949)
 - [7.950 2026-12-24 WebMaster 網頁 Build 真 run（WSL backend）＋即時進度條](status/page-10.md#7-950)
 - [7.951 2026-12-24 用家指示：auto backend 改 **WSL 優先**（本機 fallback）](status/page-10.md#7-951)
+- [7.952 2026-12-24 修 `.chip` 太矮（`.led` 8px 圓點撞 `chip led`）— IDF chip 20px 正常](status/page-10.md#7-952)
 
 ---
 
