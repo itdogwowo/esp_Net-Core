@@ -1963,6 +1963,22 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
               <div class="bar hidden" id="envProgressWrap" style="margin-top:12px"><i id="envProgress"></i></div>
               <pre id="envLog" class="result" style="max-height:280px">（未開始）</pre>
             </div></div>
+
+            <div class="card" id="serverCtlCard">
+              <div class="card-h">
+                <span class="label">WebMaster server 控制</span>
+                <span class="grow"></span>
+                <span class="chip" id="serverCtlState">運行中</span>
+              </div>
+              <div class="card-b">
+                <p class="small muted" style="margin-top:0">直接喺呢頁重啟／停止 WebMaster server（同一個 port／設定；build 映像同 catalog 唔會變）。重啟會斷線幾秒，頁面會自動 reconnect。</p>
+                <div class="btn-row">
+                  <button id="btnServerRestart" class="btn sm primary">↻ 重啟 server</button>
+                  <button id="btnServerStop" class="btn sm danger">■ 停止 server</button>
+                  <span class="small muted" id="serverCtlHint"></span>
+                </div>
+              </div>
+            </div>
           </div>
         </section>
       </div>
@@ -2039,7 +2055,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   <script src="/static/js/80-ide.js?v=20261223c"></script>
 <script src="/static/js/85-container.js?v=20261221b"></script>
 <script src="/static/js/86-ncbin.js?v=20261221a7"></script>
-<script src="/static/js/90-env.js?v=20261224c"></script>
+<script src="/static/js/90-env.js?v=20261224d"></script>
 <script src="/static/js/95-wave.js?v=20261221tri1"></script>
 <script src="/static/js/96-mode.js?v=20261208q"></script>
 <script src="/static/js/97-test.js?v=20261208q"></script>

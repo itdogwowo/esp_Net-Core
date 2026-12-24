@@ -19,6 +19,7 @@ const ENV_READY_LABEL = {
 let envReport = null;
 let envLogLines = 0;
 let envPollTimer = null;
+let serverCtlBusy = false;
 
 function envChip(status) {
   const map = { ok: "ok", warn: "amber", missing: "err" };
@@ -516,6 +517,95 @@ async function envInstall() {
   }
 }
 
+// ── WebMaster server 自己嘅重啟／停止（環境頁 serverCtlCard）────────────
+function serverCtlHint(text, tone) {
+  const el = $("#serverCtlHint");
+  if (!el) return;
+  el.textContent = text || "";
+  el.style.color = tone === "err" ? "var(--danger)"
+    : (tone === "ok" ? "var(--success)" : "");
+}
+
+function serverCtlSet(text, tone) {
+  const el = $("#serverCtlState");
+  if (!el) return;
+  el.textContent = text;
+  el.className = "chip" + (tone ? " " + tone : "");
+}
+
+function serverCtlDisable(disabled) {
+  ["#btnServerRestart", "#btnServerStop"].forEach((sel) => {
+    const b = $(sel);
+    if (b) b.disabled = disabled;
+  });
+}
+
+async function serverRestart() {
+  if (serverCtlBusy) return;
+  if (!confirm("重啟 WebMaster server？\n\n會斷線幾秒（同一個 port／設定），之後頁面會自動重新載入。"
+    + "\n進行中嘅 build／安裝可能會中斷。")) return;
+  serverCtlBusy = true;
+  serverCtlDisable(true);
+  serverCtlSet("重啟中…", "amber");
+  serverCtlHint("已送出重啟請求，等 server 返嚟…", "");
+  try {
+    await api("/api/server/restart", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true }),
+    });
+  } catch (e) {
+    serverCtlBusy = false;
+    serverCtlDisable(false);
+    serverCtlSet("重啟失敗", "err");
+    serverCtlHint("重啟失敗：" + e.message, "err");
+    toast("重啟 server 失敗：" + e.message, "err", 8000);
+    return;
+  }
+  const started = Date.now();
+  while (Date.now() - started < 90000) {
+    await new Promise((r) => setTimeout(r, 1200));
+    try {
+      const r = await fetch("/api/info", { cache: "no-store" });
+      if (r.ok) {
+        serverCtlHint("server 已返嚟，載入中…", "ok");
+        setTimeout(() => location.reload(), 300);
+        return;
+      }
+    } catch (_) { /* server 暫時離開；再等 */ }
+  }
+  serverCtlBusy = false;
+  serverCtlDisable(false);
+  serverCtlSet("重啟失敗", "err");
+  serverCtlHint("等唔到 server 返嚟 — 請睇 log，或用 run.py 再開。", "err");
+}
+
+async function serverStop() {
+  if (serverCtlBusy) return;
+  if (!confirm("停止 WebMaster server？\n\n停止之後，呢個頁面、build／環境 API 都會冇咗；"
+    + "\n要再執行 run.py 先可以開返。")) return;
+  serverCtlBusy = true;
+  serverCtlDisable(true);
+  serverCtlSet("停止中…", "amber");
+  serverCtlHint("已送出停止請求…", "");
+  try {
+    await api("/api/server/stop", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ confirm: true }),
+    });
+  } catch (e) {
+    serverCtlBusy = false;
+    serverCtlDisable(false);
+    serverCtlSet("停止失敗", "err");
+    serverCtlHint("停止失敗：" + e.message, "err");
+    toast("停止 server 失敗：" + e.message, "err", 8000);
+    return;
+  }
+  serverCtlSet("已停止", "err");
+  serverCtlHint("WebMaster server 已停止；呢個頁面唔會再更新。要再開請執行 run.py。", "err");
+}
+
 function bindEnv() {
   if (!$("#btnEnvRefresh")) return;
   $("#btnEnvRefresh").onclick = () => { toast("重新檢查…", "ok", 1200); envLoad(true); };
@@ -550,6 +640,10 @@ function bindEnv() {
   };
   const none = $("#btnEnvTgtNone");
   if (none) none.onclick = () => envSetTargets([]);
+  const srvRestart = $("#btnServerRestart");
+  if (srvRestart) srvRestart.onclick = () => { serverRestart(); };
+  const srvStop = $("#btnServerStop");
+  if (srvStop) srvStop.onclick = () => { serverStop(); };
 
   // 進頁時檢查一次（唔用 poll；只有安裝中才 poll）
   $("#envWhat").onchange = () => {

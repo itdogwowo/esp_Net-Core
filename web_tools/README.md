@@ -1137,6 +1137,40 @@ powershell -ExecutionPolicy Bypass -File '<repo>\.idf\esp-idf\export.ps1'
 - 目標晶片名會驗證（只准 `[a-z0-9,_-]`），且命令以 list 形式傳給 `Popen`，不經 shell。
 - 安裝命令全部可在 `env.install_command()` 檢視（不執行）。
 
+### WebMaster server 重啟／停止（環境頁，2026-12-24）
+
+- `#env` 最底新增 `#serverCtlCard`：
+  - `#btnServerRestart`「↻ 重啟 server」：confirm → `POST /api/server/restart {confirm:true}`；
+    UI 會見「重啟中…」，之後每 1.2 s poll `GET /api/info`（最多 90 s），server 返嚟就
+    自動 `location.reload()`。
+  - `#btnServerStop`「■ 停止 server」：confirm → `POST /api/server/stop {confirm:true}`；
+    成功後 state「已停止」、兩個掣 disabled；再開要手動執行 `run.py`。
+  - `#serverCtlState`／`#serverCtlHint` 顯示狀態。
+- Server：`run.py` 唔再用 `uvicorn.run()`，改 `uvicorn.Config`＋`uvicorn.Server`，
+  並將 `app.state.uvicorn_server`（Server object）、`server_host`、`server_port`
+  放入 app.state；兩個 endpoint 都是 `time.sleep(0.35)` 之後 set `uv.should_exit=True`
+  （等 response 送出）做 graceful shutdown。
+- 守門：`confirm:true` 要；`state.build_job.running` 或 `env.INSTALLER.running` → 409；
+  冇 `uvicorn_server`（唔係用 run.py 啟動，例如 TestClient）→ 409。
+- 重啟 helper `server_ctl.py`：endpoint 用 detached helper 子進程（env `ESPWM_SERVER_CTL`
+  傳 pid／host／port／cmd／cwd／log），helper 等舊 PID 死＋port 放返（最多 45s），
+  再用原本 sys.argv 加 `--no-open`（避免重複開 tab）重新開 run.py；stdout/stderr
+  去 `%TEMP%/esp-webmaster-server.log`。Stop 唔需要 helper。
+- `/api/ai` endpoints 加 `POST /api/server/restart`／`POST /api/server/stop`
+  （body 都係 `{confirm:true}`）。
+- Tests：新 `tests/test_server_ctl.py` 7 個（restart_command args＋--no-open、兩個
+  endpoint confirm 400、restart helper called + should_exit、stop should_exit、
+  build 中→409、冇 uvicorn_server→409、`/api/ai` 有兩個 endpoint）。
+  pytest **499 passed／2 skipped／2 failed**（同一對舊 lvgl assertion）。
+- 真 browser 驗（`#env`；script 90-env v=20261224d）：
+  - 舊 server listener PID 6008；按重啟→見到 server down → 新 listener **13924**；
+    page 自動 reload 返 `#env`，`connected=true`、`serverCtlState=運行中`。
+  - 按停止→0.5s 內 listener 消失／`/api/info` 連唔到；DOM
+    `serverCtlState=已停止`、hint 顯示要 run.py 再開、兩個掣 disabled。
+  - 手動 `Start-Process` run.py 再開 → 新 listener **20452**；reload `#env` →
+    `connected=true`、state 運行中。Screenshot：`artifacts/webmaster-server-control.png`
+    （gitignored）。
+
 ## 測試
 
 ```bash

@@ -2232,6 +2232,52 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   AI 燒錄要用 OTA 或 server esptool。其他 subsystem（LVGL／drive／test／env）嘅
   routes 仍唔在 `/api/ai`，唔屬今次引導流程。
 
+<a id="7-961"></a>
+
+### 7.961 2026-12-24 環境頁加 WebMaster server「重啟／停止」按鈕（唔使去 terminal）
+
+**用家**：大部分功能唔係核心開發時需要；「重啟／停止 WebMaster server，你直接在頁面
+當中建立呢個按鈕」——URL `#env`。
+
+**實作**
+- `run.py`：由 `uvicorn.run(...)` 改為 `uvicorn.Server(uvicorn.Config(...))`，
+  存 `app.state.uvicorn_server`、`app.state.server_host`、`app.state.server_port`；
+  `uv_server.run()`。兩個 endpoint 之後可以 set `should_exit=True` 做 graceful shutdown。
+- 新 `server_ctl.py`：
+  - `restart_command()`：用原本 `sys.argv`（run.py＋原本 flags）＋強制 `--no-open`。
+  - `spawn_restart_helper(pid, host, port, cmd, cwd)`：detached helper 子進程（Windows
+    `DETACHED_PROCESS|CREATE_NEW_PROCESS_GROUP|CREATE_NO_WINDOW`，POSIX
+    `start_new_session`），環境變量 `ESPWM_SERVER_CTL` 傳 JSON。
+  - helper 等舊 PID 死＋port 放返（`OpenProcess` 查 PID；socket connect 查 port；
+    最多 45s）→ 再 detached 開 run.py（log 去 `%TEMP%/esp-webmaster-server.log`）。
+  - Stop 唔要 helper：endpoint 直接等 0.35s 後 set `uvicorn_server.should_exit=True`。
+- `server.py` 新 endpoints（先 confirm）：
+  - `POST /api/server/restart {confirm:true}` → check guards → spawn helper →
+    response `{restarting:true, host, port, helperPid}` → 0.35s 後 should_exit。
+  - `POST /api/server/stop {confirm:true}` → response `{stopping:true}` → 0.35s 後
+    should_exit。
+  - guard：`state.build_job.running` 或 `env.INSTALLER.running` → 409；
+    `app.state.uvicorn_server` 唔存在（TestClient／非 run.py）→ 409；冇 confirm → 400。
+  - `/api/ai` endpoints 加兩個 server control entries（現在 51）。
+- `index.html` `#env` 最底新增 `#serverCtlCard`：`#btnServerRestart`「↻ 重啟 server」、
+  `#btnServerStop`「■ 停止 server」、`#serverCtlState`、`#serverCtlHint`；
+  `90-env.js`（cache-bust v=20261224d）加 `serverRestart()`／`serverStop()`：
+  confirm → POST → 重啟時每 1.2s fetch `/api/info`（90s timeout）等 server 返 →
+  `location.reload()`；停止成功 → state「已停止」、兩掣 disabled、hint 講要 run.py。
+- tests：新 `tests/test_server_ctl.py`（7 tests）。
+
+**驗證**
+- pytest：**499 passed／2 skipped／2 failed**（同一對舊 lvgl assertion）。
+- 真 browser `#env`：見到「WebMaster server 控制」卡（state 運行中）。
+  - 舊 listener PID 6008 → click 重啟（confirm override）→ 觀察到 server 短暫 down →
+    listener 新 PID **13924**；page 自動 reload 返 `#env`、connected=true、state 運行中。
+  - click 停止 → 0.5s 內 listener 消失、`/api/info` unreachable；DOM state「已停止」、
+    hint「WebMaster server 已停止…要再開請執行 run.py」、btn restarts/stop disabled。
+  - 手動 `Start-Process` run.py 再開 → 新 listener **20452**；reload `#env` →
+    connected=true、state 運行中。
+  - screenshot：`artifacts/webmaster-server-control.png`（gitignored）。
+- 目前 server 係手動 run.py 起返嘅 listener 20452（最新 code）；page 留在 `#env`。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

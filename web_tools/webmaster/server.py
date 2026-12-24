@@ -39,6 +39,7 @@ import ncbin
 import nccachedict
 import ota
 import scripts
+import server_ctl
 import settings
 import web_catalog
 import wsl_env
@@ -2306,6 +2307,8 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "POST", "path": "/api/port/release"},
                 {"method": "POST", "path": "/api/port/reclaim?port=COM6"},
                 {"method": "POST", "path": "/api/select", "body": {"device": "..."}},
+                {"method": "POST", "path": "/api/server/restart", "body": {"confirm": True}},
+                {"method": "POST", "path": "/api/server/stop", "body": {"confirm": True}},
                 {"method": "GET", "path": "/api/log/tail?n=200&since=0&device=..."},
                 {"method": "GET", "path": "/api/activity?n=100"},
                 {"method": "POST", "path": "/api/log/note", "body": {"text": "..."}},
@@ -2376,6 +2379,54 @@ def create_app(sim_root: str | Path | None = None,
                 "ui_only": ["Step 0 choice", "flash method tab", "browser Web Serial flash"],
             },
         }
+
+    # ── WebMaster server 自己嘅重啟／停止（環境頁按鈕）────────────────────
+    def _server_ctl_ready():
+        if state.build_job.running:
+            raise HTTPException(status_code=409, detail="build 進行中，等佢完先重啟／停止 server")
+        if getattr(env.INSTALLER, "running", False):
+            raise HTTPException(status_code=409, detail="工具安裝進行中，等佢完先重啟／停止 server")
+        uv = getattr(app.state, "uvicorn_server", None)
+        if uv is None:
+            raise HTTPException(status_code=409,
+                                detail="呢個 server 唔支援由頁面重啟／停止（要用 run.py 啟動）")
+        return uv
+
+    def _server_exit_later(uv) -> None:
+        def _go():
+            time.sleep(0.35)       # 等 HTTP response 同 UI message 送出去
+            uv.should_exit = True
+        threading.Thread(target=_go, daemon=True).start()
+
+    @app.post("/api/server/restart")
+    def api_server_restart(body: dict | None = Body(None)):
+        """由頁面重啟 server（同 port／同設定）；helper detached 等舊 PID 死再開 run.py。"""
+        data = body or {}
+        if not bool(data.get("confirm")):
+            raise HTTPException(status_code=400,
+                                detail="要明確確認（confirm: true）才會重啟 WebMaster server")
+        uv = _server_ctl_ready()
+        host = getattr(app.state, "server_host", "127.0.0.1")
+        port = int(getattr(app.state, "server_port", 8011))
+        try:
+            helper = server_ctl.spawn_restart_helper(
+                os.getpid(), host, port, server_ctl.restart_command(), cwd=os.getcwd())
+        except OSError as exc:
+            raise HTTPException(status_code=500, detail=f"起 restart helper 失敗：{exc}")
+        _server_exit_later(uv)
+        return {"ok": True, "data": {"restarting": True, "host": host,
+                                     "port": port, "helperPid": helper}}
+
+    @app.post("/api/server/stop")
+    def api_server_stop(body: dict | None = Body(None)):
+        """由頁面停止 server（uvicorn graceful shutdown；再開要 run.py）。"""
+        data = body or {}
+        if not bool(data.get("confirm")):
+            raise HTTPException(status_code=400,
+                                detail="要明確確認（confirm: true）才會停止 WebMaster server")
+        uv = _server_ctl_ready()
+        _server_exit_later(uv)
+        return {"ok": True, "data": {"stopping": True}}
 
     @app.middleware("http")
     async def activity_middleware(request, call_next):

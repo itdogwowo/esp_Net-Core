@@ -250,7 +250,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[esp_webmaster] 嘗試連線 {autoconnect}")
     print(f"[esp_webmaster] flash 預設：chip={fl['esptool_chip'] or '自動'} "
           f"baud={fl['esptool_baud']} before={fl['esptool_before']}")
-    uvicorn.run(app, host=host, port=port, log_level=log_level)
+    # 用 uvicorn.Server（唔用 uvicorn.run）→ server 自己可以喺 /api/server/restart、
+    # /api/server/stop set should_exit 做 graceful shutdown；順便記住 host/port 俾
+    # 重啟 helper 等 port 放返。
+    app.state.server_host = host
+    app.state.server_port = port
+    uv_server = uvicorn.Server(uvicorn.Config(app, host=host, port=port,
+                                              log_level=log_level))
+    app.state.uvicorn_server = uv_server
+    uv_server.run()
     return 0
 
 

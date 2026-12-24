@@ -173,6 +173,13 @@
 > `/api/build/info` 加 `webBuildsDir`。API-only 實測：POST /api/build/start →
 > 202 job b-1798098010586 → poll ok rc0 99.8s、artifact web builds → list 2 items。
 > UI-only：Step0／method tab／browser Web Serial。pytest 492 passed。詳情 §7.960。
+> **2026-12-24 環境頁 server 控制**：`#env` 加 `#serverCtlCard`（`#btnServerRestart`／
+> `#btnServerStop`）；API `POST /api/server/restart`／`/api/server/stop {confirm:true}`；
+> `run.py` 用 uvicorn.Server 存 app.state.uvicorn_server，endpoint 0.35s 後 set
+> should_exit；`server_ctl.py` detached helper 等舊 PID／port 再開 run.py --no-open；
+> guard build／installer running→409；90-env v=d。真 UI 試過重啟（PID 6008→13924）
+> 自動 reload、停止（listener 消失）再手動 run.py（PID 20452）回 `#env`；pytest 499 passed。
+> 詳情 status §7.961。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
