@@ -663,10 +663,14 @@ def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
     exe = wsl_env._wsl_exe() or "wsl.exe"
     repo_wsl = wsl_env.win_to_wsl(repo)
     ports_wsl = wsl_env.win_to_wsl(web_catalog.PORTS_DIR)
+    builds_wsl = wsl_env.win_to_wsl(_web_builds_dir()).rstrip("/")
+    build_root_wsl = builds_wsl + "/build"
     parts = [
         f"cd {shlex.quote(repo_wsl)}",
         f"env IDF_PATH={shlex.quote(idf_path)} NC_BUILD_SUFFIX=__wsl "
         f"PYTHONUNBUFFERED=1 NC_PORTS_ROOT={shlex.quote(ports_wsl)} "
+        f"NC_ARTIFACTS_DIR={shlex.quote(builds_wsl)} "
+        f"NC_BUILD_ROOT={shlex.quote(build_root_wsl)} "
         f"python3 make.py build {shlex.quote(board)}",
     ]
     if project:
@@ -797,24 +801,39 @@ def _chip_hint(repo: Path, board: str, project: str = "") -> str:
     return ""
 
 
+def _web_builds_dir() -> Path:
+    """WebMaster 自己的 build 映像庫（同主程式 artifacts/ 分開；gitignored）。
+
+    `_prepare_build` 會傳 NC_ARTIFACTS_DIR／NC_BUILD_ROOT 指住呢度，所以
+    make.py 由 WebMaster 跑時唔會寫主程式 artifacts/；CLI 未設 env＝舊行為。
+    """
+    return Path(REPO_ROOT) / "web_tools" / "webmaster" / "builds"
+
+
+def _is_under(path: Path, root: Path) -> bool:
+    try:
+        path.relative_to(root)
+        return True
+    except ValueError:
+        return False
+
+
 def _safe_artifact_path(path: str) -> Path:
-    """只准讀 `<repo>/artifacts` 入面的 .bin（防止 path traversal／誤讀其他檔）。"""
+    """只准讀 build 映像 `.bin`（repo/artifacts 或 WebMaster builds；擋 traversal）。"""
     rel = str(path or "").strip()
     if not rel:
         raise HTTPException(status_code=400, detail="缺 path")
     repo = Path(REPO_ROOT)
-    artifacts = (repo / "artifacts").resolve()
+    roots = [(repo / "artifacts").resolve(), _web_builds_dir().resolve()]
     raw = Path(rel)
     cand = raw if raw.is_absolute() else (repo / rel)
     try:
         resolved = cand.resolve()
     except OSError:
         raise HTTPException(status_code=400, detail=f"路徑錯：{rel}")
-    try:
-        resolved.relative_to(artifacts)
-    except ValueError:
+    if not any(_is_under(resolved, root) for root in roots):
         raise HTTPException(status_code=400,
-                            detail="只准讀 repo/artifacts 入面嘅檔案")
+                            detail="只准讀 repo/artifacts 或 WebMaster builds 入面嘅檔案")
     if resolved.suffix.lower() != ".bin":
         raise HTTPException(status_code=400, detail="只准 .bin")
     if not resolved.is_file():
@@ -824,12 +843,13 @@ def _safe_artifact_path(path: str) -> Path:
 
 
 def _list_build_artifacts(board_query: str, project_name: str | None = None) -> dict:
-    """搵 board／project 經 **WebMaster** build 出嘅映像（sidecar 要有 origin=webmaster）。
+    """搵 board／project 經 **WebMaster** build 出嘅映像：只掃 WebMaster 自己的 builds/。
 
-    CLI 直接 `make.py build` 出嘅 artifact 冇呢個 marker → 唔會出現喺燒錄來源清單。
+    CLI build 寫主程式 `artifacts/`，唔會入呢個目錄 → 唔會出現喺燒錄來源清單。
+    我哋唔會修改主程式 artifact 的 sidecar metadata。
     """
     owner = web_catalog.artifact_owner_name(board_query, project_name)
-    out_dir = Path(REPO_ROOT) / "artifacts"
+    out_dir = _web_builds_dir()
     items: list[dict[str, Any]] = []
     try:
         jsons = list(out_dir.glob("*.json"))
@@ -839,8 +859,6 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
         meta = _read_json_file(jp)
         if meta.get("board") != owner["outputName"]:
             continue
-        if meta.get("origin") != "webmaster":
-            continue
         bp = jp.with_suffix(".bin")
         try:
             if not bp.is_file():
@@ -848,8 +866,12 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
             st = bp.stat()
         except OSError:
             continue
+        try:
+            rel = bp.relative_to(Path(REPO_ROOT)).as_posix()
+        except ValueError:
+            rel = str(bp)
         items.append({
-            "path": f"artifacts/{bp.name}", "name": bp.name,
+            "path": rel, "name": bp.name,
             "size": int(meta.get("size") or st.st_size),
             "builtAt": meta.get("built_at"), "mtime": st.st_mtime,
             "chip": meta.get("chip") or meta.get("target") or owner.get("chip") or "",
@@ -860,42 +882,6 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
                reverse=True)
     return {"board": owner["boardName"], "project": owner["project"],
             "outputName": owner["outputName"], "items": items[:30]}
-
-
-def _mark_webmaster_artifact(artifact_path: str | None, prep: dict,
-                             x_actor: str) -> bool:
-    """WebMaster build 成功後喺 artifact sidecar 蓋 origin=webmaster（俾燒錄來源清單篩）。"""
-    if not artifact_path:
-        return False
-    p = Path(REPO_ROOT) / str(artifact_path)
-    side = p.with_suffix(".json")
-    meta = _read_json_file(side)
-    if not p.is_file() or not meta:
-        return False
-    chosen = prep.get("chosen") or {}
-    meta["origin"] = "webmaster"
-    meta["webmaster"] = {
-        "actor": x_actor or "ui",
-        "board": prep.get("board"),
-        "project": prep.get("project") or None,
-        "backend": chosen.get("id"),
-        "backendLabel": chosen.get("label"),
-        "tests": bool(prep.get("tests")),
-        "fresh": bool(prep.get("fresh")),
-        "marked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    }
-    try:
-        tmp = side.with_name(side.name + f".tmp-{os.getpid()}")
-        tmp.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n",
-                       encoding="utf-8")
-        os.replace(tmp, side)
-    except OSError:
-        try:
-            tmp.unlink(missing_ok=True)
-        except OSError:
-            pass
-        return False
-    return True
 
 
 # ── 快取字典（NCDICT v1）輔助 ───────────────────────────────────────────
@@ -1899,6 +1885,9 @@ def create_app(sim_root: str | Path | None = None,
                 status_code=400,
                 detail="WebMaster ports 副本未建立：先 POST /api/build/catalog/sync"
                        "（confirm:true）或喺 Build 卡按「匯入 ports」")
+        # WebMaster 自己嘅映像庫／build 中間檔（同主程式 artifacts/ 分開；ignored）。
+        builds = _web_builds_dir()
+        builds.mkdir(parents=True, exist_ok=True)
         child_env = dict(os.environ)
         child_env.setdefault("PYTHONIOENCODING", "utf-8")
         child_env["PYTHONUTF8"] = "1"        # 子進程 output 用 UTF-8（Windows cp950 會爛）
@@ -1927,6 +1916,9 @@ def create_app(sim_root: str | Path | None = None,
             # 中央工具用網頁自己的 ports 副本（唔讀主程式 ports/）；board.py 同
             # firmware/CMakeLists.txt 都識讀 NC_PORTS_ROOT。
             child_env["NC_PORTS_ROOT"] = str(web_catalog.PORTS_DIR)
+            # 映像庫同 build dir 都用 WebMaster 自己嗰份（唔寫主程式 artifacts/）。
+            child_env["NC_ARTIFACTS_DIR"] = str(builds)
+            child_env["NC_BUILD_ROOT"] = str(builds / "build")
             used_idf = str(idf) if idf is not None else None
         return {"board": board, "project": project, "tests": tests,
                 "fresh": fresh, "repo": repo, "idf": idf, "chosen": chosen,
@@ -1971,10 +1963,6 @@ def create_app(sim_root: str | Path | None = None,
             "backendLabel": chosen["label"],
             "backendKind": chosen["kind"],
         }
-        if result["ok"] and artifact:
-            # 只會經 WebMaster 成功 build 嘅 artifact 先有 origin=webmaster →
-            # 燒錄來源「已 build 嘅映像」清單只列呢啲；CLI build 唔會入。
-            _mark_webmaster_artifact(result["artifact"], prep, x_actor)
         state.last_build = {
             "board": board, "project": project or None, "tests": prep["tests"],
             "fresh": prep["fresh"], "ok": result["ok"], "returncode": returncode,

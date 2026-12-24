@@ -71,7 +71,10 @@ def load_config(explicit: str | None = None) -> dict:
 
 
 def artifacts_dir(cfg: dict) -> Path:
-    d = Path(cfg.get("build", {}).get("output_dir") or ARTIFACTS_NAME).expanduser()
+    # NC_ARTIFACTS_DIR：WebMaster 用自己嘅映像庫（同主程式 artifacts/ 分開）。
+    # 只係 env override；CLI 冇設＝舊行為。
+    d = Path(os.environ.get("NC_ARTIFACTS_DIR")
+             or cfg.get("build", {}).get("output_dir") or ARTIFACTS_NAME).expanduser()
     return d if d.is_absolute() else ROOT / d
 
 
@@ -81,7 +84,7 @@ def build_root(cfg: dict) -> Path:
     預設 <artifacts>/build；`build.build_dir` 可以指到專案外（例如
     `~/.cache/esp_Net-Core/build`），專案樹就不會有 build_p4、build_p4c6。
     """
-    raw = (cfg.get("build") or {}).get("build_dir")
+    raw = os.environ.get("NC_BUILD_ROOT") or (cfg.get("build") or {}).get("build_dir")
     if raw:
         d = Path(str(raw)).expanduser()
         return d if d.is_absolute() else ROOT / d

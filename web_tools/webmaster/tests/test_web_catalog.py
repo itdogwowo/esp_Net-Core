@@ -241,3 +241,11 @@ def test_firmware_main_cmake_honours_nc_ports_root():
     assert "${NC_PORTS_ROOT}/hardware/${PORT}" in txt
     assert "${NC_PORTS_ROOT}/project/${PROJECT}" in txt
     assert "${NC_PORTS_ROOT}/hardware/_chips/*.json" in txt
+
+
+def test_ncbuild_env_honours_webmaster_artifacts_env():
+    """WebMaster 用 NC_ARTIFACTS_DIR／NC_BUILD_ROOT 指住自己嘅 builds/（CLI 未設＝舊行為）。"""
+    p = Path(__file__).resolve().parents[3] / "tools" / "ncbuild" / "env.py"
+    txt = p.read_text(encoding="utf-8")
+    assert 'os.environ.get("NC_ARTIFACTS_DIR")' in txt
+    assert 'os.environ.get("NC_BUILD_ROOT")' in txt

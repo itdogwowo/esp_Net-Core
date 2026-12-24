@@ -379,9 +379,9 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
-    **只列 sidecar `origin:"webmaster"` 嘅映像**（WebMaster build 成功後由 server 蓋記；
-    直接 CLI `make.py build` 冇呢個 marker → 唔會在燒錄來源清單出現）。
-    由 `artifacts/*.json` sidecar 配對同名 `.bin`；`latest` = canonical
+    只掃 **WebMaster 自己的 build 映像庫 `web_tools/webmaster/builds/`** 的
+    `*.json` sidecar＋同名 `.bin`；主程式 CLI `make.py build` 寫嘅 `artifacts/`
+    係另一個目錄，唔會被掃到 → 唔會在燒錄來源清單出現。`latest` = canonical
     `<outputName>.bin`；sort mtime 新→舊、cap 30。`outputName` 同 ncbuild
     `Port.output_name` 一致：default project → board 名；非 default →
     `board__project`。搵唔到 project/board → 400；冇 items → `items:[]`。
@@ -394,92 +394,51 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     等 ESPTOOL 方法用同一份；`65-browser-flash.js` 的 `bfFlash` 改
     `state.fwFile || await bfPickBin()`（有揀來源就用同一份，冇就照舊自己揀）。
 
-**已 build 映像放邊＋只列 WebMaster build（2026-12-24）**
+**WebMaster 自己的 build 映像庫（2026-12-24；同主程式 artifacts/ 分開）**
 
-- 檔案全部喺 repo 根 `artifacts/`（`.gitignore` 有 `artifacts/`，
-  `git ls-files artifacts` 係 **0**，build 映像永遠唔會入 git）：
-  - 最新：`artifacts/<outputName>.bin`（default project：board 名；非 default：
-    `<board>__<project>`）；
-  - 舊映像 archive 成 `artifacts/<outputName>_<YYYY_MM_DD_HH_MM_SS>.bin`；
-  - 每個 `.bin` 隔離有個同名 `.json` sidecar（board／file／size／sha256／built_at／git／chip…）；
-  - 中間檔喺 `artifacts/build/`、log 喺 `artifacts/logs/`（一樣 gitignored）。
-- `_finalize_build` 喺某次 build **成功**（sync `/api/build` 同背景 `/api/build/start` 都經呢度）
-  之後叫 `_mark_webmaster_artifact(...)`：讀 result artifact 的 sidecar，加
-  `origin:"webmaster"`＋`webmaster:{actor, board, project, backend, backendLabel, tests, fresh, marked_at}`，
-  再 atomic 寫返。呢啲 sidecar 喺 `artifacts/` 入面，所以唔會 commit。
-- `_list_build_artifacts` 只收 `meta.origin == "webmaster"` 嘅 sidecar：
-  - 經 WebMaster（UI／API）build 成功 → 會出現；
-  - 直接 `python make.py build …` 嘅 CLI build → 有 `.bin`／sidecar 但冇 origin →
-    **唔會**入燒錄來源清單；
-  - 呢個改變之前已有嘅舊 artifacts 都冇 origin marker → 一開始條清單會變空；
-    再經 WebMaster build 一次就會有一個新映像入返去（舊歷史映像唔會補 mark）。
-- UI label 已改「已 build 嘅映像（只列 WebMaster build）」；空清單 hint 改
-  「未搵到 WebMaster build 過嘅映像…」；cache-bust `63-flow.js?v=20261224c`。
-- 實測：restart server 後 `/api/build/artifacts?board=ESP32-S3-Matrix` = 0 items；
-  reload UI 見「（未有已 build 映像）」＋新 hint；經 UI Build（auto→WSL）成功
-  65.4 s、1,084,944 B、rc0 → sidecar `origin=webmaster`、
-  `webmaster.actor=ui`、`backend=wsl:Ubuntu`；切返燒錄 flow → 清單 **1 item**
-  「最新 · ESP32-S3-Matrix.bin · 1.03 MiB · 2026-12-24 15:19」；舊冇 marker 的
-  artifacts 仍然唔出現。pytest **490 passed／2 skipped／2 failed**（同一對舊 lvgl
-  assertion）；新 test：`test_webmaster_build_enters_artifact_list_cli_build_does_not`
-  ＋成功 build 側錄 marker 斷言＋artifact list 的 CLI 排除。
-- 實機 UI 驗證：reload 預設 `flowModeState=燒錄`、flowBuild hidden、OTA panel 顯示；
-  Matrix artifacts 7 個、最新 `ESP32-S3-Matrix.bin`；按「用呢個映像」→
-  `state.fwFile`／`state.espFile` 都係 `ESP32-S3-Matrix.bin`（1,084,944 B）＋
-  sha256 顯示；上傳 dummy `upload-test.bin` → 兩個 state 都同步；三個 method tab
-  切換只有對應 panel 顯示；切「建立固件」→ buildCard＋projCatalogCard 顯示、
-  flash group 隱藏；冇真 flash。測試：**479 passed／2 skipped／2 failed**（同一對
-  舊 lvgl assertion）。
-- 當時未做（下一輪已補「新增版型」，見下）：更細的 config 表單
-  （wifi／GPIO mapping／tasks）、build 完自動帶去燒錄 flow 已 build 映像。
-
-**新增版型（2026-12-24；建立固件 flow）**
-
-- 新 API `POST /api/build/catalog/board/new` body
-  `{template, name, confirm:true}` → `{board, project}`。要 confirm；build 進行中
-  寫入→409；`ValueError`→400。
-- `web_catalog.create_board(template, name)`：
-  - template 要係 web catalog 現有 board；`name` 2–64 字元、`BOARD_NAME_RE`、要跟
-    chip 前綴（`CHIP_NAME_PREFIX`，例如 esp32s3 → `ESP32-S3-`），唔可以同名。
-  - 由 `catalog/ports/hardware/<chip>/<template>/` **copy 成個 board folder**
-    （board.json／driver.json／wiring.json／sdkconfig.defaults／partitions.csv／README）；
-    `board.json.name` 改新名、**刪 `aliases`**（唔可以留舊板 alias）、notes 加
-    「WebMaster … 複製副本」。
-  - 同時由 template board 的 default project copy 一個 **同名 default project**
-    `catalog/ports/project/<chip>/<name>/`（project.json name/hardware 改新、default:true，
-    data/config 等副本保留）→ 新版型即刻可揀、可改 project 細節、可 Build。
-  - 只寫 web catalog；失敗會 cleanup dest board/project；成功 refresh meta treeHash/files。
-- UI：`flowBuild` 內 buildCard 之後新增 `#newBoardCard`：
-  `#newBoardTemplate`（14 board 清單，預設跟 buildBoard）／`#newBoardName`／
-  `#btnBoardCreate`／`#newBoardState`／`#newBoardHint`；新 `static/js/64-board.js`
-  （BoardUI，load 次序 63→64→65）：
-  - 跟 `espwm:build-info` refresh template 清單；hint 顯示「模板 X（chip）→ 新版型名要
-    PREFIX- 開頭；會 clone board folder＋預設 project」；placeholder 自動帶 prefix。
-  - 按「＋新增版型（副本）」要 confirm；成功後 `BuildApi.loadInfo(true)`、把
-    `#buildBoard` 設新版型並 dispatch change → 自動揀其 default project、載入細節。
-- 燒錄 method highlight：`#btnMethodOta` 初時有 `.btn.primary`（綠色）；`setMethod`
-  會同時 toggle `.active` **同 `.primary`**，切去 Server ESPTOOL／Web Serial 時
-  綠色 highlight 會跟住移動（cache-bust 63-flow v=20261224b）。
-- **Build 路徑 bug 修好（真 build 發現）**：`firmware/main/CMakeLists.txt` 的
-  component-context fallback 仍用 `${CMAKE_CURRENT_LIST_DIR}/../../ports/...`，
-  新 board 只在 web catalog → CMake 話 `hardware port not found`。已改為係 component
-  context 重新讀 `ENV{NC_PORTS_ROOT}` → `NC_PORTS_ROOT`，`PORT_DIR`／`NC_PROJECT_DIR`／
-  `_chips/*.json` glob 全用 `NC_PORTS_ROOT`（env 未設＝repo ports 不變）。
-- 測試：`test_web_catalog.py` board clone（board.json 改名／無 aliases／default project
-  副本／唔寫主程式／prefix 錯／重複）＋ CMake NC_PORTS_ROOT static test；
-  `test_build_api.py` board/new API（confirm=400、15 板/15 project 等）＋
-  `test_frontend_build.py` GUIDED_FLOW_IDS 加 newBoard ids；`test_frontend.py`
-  EXPECTED 加 `64-board.js`。pytest **488 passed／2 skipped／2 failed**（同 baseline
-  同一對舊 lvgl assertion）。
-- 真 UI：在 build mode 新增 `ESP32-S3-WebTest`（template ESP32-S3-Matrix）→
-  `#buildBoard=ESP32-S3-WebTest`、project options 有 ESP32-S3-WebTest、`projName`
-  同一名、catalogInfo「15 板／15 project，237 檔」＋差異 amber；`tools/board.py check`
-  （NC_PORTS_ROOT=catalog）**0 個錯誤**、警告 18。用 UI Build（auto→WSL）→
-  **ok rc0、128.8 s、1,084,944 B**、artifact `artifacts/ESP32-S3-WebTest.bin`、
-  sha256 `2ac0dbdd…`；project_description config_defaults 同 build log 都見
-  `.../web_tools/webmaster/catalog/ports/.../ESP32-S3-WebTest/sdkconfig.defaults`。
-  完成後已刪測試 board/project＋artifact/build dir/log、`git checkout --
-  web_tools/webmaster/catalog` 還原（14 板／14 project／224 檔、sourceChanged false）。
+- 用家方向：唔想同主程式有過多交集，兩者係獨立嘅。
+  - 主程式 CLI `make.py build` 繼續寫 repo `artifacts/`（舊路徑不變）。
+  - WebMaster build 用 env override：`NC_ARTIFACTS_DIR=<repo>/web_tools/webmaster/builds`、
+    `NC_BUILD_ROOT=<repo>/web_tools/webmaster/builds/build`；`tools/ncbuild/env.py`
+    嘅 `artifacts_dir()`／`build_root()` 支援呢兩個 env（未設＝舊 cfg／default 行為）。
+  - 所以經 WebMaster build 嘅 `.bin`／`.json` sidecar／logs／build dir 全部喺
+    `web_tools/webmaster/builds/`（`.gitignore` 已加呢行）→ **唔會寫／改主程式
+    `artifacts/`**，唔會 commit；主程式 CLI build 嘅映像亦唔會入 WebMaster 清單。
+  - 上一輪曾將 `origin=webmaster` 寫入主程式 sidecar：**已取消呢個做法**；之前寫過落
+    `artifacts/ESP32-S3-Matrix.json` 嘅 origin／webmaster key 亦已清走。
+- Server：
+  - `_web_builds_dir()` = `<REPO_ROOT>/web_tools/webmaster/builds`；
+  - `_prepare_build` local branch 設 `NC_ARTIFACTS_DIR`／`NC_BUILD_ROOT`；WSL
+    `_wsl_build_cmd` env line 都帶 `.../builds` 同 `.../builds/build`；
+  - `_list_build_artifacts` 只掃 `_web_builds_dir()`（唔掃 `artifacts/`）；item path
+    係 repo-relative（`web_tools/webmaster/builds/<name>.bin`）；
+  - `_safe_artifact_path` 准 `repo/artifacts` 或 `web_tools/webmaster/builds` 內 `.bin`
+    （舊 `/api/build/artifact?path=artifacts/...` 仍 work；新 path 都 work；仍擋 traversal）；
+  - 已刪 `_mark_webmaster_artifact`／origin marker／origin filter。
+- UI：source intro 加「存喺 web_tools/webmaster/builds/，唔入 git」；label 仍
+  「已 build 嘅映像（只列 WebMaster build）」；空清單 hint 不變；63-flow 仍 v=c。
+- 位置總結：
+  - WebMaster build：`web_tools/webmaster/builds/<outputName>.bin`＋同名 `.json` sidecar；
+    舊 archive、`builds/logs/`、`builds/build/` 全部喺同一目錄。
+  - 主程式 CLI build：repo `artifacts/...`（`.gitignore` line 32 `artifacts/`；
+    `git ls-files artifacts` = 0）。
+  - `git check-ignore -v web_tools/webmaster/builds/ESP32-S3-Matrix.bin` →
+    `.gitignore:56:web_tools/webmaster/builds/`。
+- Tests：fake_repo fixture 的 WebMaster builds 係 fake root 的
+  `web_tools/webmaster/builds`；artifact list test 只掃 builds/（另加一顆主程式
+  `artifacts/` CLI 影像唔會列）；`test_webmaster_build_enters_artifact_list_cli_build_does_not`
+  測 `NC_ARTIFACTS_DIR`／`NC_BUILD_ROOT` env＋list；成功 build test 加 env 斷言；
+  WSL script test 加兩個 env；`test_web_catalog.py` 加 ncbuild env static test。
+  pytest **491 passed／2 skipped／2 failed**（同一對舊 `test_lvgl_studio` assertion）。
+- 實測：restart 後 `/api/build/artifacts` 0 items、builds dir 未存在；reload UI 見新
+  intro；UI Build（auto→WSL）`job=b-1798097214518` **ok rc0、116.1 s、1851 行、
+  1,084,944 B** → artifact `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`；
+  builds/ 有 `build/`、`logs/`、`ESP32-S3-Matrix/`（flash 分區檔案）＋bin/json；
+  新 sidecar 冇 origin key；主程式 `artifacts/ESP32-S3-Matrix.bin` 仍係 15:19 的舊檔
+  （冇被動）；`/api/build/artifacts` items=1、path=`web_tools/webmaster/builds/...`；
+  `/api/build/artifact?path=web_tools/...` HTTP 200、1,084,944 B；UI source list 1 item，
+  撳「用呢個映像」→ `state.fwFile`／`state.espFile` 都係 `ESP32-S3-Matrix.bin`。
+  冇 OTA／flash。
 
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
@@ -511,7 +470,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
 | `POST /api/build/catalog/board/new` | body `{template, name, confirm:true}`；copy 新版型＋預設 project 入 web 副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
-| `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：該板／project 的 **WebMaster build** 映像（sidecar origin=webmaster；CLI build 唔列；最新排先） |
+| `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：掃 WebMaster 自己的 `web_tools/webmaster/builds/`（主程式 `artifacts/` CLI build 唔列；最新排先） |
 
 ```bash
 # 可建咩（唔會 build，快）

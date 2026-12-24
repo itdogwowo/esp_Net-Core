@@ -2138,6 +2138,54 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   舊 7 個（改動前）Matrix artifacts 冇 origin，全部唔出現。
 - `git status` 乾淨（artifacts 全部 ignored）；冇 OTA／flash。
 
+<a id="7-959"></a>
+
+### 7.959 2026-12-24 減少同主程式交集：WebMaster 自己嘅 build 映像庫（唔再改主程式 sidecar）
+
+**用家方向**：「唔太希望同主程式有過多交集，兩者係相互獨立嘅。」上半場把
+`origin=webmaster` 寫入主程式 artifacts sidecar 太交疊；改為 WebMaster 完全自己
+一個 build 映像庫。
+
+**改動：兩個輸出目錄徹底分開**
+- `tools/ncbuild/env.py`：`artifacts_dir(cfg)` 加 `NC_ARTIFACTS_DIR` env override；
+  `build_root(cfg)` 加 `NC_BUILD_ROOT` env override（未設＝舊 cfg／default，CLI 不變）。
+- Server 新 `_web_builds_dir()` = `REPO_ROOT/web_tools/webmaster/builds`；
+  `_prepare_build` local branch 設 `NC_ARTIFACTS_DIR=<builds>`、
+  `NC_BUILD_ROOT=<builds>/build`，並 mkdir；`_wsl_build_cmd` 的 env line 亦帶
+  `NC_ARTIFACTS_DIR`／`NC_BUILD_ROOT`（WSL POSIX path）。
+- 所以經 WebMaster build 嘅 `.bin`／`.json` sidecar／logs／CMake build dir 全部喺
+  `web_tools/webmaster/builds/`；**主程式 `artifacts/` 完全唔會被寫或改**。
+  `.gitignore` 加 `web_tools/webmaster/builds/`（line 56）→ 永遠唔 commit。
+- **移除**上輪 `_mark_webmaster_artifact`／`origin` sidecar marker／list filter：
+  而家 `_list_build_artifacts` **只掃 `_web_builds_dir()`**，唔再靠 sidecar metadata；
+  CLI `make.py build` 寫主程式 `artifacts/` 自然唔會被掃到 → 唔會出現喺燒錄清單。
+  之前寫入 `artifacts/ESP32-S3-Matrix.json` 的 origin／webmaster key 已用 script 清走
+  （artifacts ignored）；主程式 sidecar 回歸原狀。
+- `_safe_artifact_path` 准 `repo/artifacts` 或 `web_tools/webmaster/builds` 內 `.bin`
+  （舊 endpoint 照 work；新 path 都 work；仍然擋 traversal）。
+- UI：source intro 加「存喺 web_tools/webmaster/builds/，唔入 git」；label／hint 不變；
+  63-flow 仍 v=c。
+- tests：fake_repo 的 WebMaster builds 改去 fake root 的 `web_tools/webmaster/builds`；
+  artifact list test 加一顆主程式 `artifacts/` CLI 影像 assert 唔列；成功 build test
+  加 NC_ARTIFACTS_DIR／NC_BUILD_ROOT env assert；WSL script test 加兩個 env；
+  `test_web_catalog.py` 加 ncbuild env static test。
+
+**驗證**
+- pytest **491 passed／2 skipped／2 failed**（同一對舊 `test_lvgl_studio` assertion）。
+- restart 後 `/api/build/artifacts` 0 items、build dir 未存在；reload UI 見新 intro。
+- 真 UI Build（auto→WSL）`job=b-1798097214518` **ok rc0、116.1 s、1851 行、
+  1,084,944 B**（新 build dir 係第一次，所以耐啲）→
+  artifact `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`；
+  `web_tools/webmaster/builds/` 有 `build/`、`logs/`、`ESP32-S3-Matrix/`（flash 分區）
+  ＋ bin + json；新 sidecar **冇 origin key**；主程式 `artifacts/ESP32-S3-Matrix.bin`
+  仍係 15:19 舊檔、冇被動；`git check-ignore` 顯示 builds/ 被 .gitignore 第 56 行 ignore。
+- `/api/build/artifacts` items=1、path=`web_tools/webmaster/builds/ESP32-S3-Matrix.bin`；
+  `/api/build/artifact?path=web_tools/...` HTTP 200（1,084,944 B）；UI 清單 1 item
+  「最新 · ESP32-S3-Matrix.bin · 1.03 MiB · 2026-12-24 15:28」；按「用呢個映像」→
+  `state.fwFile`／`state.espFile` 都係 `ESP32-S3-Matrix.bin`；冇 OTA／flash。
+- 現時兩個目錄：主程式 CLI `artifacts/`（舊，ignored）；WebMaster
+  `web_tools/webmaster/builds/`（新，ignored）。互不重疊。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

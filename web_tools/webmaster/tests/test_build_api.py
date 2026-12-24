@@ -6,7 +6,8 @@
 2. 輸出解析：`lines`／`artifact`（由 make.py 印的「產物 …」）／`size`／`elapsed`；
 3. 失敗／timeout 都係 HTTP 200 + ok:false（唔會 500），artifact 留空；
 4. `/api/build/info` 由 WebMaster 自己的 ports 副本（web_catalog）讀 boards/projects；
-5. artifact endpoint 只准 `repo/artifacts/*.bin`（path traversal／非 .bin 要拒絕）。
+5. artifact endpoint 只准 `repo/artifacts/*.bin` 或 WebMaster `builds/*.bin`（path traversal／非 .bin 要拒絕）；
+   燒錄來源清單只掃 WebMaster 自己嘅 `web_tools/webmaster/builds/`（唔列主程式 artifacts/）。
 """
 import json
 import os
@@ -239,32 +240,32 @@ def test_catalog_project_write_blocked_while_build_running(client):
         job.running = False
 
 
-def test_build_artifacts_lists_by_board_project(client, fake_repo):
-    """燒錄來源：已 build 映像清單 by board/project，且只列 origin=webmaster 的（唔列 CLI）。"""
-    root = fake_repo["root"]
-    art = root / "artifacts"
-    art.mkdir(exist_ok=True)
+WEB_BUILDS = "web_tools/webmaster/builds"
 
-    def add(bin_name: str, board_meta: str, built_at: str, mtime: float,
-            origin: str | None = "webmaster") -> None:
-        bp = art / bin_name
+
+def test_build_artifacts_lists_only_webmaster_builds_dir(client, fake_repo):
+    """燒錄來源清單只掃 WebMaster 自己的 builds/；主程式 artifacts/ 嘅 CLI build 唔會入。"""
+    root = fake_repo["root"]
+    art = root / "web_tools" / "webmaster" / "builds"
+    art.mkdir(parents=True, exist_ok=True)
+
+    def add(directory, bin_name: str, board_meta: str, built_at: str, mtime: float) -> None:
+        bp = directory / bin_name
+        bp.parent.mkdir(parents=True, exist_ok=True)
         bp.write_bytes(b"\x00" * 16)
         os.utime(bp, (mtime, mtime))
         meta = {
             "board": board_meta, "file": bin_name, "size": 16,
             "built_at": built_at, "chip": "esp32s3", "sha256": "abc",
         }
-        if origin:
-            meta["origin"] = origin
-        (art / bin_name.replace(".bin", ".json")).write_text(
+        (directory / bin_name.replace(".bin", ".json")).write_text(
             json.dumps(meta), encoding="utf-8")
 
-    add(f"{BOARD}.bin", BOARD, "2026-12-24T10:00:00", 1_800_000_200)
-    add(f"{BOARD}_2026_12_23_10_00_00.bin", BOARD, "2026-12-23T10:00:00", 1_800_000_100)
-    # CLI 直接 make.py build 產生（冇 origin）：唔可以出現喺燒錄來源清單
-    add(f"{BOARD}_2026_12_22_10_00_00.bin", BOARD, "2026-12-22T10:00:00",
-        1_800_000_050, origin=None)
-    add(f"{BOARD}__{PROJECT}.bin", f"{BOARD}__{PROJECT}", "2026-12-24T09:00:00", 1_800_000_150)
+    add(art, f"{BOARD}.bin", BOARD, "2026-12-24T10:00:00", 1_800_000_200)
+    add(art, f"{BOARD}_2026_12_23_10_00_00.bin", BOARD, "2026-12-23T10:00:00", 1_800_000_100)
+    add(art, f"{BOARD}__{PROJECT}.bin", f"{BOARD}__{PROJECT}", "2026-12-24T09:00:00", 1_800_000_150)
+    # 主程式 artifacts/（CLI make.py build）有一顆，但唔屬於 WebMaster 映像庫
+    add(root / "artifacts", f"{BOARD}_cli.bin", BOARD, "2026-12-24T11:00:00", 1_800_000_300)
 
     r = client.get("/api/build/artifacts", params={"board": BOARD})
     assert r.status_code == 200, r.text
@@ -274,8 +275,8 @@ def test_build_artifacts_lists_by_board_project(client, fake_repo):
     names = [i["name"] for i in d["items"]]
     assert names == [f"{BOARD}.bin", f"{BOARD}_2026_12_23_10_00_00.bin"]
     assert d["items"][0]["latest"] is True and d["items"][0]["size"] == 16
-    assert d["items"][0]["path"] == f"artifacts/{BOARD}.bin"
-    assert f"{BOARD}_2026_12_22_10_00_00.bin" not in names
+    assert d["items"][0]["path"] == f"{WEB_BUILDS}/{BOARD}.bin"
+    assert f"{BOARD}_cli.bin" not in names
 
     r2 = client.get("/api/build/artifacts", params={"board": BOARD, "project": PROJECT})
     assert r2.status_code == 200
@@ -288,12 +289,13 @@ def test_build_artifacts_lists_by_board_project(client, fake_repo):
 
 def test_webmaster_build_enters_artifact_list_cli_build_does_not(
         client, fake_repo, monkeypatch):
-    """成功 build 後 sidecar 有 origin=webmaster → 清單見到；CLI build 冇 → 唔見。"""
+    """WebMaster build（NC_ARTIFACTS_DIR）入自己 builds/ → 清單見到；CLI 的 artifacts/ 唔見。"""
     root = fake_repo["root"]
+    builds = root / WEB_BUILDS
     calls = []
 
     def create_artifact():
-        art = root / "artifacts" / f"{BOARD}.bin"
+        art = builds / f"{BOARD}.bin"
         art.parent.mkdir(parents=True, exist_ok=True)
         art.write_bytes(b"\x00" * 7)
         art.with_suffix(".json").write_text(json.dumps({
@@ -302,19 +304,24 @@ def test_webmaster_build_enters_artifact_list_cli_build_does_not(
 
     stdout = (
         "✔ 建置完成  ESP32-S3-Matrix  (12s)\n"
-        f"  產物    artifacts/{BOARD}.bin，+12 B vs 上一顆\n"
+        f"  產物    {WEB_BUILDS}/{BOARD}.bin，+12 B vs 上一顆\n"
     )
     _mock_run(monkeypatch, calls, stdout=stdout, before=create_artifact)
     r = client.post("/api/build", json={"board": BOARD})
     assert r.status_code == 200 and r.json()["ok"] is True
+    assert r.json()["artifact"] == f"{WEB_BUILDS}/{BOARD}.bin"
+    # build 子進程用 web 自有映像庫／build dir env
+    env = calls[0][1]["env"]
+    assert env["NC_ARTIFACTS_DIR"] == str(builds)
+    assert env["NC_BUILD_ROOT"] == str(builds / "build")
+
     items = client.get("/api/build/artifacts", params={"board": BOARD}).json()["data"]["items"]
     assert [i["name"] for i in items] == [f"{BOARD}.bin"]
-
-    # 模擬直接 CLI make.py build：有 .bin＋sidecar，但冇 origin → 唔列
+    # 主程式 CLI build 直接寫 artifacts/：有 .bin＋sidecar，但唔入 WebMaster 清單
     cli_bin = root / "artifacts" / f"{BOARD}_cli.bin"
+    cli_bin.parent.mkdir(parents=True, exist_ok=True)
     cli_bin.write_bytes(b"\x01" * 8)
-    cli_side = cli_bin.with_suffix(".json")
-    cli_side.write_text(json.dumps({
+    cli_bin.with_suffix(".json").write_text(json.dumps({
         "board": BOARD, "file": cli_bin.name, "chip": "esp32s3", "size": 8,
     }), encoding="utf-8")
     items2 = client.get("/api/build/artifacts", params={"board": BOARD}).json()["data"]["items"]
@@ -410,13 +417,10 @@ def test_build_runs_make_py_without_shell(client, fake_repo, monkeypatch):
     assert client.app.state.esp.last_build["artifact"] == f"artifacts/{BOARD}.bin"
     info = client.get("/api/build/info").json()["data"]
     assert info["lastBuild"]["ok"] is True
-    # WebMaster 成功 build 會喺 sidecar 蓋 origin=webmaster（CLI build 冇）
-    side = json.loads((fake_repo["root"] / "artifacts" / f"{BOARD}.json")
-                      .read_text(encoding="utf-8"))
-    assert side["origin"] == "webmaster"
-    assert side["webmaster"]["board"] == BOARD
-    assert side["webmaster"]["project"] == PROJECT
-    assert side["webmaster"]["backend"] == body["backend"]
+    # build 子進程用 WebMaster 自己嘅映像庫／build dir（唔寫主程式 artifacts/）
+    builds = fake_repo["root"] / "web_tools" / "webmaster" / "builds"
+    assert kwargs["env"]["NC_ARTIFACTS_DIR"] == str(builds)
+    assert kwargs["env"]["NC_BUILD_ROOT"] == str(builds / "build")
 
 
 def test_build_board_query_alias(client, fake_repo, monkeypatch):
@@ -583,6 +587,9 @@ def test_build_wsl_backend_runs_make_py_inside_distro(client, fake_repo, monkeyp
     assert "NC_BUILD_SUFFIX=__wsl" in script
     assert ("NC_PORTS_ROOT=" + shlex.quote(
         server.wsl_env.win_to_wsl(str(server.web_catalog.PORTS_DIR)))) in script
+    web_builds_wsl = server.wsl_env.win_to_wsl(server._web_builds_dir()).rstrip("/")
+    assert ("NC_ARTIFACTS_DIR=" + shlex.quote(web_builds_wsl)) in script
+    assert ("NC_BUILD_ROOT=" + shlex.quote(web_builds_wsl + "/build")) in script
     assert f"python3 make.py build {BOARD}" in script
     assert f"--project {PROJECT}" in script
     assert "--tests" in script and "--fresh" in script

@@ -159,6 +159,13 @@
 > `_list_build_artifacts` 只收呢個 marker → CLI `make.py build` 唔列，舊冇 marker 唔列。
 > UI label/hint 改（63-flow v=20261224c）；真 UI 重新 build 65.4s ok 後清單 1 item。
 > 詳情 status §7.958。
+> **2026-12-24 再隔離：WebMaster 自己 build 映像庫**：唔再改主程式 sidecar 的
+> origin marker（已移除及清走）；改為 `NC_ARTIFACTS_DIR=<repo>/web_tools/webmaster/builds`
+> ＋`NC_BUILD_ROOT=<...>/builds/build`（`tools/ncbuild/env.py` env override）。WebMaster
+> build 全部寫 `web_tools/webmaster/builds/`（.gitignore 第 56 行）；主程式 artifacts/
+> 不變；`_list_build_artifacts` 只掃 builds/（CLI build 唔列）。真 UI Build rc0 116.1s
+> → artifact web_tools/webmaster/builds/ESP32-S3-Matrix.bin；pytest 491 passed。
+> 詳情 status §7.959。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
