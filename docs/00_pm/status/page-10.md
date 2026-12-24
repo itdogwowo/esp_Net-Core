@@ -2453,3 +2453,33 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   `f473c329…d911`。
 - helper：`tools/bench/rawsd_bench.py --pipe --nbuf 4 --frames 20`；
   結果：`result-rawsd-pipe-20261224.json`。
+
+<a id="7-966"></a>
+
+### 7.966 2026-12-24 player 媒體庫第一刀：nc_media（raw／JPEG seq／MJPEG AVI）＋ 0xF098 MEDIASCAN
+
+**用家方向**：一個媒體目錄同時掃 `/sd/media` 同 Flash `/data/media`；格式＝純 raw、
+排序 `.jpg` sequence、MJPEG AVI；之後 player 分 LV UI 模式同 fullscreen 模式。
+
+**新增 `firmware/components/sw/player/`（純 C，host test 可 compile）**
+- `nc_media_scan_roots()`：多 root 掃描（遞歸 depth 4）→ `uri`
+  `media://sd/…`（source 0）／`media://flash/…`（source 1）。
+- AVI：RIFF `hdrl` 讀 `strh`（fccType=vids、fccHandler=MJPG、dwScale/dwRate、dwLength）
+  ＋`strf`（w/h）；線性掃 `movi` 的 `00dc`；只接受 MJPEG（其他 handler 回 fail）；
+  `idx1` 未用、OpenDML AVIX 未支援。`nc_media_avi_next()` 回 JPEG，會驗 FFD8。
+- JPEG sequence：folder 內排序 `.jpg`／`.jpeg` count，第一個 JPEG 讀 SOF w/h；
+  fps＝`manifest.json` 或 `fps.json` 的 `fps`，冇就 10。單張 `.jpg` 唔當 scenario（skip）。
+- raw：`.raw`＋`.raw.json` sidecar（w/h/fps/frames）；少過一 frame 唔收。
+- `tools/hosttest/media_test`：新 host test（fixtures 160×120/4 frame MJPEG AVI、32×24 3 張 jpg、
+  8×4 raw）：scan→3 entries（source／uri／kind／w／h／fps／frames）、AVI 4 frames
+  FF D8…FF D9、JPEG SOF。**media_test ALL PASS**；`run_all.sh` 加入後共 49 支全過。
+- `firmware/CMakeLists.txt`：display block 加入 components/sw/player（唔想影響 pixel-only build）。
+- `0xF098 MEDIASCAN`（lab）：掃 `/sd/media`＋`/data/media` 回 JSON。上 `clip.avi`、
+  `seq/001…003.jpg`＋manifest、`thing.raw`＋json 去 `/data/media`（NC4 FILE；要先 claim）；
+  真機回 `n=3 skipped=0`：
+  `media://flash/clip.avi` mjpeg_avi 160×120 fps10 frames4；
+  `media://flash/seq` jpeg_seq 32×24 fps12 frames3；
+  `media://flash/thing.raw` raw_rgb565 8×4 fps12 frames1。
+  （SD 的 `/sd/media` 未實際寫過——host test 已覆盖 source 0 URI。）
+- Build CP-F `--tests --tests-ids 0`：2,719,328 B、sha256 `64a91740…4bcb48`、
+  fw v0.1.0-46-gd53cbc57-dirty／app 5004e04f、idf v6.1.1。

@@ -232,6 +232,8 @@ if(NC_DISPLAY)
     # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
     # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/tft")
+    # 播放器媒體庫／輸入 adapter（純 C library；player_task 下一步先用）
+    list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/player")
     # 任務層（同 pixel_*_task 一樣住 components/tasks）；同樣跟 tasks.json level=-2 過濾。
     list(FIND NC_TASK_OFF "lvgl_task" _lvgl_off)
     if(_lvgl_off EQUAL -1)

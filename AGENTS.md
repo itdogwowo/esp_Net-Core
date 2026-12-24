@@ -334,7 +334,7 @@ python3 tools/nc4.py --port /dev/cu.usbmodemXXXX status tasks
 ### 做測試
 
 ```bash
-# 主機測試（唔需要板；48 支，全部 -Werror）
+# 主機測試（唔需要板；49 支，全部 -Werror）
 bash tools/hosttest/run_all.sh
 
 # 上板 smoke
@@ -496,7 +496,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
 bash tools/hosttest/run_all.sh
 ```
 
-- 48 支測試（權威清單＝`run_all.sh` 的 `TESTS`；2026-12-23 加 `uiWatch_test`），全部 `-Wall -Wextra -Werror`。
+- 49 支測試（權威清單＝`run_all.sh` 的 `TESTS`；2026-12-23 加 `uiWatch_test`），全部 `-Wall -Wextra -Werror`。
 - 每次跑之前會 `rm -rf <test>/build`，所以 header 改動唔會被舊 binary 遮住。
 - **唔好只跑你改的那一支**；共用 header／codec／config 的影響經常在別處爆。
 - 測試失敗先修，唔好「先 commit 再算」。
@@ -1006,7 +1006,7 @@ python3 tools/ota.py --port /dev/cu.usbmodemXXXX \
   （[`hw-coverage.md`](docs/03_notes/hw-coverage.md)）；S3 冇 ETH MAC（只可 SPI PHY）、C3 冇
   PCNT／MCPWM／SDIO／LCD／PARLIO／touch，RMT 只有 4；用單一最大值會靜默越界。
 - **key id 佈局（2026-11-27）**：u32 = `domain(8b)｜unit(8b)｜index(8b)｜field(8b)`；
-  例 `0x00070005`＝i80 的 freq、`0x000C0005`＝LED 的 px。PIN 48 支、P4 多 bus 都放得落；
+  例 `0x00070005`＝i80 的 freq、`0x000C0005`＝LED 的 px。PIN 49 支、P4 多 bus 都放得落；
   id 0 保留＝未設定／未啟動。生成器驗「id≠0」＋「unit byte 對齊」。
 - **設定值的 key 名單／型別／範圍只有一份**：`schema/state-keys.json`（schema registry，
   2026-11-26）。加／減能力＝改呢個 JSON＋跑 `python3 tools/gen_state_keys.py`；
@@ -1273,11 +1273,11 @@ render_task（公用輸出層；core 由 tasks.json；order 10；環／lane／�
 bash tools/hosttest/run_all.sh
 ```
 
-- **48 支**（權威清單＝`tools/hosttest/run_all.sh` 的 `TESTS` 變數；改測試請改那裡，
+- **49 支**（權威清單＝`tools/hosttest/run_all.sh` 的 `TESTS` 變數；改測試請改那裡，
   唔好在此重抄一份；2026-12-23 數）。全部 `-Wall -Wextra -Werror`；失敗先修，唔好選擇性跑。
-- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **52 支**，`run_all.sh` 跑 **48 支**；
+- ⚠ 數字要講清楚：`tools/hosttest/*/run.sh` 有 **53 支**，`run_all.sh` 跑 **49 支**；
   其餘 4 支係**量測 bench**（`gamma_bench`、`program_bench`、`pxMap_bench`、`sin_bench`），
-  唔係正確性測試，所以唔入 run_all。講「48/48」係指 run_all；總數係 52 支，兩者唔好混。
+  唔係正確性測試，所以唔入 run_all。講「49/49」係指 run_all；總數係 53 支，兩者唔好混。
 - `run_all.sh` 另外會先跑 Python gates：state keys／state budget／**status 分頁**／panel／ui_spec／baseline。
 
 ### 12.2 上板 smoke test
@@ -1384,7 +1384,7 @@ python3 tools/nc4.py --port <PORT> status mem
 > 先 `python3 tools/tenv.py brief`；plan 說 `blocked`／`unknown` 的 lane **唔可以當驗證過**。
 > 回報時貼 `python3 tools/tenv.py stamp`。
 
-1. `bash tools/hosttest/run_all.sh` → 48/48。
+1. `bash tools/hosttest/run_all.sh` → 49/49。
 2. `make.py build ...` → rc=0。
 3. `tools/ota.py` → 推上板（唔使 BOOT）。
 4. `status sys`／`status tasks`／相關 0xF0xx → 數字＋正確性閘門。
@@ -1403,7 +1403,7 @@ python3 tools/nc4.py --port <PORT> status mem
 ### 14.5 Definition of Done
 
 - [ ] 功能／修正符合原 Task 的驗收條件。
-- [ ] Host tests 全綠（48/48）。
+- [ ] Host tests 全綠（49/49）。
 - [ ] 目標 board／project 建置成功。
 - [ ] 有上板驗證（或明确標示未上板）。
 - [ ] 逐 byte／checksum 類正確性閘門有過。

@@ -37,6 +37,7 @@
 #include "jpeglib.h"
 #include "jpeg_decoder.h"
 #include "nc_tft.h"
+#include "nc_media.h"
 #include "nc_action.h"
 #include "nc_task.h"
 #include "nc4.h"
@@ -45,6 +46,7 @@
 #define NC4_CMD_JPEG_RSP     0xF091
 #define NC4_CMD_RAWSD_BENCH  0xF094
 #define NC4_CMD_RAWSD_PIPE   0xF096
+#define NC4_CMD_MEDIASCAN    0xF098
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -874,10 +876,40 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
     bench_reply(ctx);
 }
 
+
+/* ── 0xF098 MEDIASCAN：lab 用，量 /sd/media + /data/media 掃到的媒體列表 ── */
+static void on_mediascan(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    static nc_media_list_t l;
+    static const char *const roots[] = { "/sd/media", "/data/media" };
+    static const uint8_t srcs[] = { 0, 1 };
+    if (nc_media_scan_roots(roots, srcs, 2, &l) != 0) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"scan\"}");
+        bench_reply(ctx);
+        return;
+    }
+    size_t off = 0;
+    s_json[0] = '\0';
+    json_add(&off, "{\"n\":%d,\"skipped\":%d,\"items\":[", l.count, l.skipped);
+    const int cap = (l.count > 8) ? 8 : l.count;
+    for (int i = 0; i < cap; i++) {
+        const nc_media_entry_t *e = &l.items[i];
+        json_add(&off, "%s{\"u\":\"%s\",\"k\":\"%s\",\"w\":%u,\"h\":%u,\"fps\":%u,"
+                 "\"frames\":%u,\"bytes\":%u}",
+                 i ? "," : "", e->uri, nc_media_kind_name(e->kind),
+                 (unsigned)e->w, (unsigned)e->h, (unsigned)e->fps,
+                 (unsigned)e->frames, (unsigned)e->bytes);
+    }
+    json_add(&off, "],\"more\":%d}", l.count > cap ? 1 : 0);
+    bench_reply(ctx);
+}
+
 static const nc_action_t k_actions[] = {
     { NC4_CMD_JPEG_BENCH, on_jpeg_bench, "jpeg_bench" },
     { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
     { NC4_CMD_RAWSD_PIPE, on_rawsd_pipe, "jpeg_bench" },
+    { NC4_CMD_MEDIASCAN, on_mediascan, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);
