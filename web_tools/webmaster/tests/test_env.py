@@ -84,6 +84,29 @@ def test_native_build_ready_needs_idf_python(workdir, monkeypatch):
     assert ok is False and "Python" in why
 
 
+def test_idf_candidates_include_repo_dot_idf(workdir, monkeypatch):
+    """正常權限下 ~/esp 可寫，唔可以因此遮住 repo .idf 已有的 IDF。"""
+    repo = workdir / "repo-with-idf"
+    idf = repo / ".idf" / "esp-idf"
+    (idf / "tools").mkdir(parents=True)
+    (idf / "tools" / "idf.py").write_text("# idf\n", encoding="utf-8")
+    monkeypatch.setattr(env, "REPO_ROOT", repo)
+    assert idf.resolve() in [p.resolve() for p in env._idf_candidates()]
+
+
+def test_idf_env_uses_explicit_dir_when_no_candidates(workdir, monkeypatch):
+    """idf_env(d) 一定要用 d；唔可以畀 `or`／if 優先次序搞到用錯 default dir。"""
+    fake_idf = workdir / "fake-idf-explicit"
+    pyenv = workdir / "tools" / "python_env" / "idf6.1_py3.14_env"
+    (pyenv / "Scripts").mkdir(parents=True)
+    monkeypatch.setattr(env, "_idf_candidates", lambda: [])
+    monkeypatch.setattr(env, "default_idf_dir", lambda: workdir / "wrong-default")
+    monkeypatch.delenv("IDF_TOOLS_PATH", raising=False)
+    e = env.idf_env(fake_idf)
+    assert e["IDF_PATH"] == str(fake_idf)
+    assert e["IDF_PYTHON_ENV_PATH"] == str(pyenv)
+
+
 def test_native_build_ready_ok_with_python_and_bundled_tools(workdir, monkeypatch):
     idf = workdir / "idf2"
     (idf / "tools").mkdir(parents=True)

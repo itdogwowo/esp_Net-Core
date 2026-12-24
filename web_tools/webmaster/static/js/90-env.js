@@ -227,6 +227,7 @@ function envRenderWsl(data) {
     } else if (d.usable) {
       add("　→ 去「固件」頁，建置方式揀「WSL · " + d.name + "」。");
     }
+    if (d.hint) add("　提示：" + d.hint, "muted");
   }
   if (!usable.length && w.error && !ds.some((d) => d.error === w.error)) {
     add("WSL 狀態：" + w.error, "err");

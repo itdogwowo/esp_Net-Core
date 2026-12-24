@@ -98,11 +98,13 @@
 > UI embed fallback errors0。host 有 FAT 時裝置寫檔要 claim `file_mode=1`→`0`。
 > 2026-12-24 晚用家要全部 S3 都有 USB 磁碟：其餘 8 塊 S3 system.json 都 `usb0 msc=1`
 > （config 已改；只有 CP-F 連接住所以已 OTA）。詳情 status §7.946／§7.947。
-> **2026-12-24 WebMaster 建置 backend**：`#env` 加 WSL 自動探測＋建置方式下拉
-> （本機 make.py／WSL）；Windows `make.py build`／`doctor` 唔再經 bash
-> （`tools/ncbuild/env.py::idf_run()` 直接用 IDF Python＋env PATH）。本機 WSL 回
-> `Wsl/E_ACCESSDENIED` 已如實顯示；Windows 原生真 build 成功（Matrix 97 s、
-> 1,084,944 B、rc=0）。詳情 status §7.948。
+> **2026-12-24 WebMaster 建置 backend＋WSL 修復**：`#env` WSL 自動探測可用
+> （Ubuntu WSL2、`/home/user/esp/esp-idf` v6.1.1）。之前 `Wsl/E_ACCESSDENIED`
+> 真因＝workspace exe 繼承 Low Mandatory Level（DSH 沙箱）；`.venv\Scripts\python.exe`
+> 設 Medium integrity 後正常（唔使 admin／UAC）。亦修 WSL probe stdin、`idf_env`
+> 的 `or`／if 優先次序、repo `.idf` 候選、WSL build dir `__wsl`。真 build：
+> Windows 原生 97 s＋WSL 111.77 s（Matrix，兩邊 1,084,944 B、rc=0）。
+> 詳情 status §7.948–§7.949。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -813,10 +815,15 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
   的 `idf_run()` 用 IDF Python（`IDF_PYTHON_ENV_PATH`）＋`idf_env()` PATH（bundled
   cmake／ninja／gcc）直接跑 `tools/idf.py`；WebMaster `/api/build/info` 會回
   `backends[]`（`make`＝本機；`wsl:<distro>`＝WSL 探到 IDF）＋`defaultBackend`。
-  WSL 用唔到（例如 `Wsl/E_ACCESSDENIED`）會逐個 distro 顯示原因、backend disabled；
-  UI `#env` 有「WSL 建置環境（自動查找）」卡。真 build：Matrix 97 s、1,084,944 B、
-  rc=0，backend=`make`（Windows 原生）。舊 `.testenv/idf.cmd` 只係歷史應急方法。
-  見 status §7.948。
+  WSL 用唔到會逐個 distro 顯示原因、backend disabled；UI `#env` 有「WSL 建置環境
+  （自動查找）」卡。真 build：Matrix 97 s（backend=`make`，Windows 原生）＋
+  111.77 s（backend=`wsl:Ubuntu`），兩邊 1,084,944 B、rc=0。WSL build dir 係
+  `artifacts/build/<slug>__wsl`（`NC_BUILD_SUFFIX=__wsl`；CMakeCache 絕對路徑
+  唔可以同 Windows 原生共用）。**Low integrity**：DSH workspace-write 沙箱會令
+  workspace 內 exe 繼承 `Low Mandatory Level`；由此 exe 啟動嘅 Python 叫 wsl.exe
+  會 `Wsl/E_ACCESSDENIED`（唔係唔夠 admin）。修法：`icacls <python.exe>
+  /setintegritylevel Medium`，再由佢啟動 server（要 Medium integrity 先得）。
+  舊 `.testenv/idf.cmd` 只係歷史應急方法。見 status §7.948／§7.949。
 
 ---
 

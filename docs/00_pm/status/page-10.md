@@ -1610,6 +1610,89 @@ WSL 入面有冇 ESP-IDF，之前 env 頁完全冇探。
 WSL 現時用唔到，所以 Windows 原生係今次真正用嚟完成 build 嘅路。冇改任何 firmware
 ／冇 OTA／冇上板燒錄；只係本機 build 驗證。
 
+<a id="7-949"></a>
+
+### 7.949 2026-12-24 WSL 真因＝Low integrity（唔使 admin）＋WSL 真 build 111.77 s
+
+**① 跟進 §7.948（用家：「我應該有 WSL 環境，睇下有冇辦法提權」）**
+- 由未受限 shell 實測：`wsl -l -v` 見到 **Ubuntu／WSL2**（Stopped → 啟動後 Running）；
+  `wsl -d Ubuntu -- bash -lc 'echo OK; id -un'` → `OK`／`user`。Ubuntu 入面
+  `/home/user/esp/esp-idf` **v6.1.1**（`tools/idf.py` 在）、`~/.espressif` 有
+  `python_env/idf6.1_py3.12_env`、xtensa／riscv gcc、esp-rom-elfs；
+  `. ./export.sh && idf.py --version` → **ESP-IDF v6.1.1**。
+- 之前 `Wsl/E_ACCESSDENIED` **唔係 WSL 冇裝**，亦唔係要 UAC／admin：`whoami` 係
+  `tvb-oa\bl24847`，`IsInRole(Administrator)`＝False（Administrators group
+  「Group used for deny only」＝UAC filtered medium token）。冇做過 runas／UAC。
+
+**② 真因與修法（Windows integrity level）**
+- `icacls` 睇 workspace 內 exe（`.venv\Scripts\python.exe`、artifacts 下的 copy）：
+  `Mandatory Label\Low Mandatory Level:(I)(NW)`（DSH workspace-write 沙箱設定，檔案繼承）。
+  由呢啲 exe 啟動嘅 process 係 Low integrity；WSL 服務拒絕 Low integrity caller →
+  `Wsl/E_ACCESSDENIED`。
+- 對照實驗：同一份 `python.exe` 放喺 `C:\Python314`（Medium）→ WSL 正常；copy 入
+  workspace → E_ACCESSDENIED；copy 去 `Documents\wsl_probe_exe`（Medium）→ 正常；
+  用 temp venv 的 python.exe 做 `icacls ... /setintegritylevel Medium` → 立即
+  `wsl -d Ubuntu ...` rc=0。**唔使 admin，亦冇改 access control list／owner**；
+  只係將使用者自己 workspace 內的 venv python.exe 由 Low 調返正常 Medium。
+- 實際做法：`icacls web_tools\webmaster\.venv\Scripts\python.exe /setintegritylevel Medium`，
+  之後用同一個 venv python 重開 WebMaster server（原本 running 的 Low process 要
+  重開才生效）。注意：如果之後 DSH 再用 workspace-write 沙箱建立／標記 workspace
+  檔案，label 可能再變 Low；由正常 shell 的 `web.ps1` 啟動 server 就冇此問題。
+- `wsl_env.probe_distro()` 遇到 `E_ACCESSDENIED` 會加 `hint`（「用正常權限 Python
+  啟動／setintegritylevel Medium」），UI WSL 卡會顯示（cache-bust `90-env.js`
+  升 `20261224c`）。
+
+**③ 驗證期間順手修到的 4 個真 bug**
+1. **WSL probe 用 `sh -c <多行 script>` 會被 wsl.exe 的 Windows command line 拆爛**
+   （實測 `$d` 變空 → `IDF` 永遠探唔到、`REPO_OK 0` 假陰性；即使 WSL 權限正常）。
+   改 `wsl.exe -d <name> -- sh -s`，script 由 **stdin** 餵入；`probe_distro` 用
+   `win_to_wsl()` 後的 `/mnt/c/...`。修後探到 `/home/user/esp/esp-idf` v6.1.1。
+2. `env.idf_env(idf_dir)` 的 `d = Path(idf_dir or ... if ... else default_idf_dir())`
+   優先次序錯：`_idf_candidates()` 空時**忽略傳入的 idf_dir**，走錯 default
+   `~/esp/esp-idf` → native backend 忽然話「搵唔到 IDF Python env」。改為
+   `if idf_dir is not None: d = Path(idf_dir)`。
+3. `env._idf_candidates()` 漏了 repo 內 `.idf/esp-idf`：正常（Medium）權限時
+   `default_idf_dir()` 揀可寫的 `~/esp/esp-idf`（未安裝），舊邏輯就話「搵唔到 IDF」
+   （以前只喺受限沙箱因家目錄唔可寫而偶然 work）。已把 `REPO_ROOT/.idf/esp-idf`
+   加入候選；`idf_toolchain` 亦經 `idf_env()` 的 PATH 認得 bundled gcc，恢復
+   「全部就緒」、missing/warn 空。
+4. Windows 原生（`NC_BUILD_SUFFIX` 未設）同 WSL backend 原本共用
+   `artifacts/build/<slug>`；CMakeCache 內絕對路徑唔可以跨 OS 共用。WSL backend
+   加 `NC_BUILD_SUFFIX=__wsl` → build dir `artifacts/build/<slug>__wsl`，兩邊
+   cache 分開。（`tools/ncbuild/env.py::build_dir()` 支援該 env。）
+
+**④ 真 build 驗證（WSL backend，經 WebMaster API）**
+- `POST /api/build {"board":"ESP32-S3-Matrix","backend":"wsl:Ubuntu"}` →
+  **ok:true／rc:0／elapsed 111.77 s**（make.py 內部印 94 s）／artifact
+  `artifacts/ESP32-S3-Matrix.bin` **1,084,944 B**（0x108e10、分區剩 31%）／
+  sha256 `3e05705e911435415ecaf628d6f68d8db2aa33f689176e6281f4555bad68f4c6`／
+  lines 1853／`backend:"wsl:Ubuntu"`／`idf:"/home/user/esp/esp-idf"`；
+  build dir `artifacts/build/S3_ESP32-S3-Matrix__wsl`（S3_ESP32-S3-Matrix 原生 dir
+  仍保留）；log `artifacts/logs/ESP32-S3-Matrix_2026_12_24_12_04_04.log`。
+- 先前§7.948 的 Windows 原生 build（98.19 s，1,084,944 B，rc=0）仍有效；兩邊
+  size 相同；sha 不同係因為 §7.948 時 `PROJECT_VER=v0.1.0-28-g3d64ab85-dirty`，
+  今次 WSL 係 `v0.1.0-29-gf7bdfbc4-dirty`（commit 多咗一個），唔可以當同一 binary。
+- `GET /api/build/info` 而家：`canBuild:true`、`defaultBackend:"make"`；
+  backends＝`make ok:true`＋`wsl:Ubuntu ok:true`（IDF `/home/user/esp/esp-idf` v6.1.1）。
+  `GET /api/env?refresh=1`：`ready.build_firmware:true`、`missing:[]`、`warn:[]`、
+  `wsl.usable:true`。`auto` 仍先用本機 Windows 原生（快啲）；Build 卡
+  `#buildBackend` 兩個選項都 enabled，可揀「WSL · Ubuntu」。
+- 另外試過 C3 default project 用 WSL：WSL 路徑本身行到 CMake，但 C3 target 撞
+  `espressif__esp_tinyusb` optional／not compatible（drv_usb 仍 require）→ 失敗；
+  屬舊 C3／component manager 依賴問題，唔係 WSL 本身（唔計 pass；gitignored
+  `dependencies.lock` 被暫時改成 esp32c3，之後 Matrix build 已回復 esp32s3）。
+- WebMaster pytest（danger-full-access，非 sandbox）：**439 passed／2 skipped／
+  2 failed**（baseline 415；新加 18 個測試：`test_wsl_env.py` 8、`test_build_api.py` 4、
+  `test_env.py` 6）。2 failed 同 baseline 同一對 `test_lvgl_studio` 舊 assertion；
+  §7.948 見到的 6 個 pytest tmp ACL errors 喺 full-access 下已消失。
+
+**⑤ Follow-up 改動檔案**：`web_tools/webmaster/wsl_env.py`（stdin probe＋hint）、
+`env.py`（`idf_env` 優先次序＋repo `.idf` 候選）、`server.py`（`NC_BUILD_SUFFIX=__wsl`）、
+`tools/ncbuild/env.py`（`NC_BUILD_SUFFIX`）、`static/index.html`＋`static/js/90-env.js`
+（hint、cache-bust 20261224c）、相應 tests（+2 env、更新 WSL probe tests）。冇改
+firmware／冇 OTA／冇上板；server 最後用 Medium-integrity 的 venv python 重開，
+COM6 仍 online（auto reconnect）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

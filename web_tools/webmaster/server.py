@@ -585,7 +585,8 @@ def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
     repo_wsl = wsl_env.win_to_wsl(repo)
     parts = [
         f"cd {shlex.quote(repo_wsl)}",
-        f"env IDF_PATH={shlex.quote(idf_path)} python3 make.py build {shlex.quote(board)}",
+        f"env IDF_PATH={shlex.quote(idf_path)} NC_BUILD_SUFFIX=__wsl "
+        f"python3 make.py build {shlex.quote(board)}",
     ]
     if project:
         parts[-1] += f" --project {shlex.quote(project)}"

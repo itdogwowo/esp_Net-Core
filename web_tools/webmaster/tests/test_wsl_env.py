@@ -28,8 +28,9 @@ def test_parse_probe_output():
 def test_probe_distro_ok(monkeypatch):
     seen = {}
 
-    def fake_run(args, timeout=None):
+    def fake_run(args, timeout=None, input_text=None):
         seen["args"] = args
+        seen["input"] = input_text
         return 0, ("HOME\t/home/u\nREPO_OK\t1\n"
                    "IDF\t/home/u/esp/esp-idf\tv6.1.1\nPY3\t1\nPROBE_OK\t1\n")
 
@@ -39,27 +40,32 @@ def test_probe_distro_ok(monkeypatch):
     assert d["idfs"] == [{"path": "/home/u/esp/esp-idf", "version": "v6.1.1"}]
     assert d["wslRepo"] == "/mnt/c/repo"
     args = seen["args"]
-    assert args[:5] == ["-d", "Ubuntu", "--", "sh", "-c"]
-    assert "/mnt/c/repo" in args[5] and "tools/idf.py" in args[5]
+    # script 要由 stdin 傳（`sh -s`）；唔可以 `sh -c <multi-line script>`
+    assert args == ["-d", "Ubuntu", "--", "sh", "-s"]
+    assert "/mnt/c/repo" in seen["input"] and "tools/idf.py" in seen["input"]
 
 
 def test_probe_distro_access_denied(monkeypatch):
     monkeypatch.setattr(wsl_env, "_run_wsl",
-                        lambda args, timeout=None: (4294967295, "存取被拒。 錯誤碼: Wsl/E_ACCESSDENIED"))
+                        lambda args, timeout=None, input_text=None:
+                        (4294967295, "存取被拒。 錯誤碼: Wsl/E_ACCESSDENIED"))
     d = wsl_env.probe_distro("Ubuntu", 2, True, r"C:\repo")
     assert d["state"] == "error" and d["usable"] is False
     assert "E_ACCESSDENIED" in d["error"]
+    assert "Low integrity" in d["hint"]
 
 
 def test_probe_distro_no_idf_and_no_repo(monkeypatch):
     monkeypatch.setattr(wsl_env, "_run_wsl",
-                        lambda args, timeout=None: (0, "HOME\t/home/u\nREPO_OK\t1\nPY3\t1\nPROBE_OK\t1\n"))
+                        lambda args, timeout=None, input_text=None:
+                        (0, "HOME\t/home/u\nREPO_OK\t1\nPY3\t1\nPROBE_OK\t1\n"))
     d = wsl_env.probe_distro("Ubuntu", 2, True, r"C:\repo")
     assert d["state"] == "no-idf" and d["usable"] is False
 
     monkeypatch.setattr(wsl_env, "_run_wsl",
-                        lambda args, timeout=None: (0, "HOME\t/home/u\nREPO_OK\t0\n"
-                                                       "IDF\t/x\tv6\nPY3\t1\nPROBE_OK\t1\n"))
+                        lambda args, timeout=None, input_text=None:
+                        (0, "HOME\t/home/u\nREPO_OK\t0\n"
+                            "IDF\t/x\tv6\nPY3\t1\nPROBE_OK\t1\n"))
     d2 = wsl_env.probe_distro("Ubuntu", 2, True, r"C:\repo")
     assert d2["state"] == "no-repo" and d2["usable"] is False
 

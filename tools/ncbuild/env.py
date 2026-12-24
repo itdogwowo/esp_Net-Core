@@ -124,7 +124,11 @@ def build_slug(port: "Port") -> str:
 
 
 def build_dir(cfg: dict, port: "Port") -> Path:
-    return build_root(cfg) / build_slug(port)
+    # NC_BUILD_SUFFIX：WebMaster 的 WSL backend 用 "__wsl"——Windows 原生同 WSL
+    # 產生的 CMakeCache 內有各自的絕對路徑，唔可以共用同一個 build dir（會 rebuild
+    # 爆或者偷偷 configure 錯）。唔設＝舊行為。
+    suffix = os.environ.get("NC_BUILD_SUFFIX") or ""
+    return build_root(cfg) / f"{build_slug(port)}{suffix}"
 
 
 def sdkconfig_path(cfg: dict, port: "Port") -> Path:

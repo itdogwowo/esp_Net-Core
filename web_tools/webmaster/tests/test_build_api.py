@@ -311,6 +311,8 @@ def test_build_wsl_backend_runs_make_py_inside_distro(client, fake_repo, monkeyp
     import shlex
     assert "cd " + shlex.quote(server.wsl_env.win_to_wsl(fake_repo["root"])) in script
     assert "IDF_PATH=/home/user/esp/esp-idf" in script
+    # WSL／Windows 原生嘅 CMakeCache 路徑唔可以共用 → WSL build dir 加 __wsl
+    assert "NC_BUILD_SUFFIX=__wsl" in script
     assert f"python3 make.py build {BOARD}" in script
     assert f"--project {PROJECT}" in script
     assert "--tests" in script and "--fresh" in script

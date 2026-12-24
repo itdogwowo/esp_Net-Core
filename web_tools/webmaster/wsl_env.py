@@ -122,8 +122,12 @@ def win_to_wsl(path: str | os.PathLike) -> str:
     return s
 
 
-def _run_wsl(args: list[str], timeout: float = PROBE_TIMEOUT) -> tuple[int, str]:
-    """跑 wsl.exe（argv，唔經 shell）；回 (rc, 文字)。唔會 raise。"""
+def _run_wsl(args: list[str], timeout: float = PROBE_TIMEOUT,
+             input_text: str | None = None) -> tuple[int, str]:
+    """跑 wsl.exe（argv，唔經 Windows shell）；回 (rc, 文字)。唔會 raise。
+
+    input_text 會寫去 WSL 子進程的 stdin（probe script 用 `sh -s` 由 stdin 讀）。
+    """
     exe = _wsl_exe()
     if not exe:
         return 127, "搵唔到 wsl.exe"
@@ -131,8 +135,10 @@ def _run_wsl(args: list[str], timeout: float = PROBE_TIMEOUT) -> tuple[int, str]
     # 實測 `wsl -d Ubuntu` 回 E_ACCESSDENIED 時直接 decode 會亂碼）。
     env2 = dict(os.environ)
     env2["WSL_UTF8"] = "1"
+    data = input_text.encode("utf-8") if isinstance(input_text, str) else input_text
     try:
-        r = subprocess.run([exe, *args], capture_output=True, timeout=timeout, env=env2)
+        r = subprocess.run([exe, *args], input=data, capture_output=True,
+                           timeout=timeout, env=env2)
     except subprocess.TimeoutExpired:
         return 124, f"wsl.exe 冇回應（超過 {timeout:.0f}s）"
     except OSError as e:
@@ -189,13 +195,24 @@ def probe_distro(name: str, version: int = 0, default: bool = False,
     """探一個 distro：有冇 IDF、睇唔睇到 repo、有冇 python3。"""
     repo = win_repo if win_repo is not None else _REPO_ROOT
     wsl_repo = win_to_wsl(repo)
-    rc, out = _run_wsl(["-d", name, "--", "sh", "-c", _probe_script(wsl_repo)])
+    # ⚠ 唔可以 `sh -c <script>`：wsl.exe 經 Windows command line 傳多行 script，
+    # 內裡嘅 `$d`／引號會被拆爛（實測 `$d` 變空 → IDF 永遠探唔到）。把 script 經
+    # stdin 餵畀 `sh -s`，shell 唔使再處理 Windows 引號。
+    rc, out = _run_wsl(["-d", name, "--", "sh", "-s"],
+                       input_text=_probe_script(wsl_repo))
     d: dict = {"name": name, "version": version, "default": default,
                "wslRepo": wsl_repo, "idfs": [], "state": "error",
                "error": None, "usable": False}
     if rc != 0:
         msg = " ".join(ln.strip() for ln in out.splitlines() if ln.strip())
         d["error"] = (msg[:240] or f"wsl.exe 回傳 {rc}")
+        if "E_ACCESSDENIED" in msg:
+            # 2026-12-24 實測：DSH workspace-write 沙箱會將 workspace 內 exe 標
+            # Low Mandatory Level；由佢啟動嘅 Python 再叫 wsl.exe 會 E_ACCESSDENIED。
+            # 唔係唔夠 admin，係進程 integrity 太低；正常權限（Medium）啟動即可。
+            d["hint"] = ("WSL 拒絕低完整性（Low integrity）進程："
+                         "用正常權限的 Python 啟動 WebMaster（唔好由受限沙箱啟動），"
+                         "或將該 python.exe 設回 Medium integrity。")
         return d
     parsed = _parse_probe(out)
     d["idfs"] = parsed["idf"]

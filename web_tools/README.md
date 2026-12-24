@@ -286,7 +286,7 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 | id | 意思 |
 |---|---|
 | `make` | 本機 `make.py`；Windows 用原生 IDF（上面），macOS／Linux 用 `export.sh` |
-| `wsl:<distro>` | WSL 入面（`$HOME/esp/esp-idf` 等）有 IDF，喺 distro 內用 `python3 make.py build …` |
+| `wsl:<distro>` | WSL 入面（`$HOME/esp/esp-idf` 等）有 IDF，喺 distro 內用 `python3 make.py build …`；會帶 `NC_BUILD_SUFFIX=__wsl`，build dir 係 `artifacts/build/<slug>__wsl`（Windows 原生同 WSL 的 CMakeCache 絕對路徑唔可以共用） |
 
 `defaultBackend` 係第一個 `ok`（本機優先，之後 WSL）；`canBuild` 係
 「有至少一個 `ok`」而唔再係「檔案存在」。`POST /api/build` 加 optional
@@ -683,11 +683,16 @@ curl -s http://127.0.0.1:8011/api/env | python -m json.tool | head -40
 - `wsl{}`：**WSL 自動探測**（只讀）——`{supported, exe, distros[], usable, error, checkedAt}`。
   每個 distro 有 `name`／`version`／`default`／`state`（`ok`／`error`／`no-idf`／
   `no-repo`／`no-python`）／`usable`／`error`／`idfs[{path,version}]`／`wslRepo`。
-  探測方法：Windows 註冊表拎 distro 清單 → `wsl.exe -d <name> -- sh -c …` 睇
-  `$HOME/esp/esp-idf`、`$HOME/esp-idf`、`/opt/esp-idf`、`$HOME/esp/esp-idf-*` 有冇
-  `tools/idf.py`、repo 路徑見到未、有冇 `python3`。**唔會**自動裝 WSL／改設定。
+  探測方法：Windows 註冊表拎 distro 清單 → `wsl.exe -d <name> -- sh -s`（script 由
+  **stdin** 餵入；唔可以用 `sh -c <多行 script>`——wsl.exe 經 Windows command line
+  會拆爛 `$d`／引號，實測 IDF 永遠探唔到）睇 `$HOME/esp/esp-idf`、`$HOME/esp-idf`、
+  `/opt/esp-idf`、`$HOME/esp/esp-idf-*` 有冇 `tools/idf.py`、repo 路徑見到未、
+  有冇 `python3`。**唔會**自動裝 WSL／改設定。
   有 60s cache；撳「重新檢查」會 `GET /api/env?refresh=1` 強制再探。實測
-  `Wsl/E_ACCESSDENIED` 會如實顯示喺該 distro 的 `error`（唔會扮搵到／扮可用）。
+  `Wsl/E_ACCESSDENIED` 會如實顯示喺該 distro 的 `error`（唔會扮搵到／扮可用）；
+  如因 **Low Mandatory Level**（DSH workspace-write 沙箱把 workspace 內 exe 標低
+  integrity；由此 exe 啟動嘅 Python 叫 wsl.exe 會被拒）會多一個 `hint`。修法：
+  `icacls <venv>\Scripts\python.exe /setintegritylevel Medium`，再由佢重開 server。
   UI「環境」頁有「WSL 建置環境（自動查找）」卡（`#envWslCard`）。
 - `build{backends[], ready}`：每個 backend 有 `{id, label, ok, detail}`。
   **`ready.build_firmware` 會跟真正行得通的 backend**：Windows 要
@@ -886,11 +891,16 @@ C:\Users\<你>\esp\esp-idf\export.ps1
 - **最差組合**：原始碼放 `C:` 但用 WSL 建置（`/mnt/c` I/O 慢 8 倍）。
 - WSL 燒錄要 `usbipd-win` 轉發埠，多一層脆弱點；本工具本質係 Windows（COM＋UI）。
 - **2026-12-24 起**：WebMaster 會自動探 WSL（`env.py` 的 `wsl` 報告）並列出可用
-  distro 做 backend；如果 WSL 權限唔得（實測 `Wsl/E_ACCESSDENIED`），WSL 下拉會
+  distro 做 backend；如果 WSL 權限唔得（`Wsl/E_ACCESSDENIED`），WSL 下拉會
   disabled，自動改用 Windows 原生 IDF（`make.py` → `ncbuild/env.py::idf_run()`，
   唔經 bash／WSL）。Windows 原生建置需要 IDF 自己的 Python env；`idf_env()` 自己
   砌 PATH（bundled cmake／ninja／gcc）。`make.py doctor` 亦改成 direct
   subprocess（board check／pyserial／idf.py --version／esptool）。
+  **實測本機真因**：DSH 沙箱的 workspace exe 繼承 `Low Mandatory Level` → 由佢啟動
+  嘅 Python 叫 `wsl.exe` 回 `E_ACCESSDENIED`；`icacls ... /setintegritylevel Medium`
+  之後（唔使 admin）WSL Ubuntu（`/home/user/esp/esp-idf` v6.1.1）真 build 成功
+  （Matrix 111.77 s／1,084,944 B／rc=0）。Windows 原生同 WSL 兩條 backend 都可用，
+  `auto` 仍先用本機 `make.py`；UI backend 下拉可揀 `WSL · Ubuntu`。
 - 想加速（Windows 上）：開 `ccache`（IDF 支援 `CCACHE_ENABLE`）、
   把 `.idf` 同 `build` 目錄加入防毒排除。
 

@@ -184,6 +184,11 @@ def _idf_candidates() -> list[Path]:
         cands.append(Path(env))
     home = Path.home()
     cands += [home / "esp" / "esp-idf", home / "esp-idf"]
+    # repo 內兜底安裝（WebMaster 會裝在 <repo>/.idf/esp-idf）。一定要入候選：
+    # 正常（Medium integrity）用戶的家目錄可寫，default_idf_dir() 會揀 ~/esp/esp-idf
+    # 呢個未安裝嘅目標；如果 repo .idf 唔喺度，_check_idf() 就會話「搵唔到 IDF」
+    # （之前只喺受限沙箱偶然 work，因為 ~/esp 唔可寫先 fallback 去 repo .idf）。
+    cands.append(REPO_ROOT / ".idf" / "esp-idf")
     if os.name == "nt":
         for base in (Path("C:/Espressif/frameworks"), Path("C:/Espressif")):
             if base.exists():
@@ -220,8 +225,11 @@ def idf_env(idf_dir: Path | None = None) -> dict:
 
     回 {IDF_PATH, IDF_TOOLS_PATH, IDF_PYTHON_ENV_PATH, PATH, PYTHONIOENCODING}。
     """
-    d = Path(idf_dir or _idf_candidates()[0] if _idf_candidates() else
-             default_idf_dir())
+    if idf_dir is not None:
+        d = Path(idf_dir)
+    else:
+        _cands = _idf_candidates()
+        d = Path(_cands[0]) if _cands else default_idf_dir()
     tools = Path(os.environ.get("IDF_TOOLS_PATH") or (d.parent / "tools"))
     env2 = dict(os.environ)
     env2["IDF_PATH"] = str(d)
