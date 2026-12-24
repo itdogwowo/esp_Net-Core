@@ -1756,6 +1756,34 @@ COM6 仍 online（auto reconnect）。
 `test_lvgl_studio` 舊 assertion；`tests/test_build_api.py`／`tests/test_wsl_env.py`／
 `tests/test_env.py`／`tests/test_frontend*.py` 全過）。
 
+<a id="7-951"></a>
+
+### 7.951 2026-12-24 用家指示：auto backend 改 **WSL 優先**（本機 fallback）
+
+- 用家：「應該是 wsl 優先吧，因為本機的無法安裝 6.1.1」。之前 `auto` 揀第一個
+  `ok` backend（`make` 排前）→ 會用本機 Windows 原生 IDF；改為 requested＝
+  `"auto"` 時**先揀 `ok` 且 `kind=="wsl"` 的 backend**，冇可用 WSL 才 fallback
+  第一個 `ok`（本機 `make`）。指定 backend id 不變（仍可强制 `make`／`wsl:Ubuntu`）。
+  `defaultBackend` 由 `make` 變 `wsl:Ubuntu`。
+- `static/js/61-build.js`：auto option 字樣改「自動（WSL 優先，本機後備）」；
+  hint 自動 → WSL · Ubuntu · WSL2：`/home/user/esp/esp-idf`（v6.1.1）；cache-bust
+  `61-build.js?v=20261224f`。README／AGENTS 現況同步。
+- tests：`test_build_info_lists_backends_and_auto_prefers_wsl`（改 assert
+  `defaultBackend=="wsl:Ubuntu"`）；新增 `test_build_info_auto_falls_back_to_local_when_no_wsl`
+  同 `test_build_auto_runs_wsl_when_available`（`POST /api/build` 冇指定 backend 都
+  真係行 `wsl.exe`）。pytest **444 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio` assertion；`test_build_api.py` 73 passed with frontend）。
+- 實機／網頁驗證：restart server → `GET /api/build/info`：`canBuild:true`、
+  `defaultBackend:"wsl:Ubuntu"`；backends 仍有 `make ok:true`＋`wsl:Ubuntu ok:true`。
+  reload `#flash`：select 顯示「自動（WSL 優先，本機後備）」、hint
+  「自動 → WSL · Ubuntu · WSL2：/home/user/esp/esp-idf（v6.1.1）」。**唔改 backend、
+  唔搵平 `--fresh`，直接按 Build** → job id `b-1798091453519`、`result.backend =
+  "wsl:Ubuntu"`（job result 確認；terminal 都有 `BUILD 完成：…（WSL · Ubuntu ·
+  WSL2）`）、**ok rc:0、66.98 s、261 行、1,084,944 B**、artifact
+  `artifacts/ESP32-S3-Matrix.bin`、sha256
+  `68e78de630a05cb0f165053416ae821f9cbbfa2746b370ba5ee181f66ccc5fd5`；畫面
+  「建置成功（1.1 min）」／綠色 bar。冇 OTA／冇 flash。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

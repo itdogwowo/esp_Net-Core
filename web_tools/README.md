@@ -288,12 +288,14 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 | `make` | 本機 `make.py`；Windows 用原生 IDF（上面），macOS／Linux 用 `export.sh` |
 | `wsl:<distro>` | WSL 入面（`$HOME/esp/esp-idf` 等）有 IDF，喺 distro 內用 `python3 make.py build …`；會帶 `NC_BUILD_SUFFIX=__wsl`，build dir 係 `artifacts/build/<slug>__wsl`（Windows 原生同 WSL 的 CMakeCache 絕對路徑唔可以共用） |
 
-`defaultBackend` 係第一個 `ok`（本機優先，之後 WSL）；`canBuild` 係
+`defaultBackend` 係 **auto 會揀的**：**WSL 可用就 WSL 優先**（用家：本機 Windows
+裝唔到 ESP-IDF 6.1.1），冇可用 WSL 才 fallback 本機 `make`；`canBuild` 係
 「有至少一個 `ok`」而唔再係「檔案存在」。`POST /api/build` 加 optional
 `backend`（預設 `"auto"`；指定唔可用會 400 + 原因）。WSL 路徑係
 `wsl.exe -d <distro> -- bash -lc 'cd /mnt/... && env IDF_PATH=... python3 make.py …'`，
 回傳多 `backend`／`backendLabel`／`backendKind`。UI 固件頁第 0 卡有「建置方式」
-下拉（`#buildBackend`）：自動（本機 → WSL）或者指定某個 distro（唔可用會 disabled）。
+下拉（`#buildBackend`）：自動（WSL → 本機）或者指定某個 distro（唔可用會 disabled）。
+指定 `backend:"make"` 仍可强制用本機 Windows 原生。
 
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
@@ -917,8 +919,9 @@ C:\Users\<你>\esp\esp-idf\export.ps1
   **實測本機真因**：DSH 沙箱的 workspace exe 繼承 `Low Mandatory Level` → 由佢啟動
   嘅 Python 叫 `wsl.exe` 回 `E_ACCESSDENIED`；`icacls ... /setintegritylevel Medium`
   之後（唔使 admin）WSL Ubuntu（`/home/user/esp/esp-idf` v6.1.1）真 build 成功
-  （Matrix 111.77 s／1,084,944 B／rc=0）。Windows 原生同 WSL 兩條 backend 都可用，
-  `auto` 仍先用本機 `make.py`；UI backend 下拉可揀 `WSL · Ubuntu`。
+  （Matrix 111.77 s／1,084,944 B／rc=0）。Windows 原生同 WSL 兩條 backend 都可用；
+  2026-12-24 用家指示 **`auto` 改 WSL 優先**（本機 Windows 裝唔到 6.1.1），WSL
+  唔可用才 fallback 本機；UI backend 下拉仍可指定 `make.py`／`WSL · Ubuntu`。
 - 想加速（Windows 上）：開 `ccache`（IDF 支援 `CCACHE_ENABLE`）、
   把 `.idf` 同 `build` 目錄加入防毒排除。
 

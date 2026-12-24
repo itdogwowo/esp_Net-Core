@@ -638,13 +638,20 @@ def _build_backends(idf: Path | None) -> list[dict]:
 
 
 def _pick_build_backend(backends: list[dict], requested: str | None) -> dict | None:
-    """揀 backend：指定嘅要 ok；auto＝第一個 ok（本機 make 優先，再 WSL）。"""
+    """揀 backend：指定嘅要 ok；auto＝**WSL 優先**，冇可用 WSL 才 fallback 本機。
+
+    用家 2026-12-24 指示：本機 Windows 裝唔到 ESP-IDF 6.1.1，所以 auto 要先用
+    WSL 入面嗰個 v6.1.1；本機 `make`（Windows 原生 IDF）只做後備。
+    """
     req = str(requested or "auto").strip()
     if req and req != "auto":
         for b in backends:
             if b.get("id") == req and b.get("ok"):
                 return b
         return None
+    for b in backends:
+        if b.get("ok") and b.get("kind") == "wsl":
+            return b
     return next((b for b in backends if b.get("ok")), None)
 
 

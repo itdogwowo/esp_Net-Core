@@ -111,6 +111,10 @@
 > elapsed；reload 會自動 reattach running job。經網頁 UI 真 build
 > `ESP32-S3-Matrix --fresh`（WSL · Ubuntu）：ok rc=0、128.58 s、1,084,944 B、
 > sha256 `476ae4a3…`。詳情 status §7.950。
+> **2026-12-24 用家指示：auto 改 WSL 優先**（本機 Windows 裝唔到 ESP-IDF 6.1.1）：
+> `_pick_build_backend("auto")` 先揀 `ok` 嘅 `wsl:*` backend，冇可用 WSL 才 fallback
+> 本機 `make`；`defaultBackend` 而家係 `wsl:Ubuntu`，UI auto 字樣「WSL 優先，本機後備」。
+> 詳情 status §7.951。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -822,7 +826,9 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
   cmake／ninja／gcc）直接跑 `tools/idf.py`；WebMaster `/api/build/info` 會回
   `backends[]`（`make`＝本機；`wsl:<distro>`＝WSL 探到 IDF）＋`defaultBackend`。
   WSL 用唔到會逐個 distro 顯示原因、backend disabled；UI `#env` 有「WSL 建置環境
-  （自動查找）」卡。真 build：Matrix 97 s（backend=`make`，Windows 原生）＋
+  （自動查找）」卡。**auto 優先次序（2026-12-24 用家指示）：WSL 可用先用 WSL**，
+  冇可用 WSL 才 fallback 本機 `make`（原因：本機 Windows 裝唔到 6.1.1）；指定
+  `backend:"make"` 仍可强制本機。真 build：Matrix 97 s（backend=`make`，Windows 原生）＋
   111.77 s（backend=`wsl:Ubuntu`），兩邊 1,084,944 B、rc=0。WSL build dir 係
   `artifacts/build/<slug>__wsl`（`NC_BUILD_SUFFIX=__wsl`；CMakeCache 絕對路徑
   唔可以同 Windows 原生共用）。**Low integrity**：DSH workspace-write 沙箱會令
@@ -833,7 +839,7 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
   `GET /api/build/job?since=N`（新行＋running／elapsed／result）；`/api/build/info`
   有 `buildRunning`／`buildJobId`。子進程 `PYTHONUNBUFFERED=1`；async worker 用
   Popen 逐行讀，600s timeout kill；sync `/api/build` 仍係 blocking API。
-  舊 `.testenv/idf.cmd` 只係歷史應急方法。見 status §7.948–§7.950。
+  舊 `.testenv/idf.cmd` 只係歷史應急方法。見 status §7.948–§7.951。
 
 ---
 

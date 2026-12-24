@@ -153,7 +153,7 @@ const BuildApi = (function () {
     sel.innerHTML = "";
     const auto = document.createElement("option");
     auto.value = "auto";
-    auto.textContent = "自動（本機優先，WSL 後備）";
+    auto.textContent = "自動（WSL 優先，本機後備）";
     sel.appendChild(auto);
     for (const b of (S.info.backends || [])) {
       const o = document.createElement("option");

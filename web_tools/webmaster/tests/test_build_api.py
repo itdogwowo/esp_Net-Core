@@ -267,18 +267,37 @@ def _wsl_ok():
     }
 
 
-def test_build_info_lists_backends_and_auto_picks_local(client, fake_repo, monkeypatch):
+def test_build_info_lists_backends_and_auto_prefers_wsl(client, fake_repo, monkeypatch):
+    """auto 要先揀 WSL（用家：本機 Windows 裝唔到 6.1.1）；本機 make 係後備。"""
     monkeypatch.setattr(server.wsl_env, "probe",
                         lambda force=False, win_repo=None: _wsl_ok())
     data = client.get("/api/build/info").json()["data"]
     ids = [b["id"] for b in data["backends"]]
     assert ids == ["make", "wsl:Ubuntu"]
     assert data["canBuild"] is True
-    assert data["defaultBackend"] == "make"
+    assert data["defaultBackend"] == "wsl:Ubuntu"
     wsl = data["backends"][1]
     assert wsl["ok"] is True and wsl["kind"] == "wsl"
     assert wsl["idf"] == "/home/user/esp/esp-idf"
     assert wsl["idfVersion"] == "v6.1.1"
+
+
+def test_build_info_auto_falls_back_to_local_when_no_wsl(client):
+    data = client.get("/api/build/info").json()["data"]
+    assert data["defaultBackend"] == "make"
+
+
+def test_build_auto_runs_wsl_when_available(client, fake_repo, monkeypatch):
+    """auto 喺 WSL 可用時真係行 WSL（唔使 UI 硬揀 wsl:Ubuntu）。"""
+    monkeypatch.setattr(server.wsl_env, "probe",
+                        lambda force=False, win_repo=None: _wsl_ok())
+    calls = []
+    _mock_run(monkeypatch, calls, stdout="✔ 建置完成\n")
+    r = client.post("/api/build", json={"board": BOARD})
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["backend"] == "wsl:Ubuntu" and body["backendKind"] == "wsl"
+    assert calls[0][0][0].lower().endswith("wsl.exe")
 
 
 def test_build_without_any_backend_is_400_not_false_hope(client, monkeypatch):
