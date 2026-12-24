@@ -2065,6 +2065,28 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
 **⑤ 下一輪**：更細 config 表單（wifi／GPIO／tasks）、build 完自動帶到燒錄 flow 的
 已 build 映像、responsive／a11y。
 
+<a id="7-957"></a>
+
+### 7.957 2026-12-24 修復：切換燒錄 method tab 時綠色 highlight 唔跟住走
+
+- 用家報：`#btnMethodOta`（NC4 OTA）係綠色；切去 `#btnMethodBrowser`（class 有
+  `active`、aria-pressed=true）佢都仲係綠色，唔會跟住轉。
+- 原因：初時 `btnMethodOta` 的綠色係靜態 `.btn.primary` class；`63-flow.js`
+  `setMethod()` 只 toggle `.active`／aria-pressed，冇搬走 `.primary`；同時冇
+  `.btn.active` 的 CSS。所以 OTA 永遠有 primary 綠、新 active 掣只係深色。
+- 修：`setMethod()` 對每個 method button 做
+  `btn.classList.toggle("active", on); btn.classList.toggle("primary", on);`
+  （OTA 初時 primary 留低；一 setMethod 就由 active method 單獨持有）。
+  cache-bust `63-flow.js?v=20261224b`（之前係 a，避免舊 JS cache）。
+- 新增 regression test：`test_frontend_build.py::test_method_toggle_moves_primary_highlight`
+  assert JS 有 toggle active＋primary。
+- 真 browser 驗（reload）：initial `btnMethodOta` cls=`btn sm primary active`、
+  color `rgb(47, 224, 168)`；click browser 後（等 500ms transition）→
+  browser cls=`btn sm active primary`／green，OTA & ESP 都 `btn sm`／
+  color `rgb(228, 232, 239)`／bg `rgb(27, 31, 38)`；click esp 亦一樣只 esp 綠；
+  click ota 回 OTA 綠。aria-pressed 同步正確。pytest（frontend）81 passed；
+  full pytest 489 passed／2 skipped／2 failed（同 baseline 同一對舊 lvgl assertion）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

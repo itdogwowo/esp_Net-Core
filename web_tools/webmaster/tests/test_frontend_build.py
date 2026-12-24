@@ -82,6 +82,14 @@ def test_guided_flow_defaults_to_flash_and_build_hidden():
     assert script_srcs().index("64-board.js") > script_srcs().index("63-flow.js")
 
 
+def test_method_toggle_moves_primary_highlight():
+    """btnMethodOta 初時有 .primary（綠色）；切 method 一定要一齊 toggle primary，
+    否則綠色一直留喺 OTA，其他 active 掣又冇 primary 樣式。"""
+    text = js("63-flow.js")
+    assert 'btn.classList.toggle("active", on)' in text
+    assert 'btn.classList.toggle("primary", on)' in text
+
+
 def test_build_card_is_in_flash_view():
     page = html()
     flash = page.split('<section class="view" data-view="flash">', 1)[1]

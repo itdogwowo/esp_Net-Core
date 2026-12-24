@@ -82,6 +82,8 @@ const FlowUI = (function () {
     document.querySelectorAll("#flashMethodCard button[data-flash-method]").forEach((btn) => {
       const on = btn.dataset.flashMethod === method;
       btn.classList.toggle("active", on);
+      // 綠色 highlight 本身係 .btn.primary；唔拖住 primary 就會一直留喺 OTA 度。
+      btn.classList.toggle("primary", on);
       btn.setAttribute("aria-pressed", on ? "true" : "false");
     });
     setChip("#flashMethodState", METHOD_META[method].label, "");

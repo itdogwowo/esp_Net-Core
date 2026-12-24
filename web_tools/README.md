@@ -425,6 +425,9 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     PREFIX- 開頭；會 clone board folder＋預設 project」；placeholder 自動帶 prefix。
   - 按「＋新增版型（副本）」要 confirm；成功後 `BuildApi.loadInfo(true)`、把
     `#buildBoard` 設新版型並 dispatch change → 自動揀其 default project、載入細節。
+- 燒錄 method highlight：`#btnMethodOta` 初時有 `.btn.primary`（綠色）；`setMethod`
+  會同時 toggle `.active` **同 `.primary`**，切去 Server ESPTOOL／Web Serial 時
+  綠色 highlight 會跟住移動（cache-bust 63-flow v=20261224b）。
 - **Build 路徑 bug 修好（真 build 發現）**：`firmware/main/CMakeLists.txt` 的
   component-context fallback 仍用 `${CMAKE_CURRENT_LIST_DIR}/../../ports/...`，
   新 board 只在 web catalog → CMake 話 `hardware port not found`。已改為係 component

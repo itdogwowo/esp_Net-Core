@@ -149,6 +149,10 @@
 > fallback 仍用 repo ports，已改讀 NC_PORTS_ROOT（PORT_DIR／NC_PROJECT_DIR／_chips）。
 > board.py check 0 errors；之後已刪測試版型+artifact 還原 catalog。pytest 488 passed。
 > 詳情 status §7.956。
+> **2026-12-24 method tab 綠色 highlight 修復**：`63-flow.js setMethod()` 只 toggle
+> `.active`，但綠色係 `.btn.primary`；已改為同時 toggle `.primary`（cache-bust b）。
+> 真 browser 驗證 initial/切 ESP／browser／OTA 時只有 active 掣係 rgb(47,224,168)。
+> 詳情 status §7.957。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
