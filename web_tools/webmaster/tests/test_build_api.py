@@ -755,3 +755,23 @@ def test_build_endpoints_documented_in_ai(client):
     assert "/api/build" in paths
     assert "/api/build/info" in paths
     assert any(p.startswith("/api/build/artifact") for p in paths)
+
+
+def test_ai_documents_guided_flow_and_connection_apis(client):
+    """AI 可以靠 /api/ai 清單控制完整流程：port／build／catalog／artifact／flash。"""
+    doc = client.get("/api/ai").json()
+    paths = [item["path"] for item in doc["endpoints"]]
+    for need in ("/api/ports", "/api/connect", "/api/disconnect",
+                 "/api/port/state", "/api/build/info", "/api/build/start",
+                 "/api/build/job?since=0", "/api/build/artifacts?board=ESP32-S3-Matrix&project=",
+                 "/api/build/catalog/project", "/api/build/catalog/board/new",
+                 "/api/flash/esptool?offset=0x0&baud=460800&chip=esp32p4&before=usb_reset",
+                 "/api/firmware?apply=1&expect_chip=esp32s3"):
+        assert any(p.startswith(need) for p in paths), f"/api/ai 缺 {need}"
+    assert any("web_tools/webmaster/builds/" in p for p in paths)
+    gf = doc["guided_flow"]
+    assert "ota" in gf["flash"] and "esptool" in gf["flash"]
+    assert "start" in gf["build"] and "board_new" in gf["build"]
+    assert "ui_only" in gf
+    assert client.get("/api/build/info").json()["data"]["webBuildsDir"] == \
+        "web_tools/webmaster/builds"

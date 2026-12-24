@@ -166,6 +166,13 @@
 > 不變；`_list_build_artifacts` 只掃 builds/（CLI build 唔列）。真 UI Build rc0 116.1s
 > → artifact web_tools/webmaster/builds/ESP32-S3-Matrix.bin；pytest 491 passed。
 > 詳情 status §7.959。
+> **2026-12-24 API 全流程審核**：`/api/ai` 43→49 entries（加 `/api/ports`／
+> `/api/connect`／disconnect／port state／release／reclaim），artifact 例子改
+> `web_tools/webmaster/builds/...`；加 `guided_flow` mapping（flash sources／ota／
+> esptool／web_serial、build info/start/poll/catalog/project/board new）；
+> `/api/build/info` 加 `webBuildsDir`。API-only 實測：POST /api/build/start →
+> 202 job b-1798098010586 → poll ok rc0 99.8s、artifact web builds → list 2 items。
+> UI-only：Step0／method tab／browser Web Serial。pytest 492 passed。詳情 §7.960。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

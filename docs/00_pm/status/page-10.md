@@ -2186,6 +2186,52 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
 - 現時兩個目錄：主程式 CLI `artifacts/`（舊，ignored）；WebMaster
   `web_tools/webmaster/builds/`（新，ignored）。互不重疊。
 
+<a id="7-960"></a>
+
+### 7.960 2026-12-24 查 API：引導流程係咪全部可以用 API 控制？→ 補齊 /api/ai 文件、guided_flow＋API-only 實測
+
+**用家問**：「查 API 係咪全部都做好，即係可以透過佢來控制，對吧？」
+
+**審核**：`/api/ai` 原本 43 entries，新流程的核心 endpoint 大部分已有
+（build／catalog／project／board／artifacts／firmware／flash esptool），但：
+- 冇 port 管理 endpoints（`/api/ports`、`/api/connect`、`/api/disconnect`、
+  `/api/port/state`、`/api/port/release`、`/api/port/reclaim`）；
+- `/api/build/artifact` 例子仍寫舊 path `artifacts/ESP32-S3-Matrix.bin`（而家 WebMaster
+  build 係 `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`）；
+- 冇一個「引導流程操作次序」mapping 俾 AI 跟。
+
+**改動（server `api_ai`＋info）**
+- `/api/ai` endpoints 加 6 個 port 管理 entries → 總數 **49**；artifact 例子改新
+  web builds path。
+- `/api/ai` 新增 `guided_flow`：`flash{sources,ota,esptool,web_serial}`、
+  `build{info,start,poll,catalog,catalog_sync,project,project_save,project_new,
+  project_file_get,project_file_save,board_new}`、`ui_only[Step 0 choice, method tab,
+  browser Web Serial flash]`、`note` 講明 UI state 只係前端、AI 用 OTA／esptool。
+- `/api/build/info` data 加 `webBuildsDir: "web_tools/webmaster/builds"`。
+- tests：`test_ai_documents_guided_flow_and_connection_apis`（assert 49 條中有
+  ports／connect／disconnect／port state／build start/job／artifacts／board new／
+  flash esptool／firmware、guided_flow keys、webBuildsDir）。pytest **492 passed／
+  2 skipped／2 failed**（同一對舊 lvgl assertion）。
+
+**API-only 實測（唔經 UI click，X-Actor: ai）**
+- `POST /api/build/start` body `{board:"ESP32-S3-Matrix",backend:"auto"}` →
+  **HTTP 202** job `b-1798098010586`（running=true）。
+- poll `GET /api/build/job?since=0` → **ok rc0、99.8 s、265 行、1,084,944 B**、
+  artifact `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`。
+- `GET /api/build/artifacts?board=ESP32-S3-Matrix` → 2 items（最新＋歷史；WebMaster
+  builds 自己 archive）；`GET /api/build/artifact?path=web_tools/webmaster/builds/…`
+  HTTP 200／1,084,944 B（上輪已驗，new path）。
+- 之後冇真 flash；endpoint `POST /api/firmware` 同 `POST /api/flash/esptool` 在文件中已
+  list，但呢輪只確認 route／docs，冇發射寫入裝置。
+- 註：之前另一個 job（`b-1798097629441`, board ESP32-S3-Control-Panel-F）完成後
+  先輪到呢個：ok、370.5 s、2,482,304 B、artifact
+  `web_tools/webmaster/builds/ESP32-S3-Control-Panel-F.bin` — 睇落係 UI／其他流程
+  build，亦成功寫入同一 web builds dir。
+- **唔經 API／UI-only**：Step 0 揀「燒錄／建立固件」、method tab active state
+  （純 client JS）、browser Web Serial（Chrome／Edge Web Serial API 只有 browser 有）。
+  AI 燒錄要用 OTA 或 server esptool。其他 subsystem（LVGL／drive／test／env）嘅
+  routes 仍唔在 `/api/ai`，唔屬今次引導流程。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

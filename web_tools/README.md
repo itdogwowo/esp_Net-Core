@@ -630,6 +630,44 @@ curl -s 'http://127.0.0.1:8011/api/ai'
 - 檔案寫入會廣播 `file_changed`：IDE 有開同一個檔會自動 reload；如果本地有未儲存修改，
   會提示「AI 改了這個檔，儲存會覆蓋」——兩邊同時編輯不會靜默蓋掉。
 
+### AI 控制新引導流程（2026-12-24）
+
+`GET /api/ai` 而家有 **49** 個 endpoint entries，並加咗 `guided_flow` 說明：
+
+- `GET /api/build/info` 多咗 `webBuildsDir: "web_tools/webmaster/builds"`。
+- **建置**：`POST /api/build/start` body `{board, project?, backend:"auto", tests?, fresh?}`
+  → 202 job snapshot（有 `id`）→ `GET /api/build/job?since=N` 逐段 poll（`lines[]`；
+  completed 時有 `result`）→ `ok`／`rc`／`artifact`。sync `POST /api/build` 仍保留。
+- **揀已 build 映像**：`GET /api/build/artifacts?board=<>&project=<>` → `items[].path` →
+  `GET /api/build/artifact?path=<path>` 拿 `.bin`。
+- **燒錄**（AI 用 server 兩種；唔好自己開 COM port）：
+  - `POST /api/firmware?apply=1&expect_chip=esp32s3`（body＝app .bin）；
+  - `POST /api/flash/esptool?offset=0x0&baud=460800&chip=esp32s3&before=usb_reset`
+    （body＝.bin）。
+  - **Web Serial 頁面燒錄係 Chrome／Edge 瀏覽器限定，AI 用唔到**；AI 用上面 OTA／esptool。
+- **Catalog／板／project**：`GET /api/build/catalog`、`POST /api/build/catalog/sync
+  {confirm:true}`、`GET/POST /api/build/catalog/project/*`、`POST
+  /api/build/catalog/board/new` 全部已有 docs entry；`guided_flow.build` 有 mapping。
+- **連線／port 管理**已補入 `/api/ai`：`GET /api/ports`、`POST /api/connect
+  {port:"COM6",activate:true}`、`POST /api/disconnect`、`GET /api/port/state`、
+  `POST /api/port/release`、`POST /api/port/reclaim`。
+- **UI-only**（唔經 server API）：Step 0 的「燒錄／建立固件」切換、method tab 的
+  前端 active state、browser Web Serial 燒錄。其餘做嘢嘅 endpoint 全部有。
+- 其餘非此 flow 的 subsystem（LVGL／drive／test／env）仍然唔在 `/api/ai` 清單；佢哋
+  各自有 route／UI，唔屬今次引導流程。
+
+API-only 實測：
+
+```bash
+curl -s -X POST -H 'X-Actor: ai' -H 'Content-Type: application/json' \
+  -d '{"board":"ESP32-S3-Matrix","backend":"auto"}' \
+  http://127.0.0.1:8011/api/build/start
+# → 202 {"id":"b-…","running":true,…}
+curl -s 'http://127.0.0.1:8011/api/build/job?since=0'
+# → running=false, result.ok=true, result.artifact="web_tools/webmaster/builds/ESP32-S3-Matrix.bin"
+curl -s 'http://127.0.0.1:8011/api/build/artifacts?board=ESP32-S3-Matrix'
+```
+
 ### Deep link
 
 ```
