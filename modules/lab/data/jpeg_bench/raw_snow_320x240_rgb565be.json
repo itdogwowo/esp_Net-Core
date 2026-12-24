@@ -1,0 +1,10 @@
+{
+  "file": "raw_snow_320x240_rgb565be.bin",
+  "w": 320,
+  "h": 240,
+  "format": "RGB565_BE",
+  "frame_bytes": 153600,
+  "frames": 4,
+  "size": 614400,
+  "generator": "python random.Random(0x5A17+fi).randrange(65536) per pixel, big-endian; fixed seed"
+}

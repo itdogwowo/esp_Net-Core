@@ -1,4 +1,5 @@
 // jpeg_bench — 0xF090 JPEGBENCH：JPEG 解碼速度對比（/data/jpeg_bench/*.jpg）
+//               0xF094 RAWSDBENCH：SD raw RGB565_BE 直上 TFT（跳過 decode），回覆 0xF091。
 //
 // 只作量測（--tests 映像）。三種 decoder：
 //   decoder 0 = esp_new_jpeg 1.0.2（官方新 decoder，SIMD；ESP_NEW_JPEG）
@@ -23,22 +24,26 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #include "esp_task_wdt.h"
 #include "esp_jpeg_dec.h"
 #include "esp_jpeg_version.h"
+#include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "jerror.h"
 #include "jpeglib.h"
 #include "jpeg_decoder.h"
+#include "nc_tft.h"
 #include "nc_action.h"
 #include "nc_task.h"
 #include "nc4.h"
 
 #define NC4_CMD_JPEG_BENCH   0xF090
 #define NC4_CMD_JPEG_RSP     0xF091
+#define NC4_CMD_RAWSD_BENCH  0xF094
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -420,8 +425,217 @@ static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
     bench_reply(ctx);
 }
 
+
+/* ── 0xF094 RAWSDBENCH：SD 卡 raw RGB565_BE 直上 ST7789（跳過 decode） ──
+ *
+ * 檔案：/sd/raw_snow_320x240_rgb565be.bin（4 個 153,600 B frame，全部 random）。
+ * 冇就由 /data 同名檔 copy 過去（NC4 FILE 上傳去 /data 用）。
+ * payload：[frames:u16]（預設 20，1..64）。
+ * 先 read-only 量 fread（FAT），再 nc_task_enable("lvgl_task",false)＋等 200 ms
+ * → nc_task_stop("render_task",2000)（只有 lcd_out 一個 loop）→ 對每個 frame：
+ * fread → nc_tft_submit(RGB565_BE)（單 writer）→ 量 read/submit/all；完
+ * nc_task_start("render_task")＋nc_task_enable("lvgl_task",true) 還原。
+ * 完之後畫面係最後一張 raw；叫一叫 reboot 回 UI。
+ */
+#define RAWSD_SRC   "/data/raw_snow_320x240_rgb565be.bin"
+#define RAWSD_DST   "/sd/raw_snow_320x240_rgb565be.bin"
+#define RAWSD_W     320
+#define RAWSD_H     240
+#define RAWSD_BYTES (RAWSD_W * RAWSD_H * 2)
+#define RAWSD_MAX   64
+
+static uint32_t s_rsd_rdo_us[RAWSD_MAX];
+static uint32_t s_rsd_read_us[RAWSD_MAX];
+static uint32_t s_rsd_sub_us[RAWSD_MAX];
+static uint32_t s_rsd_all_us[RAWSD_MAX];
+
+static bool raw_sd_copy(void)
+{
+    FILE *in = fopen(RAWSD_SRC, "rb");
+    if (in == NULL) {
+        return false;
+    }
+    FILE *out = fopen(RAWSD_DST, "wb");
+    if (out == NULL) {
+        fclose(in);
+        return false;
+    }
+    static uint8_t buf[8192];
+    size_t n;
+    bool ok = true;
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            ok = false;
+            break;
+        }
+    }
+    fclose(in);
+    fclose(out);
+    if (!ok) {
+        (void)remove(RAWSD_DST);
+    }
+    return ok;
+}
+
+static void on_rawsd(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int frames = 20;
+    if (f->len >= 2) {
+        frames = (int)((unsigned)f->data[0] | ((unsigned)f->data[1] << 8));
+    }
+    if (frames < 1) {
+        frames = 1;
+    }
+    if (frames > RAWSD_MAX) {
+        frames = RAWSD_MAX;
+    }
+    if (!nc_tft_ready() || nc_tft_view_width() != RAWSD_W || nc_tft_view_height() != RAWSD_H
+        || nc_tft_color_format() != NC_TFT_FMT_RGB565_BE) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"tft\",\"w\":%u,\"h\":%u,\"fmt\":%u}",
+                 (unsigned)nc_tft_view_width(), (unsigned)nc_tft_view_height(),
+                 (unsigned)nc_tft_color_format());
+        bench_reply(ctx);
+        return;
+    }
+
+    struct stat st;
+    if (stat(RAWSD_DST, &st) != 0 || st.st_size < RAWSD_BYTES) {
+        if (!raw_sd_copy()) {
+            snprintf(s_json, sizeof(s_json), "{\"err\":\"copy\",\"src\":\"%s\"}", RAWSD_SRC);
+            bench_reply(ctx);
+            return;
+        }
+        if (stat(RAWSD_DST, &st) != 0) {
+            snprintf(s_json, sizeof(s_json), "{\"err\":\"stat_sd\"}");
+            bench_reply(ctx);
+            return;
+        }
+    }
+    const int nf = (int)(st.st_size / RAWSD_BYTES);
+    if (nf < 1) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"small\"}");
+        bench_reply(ctx);
+        return;
+    }
+    FILE *fp = fopen(RAWSD_DST, "rb");
+    if (fp == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"open_sd\"}");
+        bench_reply(ctx);
+        return;
+    }
+    uint8_t *buf = heap_caps_malloc(RAWSD_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        fclose(fp);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"no_mem\"}");
+        bench_reply(ctx);
+        return;
+    }
+
+    const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_delete(NULL);
+    }
+
+    int nread = 0, ndisp = 0, err = 0;
+    for (int i = 0; i < frames; i++) {
+        fseek(fp, (long)(i % nf) * RAWSD_BYTES, SEEK_SET);
+        const int64_t t0 = esp_timer_get_time();
+        const size_t n = fread(buf, 1, RAWSD_BYTES, fp);
+        const int64_t t1 = esp_timer_get_time();
+        nc_task_beat();
+        if (n != RAWSD_BYTES) {
+            err = 1;
+            break;
+        }
+        s_rsd_rdo_us[i] = (uint32_t)(t1 - t0);
+        nread++;
+    }
+
+    const uint32_t draws0 = nc_tft_draws();
+    const uint32_t fail0 = nc_tft_fail();
+    bool restored = false;
+    esp_err_t stp = ESP_ERR_INVALID_STATE;
+    if (err == 0) {
+        if (nc_task_enable("lvgl_task", false) != ESP_OK) {
+            err = 2;
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(200));   // 等 lcd_out 收尾最後一張 LVGL 頁
+            stp = nc_task_stop("render_task", 2000);
+            if (stp != ESP_OK) {
+                err = 3;
+            } else {
+                nc_tft_frame_t fr = {
+                    .pixels = buf, .x = 0, .y = 0, .w = RAWSD_W, .h = RAWSD_H,
+                    .format = NC_TFT_FMT_RGB565_BE,
+                };
+                for (int i = 0; i < frames; i++) {
+                    fseek(fp, (long)(i % nf) * RAWSD_BYTES, SEEK_SET);
+                    const int64_t t0 = esp_timer_get_time();
+                    const size_t n = fread(buf, 1, RAWSD_BYTES, fp);
+                    const int64_t t1 = esp_timer_get_time();
+                    if (n != RAWSD_BYTES) {
+                        err = 4;
+                        break;
+                    }
+                    const esp_err_t se = nc_tft_submit(&fr);
+                    const int64_t t2 = esp_timer_get_time();
+                    if (se != ESP_OK) {
+                        err = 5;
+                        break;
+                    }
+                    s_rsd_read_us[i] = (uint32_t)(t1 - t0);
+                    s_rsd_sub_us[i] = (uint32_t)(t2 - t1);
+                    s_rsd_all_us[i] = (uint32_t)(t2 - t0);
+                    ndisp++;
+                    nc_task_beat();
+                }
+                if (nc_task_start("render_task") == ESP_OK) {
+                    restored = true;
+                }
+            }
+            (void)nc_task_enable("lvgl_task", true);
+        }
+    }
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_add(NULL);
+    }
+    fclose(fp);
+    heap_caps_free(buf);
+
+    if (ndisp == 0) {
+        snprintf(s_json, sizeof(s_json),
+                 "{\"err\":%d,\"stp\":%d,\"nread\":%d,\"restored\":%d}",
+                 err, (int)stp, nread, restored ? 1 : 0);
+        bench_reply(ctx);
+        return;
+    }
+    size_t off = 0;
+    s_json[0] = '\0';
+    uint32_t rmin, rmed, ravg, smin, smed, savg, amin, amed, aavg;
+    jb_stats(s_rsd_rdo_us, nread, &rmin, &rmed, &ravg);
+    jb_stats(s_rsd_sub_us, ndisp, &smin, &smed, &savg);
+    jb_stats(s_rsd_all_us, ndisp, &amin, &amed, &aavg);
+    json_add(&off,
+             "{\"ok\":1,\"w\":%d,\"h\":%d,\"bytes\":%d,\"frames\":%d,\"src_frames\":%d,"
+             "\"read_min\":%u,\"read_med\":%u,\"read_avg\":%u,\"read_fps\":%.1f,"
+             "\"sub_min\":%u,\"sub_med\":%u,\"sub_avg\":%u,"
+             "\"all_min\":%u,\"all_med\":%u,\"all_avg\":%u,\"fps\":%.1f,"
+             "\"draws\":[%u,%u],\"fail\":[%u,%u],\"restored\":%d}",
+             RAWSD_W, RAWSD_H, RAWSD_BYTES, ndisp, nf,
+             (unsigned)rmin, (unsigned)rmed, (unsigned)ravg,
+             rmed ? 1e6 / (double)rmed : 0.0,
+             (unsigned)smin, (unsigned)smed, (unsigned)savg,
+             (unsigned)amin, (unsigned)amed, (unsigned)aavg,
+             amed ? 1e6 / (double)amed : 0.0,
+             (unsigned)draws0, (unsigned)nc_tft_draws(),
+             (unsigned)fail0, (unsigned)nc_tft_fail(),
+             restored ? 1 : 0);
+    bench_reply(ctx);
+}
+
 static const nc_action_t k_actions[] = {
     { NC4_CMD_JPEG_BENCH, on_jpeg_bench, "jpeg_bench" },
+    { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);

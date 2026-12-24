@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.956 2026-12-24 WebMaster 建立固件 flow：新增版型（copy board＋default project）＋真 build 修好 main CMake NC_PORTS_ROOT](status/page-10.md#7-956)
 - [7.957 2026-12-24 修復：切換燒錄 method tab 時綠色 highlight 唔跟住走](status/page-10.md#7-957)
 - [7.958 2026-12-24 已 build 映像位置＋燒錄來源只列 WebMaster build（CLI build 唔列；artifacts 不進 git）](status/page-10.md#7-958)
 - [7.959 2026-12-24 減少同主程式交集：WebMaster 自己嘅 build 映像庫（唔再改主程式 sidecar）](status/page-10.md#7-959)
@@ -21,6 +20,7 @@
 - [7.961 2026-12-24 環境頁加 WebMaster server「重啟／停止」按鈕（唔使去 terminal）](status/page-10.md#7-961)
 - [7.962 2026-12-24 CP-F JPEG 解碼量測：官方 esp_new_jpeg 1.0.2（--tests）](status/page-10.md#7-962)
 - [7.963 2026-12-24 100% 雪花 stress：esp_new_jpeg vs esp_jpeg vs libjpeg-turbo](status/page-10.md#7-963)
+- [7.964 2026-12-24 SD 卡 raw 直出（跳過 decode）：320×240 RGB565_BE](status/page-10.md#7-964)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.963 | 2026-12-22 – 2026-12-24 | 63 | 173 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.964 | 2026-12-22 – 2026-12-24 | 64 | 175 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.963**
+**page-10.md · §7.901–§7.964**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1022,6 +1022,7 @@
 - [7.961 2026-12-24 環境頁加 WebMaster server「重啟／停止」按鈕（唔使去 terminal）](status/page-10.md#7-961)
 - [7.962 2026-12-24 CP-F JPEG 解碼量測：官方 esp_new_jpeg 1.0.2（--tests）](status/page-10.md#7-962)
 - [7.963 2026-12-24 100% 雪花 stress：esp_new_jpeg vs esp_jpeg vs libjpeg-turbo](status/page-10.md#7-963)
+- [7.964 2026-12-24 SD 卡 raw 直出（跳過 decode）：320×240 RGB565_BE](status/page-10.md#7-964)
 
 ---
 

@@ -2381,3 +2381,41 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   OTA 12.4 s（214.2 KB/s）。圖片上 `/data/jpeg_bench/`（舊 junk_* 已唔上）。
 - 結果 JSON：`result-snow-new-20261224.json`／`result-snow-esp_jpeg-20261224.json`／
   `result-snow-libjpeg-20261224.json`（各 reps=3；n=3 checksum stable）。
+
+<a id="7-964"></a>
+
+### 7.964 2026-12-24 SD 卡 raw 直出（跳過 decode）：320×240 RGB565_BE
+
+**用家**：「你有 SD 卡的試吓 SD 卡直出，因為讀取速度很快這個也可以看看，試試跳過解碼。」
+
+**做法**
+- 新 raw 資料：`modules/lab/data/jpeg_bench/raw_snow_320x240_rgb565be.bin`
+  （4 frames × 153,600 B，全部 random RGB565_BE；`*.json` 記 metadata）＋
+  `tools/bench/rawsd_bench.py`。
+- `0xF094 RAWSDBENCH`（payload `[frames:u16]`，回覆同 JPEGBENCH 共用 0xF091）：
+  - read-only 先量 `fseek→fread` 一個 153,600 B frame；
+  - 之後 `nc_task_enable("lvgl_task",false)`＋200 ms → `nc_task_stop("render_task",2000)`
+    （確保只有一個 panel writer）→ 逐 frame `fread → nc_tft_submit(RGB565_BE)` →
+    `nc_task_start("render_task")`＋`nc_task_enable("lvgl_task",true)` 還原。
+  - 第一次冇 `/sd` 檔會由 `/data/raw_snow_320x240_rgb565be.bin` copy（NC4 FILE 上載去
+    `/data`；NC4 FILE 唔可以寫 `/sd`）。
+- `nc_tft_submit` 就係 display-only 的 `nc_display_backend_step` 背後同一個 TFT API；
+  今次**完全冇 decode、冇 LVGL draw**。完結後畫面係最後一張 raw；叫 `reboot` 恢復
+  UI（實測 `draws=22`、`page=home`）。
+
+**實測（CP-F, fw v0.1.0-44-g417b9f72-dirty／app cc999ea4, idf v6.1.1, frames=20）**
+
+| 階段 | median | 換算 |
+|---|---:|---:|
+| SD FAT `fread` only（153,600 B/frame） | 19,800 µs | 50.5 fps／7.76 MB/s |
+| `nc_tft_submit` only（RGB565_BE 全頁） | 17,991 µs | 55.6 fps |
+| 順序 fread→submit | 37,657 µs | **26.6 fps** |
+
+- draws 65→85（+20）、fail 0→0、restored=1。
+- 26.6 fps < 30：**單 buffer 順序** read 完才 submit，係 serial 加起來。若 double buffer
+  把下一張 fread 同上一張 submit 重疊，理論上限 ≈ min(50.5, 55.6)≈50 fps；今次未實作
+  overlap，唔好當已驗證。
+- read-only 7.76 MB/s 低過之前 `sd_bench` 乾淨 File 64KB chunk 的 14.3 MB/s；
+  未歸因（檔案／cluster／VFS fread 路徑）。呢個係目前 50.5 fps ceiling 的主因。
+- build：`--tests --tests-ids 0`，image **2,712,448 B**、sha256 `591f2c8b…6918`；
+  OTA CDC。測完 reboot，UI 正常。

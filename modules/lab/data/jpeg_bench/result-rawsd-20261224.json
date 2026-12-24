@@ -1,0 +1,28 @@
+{
+  "ok": 1,
+  "w": 320,
+  "h": 240,
+  "bytes": 153600,
+  "frames": 20,
+  "src_frames": 4,
+  "read_min": 19094,
+  "read_med": 19800,
+  "read_avg": 20052,
+  "read_fps": 50.5,
+  "sub_min": 17975,
+  "sub_med": 17991,
+  "sub_avg": 18066,
+  "all_min": 37008,
+  "all_med": 37657,
+  "all_avg": 37786,
+  "fps": 26.6,
+  "draws": [
+    65,
+    85
+  ],
+  "fail": [
+    0,
+    0
+  ],
+  "restored": 1
+}
