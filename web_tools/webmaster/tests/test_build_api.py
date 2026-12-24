@@ -335,6 +335,93 @@ def test_build_wsl_backend_rejects_unavailable_backend(client, fake_repo, monkey
     assert "唔可用" in r.json()["detail"]
 
 
+# ── background build job（UI 進度：start → job?since=N）────────────────
+
+def test_build_start_streams_lines_and_result(client, fake_repo, monkeypatch):
+    import time as _time
+    from threading import Event
+    gate = Event()
+    seen = {}
+
+    class GatedPopen:
+        def __init__(self, cmd, **kwargs):
+            seen["cmd"] = cmd
+            seen["kwargs"] = kwargs
+            self.cmd = cmd
+            self.killed = False
+
+            def gen():
+                yield "first line\n"
+                gate.wait(5)
+                yield "[1/2] compile one\n"
+                yield "[2/2] link\n"
+                yield "✔ 建置完成\n"
+
+            self.stdout = gen()
+
+        def wait(self):
+            return 0
+
+        def kill(self):
+            self.killed = True
+
+    monkeypatch.setattr(server.subprocess, "Popen", GatedPopen)
+    r = client.post("/api/build/start", json={"board": BOARD})
+    assert r.status_code == 202, r.text
+    data = r.json()["data"]
+    assert data["running"] is True and data["backend"] == "make"
+    assert data["id"]
+    assert client.get("/api/build/info").json()["data"]["buildRunning"] is True
+    assert seen["cmd"][:3] == [sys.executable, str(fake_repo["root"] / "make.py"), "build"]
+
+    since = 0
+    lines = []
+    deadline = _time.time() + 8
+    while _time.time() < deadline and not lines:
+        j = client.get(f"/api/build/job?since={since}").json()["data"]
+        lines += j["lines"]
+        since = j["total"]
+        if not lines:
+            _time.sleep(0.02)
+    assert any("first line" in x for x in lines), f"stream 冇即時輸出：{lines}"
+    assert j["running"] is True
+    gate.set()
+    while _time.time() < deadline:
+        j = client.get(f"/api/build/job?since={since}").json()["data"]
+        lines += j["lines"]
+        since = j["total"]
+        if not j["running"]:
+            break
+        _time.sleep(0.02)
+    assert j["running"] is False
+    result = j["result"]
+    assert result["ok"] is True and result["returncode"] == 0
+    assert any("compile one" in x for x in lines)
+    assert [x for x in lines].count("[2/2] link") == 1
+    assert seen["kwargs"]["env"]["PYTHONUNBUFFERED"] == "1"
+    assert seen["kwargs"]["stdout"] == subprocess.PIPE
+    assert seen["kwargs"]["stderr"] == subprocess.STDOUT
+    assert client.app.state.esp.last_build["ok"] is True
+    assert client.get("/api/build/info").json()["data"]["buildRunning"] is False
+
+
+def test_build_start_409_when_build_lock_held(client):
+    lock = client.app.state.esp.build_lock
+    assert lock.acquire(blocking=False)
+    try:
+        r = client.post("/api/build/start", json={"board": BOARD})
+    finally:
+        lock.release()
+    assert r.status_code == 409
+    assert "已經有 build" in r.json()["detail"]
+
+
+def test_build_job_before_any_build_is_idle(client):
+    d = client.get("/api/build/job?since=0").json()["data"]
+    assert d["running"] is False and d["id"] is None
+    assert d["lines"] == [] and d["total"] == 0 and d["result"] is None
+
+
 # ── artifact endpoint（一鍵 OTA 用）────────────────────
 
 def test_find_artifact_from_make_output(fake_repo):

@@ -138,6 +138,75 @@ class Device:
         self.session = f"{int(time.time() * 1000):x}-{os.getpid():x}-{key}"
 
 
+class BuildJob:
+    """背景建置工作：累積 stdout 行、狀態、結果；UI 用 `since=` 增量讀。
+
+    為什麼要背景：idf.py 一次 build 幾十秒到幾分鐘，sync POST 期間 UI 冇任何
+    輸出。`POST /api/build/start` 即刻回，之後 `GET /api/build/job?since=N`
+    逐次攞新行（同 `/api/env/install` 同一套 polling）。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._lines: list[str] = []
+        self.running = False
+        self.id: str | None = None
+        self.started: float | None = None
+        self.finished: float | None = None
+        self.board = ""
+        self.project = ""
+        self.backend = ""
+        self.backend_label = ""
+        self.result: dict[str, Any] | None = None
+        self.error: str | None = None
+
+    def begin(self, board: str, project: str | None, backend: str,
+              backend_label: str) -> None:
+        with self._lock:
+            self._lines = []
+            self.running = True
+            self.id = f"b-{int(time.time() * 1000)}"
+            self.started = time.time()
+            self.finished = None
+            self.board = board
+            self.project = project or ""
+            self.backend = backend
+            self.backend_label = backend_label
+            self.result = None
+            self.error = None
+
+    def append(self, text: str) -> None:
+        with self._lock:
+            lines = str(text).replace("\r\n", "\n").splitlines()
+            self._lines.extend(lines or [""])
+
+    def finish(self, result: dict[str, Any] | None = None,
+               error: str | None = None) -> None:
+        with self._lock:
+            self.running = False
+            self.finished = time.time()
+            self.result = result
+            self.error = error
+
+    def snapshot(self, since: int = 0) -> dict[str, Any]:
+        with self._lock:
+            total = len(self._lines)
+            start = max(0, min(int(since or 0), total))
+            lines = self._lines[start:]
+            now = self.finished or time.time()
+            elapsed = (round(now - self.started, 1) if self.started is not None
+                       else None)
+            return {
+                "id": self.id, "running": self.running,
+                "lines": lines, "total": total, "since": start,
+                "elapsed": elapsed,
+                "board": self.board, "project": self.project or None,
+                "backend": self.backend, "backendLabel": self.backend_label,
+                "result": self.result, "error": self.error,
+                "started": self.started, "finished": self.finished,
+            }
+
+
 class State:
     def __init__(self, sim_root: Path | None):
         self._admin = threading.RLock()
@@ -169,6 +238,8 @@ class State:
         self.last_build: dict[str, Any] | None = None
         # 同一時間只准一個 build：兩個 idf.py 一齊寫同一個 build dir 一定死。
         self.build_lock = threading.Lock()
+        # UI 用 background build job（POST /api/build/start → GET /api/build/job）
+        self.build_job = BuildJob()
 
     # ── 作用中裝置的 facade（現有 endpoint 不用逐個改）──
     @property
@@ -586,6 +657,7 @@ def _wsl_build_cmd(distro: str, repo: Path, idf_path: str, *, board: str,
     parts = [
         f"cd {shlex.quote(repo_wsl)}",
         f"env IDF_PATH={shlex.quote(idf_path)} NC_BUILD_SUFFIX=__wsl "
+        f"PYTHONUNBUFFERED=1 "
         f"python3 make.py build {shlex.quote(board)}",
     ]
     if project:
@@ -1765,43 +1837,8 @@ def create_app(sim_root: str | Path | None = None,
         return {"ok": True, "data": res}
 
     # ── 建置（repo 根 make.py；完整流程的第一站）────────────────────
-    @app.get("/api/build/info")
-    def api_build_info():
-        """可建咩：repo／make.py／IDF／boards／projects。只讀，唔會跑 build。"""
-        repo = Path(REPO_ROOT)
-        make_py = repo / "make.py"
-        targets = _scan_build_targets(repo)
-        idf, idf_source = _resolve_build_idf()
-        backends = _build_backends(idf)
-        default_backend = _pick_build_backend(backends, "auto")
-        candidates = [{"path": str(path), "source": source,
-                       "exists": _looks_like_idf(path)}
-                      for path, source in _build_idf_candidates()]
-        return {"ok": True, "data": {
-            "repo": str(repo),
-            "makePy": "make.py",
-            "makePyExists": make_py.is_file(),
-            "python": sys.executable,
-            "timeout": BUILD_TIMEOUT,
-            "idfPath": str(idf) if idf is not None else None,
-            "idfSource": idf_source,
-            "idfCandidates": candidates,
-            "boards": targets["boards"],
-            "projects": targets["projects"],
-            "canBuild": bool(default_backend),
-            "backends": backends,
-            "defaultBackend": default_backend.get("id") if default_backend else None,
-            "lastBuild": state.last_build,
-        }}
-
-    @app.post("/api/build")
-    def api_build(body: dict | None = Body(None), x_actor: str = Header("")):
-        """跑 `make.py build <board> [--project …] [--tests] [--fresh]`。
-
-        回 `{ok, returncode, lines, artifact, size, elapsed, …}`。build 失敗都係
-        HTTP 200（`lines` 就係證據）；只有參數／make.py 缺失才 4xx。
-        """
-        data = body or {}
+    def _prepare_build(data: dict) -> dict:
+        """驗證請求＋揀 backend＋砌 cmd/env；sync 同 background build 共用。"""
         if not isinstance(data, dict):
             raise HTTPException(status_code=400, detail="body 要係 JSON object")
         board = _clean_build_arg(data.get("board_query") or data.get("board"),
@@ -1835,6 +1872,9 @@ def create_app(sim_root: str | Path | None = None,
         child_env = dict(os.environ)
         child_env.setdefault("PYTHONIOENCODING", "utf-8")
         child_env["PYTHONUTF8"] = "1"        # 子進程 output 用 UTF-8（Windows cp950 會爛）
+        # 進度要即時見：Python 子進程 default 8KB block buffer，會成段 output 一次過
+        # 先出現；PYTHONUNBUFFERED=1 令每一行 print 即時 flush 落 pipe。
+        child_env["PYTHONUNBUFFERED"] = "1"
         if chosen["kind"] == "wsl":
             # 喺 WSL 入面跑 repo 的 make.py；IDF_PATH 用 WSL 探到嗰個（POSIX 路徑）。
             cmd = _wsl_build_cmd(chosen.get("distro") or "", repo,
@@ -1843,9 +1883,6 @@ def create_app(sim_root: str | Path | None = None,
             child_env["WSL_UTF8"] = "1"
             used_idf = chosen.get("idf")
         else:
-            if not make_py.is_file():
-                raise HTTPException(status_code=400,
-                                    detail=f"搵唔到 {make_py}（repo 根要有 make.py）")
             cmd = [sys.executable, str(make_py), "build", board]
             if project:
                 cmd += ["--project", project]
@@ -1858,34 +1895,18 @@ def create_app(sim_root: str | Path | None = None,
             if idf is not None:
                 child_env["IDF_PATH"] = str(idf)
             used_idf = str(idf) if idf is not None else None
+        return {"board": board, "project": project, "tests": tests,
+                "fresh": fresh, "repo": repo, "idf": idf, "chosen": chosen,
+                "cmd": cmd, "child_env": child_env, "used_idf": used_idf}
 
-        if not state.build_lock.acquire(blocking=False):
-            raise HTTPException(status_code=409,
-                                detail="已經有 build 喺跑，等佢完先")
-        started = time.time()
-        timed_out = False
-        try:
-            try:
-                proc = subprocess.run(
-                    cmd, cwd=str(repo), env=child_env,
-                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                    text=True, encoding="utf-8", errors="replace",
-                    timeout=BUILD_TIMEOUT,
-                )
-                returncode = int(proc.returncode)
-                output = proc.stdout or ""
-            except subprocess.TimeoutExpired as exc:
-                timed_out = True
-                returncode = -1
-                output = (_as_text(getattr(exc, "stdout", ""))
-                          + _as_text(getattr(exc, "stderr", "")))
-                output += f"\n✘ 建置超過 {BUILD_TIMEOUT:.0f}s，已中止。\n"
-            except OSError as exc:
-                returncode = -2
-                output = f"✘ 執行 make.py 失敗：{exc}\n"
-        finally:
-            state.build_lock.release()
-
+    def _finalize_build(prep: dict, returncode: int, output: str, started: float,
+                        timed_out: bool, x_actor: str) -> dict:
+        """收尾同一個地方做：sync `/api/build` 同 background job 都係呢度砌 result。"""
+        board = prep["board"]
+        project = prep["project"]
+        repo = prep["repo"]
+        chosen = prep["chosen"]
+        cmd = prep["cmd"]
         elapsed = round(time.time() - started, 2)
         lines = output.splitlines()
         truncated = False
@@ -1911,26 +1932,176 @@ def create_app(sim_root: str | Path | None = None,
             "project": project or None,
             "chip": chip,
             "repo": str(repo),
-            "idf": used_idf,
+            "idf": prep["used_idf"],
             "cmd": cmd,
             "backend": chosen["id"],
             "backendLabel": chosen["label"],
             "backendKind": chosen["kind"],
         }
         state.last_build = {
-            "board": board, "project": project or None, "tests": tests,
-            "fresh": fresh, "ok": result["ok"], "returncode": returncode,
+            "board": board, "project": project or None, "tests": prep["tests"],
+            "fresh": prep["fresh"], "ok": result["ok"], "returncode": returncode,
             "artifact": result["artifact"], "size": result["size"],
             "chip": chip, "elapsed": elapsed, "timeout": timed_out,
             "backend": chosen["id"], "backendLabel": chosen["label"],
             "at": time.time(),
         }
         state.activity(x_actor or "ui", "build",
-                       board=board, project=project or None, tests=tests,
-                       fresh=fresh, ok=result["ok"], returncode=returncode,
+                       board=board, project=project or None, tests=prep["tests"],
+                       fresh=prep["fresh"], ok=result["ok"], returncode=returncode,
                        artifact=result["artifact"], elapsed=elapsed,
                        backend=chosen["id"])
         return result
+
+    @app.get("/api/build/info")
+    def api_build_info():
+        """可建咩：repo／make.py／IDF／boards／projects。只讀，唔會跑 build。"""
+        repo = Path(REPO_ROOT)
+        make_py = repo / "make.py"
+        targets = _scan_build_targets(repo)
+        idf, idf_source = _resolve_build_idf()
+        backends = _build_backends(idf)
+        default_backend = _pick_build_backend(backends, "auto")
+        candidates = [{"path": str(path), "source": source,
+                       "exists": _looks_like_idf(path)}
+                      for path, source in _build_idf_candidates()]
+        return {"ok": True, "data": {
+            "repo": str(repo),
+            "makePy": "make.py",
+            "makePyExists": make_py.is_file(),
+            "python": sys.executable,
+            "timeout": BUILD_TIMEOUT,
+            "idfPath": str(idf) if idf is not None else None,
+            "idfSource": idf_source,
+            "idfCandidates": candidates,
+            "boards": targets["boards"],
+            "projects": targets["projects"],
+            "canBuild": bool(default_backend),
+            "backends": backends,
+            "defaultBackend": default_backend.get("id") if default_backend else None,
+            "buildRunning": state.build_job.running,
+            "buildJobId": state.build_job.id if state.build_job.running else None,
+            "lastBuild": state.last_build,
+        }}
+
+    @app.post("/api/build")
+    def api_build(body: dict | None = Body(None), x_actor: str = Header("")):
+        """Synchronous build（API／AI）：等 build 完先回完整 result。
+
+        回 `{ok, returncode, lines, artifact, size, elapsed, …}`。build 失敗都係
+        HTTP 200（`lines` 就係證據）；只有參數／make.py 缺失才 4xx。
+        UI 想睇即時進度就用 `POST /api/build/start` → `GET /api/build/job?since=N`。
+        """
+        prep = _prepare_build(body if body is not None else {})
+        if not state.build_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409,
+                                detail="已經有 build 喺跑，等佢完先")
+        started = time.time()
+        timed_out = False
+        try:
+            try:
+                proc = subprocess.run(
+                    prep["cmd"], cwd=str(prep["repo"]), env=prep["child_env"],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                    text=True, encoding="utf-8", errors="replace",
+                    timeout=BUILD_TIMEOUT,
+                )
+                returncode = int(proc.returncode)
+                output = proc.stdout or ""
+            except subprocess.TimeoutExpired as exc:
+                timed_out = True
+                returncode = -1
+                output = (_as_text(getattr(exc, "stdout", ""))
+                          + _as_text(getattr(exc, "stderr", "")))
+                output += f"\n✘ 建置超過 {BUILD_TIMEOUT:.0f}s，已中止。\n"
+            except OSError as exc:
+                returncode = -2
+                output = f"✘ 執行 make.py 失敗：{exc}\n"
+        finally:
+            state.build_lock.release()
+        return _finalize_build(prep, returncode, output, started, timed_out,
+                               x_actor)
+
+    def _run_build_job(prep: dict, x_actor: str) -> None:
+        """Background build worker（thread）：逐行 append 落 state.build_job。"""
+        job = state.build_job
+        started = time.time()
+        chunks: list[str] = []
+        returncode = -2
+        flags = {"timed_out": False}
+        try:
+            proc = subprocess.Popen(
+                prep["cmd"], cwd=str(prep["repo"]), env=prep["child_env"],
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, encoding="utf-8", errors="replace", bufsize=1,
+            )
+
+            def _on_timeout() -> None:
+                flags["timed_out"] = True
+                try:
+                    proc.kill()
+                except OSError:
+                    pass
+
+            timer = threading.Timer(BUILD_TIMEOUT, _on_timeout)
+            timer.daemon = True
+            timer.start()
+            try:
+                assert proc.stdout is not None
+                for line in proc.stdout:
+                    chunks.append(line)
+                    job.append(line)
+                returncode = int(proc.wait())
+            finally:
+                timer.cancel()
+            if flags["timed_out"]:
+                returncode = -1
+                tail = f"\n✘ 建置超過 {BUILD_TIMEOUT:.0f}s，已中止。\n"
+                chunks.append(tail)
+                job.append(tail)
+        except OSError as exc:
+            returncode = -2
+            msg = f"✘ 執行 make.py 失敗：{exc}\n"
+            chunks.append(msg)
+            job.append(msg)
+        except Exception as exc:
+            returncode = -2
+            msg = f"✘ 建置工作出錯：{exc}\n"
+            chunks.append(msg)
+            job.append(msg)
+        finally:
+            try:
+                result = _finalize_build(prep, returncode, "".join(chunks),
+                                         started, flags["timed_out"], x_actor)
+                job.finish(result)
+            except Exception as exc:
+                job.finish(None, error=str(exc))
+            finally:
+                state.build_lock.release()
+
+    @app.post("/api/build/start", status_code=202)
+    def api_build_start(body: dict | None = Body(None), x_actor: str = Header("")):
+        """UI 用：背景開始 build，即刻回 job；之後 GET /api/build/job?since=N 跟進。"""
+        prep = _prepare_build(body if body is not None else {})
+        if not state.build_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409,
+                                detail="已經有 build 喺跑，等佢完先")
+        try:
+            state.build_job.begin(prep["board"], prep["project"],
+                                  prep["chosen"]["id"], prep["chosen"]["label"])
+            worker = threading.Thread(target=_run_build_job, args=(prep, x_actor),
+                                      daemon=True, name="espwm-build")
+            worker.start()
+        except Exception as exc:
+            state.build_lock.release()
+            state.build_job.finish(None, error=str(exc))
+            raise HTTPException(status_code=500, detail=f"開始建置失敗：{exc}")
+        return {"ok": True, "data": state.build_job.snapshot(0)}
+
+    @app.get("/api/build/job")
+    def api_build_job(since: int = 0):
+        """背景 build 進度：`since`＝已讀行數；回新行＋running／elapsed／result。"""
+        return {"ok": True, "data": state.build_job.snapshot(since)}
 
     @app.get("/api/build/artifact")
     def api_build_artifact(path: str = Query(...)):
@@ -1998,6 +2169,8 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "POST", "path": "/api/firmware?apply=1&expect_chip=esp32s3", "body": "app bin"},
                 {"method": "GET", "path": "/api/build/info"},
                 {"method": "POST", "path": "/api/build", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix-Show", "tests": False, "fresh": False}},
+                {"method": "POST", "path": "/api/build/start", "body": {"board": "ESP32-S3-Matrix", "backend": "auto"}},
+                {"method": "GET", "path": "/api/build/job?since=0"},
                 {"method": "GET", "path": "/api/build/artifact?path=artifacts/ESP32-S3-Matrix.bin"},
                 {"method": "POST", "path": "/api/cmd", "body": {"cmd": "0xF06B", "payload_hex": "", "expect": ["0xF06C"], "timeout": 5}},
                 {"method": "GET", "path": "/api/flash/info?chip=esp32p4&before=usb_reset"},
@@ -2023,7 +2196,7 @@ def create_app(sim_root: str | Path | None = None,
                      "/api/commands", "/api/ai", "/api/cmd", "/api/log/note",
                      "/api/format", "/api/scripts/one"}
             skip_mut = path in {"/api/cmd", "/api/log/note", "/api/flash/esptool",
-                                "/api/build"}
+                                "/api/build", "/api/build/start"}
             watch = (mutating and not skip_mut) or (actor_hdr == "ai" and path not in quiet)
             if path.startswith("/api/") and watch:
                 actor = actor_hdr or ("ui" if request.headers.get("referer") else "api")

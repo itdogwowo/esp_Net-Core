@@ -1693,6 +1693,69 @@ WSL 現時用唔到，所以 Windows 原生係今次真正用嚟完成 build 嘅
 firmware／冇 OTA／冇上板；server 最後用 Medium-integrity 的 venv python 重開，
 COM6 仍 online（auto reconnect）。
 
+<a id="7-950"></a>
+
+### 7.950 2026-12-24 WebMaster 網頁 Build 真 run（WSL backend）＋即時進度條
+
+**① 用家要求**：「試試能不能透過網頁工具來建立固件，最好能讓我看見進度」。
+舊 UI 用 sync `POST /api/build`：按 Build 後 1–2 分鐘只顯示「建置中…（最長 600s）」
+＋固定 header，`lines` 要等 build 完才一次過返，睇唔到進度。
+
+**② 改動**
+- `server.py`：新增 `BuildJob`（`state.build_job`）；拆 `_prepare_build()`／
+  `_finalize_build()` 畀 sync `/api/build` 同 background 共用。
+  - `POST /api/build/start`（**202**）即刻回 `{ok:true,data:{id,running,lines…}}`；
+    worker thread 用 `subprocess.Popen` 逐行讀 stdout+stderr（`PYTHONUNBUFFERED=1`；
+    WSL script 都有），append job lines；600s timer kill；完成 `_finalize_build`
+    → `job.result`＋`state.last_build`＋activity。
+  - `GET /api/build/job?since=N` → `data{id,running,lines[],total,since,elapsed,
+    board,project,backend,backendLabel,result,error}`；`since`＝已讀行數（增量）。
+  - `/api/build/info` 加 `buildRunning`／`buildJobId`。Sync `/api/build` 保持
+    blocking 回 result（API／AI／tests 不變）。
+- `static/js/61-build.js`：`build()` 改 call `/api/build/start` → 每 500ms poll
+  `/api/build/job`；每 poll append 新行落 `#buildLog`（最多 render 1200 行）。
+  `#buildProgressWrap`／`#buildProgress`／`#buildProgressText`：configure 顯示
+  「配置中／準備中…（已讀 N 行，X s）」；有 ninja `[k/n]` 就出 %（**以最大 n 為主**，
+  避免 bootloader 子 ninja 的 x/x 令進度提早 100%；running 上限 99%）；完成 bar
+  轉綠 100%「✔ 建置完成，用時…（N 行）」／失敗轉紅。Build 按鈕 busy 變
+  「建置中…」disabled。
+  reload 後 `restoreBuildJob()` 自動 `GET /api/build/job?since=0` 黐返 running job
+  （或顯示上一次完成結果），backend 下拉亦跟返 job 的 backend。
+- `tests/test_build_api.py` +3：`start` 202→stream lines→result；lock held→409；
+  job idle。frontend token test 跟新 endpoints／progress IDs。
+- cache-bust：`61-build.js?v=20261224e`（`90-env.js` 仍 c）。
+
+**③ 真網頁操作（本機 browser，經 UI 按 Build）**
+- reload `http://127.0.0.1:8011/#flash` → board `ESP32-S3-Matrix` default、
+  建置方式揀 `WSL · Ubuntu`、剔 `--fresh`、按 **Build**。
+- 進度實際觀察：4.6 s「配置中／準備中…（已讀 0 行）」→ 30.8 s 41 行 →
+  51.9 s 239 行（Configuring done 16.1 s）→ 約 75 s「建置中… 49%（已讀 912 行，
+  1.2 min）」bar 49% → 1.6 min main ninja 到 1200+ 行。第一次實測曾見 sub-ninja
+  令 % 提早 100%，已改「最大 n」邏輯。
+- **reload 實測**：build 中途 reload 頁面，JS 自動 reattach running job：
+  「建置中…（2.0 min）」、已讀 1829 行、main ninja `[1332/1335]`，繼續更新；
+  `61-build.js?v=20261224e` 載入後正常。
+- **完成**：`state.lastBuild = {board:"ESP32-S3-Matrix", fresh:true, ok:true,
+  returncode:0, elapsed:128.58, artifact:"artifacts/ESP32-S3-Matrix.bin",
+  size:1084944, backend:"wsl:Ubuntu", backendLabel:"WSL · Ubuntu · WSL2"}`；
+  job id `b-1798090791901`、1853 行、日誌
+  `artifacts/logs/ESP32-S3-Matrix_2026_12_24_13_40_13.log`；artifact sha256
+  `476ae4a3cbbdbbe9a46fb457bf8ad5c0fcec5edb82f12c4e627da8a96daa3ab4`。
+  畫面：state chip「建置成功（2.1 min）」、bar 綠 100%「✔ 建置完成，用時 2.1 min
+  （1853 行）」、artifact chip `artifacts/ESP32-S3-Matrix.bin · 1.03 MiB`、
+  terminal 有 `BUILD 完成：ESP32-S3-Matrix（WSL · Ubuntu · WSL2） →
+  artifacts/ESP32-S3-Matrix.bin`。
+- 完成後再 reload：`restoreBuildJob` 見 finished job 的 `snap.result`，仍顯示
+  「建置成功（2.1 min）」／綠色 bar／完整 lines（1853 行，畫面顯示最後 1200 行）；
+  refresh 唔會丟失結果。
+- 注意：WSL stdout 經 wsl.exe 係分塊到（pipe buffering），configure 30–50 s 之間
+  係一段段更新而唔係每行即時；elapsed／已讀行數／% 仍然清楚見到進展。
+  冇 OTA／冇 flash（只 build）。Device 全程 online／app（COM6）。
+
+**④ pytest**：442 passed／2 skipped／2 failed（2 failed 同 baseline 同一對
+`test_lvgl_studio` 舊 assertion；`tests/test_build_api.py`／`tests/test_wsl_env.py`／
+`tests/test_env.py`／`tests/test_frontend*.py` 全過）。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

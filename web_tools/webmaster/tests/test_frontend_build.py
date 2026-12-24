@@ -124,10 +124,12 @@ def test_new_modules_declare_strict_mode():
 
 def test_build_module_calls_build_api():
     text = js("61-build.js")
-    for token in ('"/api/build/info"', '"/api/build"', '"/api/build/artifact',
+    for token in ('"/api/build/info"', '"/api/build/start"', '"/api/build/job?since=',
+                  '"/api/build/artifact',
                   '"/api/firmware?', "BuildApi"):
         assert token in text, f"61-build.js 缺 {token}"
     assert "method: \"POST\"" in text
+    assert "buildProgressWrap" in text and "buildProgressText" in text
 
 
 def test_mode_module_has_matrix_white_and_device_frame():

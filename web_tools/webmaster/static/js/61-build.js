@@ -14,9 +14,15 @@
 const BuildApi = (function () {
   const S = {
     info: null,       // GET /api/build/info 的 data
-    last: null,       // 最近一次 POST /api/build 的回覆
+    last: null,       // 最近一次 build 的 result
     busy: false,
     loading: null,    // in-flight loadInfo promise（避免重複請求）
+    jobId: null,      // 背景 job id（GET /api/build/job）
+    jobSince: 0,      // 已讀行數
+    totalLines: 0,
+    logLines: [],     // 即時累積的 build stdout（最多保留 6000 行）
+    progressFrac: 0,  // 由 ninja `[k/n]` 解析的進度 0..1
+    progressTotal: 0, // 進度以最大 n 為主（build 有多段 ninja：bootloader 等）
   };
 
   function setChip(sel, text, tone) {
@@ -29,6 +35,46 @@ const BuildApi = (function () {
   function fmtSeconds(n) {
     const v = Number(n) || 0;
     return v >= 60 ? (v / 60).toFixed(1) + " min" : v.toFixed(1) + " s";
+  }
+
+  function buildProgressShow(pct, text, tone) {
+    const wrap = $("#buildProgressWrap");
+    if (wrap) wrap.classList.remove("hidden");
+    const bar = $("#buildProgress");
+    if (bar) {
+      bar.style.width = Math.max(0, Math.min(100, pct)) + "%";
+      bar.style.background = tone === "err" ? "var(--danger)"
+        : (tone === "ok" ? "var(--success)" : "");
+    }
+    const txt = $("#buildProgressText");
+    if (txt) txt.textContent = text || "";
+  }
+
+  function buildProgressFromLines(lines) {
+    for (const ln of (lines || [])) {
+      const m = /^\s*\[(\d+)\s*\/\s*(\d+)\]/.exec(ln);
+      if (!m) continue;
+      const cur = parseInt(m[1], 10);
+      const tot = parseInt(m[2], 10);
+      if (tot <= 0 || cur < 0 || cur > tot) continue;
+      // bootloader 係另一段細 ninja（例如 x/80）；唔好令佢 100% 就當成個 build 完成。
+      // 以最大 n（主 firmware ninja）為準；見到更大 n 就重新計。
+      if (tot > (S.progressTotal || 0)) {
+        S.progressTotal = tot;
+        S.progressFrac = 0;
+      }
+      if (tot === S.progressTotal) {
+        S.progressFrac = Math.max(S.progressFrac || 0, cur / tot);
+      }
+    }
+    return S.progressFrac || 0;
+  }
+
+  function appendBuildLines(lines) {
+    if (!lines || !lines.length) return;
+    S.logLines = S.logLines.concat(lines);
+    if (S.logLines.length > 6000) S.logLines = S.logLines.slice(-6000);
+    renderLog(S.logLines);
   }
 
   function boardInfo(name) {
@@ -135,10 +181,12 @@ const BuildApi = (function () {
       idf.title = (chosen && chosen.detail)
         || S.info.idfPath || "（IDF_PATH／~/esp/esp-idf／<repo>/.idf/esp-idf）";
     }
-    if (S.info.canBuild) {
-      setChip("#buildState", "就緒（" + ((S.info.boards || []).length) + " 塊板）", "led");
-    } else {
-      setChip("#buildState", S.info.makePyExists ? "冇可用建置方式" : "make.py 缺失", "amber");
+    if (!S.busy) {
+      if (S.info.canBuild) {
+        setChip("#buildState", "就緒（" + ((S.info.boards || []).length) + " 塊板）", "led");
+      } else {
+        setChip("#buildState", S.info.makePyExists ? "冇可用建置方式" : "make.py 缺失", "amber");
+      }
     }
     renderBackendHint();
     refreshButtons();
@@ -149,13 +197,13 @@ const BuildApi = (function () {
     if (S.loading) return S.loading;
     S.loading = (async () => {
       const st = $("#buildState");
-      if (st) st.textContent = "讀取環境…";
+      if (st && !S.busy) st.textContent = "讀取環境…";
       try {
-        const r = await api("/api/build/info");
-        S.info = r.data || {};
-        fillBoards();
-        fillBackends();
-        renderInfo();
+      const r = await api("/api/build/info");
+      S.info = r.data || {};
+      fillBoards();
+      fillBackends();
+      renderInfo();
         return S.info;
       } catch (e) {
         setChip("#buildState", "讀唔到 build 環境", "amber");
@@ -211,10 +259,93 @@ const BuildApi = (function () {
     const flowOta = $("#btnFlowOta");
     if (flowOta) flowOta.disabled = !(S.last && S.last.ok && S.last.artifact);
     const build = $("#btnBuild");
-    if (build) build.disabled = S.busy || !(S.info && S.info.canBuild);
+    if (build) {
+      build.disabled = S.busy || !(S.info && S.info.canBuild);
+      build.textContent = S.busy ? "建置中…" : "Build";
+    }
   }
 
-  // ── POST /api/build ──────────────────────────────────
+  // ── 背景 build job（POST /api/build/start → GET /api/build/job?since=N）──
+  async function pollBuildOnce() {
+    let snap;
+    try {
+      const r = await api(`/api/build/job?since=${S.jobSince}`);
+      snap = (r && r.data) || {};
+    } catch (e) {
+      S.busy = false;
+      setChip("#buildState", "讀唔到建置狀態", "err");
+      buildProgressShow(S.progressFrac ? S.progressFrac * 100 : 3,
+        "✘ 讀唔到建置狀態：" + e.message, "err");
+      refreshButtons();
+      return null;
+    }
+    if (snap.id && S.jobId && snap.id !== S.jobId) {
+      S.busy = false;
+      setChip("#buildState", "已有另一個建置", "amber");
+      refreshButtons();
+      return null;
+    }
+    if (snap.id) S.jobId = snap.id;
+    const incoming = snap.lines || [];
+    if (incoming.length) {
+      appendBuildLines(incoming);
+      buildProgressFromLines(incoming);
+    }
+    S.jobSince = (snap.total != null) ? snap.total : (S.jobSince + incoming.length);
+    S.totalLines = snap.total != null ? snap.total : S.jobSince;
+    const elapsed = fmtSeconds(Number(snap.elapsed) || 0);
+    if (snap.running) {
+      setChip("#buildState", "建置中…（" + elapsed + "）", "amber");
+      // 唔好 running 時就顯示 100%：最後 1–2 個 ninja step 仲有 linker／image 包裝。
+      const pct = Math.min(99, Math.round((S.progressFrac || 0) * 100));
+      if (S.progressFrac > 0) {
+        buildProgressShow(Math.max(2, pct), "建置中… " + pct + "%（已讀 "
+          + S.totalLines + " 行，" + elapsed + "）", "run");
+      } else {
+        buildProgressShow(3, "配置中／準備中…（已讀 " + S.totalLines
+          + " 行，" + elapsed + "）", "run");
+      }
+      refreshButtons();
+      return snap;
+    }
+    S.busy = false;
+    const result = snap.result;
+    if (result) {
+      renderResult(result);
+      if (result.ok) {
+        buildProgressShow(100, "✔ 建置完成，用時 " + fmtSeconds(result.elapsed)
+          + "（" + (result.lines ? result.lines.length : S.totalLines) + " 行）", "ok");
+        toast("建置完成：" + (result.artifact || "（冇 archive）")
+          + " · " + fmtSeconds(result.elapsed), "ok", 6000);
+        logLine("BUILD 完成：" + result.board + (result.project ? " / " + result.project : "")
+          + (result.backendLabel ? "（" + result.backendLabel + "）" : "")
+          + (result.artifact ? " → " + result.artifact : ""), "info");
+      } else {
+        buildProgressShow(Math.max(3, Math.round((S.progressFrac || 0) * 100)),
+          "✘ 建置失敗（rc=" + result.returncode + "，用時 "
+          + fmtSeconds(result.elapsed) + "）", "err");
+        toast("建置失敗（rc=" + result.returncode + "），睇固件頁 Build 卡的 log", "err", 9000);
+        logLine("BUILD 失敗（rc=" + result.returncode + "）", "err");
+      }
+    } else {
+      setChip("#buildState", "建置失敗", "err");
+      buildProgressShow(3, "✘ " + (snap.error || "建置失敗"), "err");
+      toast("建置失敗：" + (snap.error || "unknown"), "err", 9000);
+    }
+    refreshButtons();
+    return snap;
+  }
+
+  async function followBuildJob() {
+    while (S.busy) {
+      const snap = await pollBuildOnce();
+      if (!snap) return null;
+      if (!snap.running) return snap.result || null;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+    return null;
+  }
+
   async function build(opts) {
     opts = opts || {};
     if (S.busy) throw new Error("已經有 build 喺跑");
@@ -229,45 +360,84 @@ const BuildApi = (function () {
 
     S.busy = true;
     S.last = null;
+    S.jobId = null;
+    S.jobSince = 0;
+    S.totalLines = 0;
+    S.logLines = [];
+    S.progressFrac = 0;
+    S.progressTotal = 0;
     refreshButtons();
-    setChip("#buildState", "建置中…（最長 600s）", "amber");
+    setChip("#buildState", "送出建置請求…", "amber");
     const pre = $("#buildLog");
-    if (pre) {
-      pre.textContent = "→ python make.py build " + board
+    const header = [
+      "→ python make.py build " + board
         + (project ? " --project " + project : "")
-        + (tests ? " --tests" : "") + (fresh ? " --fresh" : "")
-        + "\n→ 建置方式：" + backend
-        + "\n（IDF build 通常 30–180 秒；--fresh 會再慢少少）";
-    }
+        + (tests ? " --tests" : "") + (fresh ? " --fresh" : ""),
+      "→ 建置方式：" + backend,
+      "（背景建置：輸出會即時更新；最長 600 秒）",
+    ];
+    if (pre) pre.textContent = header.join("\n");
+    buildProgressShow(2, "送出建置請求…", "run");
     const body = { board: board, project: project || null, tests: tests,
                    fresh: fresh, backend: backend };
     try {
-      const r = await api("/api/build", {
+      const r = await api("/api/build/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      renderResult(r);
-      if (r.ok) {
-        toast("建置完成：" + (r.artifact || "（冇 archive）")
-          + " · " + fmtSeconds(r.elapsed), "ok", 6000);
-        logLine("BUILD 完成：" + board + (project ? " / " + project : "")
-          + (r.backendLabel ? "（" + r.backendLabel + "）" : "")
-          + (r.artifact ? " → " + r.artifact : ""), "info");
-      } else {
-        toast("建置失敗（rc=" + r.returncode + "），睇固件頁 Build 卡的 log", "err", 9000);
-        logLine("BUILD 失敗（rc=" + r.returncode + "）", "err");
-      }
-      return r;
+      const snap = (r && r.data) || {};
+      S.jobId = snap.id || null;
+      S.jobSince = 0;
+      S.logLines = header.slice();
+      return await followBuildJob();
     } catch (e) {
-      setChip("#buildState", "建置失敗", "err");
+      S.busy = false;
+      setChip("#buildState", "開始建置失敗", "err");
+      buildProgressShow(3, "✘ " + e.message, "err");
       if (pre) pre.textContent = "✘ " + e.message;
       toast("建置失敗：" + e.message, "err", 9000);
       refreshButtons();
       throw e;
-    } finally {
-      S.busy = false;
+    }
+  }
+
+  /** 重新載入頁面／server 已有 build 喺跑：黐返 job、繼續睇進度（唔好白等）。 */
+  async function restoreBuildJob() {
+    if (S.busy) return;
+    let snap;
+    try {
+      const r = await api("/api/build/job?since=0");
+      snap = (r && r.data) || {};
+    } catch (_) { return; }
+    if (!snap.id) return;
+    if (snap.running) {
+      S.busy = true;
+      S.jobId = snap.id;
+      S.jobSince = 0;
+      S.totalLines = 0;
+      S.logLines = [];
+      S.progressFrac = 0;
+      S.progressTotal = 0;
+      // 頁面 reload 後，下拉顯示返真正跑緊嘅 backend（而唔係預設 auto）
+      const bsel = $("#buildBackend");
+      if (bsel && snap.backend) {
+        const hit = [].some.call(bsel.options,
+          (o) => o.value === snap.backend && !o.disabled);
+        if (hit) { bsel.value = snap.backend; renderBackendHint(); }
+      }
       refreshButtons();
+      setChip("#buildState", "建置中…（重新連接）", "amber");
+      buildProgressShow(3, "建置中…（重新連接，讀取現有輸出）", "run");
+      await followBuildJob();
+    } else if (snap.result && !S.last) {
+      S.last = snap.result;
+      renderResult(snap.result);
+      if (snap.result.ok) {
+        buildProgressShow(100, "✔ 上一次建置完成，用時 " + fmtSeconds(snap.result.elapsed), "ok");
+      } else {
+        buildProgressShow(3, "✘ 上一次建置失敗（rc=" + snap.result.returncode + "）", "err");
+      }
     }
   }
 
@@ -321,7 +491,7 @@ const BuildApi = (function () {
       };
     }
     refreshButtons();
-    loadInfo(true);
+    loadInfo(true).then(() => restoreBuildJob());
   }
 
   document.addEventListener("DOMContentLoaded", () => setTimeout(bind, 0));

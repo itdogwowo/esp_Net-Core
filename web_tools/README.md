@@ -295,10 +295,27 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 回傳多 `backend`／`backendLabel`／`backendKind`。UI 固件頁第 0 卡有「建置方式」
 下拉（`#buildBackend`）：自動（本機 → WSL）或者指定某個 distro（唔可用會 disabled）。
 
+**即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
+會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
+`GET /api/build/job?since=N` 拎新 output 行；snapshot＝
+`{id, running, lines[], total, since, elapsed, board, project, backend, backendLabel, result, error}`。
+`#buildProgressWrap`／`#buildProgress`／`#buildProgressText` 顯示尼龍（progress bar）、
+百分比、已讀行數、已用秒數；百分比由 ninja 的 `[k/n]` 解析（取最大 n 為主，避免
+bootloader 細 ninja 當 100%）。configure 未有 ninja 時顯示「配置中／準備中…已讀 N 行」。
+完成後 bar 轉綠／失敗轉紅，結果（artifact／size／elapsed／backendLabel）同 sync API 一樣。
+Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返 running job**
+（`GET /api/build/job?since=0` → `restoreBuildJob`，連已讀行數都追返）。
+子進程有 `PYTHONUNBUFFERED=1`（WSL script 都有）；async worker 用
+`subprocess.Popen` 逐行讀 stdout＋stderr，600s timeout 會 kill。Sync `/api/build`
+仍然保留畀 API／AI（blocking，回完整 result）；兩條路共用 `_prepare_build`／
+`_finalize_build`。`/api/build/info` 另加 `buildRunning`／`buildJobId`。
+
 | API | 作用 |
 |---|---|
 | `GET /api/build/info` | repo／make.py 存在／IDF 路徑＋候選／boards／projects／**`backends[]`／`defaultBackend`**／上次 build |
 | `POST /api/build` | body `{board, project?, tests?, fresh?, backend?, board_query?}` → `{ok, returncode, lines, artifact, size, elapsed, timeout, chip, cmd, backend, backendLabel, backendKind}` |
+| `POST /api/build/start` | 同上面 body；background 開始（202）→ `{ok:true, data:{id,running,lines…}}` |
+| `GET /api/build/job?since=N` | 背景 build 進度：`{data:{running,lines[],total,elapsed,result,…}}`；`since`＝已讀行數 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 
 ```bash
@@ -319,7 +336,8 @@ curl -s -X POST "http://127.0.0.1:8011/api/firmware?apply=1&expect_chip=esp32s3"
 
 - `IDF_PATH` 解析次序：`IDF_PATH` 環境變數 → `settings.local.json` 的
   `env.idf_dir` → `~/esp/esp-idf` → `<repo>/.idf/esp-idf`。子進程 env 會帶住；
-  另外加 `PYTHONUTF8=1`（Windows cp950 唔會爛輸出）。
+  另外加 `PYTHONUTF8=1`（Windows cp950 唔會爛輸出）＋`PYTHONUNBUFFERED=1`
+  （UI 進度要每行即時 flush，唔好等 8KB buffer）。
 - 輸出：`stdout`＋`stderr` 合併（保留次序），`lines` 上限 4000 行（超過會截前面）。
 - build **失敗唔係 HTTP error**：照回 200 + `ok:false` + `lines`（同 make.py 一樣，
   UI 直接顯示）；只有參數錯／make.py 缺失／已有 build 喺跑才 4xx。
@@ -382,7 +400,7 @@ curl -s -X POST http://127.0.0.1:8011/api/cmd -H 'Content-Type: application/json
 
 1. **載入 /pixel**：同「載入裝置 pixel 樹」（manifest → modes／map／effects／registry）
 2. **預覽 8×8**：即時用合成 frame（white mix 跟滑桿）
-3. **Build**：`POST /api/build`（板／project 用固件頁 Build 卡揀的）——唔使跳頁
+3. **Build**：`BuildApi.build()`（同固件頁 Build 卡一樣：`/api/build/start` → `/api/build/job`，即時進度；板／project 用固件頁揀的）——唔使跳頁
 4. **OTA**：`GET /api/build/artifact` → `POST /api/firmware`（需要已連線）
 5. **讀 device frame**：`0xF06B` 讀 firmware 實際送出的 64 px
 

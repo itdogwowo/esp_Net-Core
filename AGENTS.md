@@ -105,6 +105,12 @@
 > 的 `or`／if 優先次序、repo `.idf` 候選、WSL build dir `__wsl`。真 build：
 > Windows 原生 97 s＋WSL 111.77 s（Matrix，兩邊 1,084,944 B、rc=0）。
 > 詳情 status §7.948–§7.949。
+> **2026-12-24 WebMaster Build 即時進度**：固件頁 Build 改 background job
+> `POST /api/build/start` → `GET /api/build/job?since=N`（sync `/api/build` 保留給
+> API／AI）；進度條由 ninja `[k/n]`（最大 n 為主）出 %、configure 顯示已讀行數／
+> elapsed；reload 會自動 reattach running job。經網頁 UI 真 build
+> `ESP32-S3-Matrix --fresh`（WSL · Ubuntu）：ok rc=0、128.58 s、1,084,944 B、
+> sha256 `476ae4a3…`。詳情 status §7.950。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -823,7 +829,11 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
   workspace 內 exe 繼承 `Low Mandatory Level`；由此 exe 啟動嘅 Python 叫 wsl.exe
   會 `Wsl/E_ACCESSDENIED`（唔係唔夠 admin）。修法：`icacls <python.exe>
   /setintegritylevel Medium`，再由佢啟動 server（要 Medium integrity 先得）。
-  舊 `.testenv/idf.cmd` 只係歷史應急方法。見 status §7.948／§7.949。
+  UI Build 用 background job：`POST /api/build/start`（202，即刻回 job）→
+  `GET /api/build/job?since=N`（新行＋running／elapsed／result）；`/api/build/info`
+  有 `buildRunning`／`buildJobId`。子進程 `PYTHONUNBUFFERED=1`；async worker 用
+  Popen 逐行讀，600s timeout kill；sync `/api/build` 仍係 blocking API。
+  舊 `.testenv/idf.cmd` 只係歷史應急方法。見 status §7.948–§7.950。
 
 ---
 
