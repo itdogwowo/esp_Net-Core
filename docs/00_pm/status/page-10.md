@@ -2419,3 +2419,37 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   未歸因（檔案／cluster／VFS fread 路徑）。呢個係目前 50.5 fps ceiling 的主因。
 - build：`--tests --tests-ids 0`，image **2,712,448 B**、sha256 `591f2c8b…6918`；
   OTA CDC。測完 reboot，UI 正常。
+
+<a id="7-965"></a>
+
+### 7.965 2026-12-24 PSRAM 多 buffer 重疊：SD raw 直出 26.6 → 47.9 fps
+
+**用家**：「你大把 PSRAM 有冇好好嘅運用？」
+
+**實作：`0xF096 RAWSDPIPE`**（payload `[frames:u16][nbuf:u8]`、nbuf 2..8，預設 4）
+- `nbuf × 153,600 B` 全部 `heap_caps_malloc(..., MALLOC_CAP_SPIRAM)`。
+- 同一流程，但今次真係兩條 context：
+  - **reader task**（core1、stack 4096、prio 5）：free queue 拎 slot → `fread`
+    （`/sd/raw_snow_320x240_rgb565be.bin`）→ ready queue；
+  - **decode0 handler**（core0）：ready queue 拎 slot → `nc_tft_submit(RGB565_BE)`
+    → free queue。仍然先停 `lvgl_task` + `render_task`（唯一 TFT writer）；完再開返。
+- 全程 read 同 submit 係兩個 task，並行等各自嘅 DMA。
+
+**實測（CP-F、fw v0.1.0-45-g8f186b60-dirty／app 0889fec6、idf v6.1.1、frames=20）**
+
+| nbuf | PSRAM | read med | submit med | total → fps |
+|---:|---:|---:|---:|---:|
+| 2 | 307 KB | 20,031 µs | 19,114 µs | 419,110 µs → **47.7 fps** |
+| 4 | 614 KB | 20,066 µs | 19,024 µs | 420,113 µs → **47.6 fps** |
+| 8 | 1,229 KB | 20,139 µs | 19,053 µs | 420,133 µs → **47.6 fps** |
+
+- 40-frame 版：total 835,248 µs → **47.9 fps**（read_med 20,123、sub_med 19,251µs；
+  read_err=0、got=40）。
+- 之前單 buffer 順序 = 26.6 fps → 而家 ≈ `max(read, submit)` 的 48 fps，
+  同理論 50fps 差 ~4%（task/queue overhead＋兩個 DMA 爭 PSRAM）。
+- nbuf 加到 8 冇再快：**read 係 limit**（20.1ms > submit 19.0ms）；2 個 buffer 已足夠。
+  開機 free PSRAM ≈ 7.44 MB，4 buffer 只 0.61 MB（8%）。
+- 完咗照舊 `reboot` 回 UI（`draws=22`、`page=home`）。build 2,715,136 B、sha
+  `f473c329…d911`。
+- helper：`tools/bench/rawsd_bench.py --pipe --nbuf 4 --frames 20`；
+  結果：`result-rawsd-pipe-20261224.json`。

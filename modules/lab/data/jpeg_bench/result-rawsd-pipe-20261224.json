@@ -1,0 +1,20 @@
+{
+  "ok": 1,
+  "kind": "pipe",
+  "nbuf": 4,
+  "frames": 40,
+  "got": 40,
+  "w": 320,
+  "h": 240,
+  "bytes": 153600,
+  "src_frames": 4,
+  "read_min": 19584,
+  "read_med": 20123,
+  "read_avg": 20372,
+  "sub_min": 17943,
+  "sub_med": 19251,
+  "sub_avg": 19188,
+  "total_us": 835248,
+  "fps": 47.9,
+  "read_err": 0
+}

@@ -13,6 +13,7 @@ fread → nc_tft_submit(RGB565_BE) → 重開 → 回覆。完後畫面留最後
 
 用法：
   python3 tools/bench/rawsd_bench.py --port /dev/cu.usbmodem10X --addr 0x9830 --frames 20
+  python3 tools/bench/rawsd_bench.py ... --pipe --nbuf 4   # PSRAM 多 buffer 重疊版 0xF096
   python3 tools/bench/rawsd_bench.py ... --raw
 """
 import argparse
@@ -34,14 +35,22 @@ def main() -> int:
     ap.add_argument("--port", required=True)
     ap.add_argument("--addr", type=lambda v: int(v, 0), required=True)
     ap.add_argument("--frames", type=int, default=20)
+    ap.add_argument("--pipe", action="store_true", help="0xF096：PSRAM 多 buffer 重疊版")
+    ap.add_argument("--nbuf", type=int, default=4)
     ap.add_argument("--timeout", type=float, default=120.0)
     ap.add_argument("--raw", action="store_true")
     a = ap.parse_args()
 
     frames = max(1, min(64, a.frames))
+    payload = struct.pack("<H", frames)
+    if a.pipe:
+        cmd = 0xF096
+        payload += bytes([max(2, min(8, a.nbuf))])
+    else:
+        cmd = CMD_REQ
     with open_serial(a.port, 115200) as s:
         time.sleep(0.5)
-        s.write(pack(CMD_REQ, struct.pack("<H", frames), a.addr))
+        s.write(pack(cmd, payload, a.addr))
         f = Reader(s).wait_for({CMD_RSP}, a.timeout)
     if f is None:
         print("冇收到 0xF091 回覆", file=sys.stderr)
@@ -54,6 +63,13 @@ def main() -> int:
     if not obj.get("ok"):
         print(json.dumps(obj, ensure_ascii=False))
         return 1
+    if a.pipe:
+        print(f"PIPE nbuf={obj['nbuf']} frames={obj['frames']} got={obj['got']} "
+              f"{obj['w']}x{obj['h']} {obj['bytes']} B/frame")
+        print(f"read: med {obj['read_med']} us avg {obj['read_avg']}")
+        print(f"sub : med {obj['sub_med']} us avg {obj['sub_avg']}")
+        print(f"total {obj['total_us']} us → {obj['fps']:.1f} fps (read_err={obj['read_err']})")
+        return 0
     print(f"raw {obj['w']}x{obj['h']} {obj['bytes']} B/frame, {obj['frames']} frames "
           f"(src {obj['src_frames']} frames)")
     print(f"read-only: med {obj['read_med']} us  {obj['read_fps']:.1f} fps   "

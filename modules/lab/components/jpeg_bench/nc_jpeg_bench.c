@@ -44,6 +44,7 @@
 #define NC4_CMD_JPEG_BENCH   0xF090
 #define NC4_CMD_JPEG_RSP     0xF091
 #define NC4_CMD_RAWSD_BENCH  0xF094
+#define NC4_CMD_RAWSD_PIPE   0xF096
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -443,6 +444,7 @@ static void on_jpeg_bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
 #define RAWSD_H     240
 #define RAWSD_BYTES (RAWSD_W * RAWSD_H * 2)
 #define RAWSD_MAX   64
+#define RSD_NBUF_MAX 8
 
 static uint32_t s_rsd_rdo_us[RAWSD_MAX];
 static uint32_t s_rsd_read_us[RAWSD_MAX];
@@ -633,9 +635,249 @@ static void on_rawsd(nc4_ctx_t *ctx, const nc4_frame_t *f)
     bench_reply(ctx);
 }
 
+
+/* ── 0xF096 RAWSDPIPE：PSRAM 多 buffer 重疊 SD read 同 SPI submit ──
+ *
+ * payload：[frames:u16]（預設 20）＋[nbuf:u8]（預設 4，2..8）。
+ * reader task（core1）由 /sd fread 入 nbuf 個 PSRAM buffer；
+ * decode0 handler（core0）由 ready queue 取 buffer 做 nc_tft_submit（core1 的
+ * lcd_out 已停）。同步方式：free queue（空 buffer）/ ready queue（已讀 buffer）。
+ * 過程中 lvgl_task 停、render_task 停（唯一 writer）；完再開返。
+ * 期望：per-frame ≈ max(read 19.8ms, submit 18.0ms)≈19.8ms → ~50fps
+ *       （若 PSRAM/匯流排爭用唔嚴重）。n=1 就係序列版（唔支援，最少 2）。
+ */
+typedef struct {
+    QueueHandle_t freeq;
+    QueueHandle_t readyq;
+    uint8_t      *bufs[RSD_NBUF_MAX];
+    int           nbuf;
+    int           frames;
+    int           nf;
+    uint32_t      read_us[RAWSD_MAX];
+    volatile int  err;
+    volatile bool done;
+} rsd_pipe_t;
+
+static rsd_pipe_t s_rsd_pipe;
+
+static void rsd_reader_task(void *arg)
+{
+    rsd_pipe_t *c = (rsd_pipe_t *)arg;
+    FILE *fp = fopen(RAWSD_DST, "rb");
+    if (fp == NULL) {
+        c->err = 1;
+        c->done = true;
+        vTaskDelete(NULL);
+        return;
+    }
+    for (int i = 0; i < c->frames; i++) {
+        uint8_t slot = 0;
+        if (xQueueReceive(c->freeq, &slot, portMAX_DELAY) != pdTRUE) {
+            break;
+        }
+        fseek(fp, (long)(i % c->nf) * RAWSD_BYTES, SEEK_SET);
+        const int64_t t0 = esp_timer_get_time();
+        const size_t n = fread(c->bufs[slot], 1, RAWSD_BYTES, fp);
+        const int64_t t1 = esp_timer_get_time();
+        if (n != RAWSD_BYTES) {
+            c->err = 2;
+            break;
+        }
+        c->read_us[i] = (uint32_t)(t1 - t0);
+        if (xQueueSend(c->readyq, &slot, portMAX_DELAY) != pdTRUE) {
+            break;
+        }
+    }
+    fclose(fp);
+    c->done = true;
+    vTaskDelete(NULL);
+}
+
+static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int frames = 20;
+    int nbuf = 4;
+    if (f->len >= 2) {
+        frames = (int)((unsigned)f->data[0] | ((unsigned)f->data[1] << 8));
+    }
+    if (f->len >= 3) {
+        nbuf = (int)f->data[2];
+    }
+    if (frames < 1) frames = 1;
+    if (frames > RAWSD_MAX) frames = RAWSD_MAX;
+    if (nbuf < 2) nbuf = 2;
+    if (nbuf > RSD_NBUF_MAX) nbuf = RSD_NBUF_MAX;
+    if (!nc_tft_ready() || nc_tft_view_width() != RAWSD_W ||
+        nc_tft_view_height() != RAWSD_H ||
+        nc_tft_color_format() != NC_TFT_FMT_RGB565_BE) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"tft\"}");
+        bench_reply(ctx);
+        return;
+    }
+    struct stat st;
+    if (stat(RAWSD_DST, &st) != 0 || st.st_size < RAWSD_BYTES) {
+        if (!raw_sd_copy() || stat(RAWSD_DST, &st) != 0) {
+            snprintf(s_json, sizeof(s_json), "{\"err\":\"copy\"}");
+            bench_reply(ctx);
+            return;
+        }
+    }
+    const int nf = (int)(st.st_size / RAWSD_BYTES);
+    if (nf < 1) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"small\"}");
+        bench_reply(ctx);
+        return;
+    }
+
+    rsd_pipe_t *c = &s_rsd_pipe;
+    memset(c, 0, sizeof(*c));
+    c->nbuf = nbuf;
+    c->frames = frames;
+    c->nf = nf;
+    bool alloc_ok = true;
+    for (int i = 0; i < nbuf; i++) {
+        c->bufs[i] = heap_caps_malloc(RAWSD_BYTES, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (c->bufs[i] == NULL) {
+            alloc_ok = false;
+            break;
+        }
+    }
+    if (!alloc_ok) {
+        for (int i = 0; i < nbuf; i++) {
+            if (c->bufs[i] != NULL) heap_caps_free(c->bufs[i]);
+            c->bufs[i] = NULL;
+        }
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"no_mem\"}");
+        bench_reply(ctx);
+        return;
+    }
+    c->freeq = xQueueCreate((UBaseType_t)nbuf, sizeof(uint8_t));
+    c->readyq = xQueueCreate((UBaseType_t)nbuf, sizeof(uint8_t));
+    if (c->freeq == NULL || c->readyq == NULL) {
+        if (c->freeq) vQueueDelete(c->freeq);
+        if (c->readyq) vQueueDelete(c->readyq);
+        for (int i = 0; i < nbuf; i++) heap_caps_free(c->bufs[i]);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"queue\"}");
+        bench_reply(ctx);
+        return;
+    }
+    for (uint8_t i = 0; i < nbuf; i++) {
+        (void)xQueueSend(c->freeq, &i, 0);
+    }
+
+    const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_delete(NULL);
+    }
+    bool lvgl_off = false, render_stopped = false;
+    int got = 0, err = 0;
+    TaskHandle_t reader = NULL;
+    int64_t t_start = 0;
+
+    if (nc_task_enable("lvgl_task", false) == ESP_OK) {
+        lvgl_off = true;
+    } else {
+        err = 1;
+    }
+    if (err == 0) {
+        vTaskDelay(pdMS_TO_TICKS(200));   // 等 lcd_out 收尾
+        if (nc_task_stop("render_task", 2000) == ESP_OK) {
+            render_stopped = true;
+        } else {
+            err = 2;
+        }
+    }
+    if (err == 0) {
+        if (xTaskCreatePinnedToCore(rsd_reader_task, "rsd_reader", 4096, c, 5,
+                                    &reader, 1) != pdPASS) {
+            err = 3;
+        }
+    }
+    if (err == 0) {
+        t_start = esp_timer_get_time();
+        for (int i = 0; i < frames; i++) {
+            uint8_t slot = 0;
+            if (xQueueReceive(c->readyq, &slot, pdMS_TO_TICKS(5000)) != pdTRUE) {
+                err = 4;
+                break;
+            }
+            nc_tft_frame_t fr = {
+                .pixels = c->bufs[slot], .x = 0, .y = 0, .w = RAWSD_W, .h = RAWSD_H,
+                .format = NC_TFT_FMT_RGB565_BE,
+            };
+            const int64_t t0 = esp_timer_get_time();
+            const esp_err_t se = nc_tft_submit(&fr);
+            const int64_t t1 = esp_timer_get_time();
+            if (se != ESP_OK) {
+                err = 5;
+                break;
+            }
+            s_rsd_sub_us[got] = (uint32_t)(t1 - t0);
+            (void)xQueueSend(c->freeq, &slot, 0);
+            got++;
+        }
+    }
+    const int64_t t_end = esp_timer_get_time();
+    if (reader != NULL) {
+        if (got < frames) {
+            if (!c->done) {
+                vTaskDelete(reader);
+            }
+        } else {
+            for (int i = 0; i < 500 && !c->done; i++) {
+                vTaskDelay(1);
+            }
+        }
+    }
+    if (render_stopped) {
+        (void)nc_task_start("render_task");
+    }
+    if (lvgl_off) {
+        (void)nc_task_enable("lvgl_task", true);
+    }
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_add(NULL);
+    }
+    vQueueDelete(c->freeq);
+    vQueueDelete(c->readyq);
+    for (int i = 0; i < nbuf; i++) {
+        heap_caps_free(c->bufs[i]);
+        c->bufs[i] = NULL;
+    }
+
+    if (got == 0) {
+        snprintf(s_json, sizeof(s_json),
+                 "{\"err\":%d,\"nbuf\":%d,\"frames\":%d,\"read_err\":%d}",
+                 err, nbuf, frames, (int)c->err);
+        bench_reply(ctx);
+        return;
+    }
+    uint32_t smin, smed, savg;
+    uint32_t rmin, rmed, ravg;
+    jb_stats(s_rsd_sub_us, got, &smin, &smed, &savg);
+    jb_stats(c->read_us, got, &rmin, &rmed, &ravg);
+    const int64_t dt = t_end - t_start;
+    size_t off = 0;
+    s_json[0] = '\0';
+    json_add(&off,
+             "{\"ok\":%d,\"kind\":\"pipe\",\"nbuf\":%d,\"frames\":%d,\"got\":%d,"
+             "\"w\":%d,\"h\":%d,\"bytes\":%d,\"src_frames\":%d,"
+             "\"read_min\":%u,\"read_med\":%u,\"read_avg\":%u,"
+             "\"sub_min\":%u,\"sub_med\":%u,\"sub_avg\":%u,"
+             "\"total_us\":%lld,\"fps\":%.1f,\"read_err\":%d}",
+             (err == 0 && got == frames) ? 1 : 0, nbuf, frames, got,
+             RAWSD_W, RAWSD_H, RAWSD_BYTES, nf,
+             (unsigned)rmin, (unsigned)rmed, (unsigned)ravg,
+             (unsigned)smin, (unsigned)smed, (unsigned)savg,
+             (long long)dt, dt > 0 ? (double)got * 1e6 / (double)dt : 0.0,
+             (int)c->err);
+    bench_reply(ctx);
+}
+
 static const nc_action_t k_actions[] = {
     { NC4_CMD_JPEG_BENCH, on_jpeg_bench, "jpeg_bench" },
     { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
+    { NC4_CMD_RAWSD_PIPE, on_rawsd_pipe, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);
