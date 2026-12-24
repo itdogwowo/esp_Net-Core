@@ -277,6 +277,41 @@ def test_build_artifacts_lists_by_board_project(client, fake_repo):
     assert client.get("/api/build/artifacts", params={"board": "No-Such"}).status_code == 400
 
 
+def test_catalog_board_new_clones_board_default_project(client, fake_repo):
+    """建立固件模式：新增版型由 template copy 入 web 副本，連一個 default project。"""
+    root = fake_repo["root"]
+    no_confirm = client.post("/api/build/catalog/board/new", json={
+        "template": BOARD, "name": "ESP32-S3-MyBoard"})
+    assert no_confirm.status_code == 400
+    r = client.post("/api/build/catalog/board/new", json={
+        "template": BOARD, "name": "ESP32-S3-MyBoard", "confirm": True})
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["board"]["name"] == "ESP32-S3-MyBoard"
+    assert d["board"]["dir"] == "S3/ESP32-S3-MyBoard"
+    assert d["project"] == "ESP32-S3-MyBoard"
+
+    info = client.get("/api/build/info").json()["data"]
+    nb = next(b for b in info["boards"] if b["name"] == "ESP32-S3-MyBoard")
+    assert nb["chip"] == "esp32s3"
+    assert [p["name"] for p in nb["projects"]] == ["ESP32-S3-MyBoard"]
+    assert info["catalog"]["boardCount"] == 3
+    assert info["catalog"]["projectCount"] == 3
+    # 新版型 default project 可以照 project 細節 editor 讀／改
+    pg = client.get("/api/build/catalog/project", params={"board": "ESP32-S3-MyBoard"})
+    assert pg.status_code == 200
+    assert pg.json()["data"]["project"] == "ESP32-S3-MyBoard"
+    assert "data/config/system.json" in pg.json()["data"]["files"]
+    # 主程式 ports 冇被改
+    assert not (root / "ports/hardware/S3/ESP32-S3-MyBoard").exists()
+    assert not (root / "ports/project/S3/ESP32-S3-MyBoard").exists()
+    # 命名要 chip prefix、重複要拒
+    assert client.post("/api/build/catalog/board/new", json={
+        "template": BOARD, "name": "MyBoard", "confirm": True}).status_code == 400
+    assert client.post("/api/build/catalog/board/new", json={
+        "template": BOARD, "name": "ESP32-S3-MyBoard", "confirm": True}).status_code == 400
+
+
 # ── POST /api/build ────────────────────────────────────
 
 def test_build_runs_make_py_without_shell(client, fake_repo, monkeypatch):

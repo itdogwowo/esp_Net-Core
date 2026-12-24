@@ -1,5 +1,6 @@
 """WebMaster ports 副本（web_catalog）：選項清單同主程式 ports 隔離、獨立一份。"""
 import json
+from pathlib import Path
 
 import web_catalog
 
@@ -176,3 +177,67 @@ def test_create_project_copies_template_into_web_copy_only(workdir, monkeypatch)
         raise AssertionError("重複 project 應該拒絕")
     except ValueError:
         pass
+
+
+def _chip_catalog(workdir, monkeypatch):
+    src = workdir / "main-ports3"
+    _write(src / "hardware/S3/ESP32-S3-Board-A/board.json",
+           json.dumps({"name": "ESP32-S3-Board-A", "chip": "esp32s3"}))
+    _project(src, "S3", "ESP32-S3-Board-A", "S3/ESP32-S3-Board-A",
+             default=True, seed=["hardware"], display=False, pixel=False, wifi=False)
+    _write(src / "project/S3/ESP32-S3-Board-A/data/config/system.json",
+           json.dumps({"name": "sys", "n": 1}))
+    dest = workdir / "catalog3" / "ports"
+    meta = workdir / "catalog3" / "meta.json"
+    monkeypatch.setattr(web_catalog, "PORTS_DIR", dest)
+    monkeypatch.setattr(web_catalog, "META_PATH", meta)
+    web_catalog.sync_from_ports(src, dest, meta)
+    return src, dest, meta
+
+
+def test_create_board_clones_template_board_and_default_project(workdir, monkeypatch):
+    src, dest, meta = _chip_catalog(workdir, monkeypatch)
+    out = web_catalog.create_board("ESP32-S3-Board-A", "ESP32-S3-Board-B")
+    assert out["project"] == "ESP32-S3-Board-B"
+    b = out["board"]
+    assert b["name"] == "ESP32-S3-Board-B" and b["dir"] == "S3/ESP32-S3-Board-B"
+    assert any(p["name"] == "ESP32-S3-Board-B" and p["default"] for p in b["projects"])
+
+    bm = json.loads((dest / "hardware/S3/ESP32-S3-Board-B/board.json")
+                    .read_text(encoding="utf-8"))
+    assert bm["name"] == "ESP32-S3-Board-B" and bm["chip"] == "esp32s3"
+    assert "aliases" not in bm
+    pj = json.loads((dest / "project/S3/ESP32-S3-Board-B/project.json")
+                    .read_text(encoding="utf-8"))
+    assert pj["name"] == "ESP32-S3-Board-B"
+    assert pj["hardware"] == "S3/ESP32-S3-Board-B" and pj["default"] is True
+    assert (dest / "project/S3/ESP32-S3-Board-B/data/config/system.json").is_file()
+    # 只寫 web 副本
+    assert not (src / "hardware/S3/ESP32-S3-Board-B").exists()
+    assert not (src / "project/S3/ESP32-S3-Board-B").exists()
+    assert json.loads((src / "hardware/S3/ESP32-S3-Board-A/board.json")
+                      .read_text(encoding="utf-8"))["name"] == "ESP32-S3-Board-A"
+    assert web_catalog.source_status(src, meta)["changed"] is True
+
+    for bad in ("Board-B", "ESP32-P4-Board-B", "lowercase-name", "ESP32-S3-" + "A" * 80):
+        try:
+            web_catalog.create_board("ESP32-S3-Board-A", bad)
+            raise AssertionError(f"應該拒絕 {bad!r}")
+        except ValueError:
+            pass
+    try:
+        web_catalog.create_board("ESP32-S3-Board-A", "ESP32-S3-Board-B")
+        raise AssertionError("重複版型應該拒絕")
+    except ValueError:
+        pass
+
+
+def test_firmware_main_cmake_honours_nc_ports_root():
+    """新版型只存在 web catalog；firmware/main 的 component-context fallback 一定要用
+    NC_PORTS_ROOT（唔可以跌返 repo ports，否則新 board build 會話搵唔到 port）。"""
+    p = Path(__file__).resolve().parents[3] / "firmware" / "main" / "CMakeLists.txt"
+    txt = p.read_text(encoding="utf-8")
+    assert "$ENV{NC_PORTS_ROOT}" in txt
+    assert "${NC_PORTS_ROOT}/hardware/${PORT}" in txt
+    assert "${NC_PORTS_ROOT}/project/${PROJECT}" in txt
+    assert "${NC_PORTS_ROOT}/hardware/_chips/*.json" in txt

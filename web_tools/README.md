@@ -398,8 +398,53 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
   切換只有對應 panel 顯示；切「建立固件」→ buildCard＋projCatalogCard 顯示、
   flash group 隱藏；冇真 flash。測試：**479 passed／2 skipped／2 failed**（同一對
   舊 lvgl assertion）。
-- 未做（下一輪）：新增版型（board）UI／API、更細的 config 表單
+- 當時未做（下一輪已補「新增版型」，見下）：更細的 config 表單
   （wifi／GPIO mapping／tasks）、build 完自動帶去燒錄 flow 已 build 映像。
+
+**新增版型（2026-12-24；建立固件 flow）**
+
+- 新 API `POST /api/build/catalog/board/new` body
+  `{template, name, confirm:true}` → `{board, project}`。要 confirm；build 進行中
+  寫入→409；`ValueError`→400。
+- `web_catalog.create_board(template, name)`：
+  - template 要係 web catalog 現有 board；`name` 2–64 字元、`BOARD_NAME_RE`、要跟
+    chip 前綴（`CHIP_NAME_PREFIX`，例如 esp32s3 → `ESP32-S3-`），唔可以同名。
+  - 由 `catalog/ports/hardware/<chip>/<template>/` **copy 成個 board folder**
+    （board.json／driver.json／wiring.json／sdkconfig.defaults／partitions.csv／README）；
+    `board.json.name` 改新名、**刪 `aliases`**（唔可以留舊板 alias）、notes 加
+    「WebMaster … 複製副本」。
+  - 同時由 template board 的 default project copy 一個 **同名 default project**
+    `catalog/ports/project/<chip>/<name>/`（project.json name/hardware 改新、default:true，
+    data/config 等副本保留）→ 新版型即刻可揀、可改 project 細節、可 Build。
+  - 只寫 web catalog；失敗會 cleanup dest board/project；成功 refresh meta treeHash/files。
+- UI：`flowBuild` 內 buildCard 之後新增 `#newBoardCard`：
+  `#newBoardTemplate`（14 board 清單，預設跟 buildBoard）／`#newBoardName`／
+  `#btnBoardCreate`／`#newBoardState`／`#newBoardHint`；新 `static/js/64-board.js`
+  （BoardUI，load 次序 63→64→65）：
+  - 跟 `espwm:build-info` refresh template 清單；hint 顯示「模板 X（chip）→ 新版型名要
+    PREFIX- 開頭；會 clone board folder＋預設 project」；placeholder 自動帶 prefix。
+  - 按「＋新增版型（副本）」要 confirm；成功後 `BuildApi.loadInfo(true)`、把
+    `#buildBoard` 設新版型並 dispatch change → 自動揀其 default project、載入細節。
+- **Build 路徑 bug 修好（真 build 發現）**：`firmware/main/CMakeLists.txt` 的
+  component-context fallback 仍用 `${CMAKE_CURRENT_LIST_DIR}/../../ports/...`，
+  新 board 只在 web catalog → CMake 話 `hardware port not found`。已改為係 component
+  context 重新讀 `ENV{NC_PORTS_ROOT}` → `NC_PORTS_ROOT`，`PORT_DIR`／`NC_PROJECT_DIR`／
+  `_chips/*.json` glob 全用 `NC_PORTS_ROOT`（env 未設＝repo ports 不變）。
+- 測試：`test_web_catalog.py` board clone（board.json 改名／無 aliases／default project
+  副本／唔寫主程式／prefix 錯／重複）＋ CMake NC_PORTS_ROOT static test；
+  `test_build_api.py` board/new API（confirm=400、15 板/15 project 等）＋
+  `test_frontend_build.py` GUIDED_FLOW_IDS 加 newBoard ids；`test_frontend.py`
+  EXPECTED 加 `64-board.js`。pytest **488 passed／2 skipped／2 failed**（同 baseline
+  同一對舊 lvgl assertion）。
+- 真 UI：在 build mode 新增 `ESP32-S3-WebTest`（template ESP32-S3-Matrix）→
+  `#buildBoard=ESP32-S3-WebTest`、project options 有 ESP32-S3-WebTest、`projName`
+  同一名、catalogInfo「15 板／15 project，237 檔」＋差異 amber；`tools/board.py check`
+  （NC_PORTS_ROOT=catalog）**0 個錯誤**、警告 18。用 UI Build（auto→WSL）→
+  **ok rc0、128.8 s、1,084,944 B**、artifact `artifacts/ESP32-S3-WebTest.bin`、
+  sha256 `2ac0dbdd…`；project_description config_defaults 同 build log 都見
+  `.../web_tools/webmaster/catalog/ports/.../ESP32-S3-WebTest/sdkconfig.defaults`。
+  完成後已刪測試 board/project＋artifact/build dir/log、`git checkout --
+  web_tools/webmaster/catalog` 還原（14 板／14 project／224 檔、sourceChanged false）。
 
 **即時進度（2026-12-24）**：UI 唔再等 sync `POST /api/build` 回覆才見嘢。按 Build
 會 `POST /api/build/start`（202 Accepted，即刻回 job），之後每 500ms
@@ -429,6 +474,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
+| `POST /api/build/catalog/board/new` | body `{template, name, confirm:true}`；copy 新版型＋預設 project 入 web 副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 | `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：該板／project 已 build 的 `.bin` 清單（最新排先） |
 

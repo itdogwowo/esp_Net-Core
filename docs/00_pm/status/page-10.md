@@ -1993,6 +1993,78 @@ COM6 仍 online（auto reconnect）。
 catalog）、更細 config 表單（wifi／GPIO／tasks 等）、build 完成後自動帶去燒錄
 flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 OTA／flash。
 
+<a id="7-956"></a>
+
+### 7.956 2026-12-24 WebMaster 建立固件 flow：新增版型（copy board＋default project）＋真 build 修好 main CMake NC_PORTS_ROOT
+
+**① 目標（來自用家流程）**：建立固件模式可以「新增版型、新增項目」；新版型要即刻
+有預設 project、可改細節、可 Build，而且只寫 web catalog 副本（主程式 ports 唔變）。
+
+**② 後端（`web_catalog.py`＋`server.py`）**
+- `create_board(template, name)`：
+  - template 必須係 web catalog 現有 board；name 2–64、`BOARD_NAME_RE`、需跟
+    `CHIP_NAME_PREFIX`（例 esp32s3→`ESP32-S3-`）；不可重名。
+  - copy 整個 `catalog/ports/hardware/<chip>/<template>/` → 新目錄；`board.json.name`
+    改新名、刪舊 `aliases`、notes 加「WebMaster 由 template 複製」。
+  - 由 template board 的 default project copy → 新 board 同名 default project
+    `catalog/ports/project/<chip>/<name>/`，project.json name/hardware 改新、
+    `default:true`，data/config 等一齊 copy；失敗會清兩邊 dest。
+  - 成功 `_refresh_catalog_meta()`；回 `{board: new record, project: name or None}`。
+  - 新 `get_board(board_query)` helper；`artifact_owner_name` 之前已存在。
+- 新 API `POST /api/build/catalog/board/new` body
+  `{template, name, confirm:true}`；`_catalog_write_guard`（build 中→409）、
+  confirm 冇→400、ValueError→400；成功 activity `build/board-new`；`/api/ai` 已加。
+- **重要 bug（真 build 搵到）**：`firmware/main/CMakeLists.txt` 的 component-context
+  fallback 仍用 `${CMAKE_CURRENT_LIST_DIR}/../../ports/hardware/${PORT}`（同 project），
+  `_chips` glob 亦係 repo ports → 新 board 只喺 web catalog 時 CMake 話
+  `hardware port not found or incomplete ... firmware/main/../../ports/hardware/S3/ESP32-S3-WebTest`。
+  已改 main CMakeLists：component context 重新讀 `ENV{NC_PORTS_ROOT}`，定
+  `NC_PORTS_ROOT`（env 未設＝repo ports），`PORT_DIR`／`NC_PROJECT_DIR`／
+  `_chips/*.json` glob 全部用 `${NC_PORTS_ROOT}`。top-level CMakeLists 上一輪已改。
+
+**③ UI（`index.html`＋新 `64-board.js`）**
+- `flowBuild` 內 buildCard 後新增 `#newBoardCard`：
+  - `#newBoardTemplate`（所有 board，預設跟 `#buildBoard`；14 個）／`#newBoardName`／
+    `#btnBoardCreate`／`#newBoardState`／`#newBoardHint`。
+  - 新 `static/js/64-board.js`（BoardUI；load order 63→64→65；`test_frontend.py`
+    EXPECTED 加 64-board.js）：
+    - 聽 `espwm:build-info` refresh template select；`newBoardHint` 顯示模板 chip＋
+      前綴提示；input placeholder 自動變 `例如 ESP32-S3-MyBoard`。
+    - click → confirm → POST board/new → toast／log → `BuildApi.loadInfo(true)` →
+      `#buildBoard` 設新版型＋dispatch change → 自動揀 default project、62-catalog
+      載入 project 細節（`#projName=新版型名`、`#projCatalogState=已載入（default project）`）。
+- GUIDED_FLOW_IDS 已加 6 個 newBoard ids（總 GUIDED_FLOW_IDS 29）。
+
+**④ 驗證**
+- pytest：**488 passed／2 skipped／2 failed**（同 baseline 同一對舊
+  `test_lvgl_studio` assertion）；新 test：web_catalog create_board（board 改名／無
+  aliases／default project copy／主程式唔變／前綴錯／重複）＋ CMake NC_PORTS_ROOT
+  static test；build_api board/new（confirm、15 板/15project、project GET、主程式
+  唔變、錯名／重複 400）；frontend id 清單加新 ids。
+- 真 UI（browser）：
+  - build mode → `#newBoardCard` 14 templates、`#newBoardTemplate=ESP32-S3-Matrix`、
+    hint 前綴提示；填 `ESP32-S3-WebTest`、confirm → `#newBoardState=已新增 …`、
+    `#buildBoard=ESP32-S3-WebTest`、board options 15、project options 有
+    `ESP32-S3-WebTest`、`#projName=ESP32-S3-WebTest`、`projCatalogState=已載入（default project）`、
+    catalogInfo「15 板／15 project，237 檔」＋差異 amber。
+  - `NC_PORTS_ROOT=catalog python tools/board.py check` → **0 個錯誤、18 warnings**（exit 0）。
+  - 第一次 UI Build：job `b-1798094819432` **failed rc2 28.2 s**，log 係上面 main
+    CMake `hardware port not found`；fix main CMake 後第二次 Build：
+    job `b-1798094874062` **ok rc0、128.8 s、1851 行、1,084,944 B**、
+    artifact `artifacts/ESP32-S3-WebTest.bin`、
+    sha256 `2ac0dbdd745f5ee895dc51eccf235cd495a957affdac1301b8136daabeb730ee`；
+    `artifacts/build/S3_ESP32-S3-WebTest__wsl/project_description.json` 的
+    config_defaults 見 `.../web_tools/webmaster/catalog/ports/hardware/S3/ESP32-S3-WebTest/sdkconfig.defaults`；
+    build log 都有 `Loading defaults file .../catalog/ports/.../ESP32-S3-WebTest/sdkconfig.defaults`。
+  - 完成後：刪 `catalog/.../ESP32-S3-WebTest` board＋project dir、artifacts
+    `ESP32-S3-WebTest.bin/.json`、build dir `S3_ESP32-S3-WebTest__wsl`、該兩份 log，
+    `git checkout -- web_tools/webmaster/catalog` 還原 meta → 14 板／14 project／224 檔、
+    sourceChanged false；server 會 restart 清 last_build 後再 reload（見 commit 前）。
+  - 冇 OTA／flash。
+
+**⑤ 下一輪**：更細 config 表單（wifi／GPIO／tasks）、build 完自動帶到燒錄 flow 的
+已 build 映像、responsive／a11y。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

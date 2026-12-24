@@ -2073,6 +2073,24 @@ def create_app(sim_root: str | Path | None = None,
             raise HTTPException(status_code=400, detail=str(exc))
         return {"ok": True, "data": out}
 
+    @app.post("/api/build/catalog/board/new")
+    def api_build_catalog_board_new(body: dict | None = Body(None),
+                                    x_actor: str = Header("")):
+        """新增版型：由同 chip template copy 一份 WebMaster 副本（連 default project）。"""
+        _catalog_write_guard()
+        data = body or {}
+        if not bool(data.get("confirm")):
+            raise HTTPException(status_code=400,
+                                detail="要明確確認（confirm: true）才會新增版型入 WebMaster 副本")
+        try:
+            out = web_catalog.create_board(
+                str(data.get("template") or ""), str(data.get("name") or ""))
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        state.activity(x_actor or "ui", "build/board-new",
+                       board=out["board"]["name"], project=out.get("project"))
+        return {"ok": True, "data": out}
+
     @app.post("/api/build")
     def api_build(body: dict | None = Body(None), x_actor: str = Header("")):
         """Synchronous build（API／AI）：等 build 完先回完整 result。
@@ -2277,6 +2295,7 @@ def create_app(sim_root: str | Path | None = None,
                 {"method": "POST", "path": "/api/build/catalog/project/new", "body": {"board": "ESP32-S3-Matrix", "name": "My-Demo", "template": "ESP32-S3-Matrix", "confirm": True}},
                 {"method": "GET", "path": "/api/build/catalog/project/file?board=ESP32-S3-Matrix&project=ESP32-S3-Matrix&path=data/config/system.json"},
                 {"method": "POST", "path": "/api/build/catalog/project/file", "body": {"board": "ESP32-S3-Matrix", "project": "ESP32-S3-Matrix", "path": "data/config/system.json", "content": "{}"}},
+                {"method": "POST", "path": "/api/build/catalog/board/new", "body": {"template": "ESP32-S3-Matrix", "name": "ESP32-S3-MyBoard", "confirm": True}},
                 {"method": "GET", "path": "/api/build/artifact?path=artifacts/ESP32-S3-Matrix.bin"},
                 {"method": "GET", "path": "/api/build/artifacts?board=ESP32-S3-Matrix&project="},
                 {"method": "POST", "path": "/api/cmd", "body": {"cmd": "0xF06B", "payload_hex": "", "expect": ["0xF06C"], "timeout": 5}},

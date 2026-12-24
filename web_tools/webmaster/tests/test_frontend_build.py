@@ -38,6 +38,8 @@ GUIDED_FLOW_IDS = [
     "flashArtifactSelect", "btnFlashUseArtifact", "fwUploadCard",
     "flashMethodCard", "btnMethodOta", "btnMethodEsp", "btnMethodBrowser",
     "flashMethodState", "flashMethodHint", "flashOtaPanel", "espCard",
+    "newBoardCard", "newBoardState", "newBoardTemplate", "newBoardName",
+    "btnBoardCreate", "newBoardHint",
 ]
 
 
@@ -76,6 +78,8 @@ def test_guided_flow_defaults_to_flash_and_build_hidden():
     assert 'aria-pressed="false"' in build_btn
     assert "63-flow.js" in script_srcs()
     assert script_srcs().index("63-flow.js") > script_srcs().index("61-build.js")
+    assert "64-board.js" in script_srcs()
+    assert script_srcs().index("64-board.js") > script_srcs().index("63-flow.js")
 
 
 def test_build_card_is_in_flash_view():

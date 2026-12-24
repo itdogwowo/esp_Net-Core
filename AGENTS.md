@@ -140,6 +140,15 @@
 > `GET /api/build/artifacts?board=&project=`。真 UI 驗證過 mode／method／來源，
 > 冇真 flash；pytest 479 passed／2 skipped／2 failed（同一對舊 lvgl assert）。
 > 未做：新增版型、更細 config 表單。詳情 status §7.955。
+> **2026-12-24 WebMaster 新增版型（建立固件 flow）**：`64-board.js`＋`#newBoardCard`
+> （template board → 新名，要 chip 前綴；copy 成個 board folder＋template default
+> project 做同名 default project 入 web catalog；board.json 改名、清 aliases）。
+> API `POST /api/build/catalog/board/new {template,name,confirm:true}`；寫入限 web 副本。
+> 真 UI 新增 `ESP32-S3-WebTest` → 15板/15project/237檔 → UI WSL Build **ok rc0
+> 128.8s 1,084,944 B**；途中發現 `firmware/main/CMakeLists.txt` component-context
+> fallback 仍用 repo ports，已改讀 NC_PORTS_ROOT（PORT_DIR／NC_PROJECT_DIR／_chips）。
+> board.py check 0 errors；之後已刪測試版型+artifact 還原 catalog。pytest 488 passed。
+> 詳情 status §7.956。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

@@ -21,12 +21,20 @@ endif()
 if(NOT PROJECT)
     set(PROJECT "$ENV{NC_PROJECT}")
 endif()
+# 同 top-level：WebMaster 中央工具用 NC_PORTS_ROOT 指住網頁 ports 副本；
+# env 冇設就係 repo ports（舊行為）。呢個 context 唔一定繼承 top-level 普通變數，
+# 所以由 env 重新砌一次。
+if(DEFINED ENV{NC_PORTS_ROOT} AND NOT "$ENV{NC_PORTS_ROOT}" STREQUAL "")
+    set(NC_PORTS_ROOT "$ENV{NC_PORTS_ROOT}")
+else()
+    set(NC_PORTS_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../ports")
+endif()
 if(NOT PORT_DIR)
-    set(PORT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../ports/hardware/${PORT}")
+    set(PORT_DIR "${NC_PORTS_ROOT}/hardware/${PORT}")
 endif()
 # 同 top-level 一樣：用 NC_PROJECT_DIR，唔好用 PROJECT_DIR（CMake project() 會蓋）。
 if(NOT NC_PROJECT_DIR AND PROJECT)
-    set(NC_PROJECT_DIR "${CMAKE_CURRENT_LIST_DIR}/../../ports/project/${PROJECT}")
+    set(NC_PROJECT_DIR "${NC_PORTS_ROOT}/project/${PROJECT}")
 endif()
 if(NOT EXISTS "${PORT_DIR}/board.json")
     message(FATAL_ERROR "hardware port not found or incomplete: ${PORT_DIR} (PORT=${PORT})")
@@ -78,7 +86,7 @@ set(_gen_dep "${PORT_DIR}/board.json" "${PORT_DIR}/wiring.json"
 # CONFIGURE_DEPENDS 只可以在正常 configure 用；script mode（component_get_requirements）
 # 會 reject，所以整段要 guard。
 if(NOT CMAKE_SCRIPT_MODE_FILE)
-    file(GLOB _chip_caps CONFIGURE_DEPENDS "${CMAKE_CURRENT_LIST_DIR}/../../ports/hardware/_chips/*.json")
+    file(GLOB _chip_caps CONFIGURE_DEPENDS "${NC_PORTS_ROOT}/hardware/_chips/*.json")
     list(APPEND _gen_dep ${_chip_caps})
 endif()
 if(EXISTS "${PORT_DIR}/driver.json")

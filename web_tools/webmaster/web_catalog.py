@@ -29,6 +29,12 @@ SCHEMA = 1
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
 PROJECT_FIELDS = ("display", "pixel", "wifi")
 PROJECT_EDIT_KEYS = {"display", "pixel", "wifi", "seed"}
+BOARD_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$")
+CHIP_NAME_PREFIX = {
+    "esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3",
+    "esp32c3": "ESP32-C3", "esp32c5": "ESP32-C5", "esp32c6": "ESP32-C6",
+    "esp32c61": "ESP32-C61", "esp32h2": "ESP32-H2", "esp32p4": "ESP32-P4",
+}
 
 
 def _read_json(path: Path) -> dict:
@@ -454,3 +460,78 @@ def artifact_owner_name(board_query: str, project_name: str | None = None) -> di
                    else f"{board['name']}__{rec['name']}")
     return {"boardName": board["name"], "project": rec["name"],
             "outputName": output_name, "chip": board.get("chip") or ""}
+
+
+def get_board(board_query: str) -> dict:
+    """回 web catalog 入面一個 board 的 scan record（name/dir/chip/projects）。"""
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    return _find_board(cat, board_query)
+
+
+def create_board(template: str, name: str) -> dict:
+    """由同 chip 嘅 template board copy 新版型入 web catalog（+ 預設 project 副本）。
+
+    只寫 `web_tools/webmaster/catalog/ports/`；唔會寫主程式 ports/。
+    新版型 = hardware/<chip>/<name>/（board.json name 改新名、清走舊 aliases）＋
+    一個同名 default project（由 template board 的 default project copy）。
+    """
+    name = str(name or "").strip()
+    if len(name) > 64 or not BOARD_NAME_RE.match(name):
+        raise ValueError("版型名要 2–64 字元、ASCII 英數／'-'，每個 '-' 後要大寫字母開頭"
+                         "（例：ESP32-S3-MyBoard）")
+    cat = load_catalog()
+    if not cat.get("exists"):
+        raise ValueError("WebMaster ports 副本未建立")
+    tb = _find_board(cat, template)
+    chip = str(tb.get("chip") or "")
+    pref = CHIP_NAME_PREFIX.get(chip)
+    if pref and not name.startswith(pref + "-"):
+        raise ValueError(f"版型名要以 {pref}- 開頭（例：{pref}-MyBoard）")
+    if any(b.get("name") == name for b in cat.get("boards") or []):
+        raise ValueError(f"版型 {name!r} 已存在")
+    chip_dir = str(tb["dir"]).split("/")[0]
+    src_board = Path(PORTS_DIR) / "hardware" / str(tb["dir"])
+    dest_board = Path(PORTS_DIR) / "hardware" / chip_dir / name
+    dest_project = Path(PORTS_DIR) / "project" / chip_dir / name
+    if dest_board.exists() or dest_project.exists():
+        raise ValueError(f"同名目錄已存在：{name}")
+
+    trec = None
+    try:
+        trec = _project_record(tb, None)
+    except ValueError:
+        trec = None
+    try:
+        shutil.copytree(src_board, dest_board)
+        bmeta = _read_json(dest_board / "board.json")
+        if not bmeta:
+            raise ValueError(f"模板 {tb['name']} 的 board.json 唔存在或壞咗")
+        bmeta["name"] = name
+        bmeta.pop("aliases", None)       # 舊板 alias 唔可以留喺新版型
+        old_notes = str(bmeta.get("notes") or "")
+        note = f"WebMaster 由 {tb['name']} 複製的版型副本（build 前請自行核對 hardware／driver）。"
+        bmeta["notes"] = (old_notes + "；" + note) if old_notes else note
+        _write_json_atomic(dest_board / "board.json", bmeta)
+
+        cloned_project = None
+        if trec is not None:
+            src_proj = _project_path(tb, trec["name"])
+            if src_proj.is_dir():
+                shutil.copytree(src_proj, dest_project)
+                pj = _read_json(dest_project / "project.json")
+                pj["name"] = name
+                pj["hardware"] = f"{chip_dir}/{name}"
+                pj["default"] = True
+                _write_json_atomic(dest_project / "project.json", pj)
+                cloned_project = name
+    except Exception:
+        if dest_board.exists():
+            shutil.rmtree(dest_board, ignore_errors=True)
+        if dest_project.exists():
+            shutil.rmtree(dest_project, ignore_errors=True)
+        raise
+    _refresh_catalog_meta()
+    new_board = get_board(name)
+    return {"board": new_board, "project": cloned_project}
