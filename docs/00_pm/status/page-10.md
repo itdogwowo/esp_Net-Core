@@ -2545,3 +2545,29 @@ player task 嘅 UI 選片。fullscreen 現時用 stop render_task 嘅借用 writ
 - build 2,729,824 B、sha256 `ac238a18…800c`、fw v0.1.0-48-g09c92fd5-dirty／app 79dd682f。
 - **未有**：真正 LVGL 內 video preview／display source queue；呢個「LV UI 模式」係 UI 媒體
   清單選片 → 全屏（fullscreen）播放。
+
+<a id="7-969"></a>
+
+### 7.969 2026-12-24 SD 320×240 全屏驗證：SD＋Flash 同時掃、AppleDouble 隱藏檔 bug
+
+- 用 USB MSC（`/Volumes/NCSD-9830`）放 SD 測試素材：`/sd/media/sdclip320.avi`
+  （320×240、10fps、4 frames、198,904 B）＋`/sd/media/sdseq320/{1,2,3}.jpg`
+  （320×240 q80 4:2:0 snow；manifest fps=10、3 frames）。Flash `/data/media` 原有 3 項。
+- claim 後 `0xF098 MEDIASCAN`：**n=5**（`media://flash/clip.avi`、`…/seq`、`…/thing.raw`、
+  `media://sd/sdclip320.avi`、`media://sd/sdseq320`）→ 「同時掃 SD＋Flash」真機確認。
+- `media` UI page: `nav:7`（5 rows＋掃描／返回）、`widgets:3`、`errors:0`。
+  `player.play 3` → sdclip320.avi **done 4/4、err 0、320×240**。
+- **bug**：`player.play 4` → sdseq320 即 `err -1 done 0`；加 PSTATUS 暫時欄位
+  `stage`／`jerr`: **jerr=-5 = JPEG_ERR_BAD_DATA，done=0**。
+  原因：`seq_load()` 冇 skip 以 `.` 開頭嘅檔（scan 有 skip）。macOS 寫 SD 會整
+  AppleDouble `._1.jpg`；`.`（0x2E）排先過 `1`，被當第一張 JPEG 喂 decoder → BAD_DATA。
+  修：`seq_load()` 對 `d_name[0]=='.'` continue。之後 sdseq320 **done 3/3、err 0、jerr 0**。
+- 另外 player decoder 改為 **RGB565_LE（bench 已驗證）→ in-place byteswap → RGB565_BE**
+  （唔靠 decoder 未量過嘅 BE path）。上改後再試 sdclip320 done 4/4、sdseq320 done 3/3。
+- PSTATUS 加 `stage`、`jerr` 永久 debug 欄（例如 stage 5=已停 lvgl、9=submit 前等）。
+- Build 2,730,016 B、sha256 `88a6fb7e…a38d`、fw v0.1.0-49-g6ec7e652-dirty／app 74ec0718。
+- 補：SD `/sd/media/snow320.raw`（614,400 B = 4×320×240 RGB565_BE）＋`.raw.json`
+  (w/h/fps/frames)；`0xF099 PPLAY media://sd/snow320.raw` → **done 4/4、err 0、320×240**。
+  即 raw／JPEG seq／MJPEG AVI 三種格式都有 320×240 fullscreen 證據。
+- 完咗刪 `/data/ui/start`＋`/data/ui/action` → reboot → `page:home, widgets:11`。
+  SD 嘅 `/sd/media/...` 測試素材保留。

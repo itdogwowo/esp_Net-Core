@@ -48,6 +48,7 @@ static uint32_t s_done;
 static uint32_t s_total;
 static uint16_t s_w, s_h;
 static RTC_NOINIT_ATTR uint32_t s_dbg_stage;
+static volatile int s_dbg_jerr;
 
 // lvgl_task 提供（nc_ui_spec.h 會拉 lvgl.h；player 唔想直接 depend LVGL headers）。
 void nc_ui_request_reload(void);
@@ -91,9 +92,11 @@ int nc_player_status_json(char *out, size_t cap)
     }
     return snprintf(out, cap,
                     "{\"busy\":%d,\"err\":%d,\"done\":%u,\"total\":%u,"
-                    "\"w\":%u,\"h\":%u,\"uri\":\"%s\"}",
+                    "\"w\":%u,\"h\":%u,\"uri\":\"%s\",\"stage\":%u,"
+                    "\"jerr\":%d}",
                     s_busy ? 1 : 0, s_last_err, (unsigned)s_done, (unsigned)s_total,
-                    (unsigned)s_w, (unsigned)s_h, s_cur_uri);
+                    (unsigned)s_w, (unsigned)s_h, s_cur_uri,
+                    (unsigned)s_dbg_stage, s_dbg_jerr);
 }
 
 static int jpg_cmp(const void *a, const void *b)
@@ -119,6 +122,9 @@ static int seq_load(const char *dir, char (**out)[NC_MEDIA_NAME_MAX])
     int n = 0;
     struct dirent *de;
     while ((de = readdir(d)) != NULL && n < PLAYER_SEQ_MAX) {
+        if (de->d_name[0] == '.') {
+            continue;   // 跳過 macOS AppleDouble（._xxx.jpg）／隱藏檔
+        }
         const size_t l = strlen(de->d_name);
         if (l < 5 || l >= NC_MEDIA_NAME_MAX) {
             continue;
@@ -144,7 +150,9 @@ static esp_err_t jpeg_to_rgb565_be(const uint8_t *in, int inlen, uint8_t *out,
                                    int outcap, uint16_t *ow, uint16_t *oh)
 {
     jpeg_dec_config_t cfg = DEFAULT_JPEG_DEC_CONFIG();
-    cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_BE;
+    // 用 bench 已驗證嘅 RGB565_LE output，再 in-place byteswap 去 panel 要嘅
+    // RGB565_BE（唔假設 decoder 嘅 BE output path 同 bench 驗過嘅行為一致）。
+    cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
     jpeg_dec_handle_t dh = NULL;
     jpeg_error_t je = jpeg_dec_open(&cfg, &dh);
     if (je != JPEG_ERR_OK) {
@@ -166,12 +174,22 @@ static esp_err_t jpeg_to_rgb565_be(const uint8_t *in, int inlen, uint8_t *out,
             io.out_size = need;
             je = jpeg_dec_process(dh, &io);
             if (je == JPEG_ERR_OK) {
+                const size_t npx = (size_t)info.width * (size_t)info.height;
+                for (size_t i = 0; i < npx; i++) {
+                    uint8_t *p = out + i * 2u;
+                    const uint8_t t = p[0];
+                    p[0] = p[1];
+                    p[1] = t;
+                }
                 *ow = info.width;
                 *oh = info.height;
             }
         }
     }
     (void)jpeg_dec_close(dh);
+    if (je != JPEG_ERR_OK) {
+        s_dbg_jerr = (int)je;
+    }
     return (je == JPEG_ERR_OK) ? ESP_OK : ESP_FAIL;
 }
 
@@ -360,6 +378,7 @@ static void player_loop(void *arg)
             s_dbg_stage = 1;
             s_busy = true;
             s_stop_req = false;
+            s_dbg_jerr = 0;
             s_done = 0;
             s_last_err = (int)ESP_OK;
             snprintf(s_cur_uri, sizeof(s_cur_uri), "%s", r.uri);
