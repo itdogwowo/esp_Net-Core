@@ -32,6 +32,9 @@
     },
     {
       "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
+    },
+    {
+      "name": "player_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
     }
   ]
 }

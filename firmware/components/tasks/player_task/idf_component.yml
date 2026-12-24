@@ -1,0 +1,4 @@
+## 只喺 player_task 被 build 時拉（CP-F tests/display build；release 正常亦用）。
+dependencies:
+  espressif/esp_new_jpeg:
+    version: "1.0.2"

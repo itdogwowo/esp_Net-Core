@@ -2483,3 +2483,39 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   （SD 的 `/sd/media` 未實際寫過——host test 已覆盖 source 0 URI。）
 - Build CP-F `--tests --tests-ids 0`：2,719,328 B、sha256 `64a91740…4bcb48`、
   fw v0.1.0-46-gd53cbc57-dirty／app 5004e04f、idf v6.1.1。
+
+<a id="7-967"></a>
+
+### 7.967 2026-12-24 player_task v0 功能驗證：fullscreen 播 raw／JPEG seq／MJPEG AVI
+
+**新 component `firmware/components/tasks/player_task/`**
+- `nc_player_play_uri(uri, mode)`：由媒體庫 URI 開 playback job（queue）；現階段只
+  `NC_PLAYER_MODE_FULLSCREEN`，`UI` 模式回 `ESP_ERR_NOT_SUPPORTED`。
+- fullscreen 流程：scan media → 找 entry → PSRAM frame/JPEG buffer →
+  `nc_task_enable("lvgl_task",false)` → 等 200ms → `nc_task_stop("render_task",2000)`
+  → 逐 frame：raw fread／JPEG seq（排序 folder）／AVI `nc_media_avi_next` →
+  `esp_new_jpeg` RGB565_BE → `nc_tft_submit` → 按 fps pacing →
+  `nc_task_start("render_task")` → `nc_task_enable("lvgl_task",true)` →
+  `nc_ui_request_reload()` 重繪 UI。
+- `0xF099 PPLAY`（payload=URI）＋ `0xF09A PSTOP`＋ `0xF09B PSTATUS`（全都共用 0xF091）。
+- tasks.json：14 個 default project 都加 `player_task`；CP-F **level 4**（已跑），其他 -2；
+  `firmware/CMakeLists.txt` 的 `NC_TASK_COMPONENT_NAMES` 加入 `player_task`。
+  component 自己 `idf_component.yml` 拉 `espressif/esp_new_jpeg 1.0.2`。
+
+**真機循序（CP-F、所有 fixture 上 `/data/media`、NC4 FILE claim）**
+- `media://flash/clip.avi`：PSTATUS → `busy:0, err:0, done:4, total:4, w:160,h:120`
+- `media://flash/seq`：`done:3, total:3, 32×24`（fps 12）
+- `media://flash/thing.raw`：`done:1, total:1, 8×4`
+- 三個播完 `status display` 都見 `page:"home"` → `nc_ui_request_reload()` 有重繪返 UI。
+
+**debug：第一次 PPLAY 即 reboot（rst=4 panic）**
+- 第一次 build heap after boot 只 16,267（MEDIASCAN 有一個 15KB static list）；player_loop
+  stack=4096。
+- 改：MEDIASCAN list 改 heap PSRAM malloc/free（heap → 29,847 after boot）；
+  player_loop stack 4096 → 6144（status rt hwm 4248 after boot）。之後三格式通。
+  （推斷係 stack overflow；改完後 heap 仲充足，play 後 heap 47,179。）
+- build `--tests --tests-ids 0`：2,723,568 B、sha256 `cbe1e2ae…f66d`、
+  fw v0.1.0-47-g556aed9a-dirty／app 3ea31f22、idf v6.1.1。
+
+**未做**：UI 模式（LVGL 下共存／媒體清單 UI）、正式 display source queue／仲裁、
+player task 嘅 UI 選片。fullscreen 現時用 stop render_task 嘅借用 writer 方法（功能驗證）。

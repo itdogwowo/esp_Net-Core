@@ -38,6 +38,7 @@
 #include "jpeg_decoder.h"
 #include "nc_tft.h"
 #include "nc_media.h"
+#include "nc_player.h"
 #include "nc_action.h"
 #include "nc_task.h"
 #include "nc4.h"
@@ -47,6 +48,9 @@
 #define NC4_CMD_RAWSD_BENCH  0xF094
 #define NC4_CMD_RAWSD_PIPE   0xF096
 #define NC4_CMD_MEDIASCAN    0xF098
+#define NC4_CMD_PPLAY        0xF099
+#define NC4_CMD_PSTOP        0xF09A
+#define NC4_CMD_PSTATUS      0xF09B
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -881,27 +885,71 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
 static void on_mediascan(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     (void)f;
-    static nc_media_list_t l;
+    nc_media_list_t *l = heap_caps_malloc(sizeof(*l),
+                                          MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (l == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"no_mem\"}");
+        bench_reply(ctx);
+        return;
+    }
     static const char *const roots[] = { "/sd/media", "/data/media" };
     static const uint8_t srcs[] = { 0, 1 };
-    if (nc_media_scan_roots(roots, srcs, 2, &l) != 0) {
+    if (nc_media_scan_roots(roots, srcs, 2, l) != 0) {
+        heap_caps_free(l);
         snprintf(s_json, sizeof(s_json), "{\"err\":\"scan\"}");
         bench_reply(ctx);
         return;
     }
     size_t off = 0;
     s_json[0] = '\0';
-    json_add(&off, "{\"n\":%d,\"skipped\":%d,\"items\":[", l.count, l.skipped);
-    const int cap = (l.count > 8) ? 8 : l.count;
+    json_add(&off, "{\"n\":%d,\"skipped\":%d,\"items\":[", l->count, l->skipped);
+    const int cap = (l->count > 8) ? 8 : l->count;
     for (int i = 0; i < cap; i++) {
-        const nc_media_entry_t *e = &l.items[i];
+        const nc_media_entry_t *e = &l->items[i];
         json_add(&off, "%s{\"u\":\"%s\",\"k\":\"%s\",\"w\":%u,\"h\":%u,\"fps\":%u,"
                  "\"frames\":%u,\"bytes\":%u}",
                  i ? "," : "", e->uri, nc_media_kind_name(e->kind),
                  (unsigned)e->w, (unsigned)e->h, (unsigned)e->fps,
                  (unsigned)e->frames, (unsigned)e->bytes);
     }
-    json_add(&off, "],\"more\":%d}", l.count > cap ? 1 : 0);
+    json_add(&off, "],\"more\":%d}", l->count > cap ? 1 : 0);
+    heap_caps_free(l);
+    bench_reply(ctx);
+}
+
+
+/* ── 0xF099 PPLAY / 0xF09A PSTOP / 0xF09B PSTATUS：player_task 功能驗證 ──
+ * PPLAY payload = media URI ASCII（例如 media://flash/clip.avi），fullscreen。
+ * 立即回 {queued:1}；之後 poll PSTATUS 睇 busy/done/err。
+ */
+static void on_pplay(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    static char uri[NC_MEDIA_URI_MAX + 1];
+    if (f->len == 0 || f->len >= sizeof(uri)) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"args\"}");
+        bench_reply(ctx);
+        return;
+    }
+    memcpy(uri, f->data, f->len);
+    uri[f->len] = '\0';
+    const esp_err_t e = nc_player_play_uri(uri, NC_PLAYER_MODE_FULLSCREEN);
+    snprintf(s_json, sizeof(s_json),
+             "{\"queued\":%d,\"err\":%d}", e == ESP_OK ? 1 : 0, (int)e);
+    bench_reply(ctx);
+}
+
+static void on_pstop(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    (void)nc_player_stop();
+    snprintf(s_json, sizeof(s_json), "{\"ok\":1}");
+    bench_reply(ctx);
+}
+
+static void on_pstatus(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    (void)nc_player_status_json(s_json, sizeof(s_json));
     bench_reply(ctx);
 }
 
@@ -910,6 +958,9 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
     { NC4_CMD_RAWSD_PIPE, on_rawsd_pipe, "jpeg_bench" },
     { NC4_CMD_MEDIASCAN, on_mediascan, "jpeg_bench" },
+    { NC4_CMD_PPLAY, on_pplay, "jpeg_bench" },
+    { NC4_CMD_PSTOP, on_pstop, "jpeg_bench" },
+    { NC4_CMD_PSTATUS, on_pstatus, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);
