@@ -160,6 +160,12 @@
       "type": "items",
       "desc": "分類清單",
       "sample": []
+    },
+    "player.media": {
+      "type": "items",
+      "source": "nc_media_scan_roots：/sd/media＋/data/media（lazy；0=AVI、1=JPG seq、2=RAW）",
+      "sample": "3",
+      "desc": "媒體庫清單（player.media provider）"
     }
   }
 }

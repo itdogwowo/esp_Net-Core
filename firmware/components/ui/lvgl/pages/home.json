@@ -592,6 +592,73 @@
                 "color": "0x5F6B7F"
               }
             ]
+          },
+          {
+            "type": "obj",
+            "x": 6,
+            "y": 314,
+            "w": 292,
+            "h": 42,
+            "style": {
+              "bg": "0xFFFFFF",
+              "opa": 8,
+              "radius": 10,
+              "border": 0
+            },
+            "id": "row_media",
+            "on_press": {
+              "action": "page.enter",
+              "arg": "media"
+            },
+            "children": [
+              {
+                "type": "obj",
+                "x": 6,
+                "y": 6,
+                "w": 30,
+                "h": 30,
+                "style": {
+                  "bg": "0x42C2FF",
+                  "opa": 24,
+                  "radius": 9,
+                  "border": 1,
+                  "border_color": "0x42C2FF",
+                  "border_opa": 60
+                }
+              },
+              {
+                "type": "label",
+                "text": "",
+                "x": 13,
+                "y": 13,
+                "font": "icon",
+                "color": "0x42C2FF"
+              },
+              {
+                "type": "label",
+                "text": "媒體播放",
+                "x": 46,
+                "y": 6,
+                "font": "zh",
+                "color": "0xE9EEF7"
+              },
+              {
+                "type": "label",
+                "text": "SD／Flash",
+                "x": 46,
+                "y": 25,
+                "font": "zh_s",
+                "color": "0x8B95A8"
+              },
+              {
+                "type": "label",
+                "text": "›",
+                "x": 280,
+                "y": 14,
+                "font": "zh_s",
+                "color": "0x5F6B7F"
+              }
+            ]
           }
         ]
       }

@@ -35,7 +35,8 @@
     "pages/pixel_lab_apa.json",
     "pages/remote.json",
     "pages/now_setting.json",
-    "pages/settings.json"
+    "pages/settings.json",
+    "pages/media.json"
   ],
   "target": {
     "repo": "esp_Net-Core",

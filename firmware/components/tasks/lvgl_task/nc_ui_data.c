@@ -17,6 +17,7 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "esp_mac.h"
+#include "esp_heap_caps.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "nvs.h"
@@ -28,6 +29,7 @@
 #include "nc_display_settings.h"
 #include "nc_tft.h"
 #include "nc_ui_spec.h"
+#include "nc_media.h"
 
 // Control panel 的「亮度」係燈效亮度（控制外部燈），唔係螢幕背光：
 // 兩者係唔同嘅嘢，螢幕背光走 brightness.set／disp.brightness（0..100）。
@@ -311,11 +313,78 @@ static void page_order_build(void)
 // pixel.modes 由模式目錄（NCMODES）讀：local 掃描／remote 查詢都寫同一本。
 // 舊版係寫死 solid/breath/wave/rainbow/zone，同板上的 /pixel/modes 無關。
 
+// player.media provider（2026-12-24）：media library 的 scan 結果（SD＋Flash）。
+// 同 nc_media 一樣嘅兩個 root；cache 一次，`player.media_rescan` action 可清 cache。
+static nc_media_list_t *s_media_list;
+static bool s_media_scanned;
+
+static void media_scan_ensure(void)
+{
+    if (s_media_scanned) {
+        return;
+    }
+    s_media_scanned = true;
+    s_media_list = heap_caps_malloc(sizeof(*s_media_list),
+                                    MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (s_media_list == NULL) {
+        s_media_list = malloc(sizeof(*s_media_list));
+    }
+    if (s_media_list == NULL) {
+        ESP_LOGE(TAG, "player.media：no memory for media list");
+        return;
+    }
+    static const char *const roots[] = { "/sd/media", "/data/media" };
+    static const uint8_t srcs[] = { 0, 1 };
+    if (nc_media_scan_roots(roots, srcs, 2, s_media_list) != 0) {
+        ESP_LOGW(TAG, "player.media：scan failed");
+        heap_caps_free(s_media_list);
+        s_media_list = NULL;
+    }
+}
+
+static void act_player_media_rescan(const char *arg)
+{
+    (void)arg;
+    if (s_media_list != NULL) {
+        heap_caps_free(s_media_list);
+        s_media_list = NULL;
+    }
+    s_media_scanned = false;
+    media_scan_ensure();
+    nc_ui_request_reload();
+    s_events++;
+    ESP_LOGI(TAG, "action player.media_rescan → %d items",
+             s_media_list ? s_media_list->count : 0);
+}
+
+// player_task exists only in display builds with level>=-1（CP-F）。
+// Weak ref so lvgl_task can still link without player_task.
+__attribute__((weak)) int nc_player_play_uri(const char *uri, int mode);
+
+static void act_player_play(const char *arg)
+{
+    media_scan_ensure();
+    const int i = (arg != NULL) ? atoi(arg) : -1;
+    if (s_media_list == NULL || i < 0 || i >= s_media_list->count) {
+        ESP_LOGE(TAG, "action player.play：bad index %s", arg ? arg : "(null)");
+        return;
+    }
+    if (nc_player_play_uri == NULL) {
+        ESP_LOGE(TAG, "action player.play：player_task 未 build 入呢個 image");
+        return;
+    }
+    const char *uri = s_media_list->items[i].uri;
+    const int e = nc_player_play_uri(uri, 1);   // NC_PLAYER_MODE_FULLSCREEN=1
+    s_events++;
+    ESP_LOGI(TAG, "action player.play[%d] %s → %d", i, uri, e);
+}
+
 static bool items_known(const char *key)
 {
     return key != NULL && (strcmp(key, "ui.pages") == 0 ||
                            strcmp(key, "ui.categories") == 0 || strcmp(key, "pixel.modes") == 0 ||
-                           strcmp(key, "nc4.links") == 0 || strcmp(key, "nc4.routes") == 0);
+                           strcmp(key, "nc4.links") == 0 || strcmp(key, "nc4.routes") == 0 ||
+                           strcmp(key, "player.media") == 0);
 }
 
 bool nc_ui_items_known(const char *key)
@@ -343,6 +412,10 @@ int nc_ui_items_count(const char *key)
     if (strcmp(key, "nc4.routes") == 0) {
         const nc_system_cfg_t *sys = nc_cfg_system();
         return sys ? (int)sys->n_routes : 0;
+    }
+    if (strcmp(key, "player.media") == 0) {
+        media_scan_ensure();
+        return s_media_list ? s_media_list->count : 0;
     }
     return (int)nc_mode_catalog_count();
 }
@@ -413,6 +486,23 @@ bool nc_ui_items_get(const char *key, int idx, nc_ui_item_t *out)
         }
         snprintf(out->desc, sizeof(out->desc), "→ %s", dst[0] ? dst : "(sink)");
         snprintf(out->icon, sizeof(out->icon), "activity");
+        return true;
+    }
+    if (strcmp(key, "player.media") == 0) {
+        media_scan_ensure();
+        if (s_media_list == NULL || idx >= s_media_list->count) {
+            return false;
+        }
+        const nc_media_entry_t *e = &s_media_list->items[idx];
+        snprintf(out->id, sizeof(out->id), "%d", idx);   // arg 用 index（唔用長 URI）
+        snprintf(out->title, sizeof(out->title), "%.*s",
+                 (int)sizeof(out->title) - 1, e->name);
+        const char *kk = (e->kind == NC_MEDIA_KIND_AVI_MJPEG) ? "AVI"
+                       : (e->kind == NC_MEDIA_KIND_JPEG_SEQ) ? "JPG" : "RAW";
+        snprintf(out->desc, sizeof(out->desc), "%s %ux%u", kk,
+                 (unsigned)e->w, (unsigned)e->h);
+        snprintf(out->icon, sizeof(out->icon), "play");
+        snprintf(out->accent, sizeof(out->accent), "0x42C2FF");
         return true;
     }
     if (strcmp(key, "pixel.modes") == 0) {
@@ -845,6 +935,8 @@ static const ui_action_t k_actions[] = {
     { "pca.pick", act_flow_pca_pick },
     { "pca.scan", act_flow_pca_scan },
     { "lab.commit", act_flow_lab_commit },
+    { "player.play", act_player_play },
+    { "player.media_rescan", act_player_media_rescan },
 };
 
 int nc_ui_action_find(const char *name)

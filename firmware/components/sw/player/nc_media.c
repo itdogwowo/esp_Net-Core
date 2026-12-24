@@ -395,7 +395,7 @@ void nc_media_avi_close(nc_media_avi_t *a)
 static int seq_fps(const char *dir)
 {
     char p[NC_MEDIA_PATH_MAX + 32];
-    char buf[1024];
+    char buf[512];
     static const char *const candidates[] = { "manifest.json", "fps.json" };
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
         snprintf(p, sizeof(p), "%s/%s", dir, candidates[i]);
@@ -480,7 +480,7 @@ int nc_media_probe_path(const char *path, nc_media_entry_t *out)
     }
     if (ends_with_ci(path, ".raw")) {
         char sp[NC_MEDIA_PATH_MAX + 16];
-        char buf[1024];
+        char buf[512];
         snprintf(sp, sizeof(sp), "%.*s.json", (int)sizeof(sp) - 6, path);
         if (read_text(sp, buf, sizeof(buf)) <= 0) {
             return -1;
@@ -515,6 +515,11 @@ static int scan_one(const char *dir, const char *rel, uint8_t source,
     if (d == NULL) {
         return 0;
     }
+    nc_media_entry_t *e = malloc(sizeof(*e));
+    if (e == NULL) {
+        closedir(d);
+        return -1;
+    }
     struct dirent *de;
     while ((de = readdir(d)) != NULL) {
         if (de->d_name[0] == '.') {
@@ -537,9 +542,8 @@ static int scan_one(const char *dir, const char *rel, uint8_t source,
         if (stat(p, &st) != 0) {
             continue;
         }
-        nc_media_entry_t e;
         if (S_ISDIR(st.st_mode)) {
-            if (nc_media_probe_path(p, &e) == 0 && e.kind == NC_MEDIA_KIND_JPEG_SEQ) {
+            if (nc_media_probe_path(p, e) == 0 && e->kind == NC_MEDIA_KIND_JPEG_SEQ) {
                 /* fallthrough add below */
             } else if (depth < NC_MEDIA_SCAN_DEPTH) {
                 (void)scan_one(p, r, source, out, depth + 1);
@@ -547,33 +551,34 @@ static int scan_one(const char *dir, const char *rel, uint8_t source,
             } else {
                 continue;
             }
-        } else if (nc_media_probe_path(p, &e) != 0) {
+        } else if (nc_media_probe_path(p, e) != 0) {
             if (ends_with_ci(p, ".avi") || ends_with_ci(p, ".raw") ||
                 ends_with_ci(p, ".jpg") || ends_with_ci(p, ".jpeg")) {
                 out->skipped++;
             }
             continue;
         }
-        if (e.kind == NC_MEDIA_KIND_NONE || e.kind == NC_MEDIA_KIND_JPEG_SEQ
-            || e.kind == NC_MEDIA_KIND_AVI_MJPEG || e.kind == NC_MEDIA_KIND_RAW_RGB565) {
+        if (e->kind == NC_MEDIA_KIND_NONE || e->kind == NC_MEDIA_KIND_JPEG_SEQ
+            || e->kind == NC_MEDIA_KIND_AVI_MJPEG || e->kind == NC_MEDIA_KIND_RAW_RGB565) {
             if (out->count >= NC_MEDIA_MAX) {
                 out->skipped++;
                 continue;
             }
-            e.source = source;
+            e->source = source;
             const char *pref = (source == 0) ? "media://sd/" : "media://flash/";
             const size_t pl = strlen(pref);
             const size_t rl = strlen(r);
-            if (pl + rl + 1 > sizeof(e.uri)) {
+            if (pl + rl + 1 > sizeof(e->uri)) {
                 out->skipped++;
                 continue;
             }
-            memcpy(e.uri, pref, pl);
-            memcpy(e.uri + pl, r, rl + 1);
-            out->items[out->count++] = e;
+            memcpy(e->uri, pref, pl);
+            memcpy(e->uri + pl, r, rl + 1);
+            out->items[out->count++] = *e;
         }
     }
     closedir(d);
+    free(e);
     return 0;
 }
 

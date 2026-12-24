@@ -193,6 +193,16 @@
     "lab.commit": {
       "desc": "PixelLab RGB／APA 套用目前 index",
       "args": []
+    },
+    "player.play": {
+      "desc": "play a media library entry by index（fullscreen）",
+      "args": [
+        "index"
+      ]
+    },
+    "player.media_rescan": {
+      "desc": "清 media library cache 再 scan（SD＋Flash）",
+      "args": []
     }
   }
 }

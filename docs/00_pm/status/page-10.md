@@ -2519,3 +2519,29 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
 
 **未做**：UI 模式（LVGL 下共存／媒體清單 UI）、正式 display source queue／仲裁、
 player task 嘅 UI 選片。fullscreen 現時用 stop render_task 嘅借用 writer 方法（功能驗證）。
+
+<a id="7-968"></a>
+
+### 7.968 2026-12-24 LV UI 選片：player.media provider＋媒體頁＋UI confirm 播放
+
+- `nc_ui_data.c` 新 items provider **`player.media`**：lazy cache （heap PSRAM）掃
+  `/sd/media`＋`/data/media`（用 `nc_media_scan_roots`）；`items_get()` 嘅 id＝index（唔用 URI，
+  因為 UI_ITEM_STR_MAX=24）；title=filename、desc=`AVI/JPG/RAW w×h`。
+- 新 actions：**`player.play`**（arg=index；weak call `nc_player_play_uri(uri, FULLSCREEN)`）
+  ＋ **`player.media_rescan`**（清 cache → scan → reload）。
+- 新頁 **`pages/media.json`**：`list items:player.media`（row_h 40、show_desc、flat）＋
+  「掃描」／「返回」；`home.json` menu 加 `row_media`（play icon，y 314）；
+  `project.json` pages + `actions.json` / `bindings.json` 新 key；UI baseline 更新。
+  `ui_spec.py check` → **9 pages, 0 errors**。
+- 測試（用 UI 官方 dev 熱切頁）：寫 `/data/ui/start`=`media` → status display
+  `page:media, nav:5, widgets:3, errors:0, focus:0`；寫 `/data/ui/action`=`ui.confirm`
+  → 觸發 list 第一行 → `PSTATUS {busy:0, err:0, done:4, total:4, w:160,h:120,
+  uri:media://flash/clip.avi}` → 播完全 screen 返回 `page:media`。
+- **debug**：第一次載 media 頁 WDT reboot (`rst=7`)：lvgl_loop stack 6144 開機 hwm 只剩 844，
+  scan 遞歸＋`probe_path` 1024B buffer 爆棧。改：
+  lvgl_loop stack **8192**（media 頁後 hwm 1868）、`scan_one` entry 改 heap、
+  sidecar buffer 1024→512。再試 OK，無再 reset。
+- 完係清理 `/data/ui/start`、`/data/ui/action` → reboot → `page:home, widgets:11, errors:0`。
+- build 2,729,824 B、sha256 `ac238a18…800c`、fw v0.1.0-48-g09c92fd5-dirty／app 79dd682f。
+- **未有**：真正 LVGL 內 video preview／display source queue；呢個「LV UI 模式」係 UI 媒體
+  清單選片 → 全屏（fullscreen）播放。

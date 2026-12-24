@@ -1,0 +1,158 @@
+{
+  "_comment": "媒體播放（media）：player.media items provider 列 SD／Flash 的 AVI／JPEG sequence／RAW；按旋鈕／點 row → player.play（fullscreen）。",
+  "version": 1,
+  "focus_color": "0x3DDC97",
+  "meta": {
+    "id": "media",
+    "title": "媒體播放",
+    "icon": "play",
+    "desc": "SD／Flash 媒體",
+    "order": 8,
+    "accent": "0x42C2FF"
+  },
+  "root": {
+    "type": "screen",
+    "style": {
+      "bg": "0x07080C"
+    },
+    "children": [
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x4B3A7D",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 55,
+          "border": 0
+        }
+      },
+      {
+        "type": "obj",
+        "x": 0,
+        "y": 0,
+        "w": 320,
+        "h": 240,
+        "style": {
+          "bg": "0x1F7A63",
+          "bg2": "0x07080C",
+          "grad": "ver",
+          "opa": 40,
+          "border": 0
+        }
+      },
+      {
+        "type": "label",
+        "text": "媒體播放",
+        "x": 12,
+        "y": 5,
+        "font": "zh",
+        "color": "0xE9EEF7"
+      },
+      {
+        "type": "label",
+        "text": "SD + Flash",
+        "x": 250,
+        "y": 8,
+        "font": "zh_s",
+        "color": "0x42C2FF"
+      },
+      {
+        "type": "list",
+        "id": "media_list",
+        "x": 12,
+        "y": 30,
+        "w": 296,
+        "h": 150,
+        "items": "player.media",
+        "row_h": 40,
+        "show_desc": true,
+        "flat": true,
+        "row_radius": 8,
+        "pad": 0,
+        "scroll": true,
+        "row_bg": "0x121722",
+        "row_text": "0xE9EEF7",
+        "row_desc": "0x8B95A8",
+        "row_icon": "0x42C2FF",
+        "row_chev": "0x5F6B7F",
+        "on_press": {
+          "action": "player.play"
+        }
+      },
+      {
+        "type": "obj",
+        "id": "media_rescan",
+        "x": 12,
+        "y": 185,
+        "w": 145,
+        "h": 40,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0x42C2FF",
+          "border_opa": 60
+        },
+        "on_press": {
+          "action": "player.media_rescan"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "掃描",
+            "x": 0,
+            "y": 0,
+            "font": "zh_s",
+            "color": "0x42C2FF",
+            "align": "center"
+          }
+        ]
+      },
+      {
+        "type": "obj",
+        "id": "media_back",
+        "x": 163,
+        "y": 185,
+        "w": 145,
+        "h": 40,
+        "style": {
+          "bg": "0x121722",
+          "opa": 204,
+          "radius": 10,
+          "border": 1,
+          "border_color": "0xFFFFFF",
+          "border_opa": 20
+        },
+        "on_press": {
+          "action": "page.back"
+        },
+        "children": [
+          {
+            "type": "label",
+            "text": "返回",
+            "x": 0,
+            "y": 0,
+            "font": "zh_s",
+            "color": "0xE9EEF7",
+            "align": "center"
+          }
+        ]
+      }
+    ]
+  },
+  "nav": [
+    {
+      "id": "media_rescan",
+      "kind": "button"
+    },
+    {
+      "id": "media_back",
+      "kind": "button"
+    }
+  ]
+}

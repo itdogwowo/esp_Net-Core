@@ -1213,7 +1213,7 @@ static const nc_task_loop_t s_loops[] = {
     {
         .name = "lvgl_loop",
         .fn = display_loop,
-        .stack = 6144,
+        .stack = 8192,
         .prio = 5,             // 唔搶解碼（8）／生產者（7）；反應夠快
         .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（同 pixel 一樣）
         .layer = 6,
