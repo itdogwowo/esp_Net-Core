@@ -2281,3 +2281,55 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
+
+<a id="7-962"></a>
+
+### 7.962 2026-12-24 CP-F JPEG 解碼量測：官方 esp_new_jpeg 1.0.2（--tests）
+
+**用家**：「建立幾張垃圾圖片，讓他解碼；官方出了新的解碼器是非常快的，不要用傳統
+網上舊的那個 nanojpeg 什麼的。」今次只量 decoder，未接 LVGL／display／SPI。
+
+**新增（lab 嘢；release 唔會見）**
+- [`modules/lab/components/jpeg_bench/`](../../../modules/lab/components/jpeg_bench/nc_jpeg_bench.c)：
+  `idf_component.yml` 拉 `espressif/esp_new_jpeg@1.0.2`；`nc_jpeg_bench.c` 註冊
+  **`0xF090 JPEGBENCH` → `0xF091`**。掃 `/data/jpeg_bench/*.jpg`；
+  payload `[reps:u16 LE]`（預設 5、1..64）。每張圖每次 fresh decoder handle
+  （open → parse header → process → close），**只計 `jpeg_dec_process`**；
+  輸出 `RGB565_LE`；每次 output 比 FNV-1a（`stable`），JSON 回報
+  `w/h/in/out/n/min/med/avg/fps/chk/stable`。
+- [`modules/lab/data/jpeg_bench/`](../../../modules/lab/data/jpeg_bench/)：5 張 PIL
+  生成 baseline JPEG（4:2:0、q80、fixed seed）＋ `manifest.json`＋
+  `result-cp-f-20261224.json`：160×120 bars／320×240 gradient／320×240 shapes／
+  320×240 noise／640×480 noise。
+- [`tools/bench/jpeg_bench.py`](../../../tools/bench/jpeg_bench.py)：送 0xF090＋等
+  0xF091，print 表。
+- `modules/lab/components/test_action/nc_test_action.c`：`0xF089 NCETEST` 嗰段用
+  `#if CONFIG_NETCORE_PIXEL` 包住（k_actions 亦然）—— CP-F display-only 的
+  `--tests` 之前 compile 唔過（`nc_px_cat_head_t` 等類型不存在），今次一齊修。
+
+**建置／上板**
+- `IDF_PATH=$HOME/esp/esp-idf python3 make.py build ESP32-S3-Control-Panel-F --tests --tests-ids 0 --no-doctor`
+  → rc=0（34 s）、image **2,561,536 B (0x271600)**、sha256 `a05ef4ec…170cd0`、
+  `fw=v0.1.0-42-gada8ff2c-dirty`、`app=35df3a02`、idf **v6.1.1**（macOS）。
+- USB CDC OTA（`--addr 0x9830`、port `/dev/cu.usbmodem68EE8F4198301`）：BEGIN 3.1 s、
+  WRITE 11.2 s（223.2 KB/s）、END 驗證通過。boot 後 `rst=3`、`heap=46,607`。
+- 圖片經 `tools/nc4_file.py claim`（file_mode=1）上 `/jpeg_bench/`；跑
+  `tools/bench/jpeg_bench.py … --addr 0x9830 --reps 10`。
+- `bash tools/hosttest/run_all.sh` → **48/48 OK**。
+
+**實測（ESP32-S3 240 MHz，RGB565_LE，rotate 0，reps=10，只計 jpeg_dec_process）**
+
+| 圖 | 尺寸 | JPEG B | out B | min µs | med µs | avg µs | fps (med) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| junk_bars_160x120.jpg | 160×120 | 3,087 | 38,400 | 2,476 | 2,482 | 2,522 | 402.9 |
+| junk_gradient_320x240.jpg | 320×240 | 4,245 | 153,600 | 8,900 | 8,914 | 8,973 | 112.2 |
+| junk_shapes_320x240.jpg | 320×240 | 16,999 | 153,600 | 13,697 | 13,705 | 13,739 | 73.0 |
+| junk_noise_320x240.jpg | 320×240 | 51,990 | 153,600 | 33,418 | 33,424 | 33,452 | 29.9 |
+| junk_noise_640x480.jpg | 640×480 | 205,658 | 614,400 | 134,343 | 134,390 | 134,435 | 7.4 |
+
+- 五次 `chk` 全部 n=10 一樣（`stable=1`；各圖 chk 見 result json）。
+- 對照官方 README（S3@240、320×240 4:2:0、q60）：**66.28 fps／≈15 ms**。
+  我哋 gradient 112 fps、shapes 73 fps、noise 29.9 fps —— **decoder 時間隨「圖
+  內容熵」差距好大**；噪聲圖是 stress 最壞情況，唔可以拿單一圖做「player fps」。
+- 未包：LVGL draw、display stage／lcd_out／SPI 送出；亦未量 block（streaming）
+  decoder。MAX 640×480 噪聲解碼用 output buffer 614,400 B（PSRAM 足夠）。

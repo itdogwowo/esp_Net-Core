@@ -1,0 +1,5 @@
+## 官方新的 esp_new_jpeg（ESP_NEW_JPEG）— 只隨 jpeg_bench lab 拉入，release 唔會見。
+## 2026-12-24 用家指定：唔用舊 tjpgd／nanojpeg 嗰類 decoder。
+dependencies:
+  espressif/esp_new_jpeg:
+    version: "1.0.2"

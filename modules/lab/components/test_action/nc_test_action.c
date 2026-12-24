@@ -4826,6 +4826,7 @@ static void __attribute__((unused)) on_progbench(nc4_ctx_t *ctx, const nc4_frame
 #endif  // NC_TEST_ALLOW_3（pixel 測試組）
 #endif  // CONFIG_NETCORE_PIXEL
 
+#if CONFIG_NETCORE_PIXEL
 // 0xF089 NCE 隔離測試：唔經 NCM 開機掃描，直接由測試 command load 一個 .nce，
 // 設 params、tick、讀 OUT region。payload 係 ASCII：
 //   "<absolute path> name=<module name> key=value ..."
@@ -4986,6 +4987,7 @@ static void on_ncetest(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     reply_json(ctx, NC4_CMD_HUB_RSP, j);
 }
+#endif  // CONFIG_NETCORE_PIXEL（NCE test 要 pixel registry／plugin headers）
 // ── 註冊 ──
 
 
@@ -6810,7 +6812,9 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_PROGBENCH, on_progbench, "test" },
 #endif
 #endif
+#if CONFIG_NETCORE_PIXEL
     { NC4_CMD_NCETEST, on_ncetest, "test" },
+#endif
     { NC4_CMD_RX_BENCH, on_rx_bench, "test" },
     { NC4_CMD_RX_RESULT, on_rx_result, "test" },
     { NC4_CMD_RX_NOOP, on_rx_noop, "test" },

@@ -1,0 +1,35 @@
+{
+  "generator": "PIL, fixed seed, baseline JPEG 4:2:0, quality 80",
+  "files": [
+    {
+      "file": "junk_noise_320x240.jpg",
+      "size": "320x240",
+      "kind": "random RGB noise, q80",
+      "bytes": 51990
+    },
+    {
+      "file": "junk_shapes_320x240.jpg",
+      "size": "320x240",
+      "kind": "blocks/checker/circles, q80",
+      "bytes": 16999
+    },
+    {
+      "file": "junk_gradient_320x240.jpg",
+      "size": "320x240",
+      "kind": "smooth horizontal/vertical gradient, q80",
+      "bytes": 4245
+    },
+    {
+      "file": "junk_noise_640x480.jpg",
+      "size": "640x480",
+      "kind": "random RGB noise, q80",
+      "bytes": 205658
+    },
+    {
+      "file": "junk_bars_160x120.jpg",
+      "size": "160x120",
+      "kind": "stripes, q80",
+      "bytes": 3087
+    }
+  ]
+}
