@@ -1,0 +1,135 @@
+{
+ "date": "2026-12-25",
+ "bench": "0xF09F MP3BENCH — direct esp_mp3_dec decode/mix only; no I2S/audio_render/esp_player audio path",
+ "build": "app c64e8e80 fw v0.1.0-57-g322fc3cd-dirty image 3186208 B sha256 66a84c37…86cd",
+ "input": {
+  "a": "/data/audio_bench/a_44k_st_128k_30s.mp3",
+  "b": "/data/audio_bench/b_44k_st_128k_30s.mp3",
+  "format": "MPEG1 Layer III, 44.1 kHz stereo, CBR 128 kbps, 1150 frames, 30.041 s, 480653 B each (ffmpeg libmp3lame; 440/660 Hz sine)"
+ },
+ "method": "all frames pre-scanned into PSRAM; decode loop only; worker stack 24576 B PSRAM; lvgl/render stopped during run; yield every 32 frames to keep idle task WDT alive (final runs with stock CONFIG_ESP_TASK_WDT_TIMEOUT_S=5).",
+ "modes": {
+  "0_single": {
+   "result": {
+    "ok": 1,
+    "mode": 0,
+    "frames": 1150,
+    "ok_frames": 1150,
+    "err": 0,
+    "last_err": 0,
+    "file_bytes": 480653,
+    "decode_us": 3160562,
+    "wall_us": 3199532,
+    "open_us": 36,
+    "pcm_bytes": 5299200,
+    "audio_s": 30.041,
+    "cpu_pct": 10.52,
+    "x_rt": 9.5,
+    "sr": 44100,
+    "ch": 2,
+    "bits": 16,
+    "bitrate": 128,
+    "ps_before": 6928424,
+    "ps_after_open": 6928348,
+    "int_before": 23723,
+    "int_after_open": 23723
+   },
+   "per_frame_ms": 2.748,
+   "cpu_pct_one_core": 10.52,
+   "realtime_factor": 9.5
+  },
+  "1_two_stream_same_task_mix": {
+   "result": {
+    "ok": 1,
+    "mode": 1,
+    "frames": 1150,
+    "ok_frames": 1150,
+    "a_ok": 1150,
+    "a_err": 0,
+    "a_decode_us": 3376267,
+    "b_ok": 1150,
+    "b_err": 0,
+    "b_decode_us": 3208822,
+    "mix_frames": 1150,
+    "mix_err": 0,
+    "mix_us": 257784,
+    "wall_us": 6879513,
+    "audio_s": 30.041,
+    "cpu_pct": 22.78,
+    "x_rt": 4.4,
+    "sr": 44100,
+    "ch": 2,
+    "bits": 16,
+    "bitrate": 128
+   },
+   "per_frame_ms": 2.936,
+   "mix_ms_per_frame": 0.224,
+   "cpu_pct_one_core": 22.78,
+   "realtime_factor": 4.4
+  },
+  "2_two_stream_parallel_core0_core1": {
+   "runs": [
+    {
+     "ok": 1,
+     "mode": 2,
+     "frames": 1150,
+     "ok_frames": 1150,
+     "a_ok": 1150,
+     "a_err": 0,
+     "a_decode_us": 4674493,
+     "a_wall_us": 4699936,
+     "b_ok": 1150,
+     "b_err": 0,
+     "b_decode_us": 4598872,
+     "b_wall_us": 4641100,
+     "wall_us": 4720008,
+     "audio_s": 30.041,
+     "cpu_pct": 30.87,
+     "x_rt": 3.2,
+     "sr": 44100,
+     "ch": 2,
+     "bits": 16,
+     "bitrate": 128
+    },
+    {
+     "ok": 1,
+     "mode": 2,
+     "frames": 1150,
+     "ok_frames": 1150,
+     "a_ok": 1150,
+     "a_err": 0,
+     "a_decode_us": 4677963,
+     "a_wall_us": 4705825,
+     "b_ok": 1150,
+     "b_err": 0,
+     "b_decode_us": 4603364,
+     "b_wall_us": 4644102,
+     "wall_us": 4720007,
+     "audio_s": 30.041,
+     "cpu_pct": 30.9,
+     "x_rt": 3.2,
+     "sr": 44100,
+     "ch": 2,
+     "bits": 16,
+     "bitrate": 128
+    }
+   ],
+   "decode_sum_first_us": 9273365,
+   "decode_sum_second_us": 9281327,
+   "wall_us": 4720007,
+   "cpu_pct_one_core": 30.9,
+   "realtime_factor_wall": 6.4
+  }
+ },
+ "notes": [
+  "single stream: 10.52% of one core; 9.5x realtime; 2.75 ms/frame.",
+  "two streams sequential in same task + 16-bit saturating mix: 22.78% of one core; 6.88 s for 30.04 s audio; mix only 0.258 s total (0.86% of one core).",
+  "two streams parallel on core0/core1: wall 4.72 s; each decoder slows from 3.16 s to 4.60-4.67 s (not 2x scaling; shared PSRAM/decoder contention); total decode wall sum 9.27 s =30.9% one-core-equivalent; per-stream decode ~100% of its core during the 4.72 s wall.",
+  "same-core two workers was explored earlier (needed 60 s WDT): 7.44 s wall; worse than single-task sequential; removed from bench (mode 3 gone) because idle WDT starves under 5 s default.",
+  "audio path via esp_player/audio_render/I2S was not tested (no I2S driver).",
+  "official esp_audio_codec README reference: MP3 44.1k stereo 28KB, CPU loading 8.17% (their audio file; ours 10.5% with 30s tone)."
+ ],
+ "build_deps": {
+  "added_to_jpeg_bench": "espressif/esp_audio_codec 2.7.0, espressif/media_lib_sal 1.0.2 (media_lib_sal was previously pulled by old audio-enabled dependency set)"
+ }
+}

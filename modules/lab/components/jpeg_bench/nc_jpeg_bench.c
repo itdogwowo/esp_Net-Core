@@ -33,12 +33,15 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "jerror.h"
 #include "jpeglib.h"
 #include "jpeg_decoder.h"
 #include "nc_tft.h"
 #include "nc_media.h"
 #include "nc_player.h"
+#include "esp_audio_dec.h"
+#include "esp_mp3_dec.h"
 #include "esp_h264_dec.h"
 #include "esp_h264_dec_sw.h"
 #include "esp_player.h"
@@ -64,6 +67,7 @@
 #define NC4_CMD_H264BENCH    0xF09C
 #define NC4_CMD_MP4BENCH     0xF09D
 #define NC4_CMD_MP4STAGE     0xF09E
+#define NC4_CMD_MP3BENCH     0xF09F
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -1431,6 +1435,398 @@ static void on_mp4stage(nc4_ctx_t *ctx, const nc4_frame_t *f)
     bench_reply(ctx);
 }
 
+
+/* ── 0xF09F MP3BENCH：esp_mp3_dec 解碼、兩路順序+mix、兩路並行（audio-only，無 I2S） ──
+ * payload [mode:u8]：
+ *   0 = 單一路 MP3 decode-only（A，1150 frames／30.04s）
+ *   1 = 同一 task 順序 decode A、B + 16-bit saturating mix（模擬同一個 audio path 兩段聲）
+ *   2 = 兩路並行：worker A→core0、worker B→core1
+ * 只計 decode loop / mix；唔計 file load（先 load 入 PSRAM），冇 I2S／audio_render。
+ * Worker 用 PSRAM stack 24576 B（official：task stack ~20K）；關 lvgl/render 後量。
+ */
+#define MP3_A_PATH "/data/audio_bench/a_44k_st_128k_30s.mp3"
+#define MP3_B_PATH "/data/audio_bench/b_44k_st_128k_30s.mp3"
+#define MP3_OUT_CAP 16384
+#define MP3_TASK_STACK 24576
+
+typedef struct { uint32_t off; uint16_t len; } mp3_frame_t;
+
+typedef struct {
+    const uint8_t *buf;
+    uint32_t fsz;
+    const mp3_frame_t *frames;
+    uint32_t nframes;
+    TaskHandle_t task;
+    volatile int done;
+    int ok, err, last_err;
+    uint32_t pcm_bytes, consumed_total;
+    int64_t decode_us, open_us, wall_us;
+    uint32_t sr, ch, bits, bitrate;
+    uint32_t ps_before, ps_after_open, int_before, int_after_open;
+} mp3_dec_res_t;
+
+typedef struct {
+    int64_t mix_us;
+    uint32_t mix_frames, mix_err;
+    int64_t wall_us;
+} mp3_mix_res_t;
+
+static mp3_dec_res_t s_mp3_res[2];
+static mp3_mix_res_t s_mp3_mix;
+static volatile int s_mp3_go;
+static volatile int s_mp3_done_cnt;
+static TaskHandle_t s_mp3_mix_task;
+
+static uint32_t mp3_scan_frames(const uint8_t *b, uint32_t n, mp3_frame_t *out, uint32_t cap)
+{
+    static const uint16_t br_tab[15] = {0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320};
+    static const uint32_t sr_tab[3] = {44100, 48000, 32000};
+    uint32_t pos = 0, cnt = 0;
+    while (pos + 4 <= n) {
+        const uint8_t *h = b + pos;
+        if (h[0] == 0xFF && (h[1] & 0xE0) == 0xE0 && ((h[1] >> 3) & 3) == 3 && ((h[1] >> 1) & 3) == 1) {
+            uint32_t bi = (h[2] >> 4) & 15;
+            uint32_t si = (h[2] >> 2) & 3;
+            if (bi >= 1 && bi <= 14 && si < 3) {
+                uint32_t br = (uint32_t)br_tab[bi] * 1000u;
+                uint32_t fl = 144u * br / sr_tab[si] + ((h[2] >> 1) & 1);
+                if (fl >= 24 && pos + fl <= n) {
+                    if (cnt < cap) {
+                        out[cnt].off = pos;
+                        out[cnt].len = (uint16_t)fl;
+                    }
+                    cnt++;
+                    pos += fl;
+                    continue;
+                }
+            }
+        }
+        pos++;
+    }
+    return cnt;
+}
+
+static uint8_t *mp3_load_file(const char *path, uint32_t *out_sz)
+{
+    FILE *fp = fopen(path, "rb");
+    if (fp == NULL) return NULL;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
+    long fsz = ftell(fp);
+    if (fsz <= 0) { fclose(fp); return NULL; }
+    rewind(fp);
+    uint8_t *buf = heap_caps_malloc((size_t)fsz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf == NULL) { fclose(fp); return NULL; }
+    if (fread(buf, 1, (size_t)fsz, fp) != (size_t)fsz) {
+        heap_caps_free(buf);
+        fclose(fp);
+        return NULL;
+    }
+    fclose(fp);
+    *out_sz = (uint32_t)fsz;
+    return buf;
+}
+
+static esp_audio_err_t mp3_decode_at(void *dec, uint8_t *out, const uint8_t *buf,
+                                    const mp3_frame_t *fr, esp_audio_dec_info_t *info,
+                                    int64_t *decode_us, uint32_t *decoded_size)
+{
+    esp_audio_dec_in_raw_t raw = {0};
+    raw.buffer = (uint8_t *)(buf + fr->off);
+    raw.len = fr->len;
+    esp_audio_dec_out_frame_t of = {0};
+    of.buffer = out;
+    of.len = MP3_OUT_CAP;
+    const int64_t t0 = esp_timer_get_time();
+    esp_audio_err_t e = esp_mp3_dec_decode(dec, &raw, &of, info);
+    *decode_us += esp_timer_get_time() - t0;
+    *decoded_size = of.decoded_size;
+    return e;
+}
+
+static void mp3_decode_stream(mp3_dec_res_t *r)
+{
+    uint8_t *out = heap_caps_malloc(MP3_OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (out == NULL) { r->last_err = -1001; return; }
+    void *dec = NULL;
+    r->ps_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    r->int_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    const int64_t t_open = esp_timer_get_time();
+    esp_audio_err_t e = esp_mp3_dec_open(NULL, 0, &dec);
+    r->open_us = esp_timer_get_time() - t_open;
+    r->ps_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    r->int_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (e != ESP_AUDIO_ERR_OK || dec == NULL) {
+        r->last_err = (int)e;
+        heap_caps_free(out);
+        return;
+    }
+    const int64_t t_wall = esp_timer_get_time();
+    for (uint32_t i = 0; i < r->nframes; i++) {
+        esp_audio_dec_info_t info = {0};
+        uint32_t ds = 0;
+        e = mp3_decode_at(dec, out, r->buf, &r->frames[i], &info, &r->decode_us, &ds);
+        if (e == ESP_AUDIO_ERR_OK) {
+            r->ok++;
+            r->pcm_bytes += ds;
+            if (info.sample_rate) r->sr = info.sample_rate;
+            if (info.channel) r->ch = info.channel;
+            if (info.bits_per_sample) r->bits = info.bits_per_sample;
+            if (info.bitrate) r->bitrate = info.bitrate;
+        } else {
+            r->err++;
+            r->last_err = (int)e;
+            if (r->err >= 4) break;
+        }
+        if ((i & 31u) == 31u) vTaskDelay(1);   /* 讓 idle 有機會 reset task WDT（預設 5s） */
+    }
+    r->wall_us = esp_timer_get_time() - t_wall;
+    (void)esp_mp3_dec_close(dec);
+    heap_caps_free(out);
+}
+
+static void mp3_worker(void *arg)
+{
+    mp3_dec_res_t *r = (mp3_dec_res_t *)arg;
+    while (!__atomic_load_n(&s_mp3_go, __ATOMIC_ACQUIRE)) vTaskDelay(1);
+    mp3_decode_stream(r);
+    r->done = 1;
+    __atomic_fetch_add(&s_mp3_done_cnt, 1, __ATOMIC_SEQ_CST);
+    vTaskSuspend(NULL);
+}
+
+static void mp3_mix_worker(void *arg)
+{
+    (void)arg;
+    mp3_dec_res_t *a = &s_mp3_res[0];
+    mp3_dec_res_t *b = &s_mp3_res[1];
+    uint8_t *oa = heap_caps_malloc(MP3_OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *ob = heap_caps_malloc(MP3_OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    uint8_t *om = heap_caps_malloc(MP3_OUT_CAP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    void *da = NULL, *db = NULL;
+    while (!__atomic_load_n(&s_mp3_go, __ATOMIC_ACQUIRE)) vTaskDelay(1);
+    if (oa == NULL || ob == NULL || om == NULL) {
+        a->last_err = b->last_err = -1002;
+        goto done;
+    }
+    a->ps_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    a->int_before = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    int64_t t_open = esp_timer_get_time();
+    esp_audio_err_t ea = esp_mp3_dec_open(NULL, 0, &da);
+    a->open_us = esp_timer_get_time() - t_open;
+    a->ps_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    a->int_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    t_open = esp_timer_get_time();
+    esp_audio_err_t eb = esp_mp3_dec_open(NULL, 0, &db);
+    b->open_us = esp_timer_get_time() - t_open;
+    b->ps_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    b->int_after_open = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    if (ea != ESP_AUDIO_ERR_OK || eb != ESP_AUDIO_ERR_OK || da == NULL || db == NULL) {
+        a->last_err = (int)ea;
+        b->last_err = (int)eb;
+        goto done;
+    }
+    uint32_t n = a->nframes < b->nframes ? a->nframes : b->nframes;
+    int64_t tw = esp_timer_get_time();
+    for (uint32_t i = 0; i < n; i++) {
+        esp_audio_dec_info_t ia = {0}, ib = {0};
+        uint32_t dsa = 0, dsb = 0;
+        esp_audio_err_t e1 = mp3_decode_at(da, oa, a->buf, &a->frames[i], &ia, &a->decode_us, &dsa);
+        esp_audio_err_t e2 = mp3_decode_at(db, ob, b->buf, &b->frames[i], &ib, &b->decode_us, &dsb);
+        if (e1 == ESP_AUDIO_ERR_OK) {
+            a->ok++;
+            a->pcm_bytes += dsa;
+            if (ia.sample_rate) a->sr = ia.sample_rate;
+            if (ia.channel) a->ch = ia.channel;
+            if (ia.bits_per_sample) a->bits = ia.bits_per_sample;
+            if (ia.bitrate) a->bitrate = ia.bitrate;
+        } else { a->err++; a->last_err = (int)e1; }
+        if (e2 == ESP_AUDIO_ERR_OK) {
+            b->ok++;
+            b->pcm_bytes += dsb;
+            if (ib.sample_rate) b->sr = ib.sample_rate;
+            if (ib.channel) b->ch = ib.channel;
+            if (ib.bits_per_sample) b->bits = ib.bits_per_sample;
+            if (ib.bitrate) b->bitrate = ib.bitrate;
+        } else { b->err++; b->last_err = (int)e2; }
+        if (e1 != ESP_AUDIO_ERR_OK || e2 != ESP_AUDIO_ERR_OK) continue;
+        /* mix：每次兩邊 decode 完都係 4608 bytes（MPEG1 Layer3 stereo 16-bit） */
+        if (a->bits == 16 && b->bits == 16) {
+            uint32_t nb_min = dsa < dsb ? dsa : dsb;
+            const int32_t ns = (int32_t)(nb_min / 2u);
+            const int16_t *pa = (const int16_t *)oa;
+            const int16_t *pb = (const int16_t *)ob;
+            int16_t *pm = (int16_t *)om;
+            const int64_t m0 = esp_timer_get_time();
+            for (int32_t j = 0; j < ns; j++) {
+                int32_t v = (int32_t)pa[j] + (int32_t)pb[j];
+                if (v > 32767) v = 32767;
+                if (v < -32768) v = -32768;
+                pm[j] = (int16_t)v;
+            }
+            s_mp3_mix.mix_us += esp_timer_get_time() - m0;
+            s_mp3_mix.mix_frames++;
+        } else {
+            s_mp3_mix.mix_err++;
+        }
+        if ((i & 31u) == 31u) vTaskDelay(1);   /* 讓 idle 有機會 reset task WDT（預設 5s） */
+    }
+    s_mp3_mix.wall_us = esp_timer_get_time() - tw;
+done:
+    if (da) (void)esp_mp3_dec_close(da);
+    if (db) (void)esp_mp3_dec_close(db);
+    if (oa) heap_caps_free(oa);
+    if (ob) heap_caps_free(ob);
+    if (om) heap_caps_free(om);
+    a->done = b->done = 1;
+    __atomic_fetch_add(&s_mp3_done_cnt, 1, __ATOMIC_SEQ_CST);
+    vTaskSuspend(NULL);
+}
+
+static bool mp3_has_arg(const nc4_frame_t *f) { return f != NULL && f->len > 0; }
+
+static void on_mp3bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int mode = mp3_has_arg(f) ? (int)f->data[0] : 0;
+    if (mode < 0 || mode > 2) mode = 0;
+
+    uint32_t sz_a = 0, sz_b = 0;
+    uint8_t *buf_a = mp3_load_file(MP3_A_PATH, &sz_a);
+    uint8_t *buf_b = (mode == 0) ? NULL : mp3_load_file(MP3_B_PATH, &sz_b);
+    if (buf_a == NULL || (mode != 0 && buf_b == NULL)) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"load\",\"mode\":%d}", mode);
+        if (buf_a) heap_caps_free(buf_a);
+        if (buf_b) heap_caps_free(buf_b);
+        bench_reply(ctx);
+        return;
+    }
+    mp3_frame_t *fa = NULL, *fb = NULL;
+    uint32_t na = mp3_scan_frames(buf_a, sz_a, NULL, 0);
+    uint32_t nb = (mode == 0) ? 0 : mp3_scan_frames(buf_b, sz_b, NULL, 0);
+    if (na == 0 || (mode != 0 && nb == 0)) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"scan\",\"na\":%u,\"nb\":%u}", (unsigned)na, (unsigned)nb);
+        heap_caps_free(buf_a); if (buf_b) heap_caps_free(buf_b);
+        bench_reply(ctx); return;
+    }
+    fa = heap_caps_malloc(sizeof(mp3_frame_t) * na, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (mode != 0) fb = heap_caps_malloc(sizeof(mp3_frame_t) * nb, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (fa == NULL || (mode != 0 && fb == NULL)) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"frames_mem\"}");
+        goto mp3_fail;
+    }
+    mp3_scan_frames(buf_a, sz_a, fa, na);
+    if (mode != 0) mp3_scan_frames(buf_b, sz_b, fb, nb);
+
+    memset(s_mp3_res, 0, sizeof(s_mp3_res));
+    memset(&s_mp3_mix, 0, sizeof(s_mp3_mix));
+    s_mp3_res[0].buf = buf_a; s_mp3_res[0].fsz = sz_a; s_mp3_res[0].frames = fa; s_mp3_res[0].nframes = na;
+    if (mode != 0) { s_mp3_res[1].buf = buf_b; s_mp3_res[1].fsz = sz_b; s_mp3_res[1].frames = fb; s_mp3_res[1].nframes = nb; }
+
+    bool lvgl_off = false, render_stopped = false;
+    if (nc_task_enable("lvgl_task", false) == ESP_OK) {
+        lvgl_off = true; vTaskDelay(pdMS_TO_TICKS(200));
+        if (nc_task_stop("render_task", 2000) == ESP_OK) render_stopped = true;
+    }
+
+    int nworkers = (mode == 2) ? 2 : 1;
+    __atomic_store_n(&s_mp3_go, 0, __ATOMIC_RELEASE);
+    __atomic_store_n(&s_mp3_done_cnt, 0, __ATOMIC_RELEASE);
+    s_mp3_mix_task = NULL;
+    BaseType_t cr = pdFAIL;
+    if (mode == 1) {
+        cr = xTaskCreatePinnedToCoreWithCaps(mp3_mix_worker, "mp3mix", MP3_TASK_STACK, NULL, 5, &s_mp3_mix_task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    } else if (mode == 2) {
+        BaseType_t a = xTaskCreatePinnedToCoreWithCaps(mp3_worker, "mp3a", MP3_TASK_STACK, &s_mp3_res[0], 5, &s_mp3_res[0].task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        BaseType_t b = xTaskCreatePinnedToCoreWithCaps(mp3_worker, "mp3b", MP3_TASK_STACK, &s_mp3_res[1], 5, &s_mp3_res[1].task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        cr = (a == pdPASS && b == pdPASS) ? pdPASS : pdFAIL;
+    } else {
+        cr = xTaskCreatePinnedToCoreWithCaps(mp3_worker, "mp3a", MP3_TASK_STACK, &s_mp3_res[0], 5, &s_mp3_res[0].task, 0, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+    if (cr != pdPASS) {
+        if (render_stopped) (void)nc_task_start("render_task");
+        if (lvgl_off) (void)nc_task_enable("lvgl_task", true);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"task_create\",\"mode\":%d}", mode);
+        goto mp3_fail;
+    }
+    const int64_t t0 = esp_timer_get_time();
+    __atomic_store_n(&s_mp3_go, 1, __ATOMIC_RELEASE);
+    while (__atomic_load_n(&s_mp3_done_cnt, __ATOMIC_ACQUIRE) < nworkers) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        nc_task_beat();
+    }
+    const int64_t wall_us = esp_timer_get_time() - t0;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (mode == 1) {
+        if (s_mp3_mix_task) vTaskDeleteWithCaps(s_mp3_mix_task);
+    } else if (mode == 2) {
+        if (s_mp3_res[0].task) vTaskDeleteWithCaps(s_mp3_res[0].task);
+        if (s_mp3_res[1].task) vTaskDeleteWithCaps(s_mp3_res[1].task);
+    } else {
+        if (s_mp3_res[0].task) vTaskDeleteWithCaps(s_mp3_res[0].task);
+    }
+    if (render_stopped) (void)nc_task_start("render_task");
+    if (lvgl_off) (void)nc_task_enable("lvgl_task", true);
+
+    mp3_dec_res_t *a = &s_mp3_res[0], *b = &s_mp3_res[1];
+    uint32_t frames_ok = (mode == 0) ? a->ok : (mode == 1 ? s_mp3_mix.mix_frames : (a->ok < b->ok ? a->ok : b->ok));
+    double audio_s = (double)((mode == 0) ? a->ok : (mode == 1 ? s_mp3_mix.mix_frames : (a->ok < b->ok ? a->ok : b->ok)))
+                     * 1152.0 / 44100.0;
+    double sum_us = (mode == 0) ? (double)a->decode_us : (double)(a->decode_us + b->decode_us + s_mp3_mix.mix_us);
+    double cpu_pct = audio_s > 0.0 ? sum_us / (audio_s * 1e6) * 100.0 : 0.0;
+    double x_rt = sum_us > 0.0 ? audio_s * 1e6 / sum_us : 0.0;
+
+    if (mode == 0) {
+        snprintf(s_json, sizeof(s_json),
+                 "{\"ok\":%d,\"mode\":0,\"frames\":%u,\"ok_frames\":%d,\"err\":%d,\"last_err\":%d,"
+                 "\"file_bytes\":%u,\"decode_us\":%lld,\"wall_us\":%lld,\"open_us\":%lld,"
+                 "\"pcm_bytes\":%u,\"audio_s\":%.3f,\"cpu_pct\":%.2f,\"x_rt\":%.1f,"
+                 "\"sr\":%u,\"ch\":%u,\"bits\":%u,\"bitrate\":%u,"
+                 "\"ps_before\":%u,\"ps_after_open\":%u,\"int_before\":%u,\"int_after_open\":%u}",
+                 (a->err == 0 && a->ok > 0) ? 1 : 0, (unsigned)na, a->ok, a->err, a->last_err,
+                 (unsigned)sz_a, (long long)a->decode_us, (long long)wall_us, (long long)a->open_us,
+                 (unsigned)a->pcm_bytes, audio_s, cpu_pct, x_rt, (unsigned)a->sr, (unsigned)a->ch, (unsigned)a->bits, (unsigned)a->bitrate,
+                 (unsigned)a->ps_before, (unsigned)a->ps_after_open, (unsigned)a->int_before, (unsigned)a->int_after_open);
+    } else if (mode == 1) {
+        snprintf(s_json, sizeof(s_json),
+                 "{\"ok\":%d,\"mode\":1,\"frames\":%u,\"ok_frames\":%u,"
+                 "\"a_ok\":%d,\"a_err\":%d,\"a_decode_us\":%lld,"
+                 "\"b_ok\":%d,\"b_err\":%d,\"b_decode_us\":%lld,"
+                 "\"mix_frames\":%u,\"mix_err\":%u,\"mix_us\":%lld,"
+                 "\"wall_us\":%lld,\"audio_s\":%.3f,\"cpu_pct\":%.2f,\"x_rt\":%.1f,"
+                 "\"sr\":%u,\"ch\":%u,\"bits\":%u,\"bitrate\":%u}",
+                 (a->err == 0 && b->err == 0 && s_mp3_mix.mix_err == 0 && s_mp3_mix.mix_frames > 0) ? 1 : 0,
+                 (unsigned)na, (unsigned)s_mp3_mix.mix_frames,
+                 a->ok, a->err, (long long)a->decode_us,
+                 b->ok, b->err, (long long)b->decode_us,
+                 (unsigned)s_mp3_mix.mix_frames, (unsigned)s_mp3_mix.mix_err, (long long)s_mp3_mix.mix_us,
+                 (long long)wall_us, audio_s, cpu_pct, x_rt,
+                 (unsigned)a->sr, (unsigned)a->ch, (unsigned)a->bits, (unsigned)a->bitrate);
+    } else {
+        snprintf(s_json, sizeof(s_json),
+                 "{\"ok\":%d,\"mode\":%d,\"frames\":%u,\"ok_frames\":%u,"
+                 "\"a_ok\":%d,\"a_err\":%d,\"a_decode_us\":%lld,\"a_wall_us\":%lld,"
+                 "\"b_ok\":%d,\"b_err\":%d,\"b_decode_us\":%lld,\"b_wall_us\":%lld,"
+                 "\"wall_us\":%lld,\"audio_s\":%.3f,\"cpu_pct\":%.2f,\"x_rt\":%.1f,"
+                 "\"sr\":%u,\"ch\":%u,\"bits\":%u,\"bitrate\":%u}",
+                 (a->err == 0 && b->err == 0 && a->ok > 0 && b->ok > 0) ? 1 : 0,
+                 mode, (unsigned)na, (unsigned)frames_ok,
+                 a->ok, a->err, (long long)a->decode_us, (long long)a->wall_us,
+                 b->ok, b->err, (long long)b->decode_us, (long long)b->wall_us,
+                 (long long)wall_us, audio_s, cpu_pct, x_rt,
+                 (unsigned)a->sr, (unsigned)a->ch, (unsigned)a->bits, (unsigned)a->bitrate);
+    }
+    bench_reply(ctx);
+    goto mp3_free;
+
+mp3_fail:
+    snprintf(s_json, sizeof(s_json), "{\"err\":\"bench_fail\"}");
+    bench_reply(ctx);
+mp3_free:
+    if (fa) heap_caps_free(fa);
+    if (fb) heap_caps_free(fb);
+    heap_caps_free(buf_a);
+    if (buf_b) heap_caps_free(buf_b);
+}
+
 static const nc_action_t k_actions[] = {
     { NC4_CMD_JPEG_BENCH, on_jpeg_bench, "jpeg_bench" },
     { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
@@ -1442,6 +1838,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_H264BENCH, on_h264bench, "jpeg_bench" },
     { NC4_CMD_MP4BENCH, on_mp4bench, "jpeg_bench" },
     { NC4_CMD_MP4STAGE, on_mp4stage, "jpeg_bench" },
+    { NC4_CMD_MP3BENCH, on_mp3bench, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);

@@ -2769,3 +2769,37 @@ stage build app `11343528`、fw `v0.1.0-56-gffe8dd47-dirty`。default warm 2 run
 - data: `result-mp4-player-stages-20261225.json`。
 - 依賴：`espressif/esp_player` → `espressif/esp_video_codec` → `espressif/esp_h264`；
   用 esp_player 只需 declare esp_player，esp_h264 自動拉入（dependencies.lock 有）。
+
+<a id="7-976"></a>
+
+### 7.976 2026-12-25 MP3 decode／兩路重疊（decode＋mix only；未 I2S／未 audio_render）
+
+用家要求量 MP3 解碼成本、兩段聲音重疊運算消耗；目前 **I2S 未有驅動**，所以今次只用
+`esp_audio_codec` 的 direct MP3 decoder，**停在 PCM**，唔包 esp_player audio path／
+audio_render／I2S。素材：MPEG1 Layer III、44.1k stereo、128kbps CBR、1150 frames、
+30.041s、480,653B（a=440Hz、b=660Hz sine，ffmpeg libmp3lame）。`0xF09F MP3BENCH`。
+
+做咗：整條 MP3 先讀入 PSRAM＋預掃 frame boundary（唔計時）；worker stack 24576 B PSRAM；
+停 lvgl/render；`esp_mp3_dec_open`→逐 frame `esp_mp3_dec_decode`→close。
+每 32 frames `vTaskDelay(1)` 讓 idle 有機會 reset task WDT（stock 5s；中途用完 60s
+WDT 試過，最後已還原 5s，final build 全部過）。
+
+| 模式 | 結果（30.04s 音訊） | CPU（1 core 計） | realtime |
+|---|---:|---:|---:|
+| **0：單一路 decode** | decode 3,160,562µs（2.75ms/frame） | **10.52%** | x9.5 |
+| **1：同一 task 順序解 A、B＋16-bit mix** | A 3,376,267＋B 3,208,822＋mix 257,784 = 6.88s wall | **22.78%** | x4.4 |
+| **2：A/core0＋B/core1 並行** | 每路 decode 4.60–4.67s，wall **4.72s**；decode 總和 9.27s | **30.9%**（1-core eq） | wall x6.4 |
+
+- **mix cost 好細**：257,784µs / 30.04s = **0.86%** 1 core；~0.224ms/frame。**兩路順序
+  decode+mix ≈ 2× 單路 + 0.86%。**
+- **兩核並行唔係 2×**：單路 3.16s → 並行每路 4.60–4.67s；兩路 wall 4.72s，
+  相對單 task 兩路 6.88s 只快 **1.46×**（共享 PSRAM／decoder 內部 contention；未拆）。
+  並行時每 core 在 4.72s 內差唔多全程 decode。
+- 官方 `esp_audio_codec` README：MP3 44.1k stereo 28KB、CPU loading 8.17%（佢哋嘅
+  real audio 樣本）；我哋 tone 檔 10.5% 同級。
+- Direct `esp_mp3_dec`，**唔係 esp_player完整 audio pipeline**；未 I2S／DMA／audio_render。
+  真正播放要再做 audio path + I2S driver。
+- deps：jpeg_bench manifest 加 `espressif/esp_audio_codec 2.7.0`、`media_lib_sal 1.0.2`；
+  build media_lib_sal 之前靠舊 audio-enabled lock 存在，audio off 重新 resolve 後要補宣告。
+- final build：app `c64e8e80`、fw `v0.1.0-57-g322fc3cd-dirty`、image 3,186,208 B、
+  sha256 `66a84c37…86cd`。data: `result-mp3-20261225.json`。
