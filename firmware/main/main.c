@@ -836,9 +836,11 @@ static void usb_resolve(void)
 #if NC_HAS_USB
 // USB 服務組：device stack + CDC + console（+ MSC）全部喺同一個核安裝。
 // 核心由 router 決定（system.json 的 CDC 行），唔寫死。
-// TinyUSB task stack（位元組）。預設 4,096；實測峰值 976 B → 收一半。
+// TinyUSB task stack（位元組）。2026-11-06 實測峰值 976 B → 曾收到 1,280；
+// 2026-12-25 esp_player 播放 log burst 經 CDC 輸出時，TinyUSB task stack overflow
+// （"stack overflow in task TinyUSB"）→ 升返 IDF 預設 4,096 後正常。
 #ifndef TINYUSB_TASK_STACK
-#define TINYUSB_TASK_STACK 1280
+#define TINYUSB_TASK_STACK 4096
 #endif
 
 static esp_err_t usb_install(void *arg)

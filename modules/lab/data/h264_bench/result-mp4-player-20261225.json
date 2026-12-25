@@ -1,0 +1,80 @@
+{
+ "date": "2026-12-25",
+ "bench": "0xF09D MP4BENCH (esp_player end-to-end via custom esp_video_render backend)",
+ "clip": {
+  "file": "snow320_30.h264.mp4",
+  "path_on_device": "/sd/h264_bench/snow320_30.h264.mp4",
+  "size": 349610,
+  "video": "H.264 Constrained Baseline 320x240 30fps 60 frames 2.0s crf23 gop30 bf0 1394kb/s"
+ },
+ "device": {
+  "board": "ESP32-S3-Control-Panel-F",
+  "fw": "v0.1.0-54-gfee31530-dirty",
+  "app": "839bb4a0",
+  "build_sha256": "f20ce465b4af5e2a429cb0740c6572d97283441c44b8848e035f36ad71cdce20"
+ },
+ "config": {
+  "player": "espressif/esp_player 1.2.0~1",
+  "av_mask": "ESP_PLAYER_MASK_VIDEO",
+  "sync_mode": "NONE",
+  "video_render": "custom esp_video_render_backend_ops_t; display=YUV420P 320x240; with_gram; fb in PSRAM; write_fb only counts",
+  "render_fps_cfg": 255,
+  "audio": "CONFIG_ESP_PLAYER_ENABLE_AUDIO=n (test sdkconfig artifact only)",
+  "before_run": "stop lvgl_task + render_task; worker stack 8192",
+  "tinyusb_task_stack": 4096,
+  "source_path": "SD only (not /data)"
+ },
+ "runs_after_ota": [
+  {
+   "run": 0,
+   "frames": 61,
+   "total_us": 2893767,
+   "fps": 21.1,
+   "avg_us": 47438
+  },
+  {
+   "run": 1,
+   "frames": 61,
+   "total_us": 2451935,
+   "fps": 24.9,
+   "avg_us": 40195
+  },
+  {
+   "run": 2,
+   "frames": 61,
+   "total_us": 2449654,
+   "fps": 24.9,
+   "avg_us": 40158
+  },
+  {
+   "run": 3,
+   "frames": 61,
+   "total_us": 2455732,
+   "fps": 24.8,
+   "avg_us": 40257
+  }
+ ],
+ "summary": {
+  "write_fb_frames": 61,
+  "clip_frames": 60,
+  "warm_fps_write_fb": 24.8,
+  "warm_fps_clip60": 24.5,
+  "first_after_ota_fps": 21.1
+ },
+ "official_reference": {
+  "esp_player_320x240_h264_end_to_end_fps": 18,
+  "note": "official README number; our path excludes RGB conversion/TFT display"
+ },
+ "crash_root_causes": [
+  {
+   "issue": "TinyUSB task stack overflow at 1280 B",
+   "evidence": "panic_abort details: ***ERROR*** A stack overflow in task TinyUSB has been detected.",
+   "fix": "TINYUSB_TASK_STACK 1280 -> 4096 in firmware/main/main.c"
+  },
+  {
+   "issue": "assert spi_flash_disable_interrupts_caches_and_other_cpu cache_utils.c:125 esp_task_stack_is_sane_cache_disabled",
+   "evidence": "esp_player GMF task stacks are PSRAM (stack_in_ext=1); reading /data (SPI flash FAT) triggers flash cache disable path",
+   "fix": "place MP4 on SD (/sd/h264_bench/...) instead of /data"
+  }
+ ]
+}

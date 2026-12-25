@@ -2676,3 +2676,35 @@ H.264 Constrained Baseline、yuv420p、crf23、gop30、bf0、1394 kb/s）。用 
 - 仍未量到 esp_player end-to-end；下一步要搵 stage5 crash（可能 stack/heap/stream
   config；未有 panic log）。esp_h264 decode-only 41.9fps 已量。
 - 追加：call run_to_end 前 `nc_task_enable("lvgl_task", false)`→200ms→`nc_task_stop("render_task", 2000)` 再量 internal heap＝15,287 B；仍然 stage5、evt0。試後 auto reset 因為 panic 冇 restore。
+
+<a id="7-973"></a>
+
+### 7.973 2026-12-25 esp_player end-to-end 成功：SD 24.8–24.9 fps；兩個 crash 根因
+
+接 §7.972：esp_player 之前 stage5 panic 已解。最終 build `839bb4a0`（fw
+`v0.1.0-54-gfee31530-dirty`、image 3,126,944 B、sha256 `f20ce465…ce20`）。
+
+**兩個 crash 根因（用 panic_abort details + RTC frame 解到）**
+1. **TinyUSB task stack overflow**：`***ERROR*** A stack overflow in task TinyUSB has been detected.`
+   串流開始時 esp_player 嘅 ESP_LOGI burst 經 CDC 出，1280 B 唔夠（2026-11-06 曾量 976 B 峰值）。
+   `firmware/main/main.c` 的 `TINYUSB_TASK_STACK` 由 1280 升返 4096（IDF default）後過。
+2. 升 stack 後變成 assert：
+   `spi_flash_disable_interrupts_caches_and_other_cpu cache_utils.c:125
+   (esp_task_stack_is_sane_cache_disabled)`。原因：esp_player 的 GMF tasks 預設
+   `stack_in_ext=1`（PSRAM stack）；讀 `/data`（SPI flash FAT）會行 flash cache disable 路徑 →
+   assert。**MP4 放 SD `/sd/h264_bench/snow320_30.h264.mp4` 就過。**（/data 路徑本身唔可以）
+   （之前試 pool / audio off / 8KB worker，全部無關。）
+
+**最終量測（0xF09D MP4BENCH，build clean 後）**
+- 自定 video_render backend：display YUV420P 320×240、fb PSRAM、`with_gram`、`write_fb` 只 count；
+  `esp_video_render` fps cfg=255；player sync NONE、VIDEO mask；停 lvgl/render 才 run；
+  audio path off（臨時 artifacts sdkconfig）。
+- 4 個 run：post-OTA 第一次 **21.1 fps**（2,893,767µs）；之後 **24.9／24.9／24.8 fps**
+  （2,451,935／2,449,654／2,455,732µs）。每 run `write_fb` **61 次**（clip 60 frames，多 1 次
+  likely flush）；按 60 frame 計 warm **24.5 fps**。
+- 官方 README：esp_player MP4 H.264 320×240 end-to-end **18 fps**。我們 24.8–24.9 係
+  demux→H264 decode→video_render→YUV write_fb（未包 RGB 轉換／TFT），所以係「比官方
+  benchmark 精簡」版本；仍然證明 CP-F esp_player 路徑明顯高過 18 嘅官方參考。
+- 清理 debug instrumentation 後重跑 esp_h264 `0xF09C` → 60 frames / 1,426,870µs → **42.1 fps**
+  （之前 41.9），consistent。
+- data: `modules/lab/data/h264_bench/result-mp4-player-20261225.json`。

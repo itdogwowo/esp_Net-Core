@@ -1227,7 +1227,10 @@ static const esp_video_render_backend_ops_t s_mp4be_ops = {
     .deinit = mp4be_deinit,
 };
 
-#define MP4_SRC "/data/h264_bench/snow320_30.h264.mp4"
+/* 必須放 SD：esp_player 的 GMF tasks stack_in_ext=1（PSRAM stack）；
+ * 若讀 /data（flash FAT），spi_flash_disable_interrupts_caches_and_other_cpu
+ * 會 assert esp_task_stack_is_sane_cache_disabled()。實測 2026-12-25。 */
+#define MP4_SRC "/sd/h264_bench/snow320_30.h264.mp4"
 static RTC_NOINIT_ATTR uint32_t s_mp4_stage;
 static RTC_NOINIT_ATTR uint32_t s_mp4_evt;
 static RTC_NOINIT_ATTR int32_t s_mp4_evtdata;
@@ -1380,6 +1383,7 @@ static void on_mp4bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
         nc_task_beat();
     }
 }
+
 
 static void on_mp4stage(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
