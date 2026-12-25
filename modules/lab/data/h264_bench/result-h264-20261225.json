@@ -1,0 +1,40 @@
+{
+ "date": "2026-12-25",
+ "source": "snow320_30.h264.mp4",
+ "video": "H.264 Constrained Baseline 320x240 30fps 60 frames (2.0s), crf23, gop30, bf0, 1394 kb/s",
+ "mp4_bytes": 349610,
+ "annexb_bytes": 348626,
+ "esp_h264_decode_only": {
+  "reps1": {
+   "frames": 60,
+   "total_us": 1430801,
+   "fps": 41.9,
+   "avg_us": 23846,
+   "calls": 60,
+   "err": 0,
+   "bad": 0
+  },
+  "reps2": {
+   "frames": 120,
+   "total_us": 2861853,
+   "fps": 41.9,
+   "avg_us": 23848,
+   "err": 0
+  }
+ },
+ "official_readme_ref": {
+  "esp_h264_320x192_sw_decoder_mono_fps": 23,
+  "esp_h264_320x192_sw_decoder_dual_fps": 27,
+  "esp_player_320x240_h264_end_to_end_fps": 18
+ },
+ "esp_player_bench": {
+  "status": "WIP — esp_player_run_to_end stage 5 panic reset (rst=4), event=0, no frame write_fb",
+  "attempts": [
+   "no GMF pool -> stage5 crash",
+   "GMF pool -> stage5 crash",
+   "worker stack 8192 -> stage5 crash",
+   "CONFIG_ESP_PLAYER_ENABLE_AUDIO=n -> stage5 crash"
+  ]
+ },
+ "notes": "esp_h264 target=ESP32-S3 240MHz; CONFIG_ESP_H264_DUAL_TASK not enabled. Content is snow (worst-ish entropy), not official test clip."
+}

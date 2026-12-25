@@ -39,6 +39,15 @@
 #include "nc_tft.h"
 #include "nc_media.h"
 #include "nc_player.h"
+#include "esp_h264_dec.h"
+#include "esp_h264_dec_sw.h"
+#include "esp_player.h"
+#include "esp_video_render.h"
+#include "esp_video_render_backend.h"
+#include "esp_extractor_defaults.h"
+#include "esp_video_dec_default.h"
+#include "media_lib_adapter.h"
+#include "esp_gmf_pool.h"
 #include "nc_action.h"
 #include "nc_task.h"
 #include "nc4.h"
@@ -51,6 +60,9 @@
 #define NC4_CMD_PPLAY        0xF099
 #define NC4_CMD_PSTOP        0xF09A
 #define NC4_CMD_PSTATUS      0xF09B
+#define NC4_CMD_H264BENCH    0xF09C
+#define NC4_CMD_MP4BENCH     0xF09D
+#define NC4_CMD_MP4STAGE     0xF09E
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -993,6 +1005,382 @@ static void on_pstatus(nc4_ctx_t *ctx, const nc4_frame_t *f)
     bench_reply(ctx);
 }
 
+
+/* ── 0xF09C H264BENCH：esp_h264 SW decoder decode-only（320×240 H.264 AnnexB） ──
+ * payload: [reps:u16] 1..3；src /data/h264_bench/snow320_30.h264。
+ * 計 total（由第一個 process 到完）／out_frames；fps = frames*1e6/total。
+ */
+#define H264_SRC "/data/h264_bench/snow320_30.h264"
+static void on_h264bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int reps = 1;
+    if (f->len >= 2) reps = (int)((unsigned)f->data[0] | ((unsigned)f->data[1] << 8));
+    if (reps < 1) reps = 1;
+    if (reps > 3) reps = 3;
+
+    FILE *fp = fopen(H264_SRC, "rb");
+    if (fp == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"open\"}");
+        bench_reply(ctx);
+        return;
+    }
+    fseek(fp, 0, SEEK_END);
+    const long fsz = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (fsz <= 0) {
+        fclose(fp);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"size\"}");
+        bench_reply(ctx);
+        return;
+    }
+    uint8_t *buf = heap_caps_malloc((size_t)fsz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        fclose(fp);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"no_mem\"}");
+        bench_reply(ctx);
+        return;
+    }
+    if (fread(buf, 1, (size_t)fsz, fp) != (size_t)fsz) {
+        fclose(fp);
+        heap_caps_free(buf);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"read\"}");
+        bench_reply(ctx);
+        return;
+    }
+    fclose(fp);
+
+    const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_delete(NULL);
+    }
+
+    int out_frames = 0, calls = 0, bad = 0, er = 0;
+    int64_t total_us = 0;
+    for (int r = 0; r < reps && er == 0; r++) {
+        esp_h264_dec_cfg_sw_t cfg = {0};
+        cfg.pic_type = ESP_H264_RAW_FMT_I420;
+        esp_h264_dec_handle_t dec = NULL;
+        esp_h264_err_t e = esp_h264_dec_sw_new(&cfg, &dec);
+        if (e != ESP_H264_ERR_OK || dec == NULL) {
+            er = (int)e;
+            break;
+        }
+        e = esp_h264_dec_open(dec);
+        if (e != ESP_H264_ERR_OK) {
+            (void)dec->del(dec);
+            er = (int)e;
+            break;
+        }
+        esp_h264_dec_in_frame_t in = {0};
+        in.raw_data.buffer = buf;
+        in.raw_data.len = (uint32_t)fsz;
+        const int64_t t0 = esp_timer_get_time();
+        while (in.raw_data.len > 0) {
+            esp_h264_dec_out_frame_t out = {0};
+            const esp_h264_err_t pe = esp_h264_dec_process(dec, &in, &out);
+            calls++;
+            if (pe != ESP_H264_ERR_OK) {
+                bad = (int)pe;
+                break;
+            }
+            if (out.out_size > 0) {
+                out_frames++;
+            }
+            if (in.consume == 0) {
+                bad = -999;
+                break;
+            }
+            in.raw_data.buffer += in.consume;
+            in.raw_data.len -= in.consume;
+            nc_task_beat();
+        }
+        total_us += esp_timer_get_time() - t0;
+        (void)esp_h264_dec_close(dec);
+        (void)dec->del(dec);
+        if (bad != 0) er = bad;
+    }
+
+    if (wdt_subscribed) {
+        (void)esp_task_wdt_add(NULL);
+    }
+    heap_caps_free(buf);
+
+    size_t off = 0;
+    s_json[0] = '\0';
+    json_add(&off,
+             "{\"ok\":%d,\"reps\":%d,\"file_bytes\":%ld,\"frames\":%d,\"calls\":%d,"
+             "\"total_us\":%lld,\"fps\":%.1f,\"avg_us\":%u,\"err\":%d,\"bad\":%d}",
+             (er == 0 && out_frames > 0) ? 1 : 0, reps, fsz, out_frames, calls,
+             (long long)total_us,
+             total_us > 0 ? (double)out_frames * 1e6 / (double)total_us : 0.0,
+             out_frames > 0 ? (unsigned)(total_us / out_frames) : 0u,
+             er, bad);
+    bench_reply(ctx);
+}
+
+
+/* ── 0xF09D MP4BENCH：esp_player 端到端 demo（MP4 H264 → 自定 video_render backend）──
+ * 目的：量 esp_player 全套（demux→H264 decode→video_render→write_fb）喺 CP-F 嘅地板，
+ * 只計 write_fb frame↑；backend 只 count（output YUV420P，唔轉 RGB、唔上 TFT）。
+ * 資料來源 /data/h264_bench/snow320_30.h264.mp4 (320×240 30fps 60 frames)。
+ */
+typedef struct {
+    esp_video_render_fb_t fb;
+    SemaphoreHandle_t     lock;
+    volatile uint32_t     frames;
+} mp4be_t;
+static mp4be_t *s_mp4be_last;
+
+static esp_video_render_err_t mp4be_init(void *cfg, int cfg_size,
+                                         esp_video_render_backend_handle_t *out)
+{
+    if (cfg == NULL || out == NULL || cfg_size != (int)sizeof(esp_video_render_disp_info_t)) {
+        return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    }
+    const esp_video_render_disp_info_t *c = (const esp_video_render_disp_info_t *)cfg;
+    mp4be_t *b = calloc(1, sizeof(*b));
+    if (b == NULL) return ESP_VIDEO_RENDER_ERR_NO_MEM;
+    b->lock = xSemaphoreCreateMutex();
+    b->fb.info.format = c->format;
+    b->fb.info.width = c->width;
+    b->fb.info.height = c->height;
+    const uint32_t sz = (uint32_t)c->width * c->height * 3u / 2u;
+    b->fb.size = sz;
+    b->fb.data = heap_caps_malloc(sz, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (b->lock == NULL || b->fb.data == NULL) {
+        if (b->lock) vSemaphoreDelete(b->lock);
+        if (b->fb.data) heap_caps_free(b->fb.data);
+        free(b);
+        return ESP_VIDEO_RENDER_ERR_NO_MEM;
+    }
+    memset(b->fb.data, 0, sz);
+    s_mp4be_last = b;
+    *out = (esp_video_render_backend_handle_t)b;
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static bool mp4be_with_gram(esp_video_render_backend_handle_t h) { (void)h; return true; }
+
+static esp_video_render_err_t mp4be_get_info(esp_video_render_backend_handle_t h,
+                                            esp_video_render_disp_info_t *info)
+{
+    mp4be_t *b = (mp4be_t *)h;
+    if (b == NULL || info == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    info->format = b->fb.info.format;
+    info->width = b->fb.info.width;
+    info->height = b->fb.info.height;
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static esp_video_render_err_t mp4be_get_fb(esp_video_render_backend_handle_t h,
+                                          esp_video_render_fb_t *fb)
+{
+    mp4be_t *b = (mp4be_t *)h;
+    if (b == NULL || fb == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    *fb = b->fb;
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static esp_video_render_err_t mp4be_lock_fb(esp_video_render_backend_handle_t h,
+                                           esp_video_render_fb_t *fb, bool lock)
+{
+    (void)fb;
+    mp4be_t *b = (mp4be_t *)h;
+    if (b == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    if (lock) {
+        (void)xSemaphoreTake(b->lock, pdMS_TO_TICKS(2000));
+    } else {
+        xSemaphoreGive(b->lock);
+    }
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static esp_video_render_err_t mp4be_write_fb(esp_video_render_backend_handle_t h,
+                                            esp_video_render_fb_t *fb,
+                                            const esp_video_render_rect_t *r,
+                                            const esp_video_render_pos_t *pos)
+{
+    (void)r; (void)pos;
+    mp4be_t *b = (mp4be_t *)h;
+    if (b == NULL || fb == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    b->frames++;
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static esp_video_render_err_t mp4be_deinit(esp_video_render_backend_handle_t h)
+{
+    mp4be_t *b = (mp4be_t *)h;
+    if (b == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    if (b->lock) vSemaphoreDelete(b->lock);
+    if (b->fb.data) heap_caps_free(b->fb.data);
+    free(b);
+    return ESP_VIDEO_RENDER_ERR_OK;
+}
+
+static const esp_video_render_backend_ops_t s_mp4be_ops = {
+    .init = mp4be_init,
+    .with_gram = mp4be_with_gram,
+    .get_display_info = mp4be_get_info,
+    .get_fb = mp4be_get_fb,
+    .lock_fb = mp4be_lock_fb,
+    .write_fb = mp4be_write_fb,
+    .deinit = mp4be_deinit,
+};
+
+#define MP4_SRC "/data/h264_bench/snow320_30.h264.mp4"
+static RTC_NOINIT_ATTR uint32_t s_mp4_stage;
+static RTC_NOINIT_ATTR uint32_t s_mp4_evt;
+static RTC_NOINIT_ATTR int32_t s_mp4_evtdata;
+static RTC_NOINIT_ATTR uint32_t s_mp4_heap4;
+static esp_player_err_t mp4_event_cb(esp_player_event_msg_t *m, void *ctx)
+{
+    (void)ctx;
+    if (m != NULL) {
+        s_mp4_evt = (uint32_t)m->event_type + 1u;
+        if (m->event_type == ESP_PLAYER_EVENT_ERROR && m->data != NULL && m->data_len >= 4) {
+            s_mp4_evtdata = (int32_t)(*(const uint32_t *)m->data);
+        }
+    }
+    return ESP_PLAYER_ERR_OK;
+}
+
+static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    static bool s_media_ready;
+    if (!s_media_ready) {
+        media_lib_add_default_adapter();
+        esp_extractor_register_default();
+        esp_video_dec_register_default();
+        s_media_ready = true;
+    }
+
+    s_mp4_stage = 0;
+    s_mp4_evt = 0;
+    s_mp4_evtdata = 0;
+    s_mp4_heap4 = 0;
+    s_mp4be_last = NULL;
+
+    esp_gmf_pool_handle_t pool = NULL;
+    esp_gmf_err_t ge = esp_gmf_pool_init(&pool);
+    if (ge != ESP_GMF_ERR_OK || pool == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"pool_init\",\"rc\":%d}", (int)ge);
+        bench_reply(ctx);
+        return;
+    }
+    esp_video_render_cfg_t rcfg = { .pool = pool, .fps = 255 };
+    esp_video_render_handle_t render = NULL;
+    esp_video_render_err_t r = esp_video_render_create(&rcfg, &render);
+    s_mp4_stage = 1;
+    if (r != ESP_VIDEO_RENDER_ERR_OK) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"render_create\",\"rc\":%d}", (int)r);
+        esp_gmf_pool_deinit(pool);
+        bench_reply(ctx);
+        return;
+    }
+    esp_video_render_disp_info_t di = {
+        .format = ESP_VIDEO_RENDER_FORMAT_YUV420P, .width = 320, .height = 240,
+    };
+    esp_video_render_backend_cfg_t bc = {
+        .ops = &s_mp4be_ops, .cfg = &di, .cfg_size = (int)sizeof(di),
+    };
+    r = esp_video_render_set_display(render, &bc);
+    s_mp4_stage = 2;
+    if (r != ESP_VIDEO_RENDER_ERR_OK) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"render_display\",\"rc\":%d}", (int)r);
+        esp_video_render_destroy(render);
+        esp_gmf_pool_deinit(pool);
+        bench_reply(ctx);
+        return;
+    }
+    esp_player_config_t pcf = { .audio_render_hd = NULL, .video_render_hd = render };
+    esp_player_handle_t ph = NULL;
+    esp_player_err_t pe = esp_player_init(&pcf, &ph);
+    s_mp4_stage = 3;
+    if (pe != ESP_PLAYER_ERR_OK) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"player_init\",\"rc\":%d}", (int)pe);
+        esp_video_render_destroy(render);
+        esp_gmf_pool_deinit(pool);
+        bench_reply(ctx);
+        return;
+    }
+    (void)esp_player_set_event_cb(ph, mp4_event_cb, NULL);
+    esp_player_data_src_t src = ESP_PLAYER_DATA_SRC("file://" MP4_SRC, ESP_PLAYER_MASK_VIDEO);
+    src.sync_mode = ESP_PLAYER_SYNC_MODE_NONE;
+    pe = esp_player_set_data_src(ph, &src);
+    s_mp4_stage = 4;
+    if (pe != ESP_PLAYER_ERR_OK) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"src\",\"rc\":%d}", (int)pe);
+        (void)esp_player_deinit(ph);
+        esp_video_render_destroy(render);
+        esp_gmf_pool_deinit(pool);
+        bench_reply(ctx);
+        return;
+    }
+
+    s_mp4_heap4 = (uint32_t)esp_get_free_heap_size();
+    const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
+    if (wdt_subscribed) (void)esp_task_wdt_delete(NULL);
+    s_mp4_stage = 5;
+    const int64_t t0 = esp_timer_get_time();
+    pe = esp_player_run_to_end(ph);
+    s_mp4_stage = 6;
+    const int64_t total = esp_timer_get_time() - t0;
+    if (wdt_subscribed) (void)esp_task_wdt_add(NULL);
+
+    const uint32_t nframes = (s_mp4be_last != NULL) ? s_mp4be_last->frames : 0;
+    s_mp4_stage = 7;
+    (void)esp_player_deinit(ph);
+    s_mp4_stage = 8;
+    esp_video_render_destroy(render);
+    s_mp4_stage = 9;
+    (void)esp_gmf_pool_deinit(pool);
+    s_mp4_stage = 10;
+
+    snprintf(s_json, sizeof(s_json),
+             "{\"ok\":%d,\"err\":%d,\"frames\":%u,\"total_us\":%lld,"
+             "\"fps\":%.1f,\"avg_us\":%u}",
+             (pe == ESP_PLAYER_ERR_OK && nframes > 0) ? 1 : 0, (int)pe,
+             (unsigned)nframes, (long long)total,
+             total > 0 ? (double)nframes * 1e6 / (double)total : 0.0,
+             nframes > 0 ? (unsigned)(total / nframes) : 0u);
+    bench_reply(ctx);
+}
+
+static volatile bool s_mp4_worker_done;
+static void mp4_worker(void *arg)
+{
+    mp4bench_impl((nc4_ctx_t *)arg, NULL);
+    s_mp4_worker_done = true;
+    vTaskDelete(NULL);
+}
+
+static void on_mp4bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    s_mp4_worker_done = false;
+    TaskHandle_t th = NULL;
+    if (xTaskCreatePinnedToCore(mp4_worker, "mp4bench", 8192, (void *)ctx, 5, &th, 0) != pdPASS) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"worker\"}");
+        bench_reply(ctx);
+        return;
+    }
+    while (!s_mp4_worker_done) {
+        vTaskDelay(pdMS_TO_TICKS(20));
+        nc_task_beat();
+    }
+}
+
+static void on_mp4stage(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    (void)f;
+    snprintf(s_json, sizeof(s_json),
+             "{\"stage\":%u,\"evt\":%u,\"evtdata\":%d,\"heap4\":%u}",
+             (unsigned)s_mp4_stage, (unsigned)s_mp4_evt, (int)s_mp4_evtdata,
+             (unsigned)s_mp4_heap4);
+    bench_reply(ctx);
+}
+
 static const nc_action_t k_actions[] = {
     { NC4_CMD_JPEG_BENCH, on_jpeg_bench, "jpeg_bench" },
     { NC4_CMD_RAWSD_BENCH, on_rawsd, "jpeg_bench" },
@@ -1001,6 +1389,9 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_PPLAY, on_pplay, "jpeg_bench" },
     { NC4_CMD_PSTOP, on_pstop, "jpeg_bench" },
     { NC4_CMD_PSTATUS, on_pstatus, "jpeg_bench" },
+    { NC4_CMD_H264BENCH, on_h264bench, "jpeg_bench" },
+    { NC4_CMD_MP4BENCH, on_mp4bench, "jpeg_bench" },
+    { NC4_CMD_MP4STAGE, on_mp4stage, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);

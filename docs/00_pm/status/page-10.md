@@ -2642,3 +2642,36 @@ build（fw v0.1.0-51-g153a3621-dirty / app 061abcbc）：
 - 進一步可做：同一 buffer ring 嘅 wake-up 成本（xTaskNotify / 同 core / busy-poll）同 SD
   read path（VFS vs direct FAT）再量；今次未改 sync 方式。
 - 新 data：`result-rawsd-gap-20261225.json`。
+
+<a id="7-972"></a>
+
+### 7.972 2026-12-25 H.264 量測（esp_h264 decode）＋ esp_player MP4 bench WIP
+
+**素材**：`snow320_30.h264.mp4`／AnnexB `.h264`（320×240、30fps、60 frames、2s；
+H.264 Constrained Baseline、yuv420p、crf23、gop30、bf0、1394 kb/s）。用 imageio-ffmpeg
+（libx264）由 `snow_320x240_q80_420.jpg` 產生。`modules/lab/data/h264_bench/`。
+
+**`0xF09C H264BENCH`：esp_h264 SW decoder decode-only**
+- `esp_h264_dec_sw_new` (`pic_type=I420`) → `esp_h264_dec_process` 逐 NAL；整個 AnnexB
+  一次餵，60 out frames / 60 calls / err0。
+- 1 rep: total 1,430,801 µs、avg 23,846 µs → **41.9 fps**；2 reps: 120 frames /
+  2,861,853 µs → 41.9 fps（一致）。
+- 官方 esp_h264 README 對照：320×192 SW decoder mono 23 fps／dual 27 fps；
+  esp_player 320×240 H.264 端到端最大 **18 fps**（官網 README）。
+  我們今次係 **decode-only**、320×240、snow baseline clip；`CONFIG_ESP_H264_DUAL_TASK`
+  未 enable。唔可直接同 end-to-end 18fps 對比。
+- build 3,126,944 B、sha256 `5ea6878b…eb87`、fw v0.1.0-52-g631e7398-dirty／app 7a7414b1（twdt 前後 heap etc 見 status）。build 用臨時 artifacts sdkconfig：esp_player audio／HTTP／HLS off（唔 tracked）。
+- 新增 dependency: `espressif/esp_player 1.2.0~1`（拉入 esp_h264、esp_video_render、gmf 等）。
+  測試 sdkconfig 曾 disable `CONFIG_ESP_PLAYER_ENABLE_AUDIO/HTTP_IO/HLS_IO`（artifacts only）。
+
+**`0xF09D MP4BENCH`（esp_player end-to-end）— WIP，未成功**
+- 自製 `esp_video_render_backend_ops_t`（YUV420P 320×240、PSRAM fb、with_gram、
+  write_fb 只計 frame）。建立 GMF pool、esp_video_render（pool、fps=255）、
+  esp_player_init(video_render_hd)、set_event_cb、set_data_src(`file:///data/h264_bench/…mp4`,
+  MASK_VIDEO, sync NONE)，然後 `esp_player_run_to_end`。
+- 不成功：0xF09D 令裝置 panic reset（rst=4，stage=5 即 `esp_player_run_to_end`，
+  已掛 event callback 但 evt=0 — 未有任何 PLAYED／TRACK／ERROR event）；write_fb
+  frames=0。試過 without pool、GMF pool（empty）、worker 8192B stack、
+  audio off sdkconfig → 同一 stage5。`0xF09E MP4STAGE` 讀 RTC stage debug。
+- 仍未量到 esp_player end-to-end；下一步要搵 stage5 crash（可能 stack/heap/stream
+  config；未有 panic log）。esp_h264 decode-only 41.9fps 已量。
