@@ -1,0 +1,207 @@
+{
+ "date": "2026-12-25",
+ "bench": "0xF0A0 MIXBENCH (pure mix only) + 0xF09F MP3BENCH modes 1/4/5 (integrated decode+mix)",
+ "build": "app 0e8632a7 fw v0.1.0-58-g2d1abe05-dirty image 3189920 sha256 e89cb098be6bd232cbb509b8e696e1e304d9fb1435f52864c219c822d29ba7b9",
+ "input": "44.1kHz stereo 128kbps MPEG1 Layer3 30.041s (1150 frames); pure mix uses xorshift synthetic int16 2304 samples/frame x 1150 frames; integrated uses a/b mp3 alternately for 4/5 streams",
+ "conditions": "lvgl/render stopped; worker stack 24576 B PSRAM (integrated), pure mix in decode0 stack (where=0) and PSRAM worker (where=1); task WDT 5s; yield every 32 frames; no I2S/audio_render; file load+frame scan excluded.",
+ "pure_mix_only": {
+  "n2": {
+   "n": 2,
+   "where": 0,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    151587,
+    151435,
+    151255
+   ],
+   "min_us": 151255,
+   "avg_us": 151425,
+   "ms_per_frame": 0.132,
+   "cpu_pct": 0.5,
+   "checksum": 2972534240
+  },
+  "n3": {
+   "n": 3,
+   "where": 0,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    203948,
+    204014,
+    204283
+   ],
+   "min_us": 203948,
+   "avg_us": 204081,
+   "ms_per_frame": 0.177,
+   "cpu_pct": 0.68,
+   "checksum": 299468093
+  },
+  "n4": {
+   "n": 4,
+   "where": 0,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    227125,
+    227048,
+    227498
+   ],
+   "min_us": 227048,
+   "avg_us": 227223,
+   "ms_per_frame": 0.198,
+   "cpu_pct": 0.76,
+   "checksum": 3795433039
+  },
+  "n5": {
+   "n": 5,
+   "where": 0,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    288537,
+    288528,
+    288879
+   ],
+   "min_us": 288528,
+   "avg_us": 288648,
+   "ms_per_frame": 0.251,
+   "cpu_pct": 0.96,
+   "checksum": 4030133469
+  }
+ },
+ "pure_mix_on_psram_stack": {
+  "n2": {
+   "n": 2,
+   "where": 1,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    154080,
+    153781,
+    154392
+   ],
+   "min_us": 153781,
+   "avg_us": 154084,
+   "ms_per_frame": 0.134,
+   "cpu_pct": 0.51,
+   "checksum": 2972534240
+  },
+  "n4": {
+   "n": 4,
+   "where": 1,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    232348,
+    231975,
+    232270
+   ],
+   "min_us": 231975,
+   "avg_us": 232197,
+   "ms_per_frame": 0.202,
+   "cpu_pct": 0.77,
+   "checksum": 3795433039
+  },
+  "n5": {
+   "n": 5,
+   "where": 1,
+   "reps": 3,
+   "frames": 1150,
+   "samples_per_frame": 2304,
+   "audio_s": 30.041,
+   "timings_us": [
+    294858,
+    294734,
+    294934
+   ],
+   "min_us": 294734,
+   "avg_us": 294842,
+   "ms_per_frame": 0.256,
+   "cpu_pct": 0.98,
+   "checksum": 4030133469
+  }
+ },
+ "integrated_decode_mix": {
+  "mode1_2stream": {
+   "ok": 1,
+   "mode": 1,
+   "frames": 1150,
+   "ok_frames": 1150,
+   "a_ok": 1150,
+   "a_err": 0,
+   "a_decode_us": 3303885,
+   "b_ok": 1150,
+   "b_err": 0,
+   "b_decode_us": 3194211,
+   "mix_frames": 1150,
+   "mix_err": 0,
+   "mix_us": 230849,
+   "wall_us": 6759522,
+   "audio_s": 30.041,
+   "cpu_pct": 22.4,
+   "x_rt": 4.5,
+   "sr": 44100,
+   "ch": 2,
+   "bits": 16,
+   "bitrate": 128
+  },
+  "mode4_4stream": {
+   "ok": 1,
+   "mode": 4,
+   "n": 4,
+   "frames": 1150,
+   "ok_frames": 1150,
+   "err": 0,
+   "decode_us": 13084047,
+   "mix_us": 457508,
+   "mix_samples": 2649600,
+   "wall_us": 13583700,
+   "audio_s": 30.041,
+   "cpu_pct": 45.08,
+   "x_rt": 2.2,
+   "sr": 44100,
+   "ch": 2,
+   "bits": 16,
+   "bitrate": 128
+  },
+  "mode5_5stream": {
+   "ok": 1,
+   "mode": 5,
+   "n": 5,
+   "frames": 1150,
+   "ok_frames": 1150,
+   "err": 0,
+   "decode_us": 16312139,
+   "mix_us": 618580,
+   "mix_samples": 2649600,
+   "wall_us": 16976938,
+   "audio_s": 30.041,
+   "cpu_pct": 56.36,
+   "x_rt": 1.8,
+   "sr": 44100,
+   "ch": 2,
+   "bits": 16,
+   "bitrate": 128
+  }
+ },
+ "notes": [
+  "Pure mix only (hot cache): N=2 151.4ms, N=3 204.1ms, N=4 227.2ms, N=5 288.6ms for 30.041s audio => 0.50/0.68/0.76/0.96% of one core; per frame 0.132/0.177/0.198/0.251ms.",
+  "PSRAM-stack pure mix is ~2% slower than internal-stack (154.1/232.2/294.8ms for 2/4/5), so stack not the cause of anything huge.",
+  "Integrated 4-stream: decode 13.084s + mix 0.458s -> 13.542s sum =45.08% one-core-equivalent, wall 13.584s (x2.2). 5-stream: decode16.312s+mix0.619s=16.931s =56.36%, wall16.977s (x1.8). All 1150 frames ok, err0, mix_samples 2649600 (2304x1150).",
+  "Earlier 16KB-spaced PCM buffers gave inflated integrated mix (2.07s for 4, 6.85s for 5) due to cache-set conflict; exact 4608B buffers fixed it. Pure-mix numbers unaffected. 2-stream integrated now 22.40% (decode6.498s+mix0.231s) vs previous 22.78%.",
+  "CPU% = (decode+mix us)/30.041s *100 (one-core equivalent); x_rt =30.041s/sum."
+ ]
+}

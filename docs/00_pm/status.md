@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.969 2026-12-24 SD 320×240 全屏驗證：SD＋Flash 同時掃、AppleDouble 隱藏檔 bug](status/page-10.md#7-969)
 - [7.970 2026-12-25 JSON input 變量參數：`var:<name>` → NCSTATE store（全部 input 位）](status/page-10.md#7-970)
 - [7.971 2026-12-25 SD raw 47.9 vs 50.5 fps 差距歸因（0xF096 instrument）](status/page-10.md#7-971)
 - [7.972 2026-12-25 H.264 量測（esp_h264 decode）＋ esp_player MP4 bench WIP](status/page-10.md#7-972)
@@ -21,6 +20,7 @@
 - [7.974 2026-12-25 esp_player 24.9 之謎：steady 26.5、30fps pacing、dual-core 分配、仲有 ~10ms 未拆](status/page-10.md#7-974)
 - [7.975 2026-12-25 esp_player per-stage：demux 8.94ms／I420 copy 4.38ms／render 0.35ms](status/page-10.md#7-975)
 - [7.976 2026-12-25 MP3 decode／兩路重疊（decode＋mix only；未 I2S／未 audio_render）](status/page-10.md#7-976)
+- [7.977 2026-12-25 MP3 純 mix（N=2..5）＋ 4/5 段 decode+mix 極端情況](status/page-10.md#7-977)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.976 | 2026-12-22 – 2026-12-25 | 76 | 201 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.977 | 2026-12-22 – 2026-12-25 | 77 | 203 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.976**
+**page-10.md · §7.901–§7.977**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1035,6 +1035,7 @@
 - [7.974 2026-12-25 esp_player 24.9 之謎：steady 26.5、30fps pacing、dual-core 分配、仲有 ~10ms 未拆](status/page-10.md#7-974)
 - [7.975 2026-12-25 esp_player per-stage：demux 8.94ms／I420 copy 4.38ms／render 0.35ms](status/page-10.md#7-975)
 - [7.976 2026-12-25 MP3 decode／兩路重疊（decode＋mix only；未 I2S／未 audio_render）](status/page-10.md#7-976)
+- [7.977 2026-12-25 MP3 純 mix（N=2..5）＋ 4/5 段 decode+mix 極端情況](status/page-10.md#7-977)
 
 ---
 

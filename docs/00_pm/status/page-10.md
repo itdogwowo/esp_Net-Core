@@ -2803,3 +2803,43 @@ WDT 試過，最後已還原 5s，final build 全部過）。
   build media_lib_sal 之前靠舊 audio-enabled lock 存在，audio off 重新 resolve 後要補宣告。
 - final build：app `c64e8e80`、fw `v0.1.0-57-g322fc3cd-dirty`、image 3,186,208 B、
   sha256 `66a84c37…86cd`。data: `result-mp3-20261225.json`。
+
+<a id="7-977"></a>
+
+### 7.977 2026-12-25 MP3 純 mix（N=2..5）＋ 4/5 段 decode+mix 極端情況
+
+用家要：**單純合成（唔要 decode）**嘅時間，以及 **4–5 段合成**極端情況。加
+`0xF0A0 MIXBENCH`（payload `[n]` 2..5；純 16-bit saturating mix、3 reps、無 decoder）＋
+`0xF09F` mode4/5（4/5 段順序 decode + mix）。
+
+**A. 純 mix-only**（xorshift int16 2304 samples/frame × 1150 frames = 30.041s；輸出 checksum
+穩定；停 lvgl/render）：
+
+| N streams | avg µs / 30.041s | ms/frame | CPU (1 core) |
+|---:|---:|---:|---:|
+| 2 | 151,425 | 0.132 | 0.50% |
+| 3 | 204,081 | 0.177 | 0.68% |
+| 4 | **227,223** | 0.198 | **0.76%** |
+| 5 | **288,648** | 0.251 | **0.96%** |
+
+PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5），stack 唔係主要。
+**純合成本身好便宜：5 路都只 ~1% 一個 core。**
+
+**B. 極端：4/5 段順序 decode+mix（真 pipeline）**
+
+| 段數 | decode µs | mix µs | sum | CPU (1 core) | wall | xRT(wall) |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2 | 6,498,096 | 230,849 | 6.73 s | 22.40% | 6.76 s | 4.5× |
+| 4 | 13,084,047 | 457,508 | 13.54 s | **45.08%** | 13.58 s | 2.2× |
+| 5 | 16,312,139 | 618,580 | 16.93 s | **56.36%** | 16.98 s | 1.8× |
+
+- 4/5 路都 1150/1150 frames ok、err0、`mix_samples=2,649,600`（=2304×1150）。
+- 每路 decode 平均 3.26–3.27s（同 1 路 3.16s 接近）→ 看似**大約線性**。5 路 decode+mix
+  約 56.4% 一個 core；即係單核都夠做，但 30fps 播放 5 路要 ~57% core。
+- 整合時 mix 成本（0.458／0.619s）比純 mix（0.227／0.289s）大 1.5–2.1×——因為每 frame decode
+  之後 PCM buffer 變 cold／同 decoder 交替；仍只佔總時間 3–4%。
+- **重要 correction**：第一次 integrated 用 `MP3_OUT_CAP=16KB`（power-of-two）PCM buffers，
+  mix 變 2.07s（4 路）／6.85s（5 路）；改成 exact 4608B buffers 後變 0.458／0.619s。
+  係 cache-set conflict 引起，唔係 decode 成本；pure mix 數字唔受影響。
+- final build：app `0e8632a7`、fw `v0.1.0-58-g2d1abe05-dirty`、image 3,189,920 B、
+  sha `e89cb098…a7b9`。data: `result-mp3-mix-20261225.json`。
