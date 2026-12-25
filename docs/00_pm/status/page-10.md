@@ -2708,3 +2708,32 @@ H.264 Constrained Baseline、yuv420p、crf23、gop30、bf0、1394 kb/s）。用 
 - 清理 debug instrumentation 後重跑 esp_h264 `0xF09C` → 60 frames / 1,426,870µs → **42.1 fps**
   （之前 41.9），consistent。
 - data: `modules/lab/data/h264_bench/result-mp4-player-20261225.json`。
+
+<a id="7-974"></a>
+
+### 7.974 2026-12-25 esp_player 24.9 之謎：steady 26.5、30fps pacing、dual-core 分配、仲有 ~10ms 未拆
+
+延續 §7.973 再加 `first_us`／`steady_us`／`steady_fps`（first→last write_fb，
+`(frames-1)*1e6/steady_us`），同埋 `esp_player_set_task_config()` 試 4 個核心排法；
+另臨時關咗 `player_sync_video_fps_sync()`（測完已還原）。
+
+- **24.9 唔係 pure steady**：default build `77639eed`，post-OTA total 20.7 fps
+  （first 298,299µs、steady 22.7）；warm total 24.9/25.1/24.7、first
+  152.8/152.8/153.0ms、steady **26.2/26.4/25.9**。Warm 24.9 入面 ~153ms 係 start-up。
+- **FPS pacing**：file source 會 auto 開 `player_sync_enable_video_fps_sync(fps=30)`
+  （即使 sync NONE）。臨時 off：default steady 27.1–27.3（+~0.7fps）、
+  mode3 steady 29.5–29.6（+~1.3）。pacing 唔係 42→25 嘅全部原因。
+- **Task core 分配**（default：extractor core0、video_decoder core0、video_render core1，
+  全部 prio5）：pacing on 時 default steady 26.5 → mode1（ext1/dec0/ren1）27.6–28.0
+  → mode2（ext1/dec0/ren0）27.5–27.6 → **mode3（ext0/dec1/ren0）28.3** →
+  mode4 all core0 26.3。即 decoder 唔同 extractor 搶 core0 有 +1.8fps 幫助，但未補完。
+- **仲有 ~10ms/frame 未歸因**：最好的 steady 29.6（33.75ms）vs decode-only 42.1
+  （23.78ms）。候選：extractor/demux、GMF 多 task queue handoff、render layer、
+  PSRAM task context switch。未有 per-stage timer，未可以斷定係邊個。
+- **Buffers**：default extractor video pool 100KB、video frame queue 128 slots
+  （source constants）；video render 我哋 `cached=false` 行 direct。冇 buffer 饑餓證據，
+  「雙緩衝不足」唔似係主因；未做 buffer-size sweep。
+- 測完還原 pacing，rebuild+OTA：fw v0.1.0-55-g95dc70ba-dirty、app 8fe37f91、
+  image 3,128,528 B、sha256 `eb31bc99…5ec8`。default 3 runs total 25.0/25.1/25.1、
+  first 179.6/152.5/151.7ms、steady 26.6/26.3/26.3。
+- data：`result-mp4-player-breakdown-20261225.json`。

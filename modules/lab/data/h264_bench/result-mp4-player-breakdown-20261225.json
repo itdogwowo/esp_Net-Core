@@ -1,0 +1,280 @@
+{
+ "date": "2026-12-25",
+ "bench": "0xF09D MP4BENCH with first_us/steady_us timing + esp_player task core modes",
+ "clip": "snow320_30.h264.mp4 320x240 30fps 60f 2s",
+ "builds": {
+  "steady_and_affinity": "app 77639eed / 8fe37f91 (fw v0.1.0-54-gfee31530-dirty; pacing on)",
+  "pacing_disabled_experiment": "app 16b34f40 (temporary patch; restored)",
+  "restored": "app 8fe37f91 fw v0.1.0-55-g95dc70ba-dirty, image 3128528 B, sha256 eb31bc997cfd3bc17ffe7a5c1562c625895db0fef4b267d372a9755d0fb25ec8"
+ },
+ "steady_default_warm": [
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2447674,
+   "fps": 24.9,
+   "avg_us": 40125,
+   "first_us": 152817,
+   "steady_us": 2293425,
+   "steady_fps": 26.2
+  },
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2425640,
+   "fps": 25.1,
+   "avg_us": 39764,
+   "first_us": 152820,
+   "steady_us": 2271433,
+   "steady_fps": 26.4
+  },
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2471881,
+   "fps": 24.7,
+   "avg_us": 40522,
+   "first_us": 153004,
+   "steady_us": 2317230,
+   "steady_fps": 25.9
+  }
+ ],
+ "steady_default_postOTA": {
+  "ok": 1,
+  "err": 0,
+  "frames": 61,
+  "total_us": 2943707,
+  "fps": 20.7,
+  "avg_us": 48257,
+  "first_us": 298299,
+  "steady_us": 2643924,
+  "steady_fps": 22.7
+ },
+ "affinity_pacing_on": {
+  "0_default_ext0_dec0_ren1": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2421616,
+    "fps": 25.2,
+    "avg_us": 39698,
+    "first_us": 152501,
+    "steady_us": 2267650,
+    "steady_fps": 26.5,
+    "mode": 0,
+    "tcfg_rc": 0
+   }
+  ],
+  "1_ext1_dec0_ren1": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2318637,
+    "fps": 26.3,
+    "avg_us": 38010,
+    "first_us": 145226,
+    "steady_us": 2171903,
+    "steady_fps": 27.6,
+    "mode": 1,
+    "tcfg_rc": 0
+   },
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2310754,
+    "fps": 26.4,
+    "avg_us": 37881,
+    "first_us": 168119,
+    "steady_us": 2141013,
+    "steady_fps": 28.0,
+    "mode": 1,
+    "tcfg_rc": 0
+   }
+  ],
+  "2_ext1_dec0_ren0": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2318072,
+    "fps": 26.3,
+    "avg_us": 38001,
+    "first_us": 146569,
+    "steady_us": 2170029,
+    "steady_fps": 27.6,
+    "mode": 2,
+    "tcfg_rc": 0
+   },
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2328052,
+    "fps": 26.2,
+    "avg_us": 38164,
+    "first_us": 145527,
+    "steady_us": 2181053,
+    "steady_fps": 27.5,
+    "mode": 2,
+    "tcfg_rc": 0
+   }
+  ],
+  "3_ext0_dec1_ren0": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2270357,
+    "fps": 26.9,
+    "avg_us": 37218,
+    "first_us": 143590,
+    "steady_us": 2122500,
+    "steady_fps": 28.3,
+    "mode": 3,
+    "tcfg_rc": 0
+   }
+  ],
+  "4_all_core0": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2436127,
+    "fps": 25.0,
+    "avg_us": 39936,
+    "first_us": 153759,
+    "steady_us": 2280812,
+    "steady_fps": 26.3,
+    "mode": 4,
+    "tcfg_rc": 0
+   }
+  ]
+ },
+ "pacing_off": {
+  "0_default": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2435752,
+    "fps": 25.0,
+    "avg_us": 39930,
+    "first_us": 238389,
+    "steady_us": 2195309,
+    "steady_fps": 27.3,
+    "mode": 0,
+    "tcfg_rc": 0
+   },
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2370298,
+    "fps": 25.7,
+    "avg_us": 38857,
+    "first_us": 153003,
+    "steady_us": 2215661,
+    "steady_fps": 27.1,
+    "mode": 0,
+    "tcfg_rc": 0
+   }
+  ],
+  "1_ext1_dec0_ren1": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2254893,
+    "fps": 27.1,
+    "avg_us": 36965,
+    "first_us": 168604,
+    "steady_us": 2084404,
+    "steady_fps": 28.8,
+    "mode": 1,
+    "tcfg_rc": 0
+   }
+  ],
+  "3_ext0_dec1_ren0": [
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2179416,
+    "fps": 28.0,
+    "avg_us": 35728,
+    "first_us": 143611,
+    "steady_us": 2034301,
+    "steady_fps": 29.5,
+    "mode": 3,
+    "tcfg_rc": 0
+   },
+   {
+    "ok": 1,
+    "err": 0,
+    "frames": 61,
+    "total_us": 2181439,
+    "fps": 28.0,
+    "avg_us": 35761,
+    "first_us": 154842,
+    "steady_us": 2025084,
+    "steady_fps": 29.6,
+    "mode": 3,
+    "tcfg_rc": 0
+   }
+  ]
+ },
+ "restored_default": [
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2436646,
+   "fps": 25.0,
+   "avg_us": 39945,
+   "first_us": 179575,
+   "steady_us": 2255569,
+   "steady_fps": 26.6,
+   "mode": 0,
+   "tcfg_rc": 0
+  },
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2433900,
+   "fps": 25.1,
+   "avg_us": 39900,
+   "first_us": 152465,
+   "steady_us": 2279847,
+   "steady_fps": 26.3,
+   "mode": 0,
+   "tcfg_rc": 0
+  },
+  {
+   "ok": 1,
+   "err": 0,
+   "frames": 61,
+   "total_us": 2431583,
+   "fps": 25.1,
+   "avg_us": 39862,
+   "first_us": 151734,
+   "steady_us": 2278419,
+   "steady_fps": 26.3,
+   "mode": 0,
+   "tcfg_rc": 0
+  }
+ ],
+ "conclusions": [
+  "24.9 fps total includes warm first_us ~153ms and steady 26.3fps; post-OTA first 20.7/22.7 steady (first 298ms).",
+  "esp_player auto enables video fps sync to source 30fps even with SYNC_MODE_NONE; turning it off gives default steady 27.1-27.3 and best mode3 29.5-29.6.",
+  "Default task cores: extractor core0, video_decoder core0, video_render core1; moving decoder to core1 (mode3) steady 28.3 with pacing, 29.5-29.6 without. Placement worth ~+1.8fps max, not the whole gap.",
+  "Decode-only esp_h264 42.1fps (23.78ms) vs best steady 29.6 (33.75ms): ~10ms/frame still unattributed (extractor/render/GMF/queue/PSRAM context switch).",
+  "Default buffers: extractor video pool 100KB, video frame queue 128 slots (source constants); no buffer starvation evidence, 'double buffer' not indicated as primary cause. No buffer-size sweep done."
+ ]
+}

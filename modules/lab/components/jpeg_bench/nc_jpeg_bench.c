@@ -42,6 +42,7 @@
 #include "esp_h264_dec.h"
 #include "esp_h264_dec_sw.h"
 #include "esp_player.h"
+#include "esp_player_advance.h"
 #include "esp_video_render.h"
 #include "esp_video_render_backend.h"
 #include "esp_extractor_defaults.h"
@@ -1195,6 +1196,11 @@ static esp_video_render_err_t mp4be_lock_fb(esp_video_render_backend_handle_t h,
     return ESP_VIDEO_RENDER_ERR_OK;
 }
 
+static uint8_t s_mp4_mode;
+static int s_mp4_tcfg_rc;
+static volatile int64_t s_mp4_first_us;
+static volatile int64_t s_mp4_last_us;
+
 static esp_video_render_err_t mp4be_write_fb(esp_video_render_backend_handle_t h,
                                             esp_video_render_fb_t *fb,
                                             const esp_video_render_rect_t *r,
@@ -1203,6 +1209,9 @@ static esp_video_render_err_t mp4be_write_fb(esp_video_render_backend_handle_t h
     (void)r; (void)pos;
     mp4be_t *b = (mp4be_t *)h;
     if (b == NULL || fb == NULL) return ESP_VIDEO_RENDER_ERR_INVALID_ARG;
+    const int64_t now = esp_timer_get_time();
+    if (b->frames == 0) s_mp4_first_us = now;
+    s_mp4_last_us = now;
     b->frames++;
     return ESP_VIDEO_RENDER_ERR_OK;
 }
@@ -1308,6 +1317,23 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
         return;
     }
     (void)esp_player_set_event_cb(ph, mp4_event_cb, NULL);
+    s_mp4_tcfg_rc = 0;
+    if (s_mp4_mode >= 1 && s_mp4_mode <= 4) {
+        esp_player_task_config_t tc = {0};
+        tc.extractor = (esp_gmf_task_config_t){ .stack = 5120, .prio = 5, .core = 0, .stack_in_ext = 1 };
+        tc.video_decoder = (esp_gmf_task_config_t){ .stack = 5120, .prio = 5, .core = 0, .stack_in_ext = 1 };
+        tc.video_render = (esp_gmf_task_config_t){ .stack = 5120, .prio = 5, .core = 1, .stack_in_ext = 1 };
+        if (s_mp4_mode == 1) {              /* extractor + render 同一核，decoder 獨立 core0 */
+            tc.extractor.core = 1; tc.video_decoder.core = 0; tc.video_render.core = 1;
+        } else if (s_mp4_mode == 2) {       /* extractor core1；decoder + render core0 */
+            tc.extractor.core = 1; tc.video_decoder.core = 0; tc.video_render.core = 0;
+        } else if (s_mp4_mode == 3) {       /* decoder 獨立 core1；extractor + render core0 */
+            tc.extractor.core = 0; tc.video_decoder.core = 1; tc.video_render.core = 0;
+        } else {                            /* 全部 core0（baseline） */
+            tc.extractor.core = 0; tc.video_decoder.core = 0; tc.video_render.core = 0;
+        }
+        s_mp4_tcfg_rc = (int)esp_player_set_task_config(ph, &tc);
+    }
     esp_player_data_src_t src = ESP_PLAYER_DATA_SRC("file://" MP4_SRC, ESP_PLAYER_MASK_VIDEO);
     src.sync_mode = ESP_PLAYER_SYNC_MODE_NONE;
     pe = esp_player_set_data_src(ph, &src);
@@ -1332,6 +1358,8 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
     s_mp4_heap4 = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
     if (wdt_subscribed) (void)esp_task_wdt_delete(NULL);
+    s_mp4_first_us = 0;
+    s_mp4_last_us = 0;
     s_mp4_stage = 5;
     const int64_t t0 = esp_timer_get_time();
     pe = esp_player_run_to_end(ph);
@@ -1342,6 +1370,11 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
     if (lvgl_off) (void)nc_task_enable("lvgl_task", true);
 
     const uint32_t nframes = (s_mp4be_last != NULL) ? s_mp4be_last->frames : 0;
+    const int64_t first_us = (s_mp4_first_us > 0) ? s_mp4_first_us - t0 : 0;
+    const int64_t steady_us = (s_mp4_first_us > 0 && s_mp4_last_us >= s_mp4_first_us)
+                                  ? s_mp4_last_us - s_mp4_first_us : 0;
+    const double steady_fps = (nframes > 1 && steady_us > 0)
+                                  ? (double)(nframes - 1) * 1e6 / (double)steady_us : 0.0;
     s_mp4_stage = 7;
     (void)esp_player_deinit(ph);
     s_mp4_stage = 8;
@@ -1352,11 +1385,14 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
 
     snprintf(s_json, sizeof(s_json),
              "{\"ok\":%d,\"err\":%d,\"frames\":%u,\"total_us\":%lld,"
-             "\"fps\":%.1f,\"avg_us\":%u}",
+             "\"fps\":%.1f,\"avg_us\":%u,\"first_us\":%lld,\"steady_us\":%lld,"
+             "\"steady_fps\":%.1f,\"mode\":%u,\"tcfg_rc\":%d}",
              (pe == ESP_PLAYER_ERR_OK && nframes > 0) ? 1 : 0, (int)pe,
              (unsigned)nframes, (long long)total,
              total > 0 ? (double)nframes * 1e6 / (double)total : 0.0,
-             nframes > 0 ? (unsigned)(total / nframes) : 0u);
+             nframes > 0 ? (unsigned)(total / nframes) : 0u,
+             (long long)first_us, (long long)steady_us, steady_fps,
+             (unsigned)s_mp4_mode, s_mp4_tcfg_rc);
     bench_reply(ctx);
 }
 
@@ -1370,7 +1406,7 @@ static void mp4_worker(void *arg)
 
 static void on_mp4bench(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
-    (void)f;
+    s_mp4_mode = (f != NULL && f->len > 0) ? f->data[0] : 0;
     s_mp4_worker_done = false;
     TaskHandle_t th = NULL;
     if (xTaskCreatePinnedToCore(mp4_worker, "mp4bench", 8192, (void *)ctx, 5, &th, 0) != pdPASS) {
