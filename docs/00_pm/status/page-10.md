@@ -2571,3 +2571,41 @@ player task 嘅 UI 選片。fullscreen 現時用 stop render_task 嘅借用 writ
   即 raw／JPEG seq／MJPEG AVI 三種格式都有 320×240 fullscreen 證據。
 - 完咗刪 `/data/ui/start`＋`/data/ui/action` → reboot → `page:home, widgets:11`。
   SD 嘅 `/sd/media/...` 測試素材保留。
+
+<a id="7-970"></a>
+
+### 7.970 2026-12-25 JSON input 變量參數：`var:<name>` → NCSTATE store（全部 input 位）
+
+**用家方向**：更完整完成 LV JSON 輸入系統；所有 input 參數都可以填變量；變量只從
+狀態管理員（NCSTATE store，class=value）讀；統一域讀取。
+
+- 新 **`nc_state_var.h/.c`**：`nc_state_var_key()`／`get_i64()`／`get_str()`。
+  名接受 ① schema C 名 `NC_KEY_SYS_FRAME_MS` ② key id（0x00000002／十進位）
+  ③ 人讀 alias：`sys.frame_interval_ms`、`led.px`（unit＋path leaf）。只讀
+  `nc_state_get_*` 的 store；BYTES／sparse／unknown → false。
+  （唯一度：`schema/state-keys.json` 26 個 class=value；其他 struct key 不開放。）
+- `nc_ui_spec.c`：新 `var:<name>` 支援全部 input 位
+  - direct command `data`（string 或 `{"from":"var:..."}`）→ 新 `CMD_ARG_STATEVAR`；
+    讀唔到 → warn + 跳過該 command step。
+  - named action `arg`／page timer `arg` → event/tick 當下用 `ui_arg_resolve()` 解析。
+  - bind string／`fmt.args` → `ui_value_str/u32/bool()` 逢 `var:` 讀 NCSTATE；
+    其他繼續舊 `nc_ui_key_*`。
+  - page load 時未知 var → s_errors → 整頁 reject。
+- `tools/ui_spec.py`：讀 `schema/state-keys.json` class=value（名／alias／id）驗證
+  上述所有位；未知 var 報錯。現有 9 頁 PASS。
+- 查到 display-only CP-F 冇 pixel render_tick，`nc_timer_tick()` 從來冇人叫
+  → JSON page timers 永遠唔 due（`status clock.timer.events=0`）。改
+  `render_task` `lcd_only_loop` 每 10 ms 叫 `nc_timer_tick(now)`；之後 timer 正常。
+- **真機驗證**（CP-F，var_test 頁以 FAT `media.json` override）：
+  - 頁載入 `page:media, errors:0, bind:1, focus_id:var_btn, nav:2`（bind fmt args 用
+    `var:sys.frame_interval_ms`）。
+  - named action `brightness.set` arg `var:sys.frame_interval_ms`（=20）→ confirm →
+    `status display bright=20`（100→20）。
+  - page timer `after:5000` action `brightness.set` arg `var:sys.log_debug_mode`（=0）
+    → 載入後 timer active1 events0；6s 後 `bright=0`、timer events1 active0。
+  - direct cmd `0x1101` data `{"from":"var:sys.frame_interval_ms"}`：`ui.rotate 1`
+    → focus1；ui.confirm → 捕获 log `cmd 0x1101 → nctx（1 B）`（var 解析成功）。
+  - 完：`brightness.set 100` 回復亮度；刪 FAT override／start／action → reboot →
+    `page:home, widgets:11, errors:0, bright:100`。
+- Build 2,732,288 B、sha256 `79e5e12a…61e1`、fw v0.1.0-50-g1f37e17f-dirty／
+  app 8a103402。status §7.970。

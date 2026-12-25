@@ -1604,7 +1604,16 @@ const nc_task_t *nc_render_task(void)
 static void lcd_only_loop(void *arg)
 {
     (void)arg;
+    // 2026-12-25：display-only build 冇 pixel render_tick，所以冇人打
+    // nc_timer_tick → JSON page timers（timers[]／timers[].arg 變量）永遠唔 due。
+    // 每 10 ms 由 lcd_out loop 打一次；render_tick 嗰邊照舊。
+    int64_t last_tick_us = 0;
     while (!nc_task_exit_requested()) {
+        const int64_t now_us = esp_timer_get_time();
+        if (now_us - last_tick_us >= 10000) {
+            last_tick_us = now_us;
+            nc_timer_tick((uint64_t)now_us);
+        }
         (void)nc_display_backend_step(5);
         nc_task_beat();
     }

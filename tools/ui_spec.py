@@ -144,6 +144,7 @@ class UiDesign:
         self.fonts: dict[str, BinFont] = {}
         self.pages: dict[str, dict] = {}
         self._pending_page_args: list[tuple[str, str, str]] = []
+        self._init_state_vars()
         self._load()
 
     # ── 載入 ──
@@ -288,6 +289,41 @@ class UiDesign:
                 f"version={proj_theme.get('version')!r} 同 theme.json {t.get('version')!r} 不符",
             )
 
+    # ── state manager 變量（NCSTATE class=value）──
+
+    def _init_state_vars(self) -> None:
+        self.state_vars: set[str] = set()
+        self.state_var_ids: set[int] = set()
+        p = ROOT / "schema" / "state-keys.json"
+        try:
+            doc = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return
+        for k in doc.get("keys", []):
+            if k.get("class") != "value":
+                continue
+            if isinstance(k.get("name"), str):
+                self.state_vars.add(k["name"])
+            unit = k.get("unit")
+            leaf = str(k.get("path", "")).split(":", 1)[-1].split(".")[-1].split("[")[0]
+            if unit and leaf:
+                self.state_vars.add(f"{unit}.{leaf}")
+            try:
+                self.state_var_ids.add(int(str(k.get("id")), 16))
+            except ValueError:
+                pass
+
+    def _state_var_ok(self, name: str) -> bool:
+        if name in self.state_vars:
+            return True
+        try:
+            return int(name, 0) in self.state_var_ids
+        except ValueError:
+            try:
+                return int(name, 16) in self.state_var_ids
+            except ValueError:
+                return False
+
     # ── page ──
 
     def _check_cmd_spec(self, spec, path: str, key: str) -> None:
@@ -316,6 +352,10 @@ class UiDesign:
                         if d[6:] not in self.bindings:
                             self.rep.err(path, f"{key}.data state:{d[6:]} 唔在 bindings.json")
                         continue
+                    if d.startswith("var:"):
+                        if not self._state_var_ok(d[4:]):
+                            self.rep.err(path, f"{key}.data var:{d[4:]} 唔在 state-keys.json class=value")
+                        continue
                     if d in ("self.value", "item.id"):
                         continue
                     if d.startswith("0x") or d.isdigit():
@@ -325,6 +365,10 @@ class UiDesign:
                     if src.startswith("state:"):
                         if src[6:] not in self.bindings:
                             self.rep.err(path, f"{key}.data from state:{src[6:]} 唔在 bindings.json")
+                        continue
+                    if src.startswith("var:"):
+                        if not self._state_var_ok(src[4:]):
+                            self.rep.err(path, f"{key}.data from var:{src[4:]} 唔在 state-keys.json class=value")
                         continue
                     if src in ("self.value", "item.id") or src.startswith("0x") or src.isdigit():
                         continue
@@ -470,6 +514,9 @@ class UiDesign:
                     elif name == "page.enter":
                         if arg is None and ntype == "list":
                             pass          # list row：arg 由 item.id 帶
+                        elif isinstance(arg, str) and arg.startswith("var:"):
+                            if not self._state_var_ok(arg[4:]):
+                                rep.err(path, f"{ak}.arg var:{arg[4:]} 唔在 state-keys.json class=value")
                         elif not isinstance(arg, str) or not arg:
                             rep.err(path, f"{ak} page.enter 要 arg=page id")
                         else:
@@ -477,6 +524,8 @@ class UiDesign:
                             self._pending_page_args.append((path, ak, arg))
                     elif arg is not None and not isinstance(arg, str):
                         rep.err(path, f"{ak}.arg 要係字串")
+                    elif isinstance(arg, str) and arg.startswith("var:") and not self._state_var_ok(arg[4:]):
+                        rep.err(path, f"{ak}.arg var:{arg[4:]} 唔在 state-keys.json class=value")
                 else:
                     rep.err(path, f"{ak} 要係字串或 {{action,arg}}")
 
@@ -498,8 +547,11 @@ class UiDesign:
                         act = tm.get("action")
                         if not isinstance(act, str) or act not in self.actions:
                             rep.err(path, f"timers[{ti}].action={act!r} 不在 actions.json")
-                        if "arg" in tm and not isinstance(tm["arg"], str):
-                            rep.err(path, f"timers[{ti}].arg 要字串")
+                        if "arg" in tm:
+                            if not isinstance(tm["arg"], str):
+                                rep.err(path, f"timers[{ti}].arg 要字串")
+                            elif tm["arg"].startswith("var:") and not self._state_var_ok(tm["arg"][4:]):
+                                rep.err(path, f"timers[{ti}].arg var:{tm['arg'][4:]} 唔在 state-keys.json class=value")
 
             # 幾何越界 + label 爆框
             w = node.get("w")
@@ -589,6 +641,10 @@ class UiDesign:
                 self.rep.err(path, f"bind.{field} 未知（可用 text／checked／value／items）")
                 continue
             if isinstance(spec, str):
+                if spec.startswith("var:"):
+                    if not self._state_var_ok(spec[4:]):
+                        self.rep.err(path, f"bind.{field}={spec!r} 唔係 NCSTATE class=value 變量")
+                    continue
                 m = STATE_RE.match(spec)
                 if not m:
                     self.rep.err(path, f"bind.{field}={spec!r} 唔係 'state:<key>'")
@@ -605,6 +661,10 @@ class UiDesign:
                 if n != len(args):
                     self.rep.err(path, f"bind.{field}.fmt 有 {n} 個 %s，但 args {len(args)} 個")
                 for a in args:
+                    if isinstance(a, str) and a.startswith("var:"):
+                        if not self._state_var_ok(a[4:]):
+                            self.rep.err(path, f"bind.{field}.args {a!r} 唔在 state-keys.json class=value")
+                        continue
                     m = STATE_RE.match(str(a))
                     if not m or m.group(1) not in self.bindings:
                         self.rep.err(path, f"bind.{field}.args {a!r} 不在 bindings.json")

@@ -18,6 +18,7 @@
 #include "nc_mode_catalog.h"
 #include "nc_mode_state.h"
 #include "nc_state_db.h"
+#include "nc_state_var.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -324,6 +325,7 @@ typedef enum {
     CMD_ARG_SELF,
     CMD_ARG_ITEM,
     CMD_ARG_STATE,
+    CMD_ARG_STATEVAR,
 } ui_cmd_arg_kind_t;
 typedef struct {
     uint8_t kind;
@@ -348,6 +350,7 @@ static ui_cmd_bind_t *s_cmd_binds;
 static int s_n_cmd_binds;
 
 static const char *jstr(const cJSON *o, const char *k);
+static bool ui_arg_resolve(const char *raw, char *out, size_t cap);
 
 // ── page-scoped timers（JSON timers；render 只負責 due，UI 負責 dispatch）──
 #define UI_MAX_PAGE_TIMERS 8
@@ -391,7 +394,14 @@ static void page_timers_poll(void)
                 t->timer_id = 0;      // timer 已 inactive；清 record
             }
             if (action_idx >= 0) {
-                nc_ui_action_call(action_idx, arg[0] ? arg : NULL);
+                if (arg[0] == '\0') {
+                    nc_ui_action_call(action_idx, NULL);
+                } else {
+                    char av[UI_ID_MAX];
+                    if (ui_arg_resolve(arg, av, sizeof(av))) {
+                        nc_ui_action_call(action_idx, av);
+                    }
+                }
             }
             break;
         }
@@ -449,6 +459,15 @@ static void page_timers_start(const cJSON *page)
         t->one_shot = !repeat;
         const char *arg = jstr(it, "arg");
         if (arg != NULL) {
+            if (strncmp(arg, "var:", 4) == 0) {
+                uint32_t id = 0;
+                if (!nc_state_var_key(arg + 4, &id)) {
+                    ESP_LOGE(TAG, "timers[%d]：未知 state 變量 %s", s_n_page_timers,
+                             arg + 4);
+                    s_errors++;
+                    continue;
+                }
+            }
             snprintf(t->arg, sizeof(t->arg), "%s", arg);
         }
     }
@@ -1099,17 +1118,69 @@ static bool reload_fonts_and_page(const char *why)
 
 // ───────────────────────── binding ─────────────────────────
 
+// binding／input 值來源：變量 → NCSTATE store（唯一）；其他 → 現有 UI data key。
+static bool ui_value_str(const char *key, char *out, size_t cap)
+{
+    if (strncmp(key, "var:", 4) == 0) {
+        return nc_state_var_get_str(key + 4, out, cap);
+    }
+    return nc_ui_key_str(key, out, cap);
+}
+
+static bool ui_value_u32(const char *key, uint32_t *out)
+{
+    if (strncmp(key, "var:", 4) == 0) {
+        int64_t v = 0;
+        if (!nc_state_var_get_i64(key + 4, &v)) {
+            return false;
+        }
+        *out = (uint32_t)v;
+        return true;
+    }
+    return nc_ui_key_u32(key, out);
+}
+
+static bool ui_value_bool(const char *key, bool *out)
+{
+    if (strncmp(key, "var:", 4) == 0) {
+        int64_t v = 0;
+        if (!nc_state_var_get_i64(key + 4, &v)) {
+            return false;
+        }
+        *out = (v != 0);
+        return true;
+    }
+    return nc_ui_key_bool(key, out);
+}
+
+// named action arg／timer arg：字面字串，或者 "var:<name>"（讀 NCSTATE store）。
+static bool ui_arg_resolve(const char *raw, char *out, size_t cap)
+{
+    if (raw == NULL) {
+        return false;
+    }
+    if (strncmp(raw, "var:", 4) == 0) {
+        if (!nc_state_var_get_str(raw + 4, out, cap)) {
+            ESP_LOGW(TAG, "state 變量 %s 讀唔到（SSOT 冇值／名錯）", raw + 4);
+            return false;
+        }
+        return true;
+    }
+    snprintf(out, cap, "%s", raw);
+    return true;
+}
+
 static void format_bind(const ui_bind_t *b, char *out, size_t cap)
 {
     if (b->fmt[0] == '\0') {
-        if (!nc_ui_key_str(b->key, out, cap)) {
+        if (!ui_value_str(b->key, out, cap)) {
             snprintf(out, cap, "?%s", b->key);
         }
         return;
     }
     char argv[UI_ARG_MAX][48];
     for (int i = 0; i < b->nargs; i++) {
-        if (!nc_ui_key_str(b->args[i], argv[i], sizeof(argv[i]))) {
+        if (!ui_value_str(b->args[i], argv[i], sizeof(argv[i]))) {
             snprintf(argv[i], sizeof(argv[i]), "?");
         }
     }
@@ -1143,7 +1214,7 @@ static void apply_bind(ui_bind_t *b)
         }
     } else if (b->kind == BIND_CHECKED) {
         bool v = false;
-        if (!nc_ui_key_bool(b->key, &v)) {
+        if (!ui_value_bool(b->key, &v)) {
             return;
         }
         if (v != b->last_b) {
@@ -1154,7 +1225,7 @@ static void apply_bind(ui_bind_t *b)
         }
     } else if (b->kind == BIND_CHART) {
         uint32_t v = 0;
-        if (!nc_ui_key_u32(b->key, &v) || b->series == NULL) {
+        if (!ui_value_u32(b->key, &v) || b->series == NULL) {
             return;
         }
         if (b->chart_div > 1) {
@@ -1166,7 +1237,7 @@ static void apply_bind(ui_bind_t *b)
         lv_chart_set_next_value((lv_obj_t *)b->obj, b->series, (int32_t)v);
     } else {
         uint32_t v = 0;
-        if (!nc_ui_key_u32(b->key, &v)) {
+        if (!ui_value_u32(b->key, &v)) {
             return;
         }
         if ((int32_t)v > 100) {
@@ -1195,6 +1266,15 @@ static const char *strip_state(const char *s)
 
 static bool bind_key_ok(const char *key, const char *where)
 {
+    if (strncmp(key, "var:", 4) == 0) {
+        uint32_t id = 0;
+        if (!nc_state_var_key(key + 4, &id)) {
+            ESP_LOGE(TAG, "%s：未知 state 變量 %s（NCSTATE 冇）", where, key + 4);
+            s_errors++;
+            return false;
+        }
+        return true;
+    }
     if (!nc_ui_key_known(key)) {
         ESP_LOGE(TAG, "%s：未知 binding key %s（nc_ui_data.c 冇）", where, key);
         s_errors++;
@@ -1305,6 +1385,16 @@ static bool cmd_arg_parse(const cJSON *v, ui_cmd_arg_t *out)
         snprintf(out->key, sizeof(out->key), "%s", from + 6);
         return true;
     }
+    if (strncmp(from, "var:", 4) == 0 && from[4] != '\0') {
+        uint32_t id = 0;
+        if (!nc_state_var_key(from + 4, &id)) {
+            ESP_LOGE(TAG, "command data：未知 state 變量 %s（NCSTATE 冇）", from + 4);
+            return false;
+        }
+        out->kind = CMD_ARG_STATEVAR;
+        snprintf(out->key, sizeof(out->key), "%s", from + 4);
+        return true;
+    }
     char *end = NULL;
     const unsigned long n = strtoul(from, &end, 0);
     if (end != from && *end == '\0') {
@@ -1351,6 +1441,7 @@ static void cmd_event_cb(lv_event_t *e)
     for (int si = 0; si < b->nsteps; si++) {
         const ui_cmd_step_t *st = &b->steps[si];
         uint8_t payload[UI_MAX_CMD_ARGS];
+        bool bad_var = false;
         for (int ai = 0; ai < st->nargs; ai++) {
             const ui_cmd_arg_t *a = &st->args[ai];
             uint32_t v = 0;
@@ -1358,9 +1449,23 @@ static void cmd_event_cb(lv_event_t *e)
             case CMD_ARG_SELF: v = (uint32_t)self_val; break;
             case CMD_ARG_ITEM: v = (uint32_t)item_val; break;
             case CMD_ARG_STATE: (void)nc_ui_key_u32(a->key, &v); break;
+            case CMD_ARG_STATEVAR: {
+                int64_t sv = 0;
+                if (!nc_state_var_get_i64(a->key, &sv)) {
+                    ESP_LOGW(TAG, "cmd 0x%04X：state 變量 %s 讀唔到（跳過）",
+                             (unsigned)st->cmd, a->key);
+                    bad_var = true;
+                } else {
+                    v = (uint32_t)sv;
+                }
+                break;
+            }
             default: v = a->lit; break;
             }
             payload[ai] = (uint8_t)(v & 0xFF);
+        }
+        if (bad_var) {
+            continue;
         }
         const esp_err_t err = nc4_bus_local_send(st->cmd, payload, st->nargs);
         if (err != ESP_OK) {
@@ -1389,7 +1494,14 @@ static void action_event_cb(lv_event_t *e)
         nc_ui_action_call(b->idx, val);
         return;
     }
-    nc_ui_action_call(b->idx, (b->arg[0] != '\0') ? b->arg : NULL);
+    if (b->arg[0] == '\0') {
+        nc_ui_action_call(b->idx, NULL);
+        return;
+    }
+    char av[UI_ID_MAX];
+    if (ui_arg_resolve(b->arg, av, sizeof(av))) {
+        nc_ui_action_call(b->idx, av);
+    }
 }
 
 // spec 的 on_press／on_change 可以係：
@@ -1477,6 +1589,14 @@ static void attach_action(lv_obj_t *obj, const cJSON *spec, lv_event_code_t code
         ESP_LOGE(TAG, "%s：action arg 太長", where);
         s_errors++;
         return;
+    }
+    if (arg != NULL && strncmp(arg, "var:", 4) == 0) {
+        uint32_t id = 0;
+        if (!nc_state_var_key(arg + 4, &id)) {
+            ESP_LOGE(TAG, "%s：未知 state 變量 %s（NCSTATE 冇）", where, arg + 4);
+            s_errors++;
+            return;
+        }
     }
     if (s_n_action_binds >= UI_MAX_ACTION_BINDS) {
         ESP_LOGE(TAG, "%s：action 綁定超過 %d 個", where, UI_MAX_ACTION_BINDS);

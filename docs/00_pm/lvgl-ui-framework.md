@@ -111,7 +111,15 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
   - `"self.value"` = slider 當前值
   - `"item.id"` = list row 的 item id（數字字串）
   - `"state:<key>"` = 已註冊 data key
+  - `"var:<name>"` = **NCSTATE store 的 class=value 變量**（2026-12-25）：名可以係
+    `NC_KEY_SYS_FRAME_MS`、`0x00000002`、或 alias `sys.frame_interval_ms`
+    （unit＋schema path 最後一段）。經 `nc_state_var_get_*` 讀 store；讀唔到就 warn
+    並 skip 該 step，唔會靜靜變 0。
   - `{"from":"..."}` 同義
+- 同一個 `var:<name>` 亦接受於 **named action `arg`、page timer `arg`、
+  bind `state:<key>` 字串／`fmt.args`**（事件／tick 當下解析）。
+- `ui_spec.py` validate 時會讀 `schema/state-keys.json` 對 class=value 名單；
+  未知 variable 令 page reject。`state:<key>` 舊 UI data key 不變。
 - 上限：1–4 steps／8 args；值夾成 byte（0–255）。
 - Runtime：`nc4_bus_local_send(cmd,payload,len)` → pack NC4 幀 → `nctx` PUSH bus；
   main 建好 nctx 後 `nc4_bus_set_local()`。
