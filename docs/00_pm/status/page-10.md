@@ -2675,3 +2675,4 @@ H.264 Constrained Baseline、yuv420p、crf23、gop30、bf0、1394 kb/s）。用 
   audio off sdkconfig → 同一 stage5。`0xF09E MP4STAGE` 讀 RTC stage debug。
 - 仍未量到 esp_player end-to-end；下一步要搵 stage5 crash（可能 stack/heap/stream
   config；未有 panic log）。esp_h264 decode-only 41.9fps 已量。
+- 追加：call run_to_end 前 `nc_task_enable("lvgl_task", false)`→200ms→`nc_task_stop("render_task", 2000)` 再量 internal heap＝15,287 B；仍然 stage5、evt0。試後 auto reset 因為 panic 冇 restore。

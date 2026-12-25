@@ -1318,7 +1318,15 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
         return;
     }
 
-    s_mp4_heap4 = (uint32_t)esp_get_free_heap_size();
+    bool lvgl_off = false, render_stopped = false;
+    if (nc_task_enable("lvgl_task", false) == ESP_OK) {
+        lvgl_off = true;
+        vTaskDelay(pdMS_TO_TICKS(200));
+        if (nc_task_stop("render_task", 2000) == ESP_OK) {
+            render_stopped = true;
+        }
+    }
+    s_mp4_heap4 = (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
     const bool wdt_subscribed = (esp_task_wdt_status(NULL) == ESP_OK);
     if (wdt_subscribed) (void)esp_task_wdt_delete(NULL);
     s_mp4_stage = 5;
@@ -1327,6 +1335,8 @@ static void mp4bench_impl(nc4_ctx_t *ctx, const nc4_frame_t *f)
     s_mp4_stage = 6;
     const int64_t total = esp_timer_get_time() - t0;
     if (wdt_subscribed) (void)esp_task_wdt_add(NULL);
+    if (render_stopped) (void)nc_task_start("render_task");
+    if (lvgl_off) (void)nc_task_enable("lvgl_task", true);
 
     const uint32_t nframes = (s_mp4be_last != NULL) ? s_mp4be_last->frames : 0;
     s_mp4_stage = 7;
