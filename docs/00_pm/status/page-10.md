@@ -2609,3 +2609,36 @@ player task 嘅 UI 選片。fullscreen 現時用 stop render_task 嘅借用 writ
     `page:home, widgets:11, errors:0, bright:100`。
 - Build 2,732,288 B、sha256 `79e5e12a…61e1`、fw v0.1.0-50-g1f37e17f-dirty／
   app 8a103402。status §7.970。
+
+<a id="7-971"></a>
+
+### 7.971 2026-12-25 SD raw 47.9 vs 50.5 fps 差距歸因（0xF096 instrument）
+
+**用家**：「我們 SD raw 直出我也想追查一下為什麼我們無法上五十……2-3 fps 到底去了哪裡，係唔係硬件上限？」
+
+`0xF096 RAWSDPIPE` 新增 per-frame fields：`seek_us`（fseek）、`send_us`（reader xQueueSend）、
+`freewait_us`（reader 等 free buffer）、`wait_us`（consumer xQueueReceive）、`first_ready_us`、
+`steady_us`／`steady_fps`（扣除第一個 frame 的 steady-state）。40 frames、nbuf4、JPEG bench
+build（fw v0.1.0-51-g153a3621-dirty / app 061abcbc）：
+
+| 指標 | 數值 |
+|---|---:|
+| headline `read_fps`（1e6/read_med） | 50.0 fps（舊 50.5） |
+| read_avg（1e6/avg） | 20,130 µs → 49.7 fps |
+| pipe read_avg（同場 overlap） | 20,355 µs → 49.1 fps |
+| seek_avg | 48 µs |
+| reader xQueueSend / free-buffer wait | 6 µs / 4 µs |
+| consumer wait_avg + sub_avg（= steady cycle） | 1,768 + 19,107 = 20,875 µs（實測 steady 20,883 µs → 47.9 fps） |
+| first_ready_us（首 frame 起始延遲） | 20,987 µs（40 frames 攤分 0.52 ms/frame） |
+
+- **唔係硬件上限**：舊 sd_bench FAT 讀 14.3 MB/s → 153.6KB 只需 ~10.7ms（可 ~93fps），
+  raw raw read 16 MB/s 更高。我們 20.1-20.3ms／7.5-7.6MB/s 是 VFS/fread 路徑 bottleneck。
+- 差距拆法（同 build）：50.0（med 換算）→ 49.7（用 avg 代替 med）→ 49.1（overlap 時
+  read_avg 20,355 vs 20,130，+225µs 競爭、約 −0.6fps）→ +seek 48µs → 餘下
+  ~470µs/frame 的 scheduler/loop wake 開銷（未歸到 seek/send/freewait；已量到 send/freewait
+  只 10µs）→ 47.9。
+- 即係「50.5」唔係實測 steady ceiling：它是 1e6/read_med 的 decode-only-like 指標，
+  未計 avg skew、fseek、queue/wake、及 overlap 時 SD 讀速略降。真 steady ceiling ≈47.9。
+- 進一步可做：同一 buffer ring 嘅 wake-up 成本（xTaskNotify / 同 core / busy-poll）同 SD
+  read path（VFS vs direct FAT）再量；今次未改 sync 方式。
+- 新 data：`result-rawsd-gap-20261225.json`。

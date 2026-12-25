@@ -660,6 +660,11 @@ typedef struct {
     int           frames;
     int           nf;
     uint32_t      read_us[RAWSD_MAX];
+    uint32_t      seek_us[RAWSD_MAX];
+    uint32_t      wait_us[RAWSD_MAX];
+    uint32_t      freewait_us[RAWSD_MAX];
+    uint32_t      send_us[RAWSD_MAX];
+    uint32_t      first_ready_us;
     volatile int  err;
     volatile bool done;
 } rsd_pipe_t;
@@ -678,9 +683,13 @@ static void rsd_reader_task(void *arg)
     }
     for (int i = 0; i < c->frames; i++) {
         uint8_t slot = 0;
+        const int64_t tf0 = esp_timer_get_time();
         if (xQueueReceive(c->freeq, &slot, portMAX_DELAY) != pdTRUE) {
             break;
         }
+        const int64_t tf1 = esp_timer_get_time();
+        c->freewait_us[i] = (uint32_t)(tf1 - tf0);
+        const int64_t ts0 = esp_timer_get_time();
         fseek(fp, (long)(i % c->nf) * RAWSD_BYTES, SEEK_SET);
         const int64_t t0 = esp_timer_get_time();
         const size_t n = fread(c->bufs[slot], 1, RAWSD_BYTES, fp);
@@ -689,10 +698,13 @@ static void rsd_reader_task(void *arg)
             c->err = 2;
             break;
         }
+        c->seek_us[i] = (uint32_t)(t0 - ts0);
         c->read_us[i] = (uint32_t)(t1 - t0);
+        const int64_t tq0 = esp_timer_get_time();
         if (xQueueSend(c->readyq, &slot, portMAX_DELAY) != pdTRUE) {
             break;
         }
+        c->send_us[i] = (uint32_t)(esp_timer_get_time() - tq0);
     }
     fclose(fp);
     c->done = true;
@@ -779,6 +791,7 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
     int got = 0, err = 0;
     TaskHandle_t reader = NULL;
     int64_t t_start = 0;
+    int64_t t_after_first = 0;
 
     if (nc_task_enable("lvgl_task", false) == ESP_OK) {
         lvgl_off = true;
@@ -803,9 +816,16 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
         t_start = esp_timer_get_time();
         for (int i = 0; i < frames; i++) {
             uint8_t slot = 0;
+            const int64_t tw0 = esp_timer_get_time();
             if (xQueueReceive(c->readyq, &slot, pdMS_TO_TICKS(5000)) != pdTRUE) {
                 err = 4;
                 break;
+            }
+            const int64_t tw1 = esp_timer_get_time();
+            c->wait_us[i] = (uint32_t)(tw1 - tw0);
+            if (i == 0) {
+                t_after_first = tw1;
+                c->first_ready_us = (uint32_t)(tw1 - t_start);
             }
             nc_tft_frame_t fr = {
                 .pixels = c->bufs[slot], .x = 0, .y = 0, .w = RAWSD_W, .h = RAWSD_H,
@@ -824,6 +844,7 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
         }
     }
     const int64_t t_end = esp_timer_get_time();
+    const int64_t steady_us = (got > 1 && t_after_first > 0) ? (t_end - t_after_first) : 0;
     if (reader != NULL) {
         if (got < frames) {
             if (!c->done) {
@@ -860,8 +881,16 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
     uint32_t smin, smed, savg;
     uint32_t rmin, rmed, ravg;
+    uint32_t xmin, xmed, xavg;   // seek
+    uint32_t wmin, wmed, wavg;   // wait (consumer xQueueReceive)
+    uint32_t fwmin, fwmed, fwavg; // reader wait for free buffer
+    uint32_t snmin, snmed, snavg; // reader xQueueSend(ready)
     jb_stats(s_rsd_sub_us, got, &smin, &smed, &savg);
     jb_stats(c->read_us, got, &rmin, &rmed, &ravg);
+    jb_stats(c->seek_us, got, &xmin, &xmed, &xavg);
+    jb_stats(c->wait_us, got, &wmin, &wmed, &wavg);
+    jb_stats(c->freewait_us, got, &fwmin, &fwmed, &fwavg);
+    jb_stats(c->send_us, got, &snmin, &snmed, &snavg);
     const int64_t dt = t_end - t_start;
     size_t off = 0;
     s_json[0] = '\0';
@@ -870,11 +899,22 @@ static void on_rawsd_pipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
              "\"w\":%d,\"h\":%d,\"bytes\":%d,\"src_frames\":%d,"
              "\"read_min\":%u,\"read_med\":%u,\"read_avg\":%u,"
              "\"sub_min\":%u,\"sub_med\":%u,\"sub_avg\":%u,"
+             "\"seek_min\":%u,\"seek_med\":%u,\"seek_avg\":%u,"
+             "\"wait_min\":%u,\"wait_med\":%u,\"wait_avg\":%u,"
+             "\"freewait_min\":%u,\"freewait_med\":%u,\"freewait_avg\":%u,"
+             "\"send_min\":%u,\"send_med\":%u,\"send_avg\":%u,"
+             "\"first_ready_us\":%u,\"steady_us\":%lld,\"steady_fps\":%.1f,"
              "\"total_us\":%lld,\"fps\":%.1f,\"read_err\":%d}",
              (err == 0 && got == frames) ? 1 : 0, nbuf, frames, got,
              RAWSD_W, RAWSD_H, RAWSD_BYTES, nf,
              (unsigned)rmin, (unsigned)rmed, (unsigned)ravg,
              (unsigned)smin, (unsigned)smed, (unsigned)savg,
+             (unsigned)xmin, (unsigned)xmed, (unsigned)xavg,
+             (unsigned)wmin, (unsigned)wmed, (unsigned)wavg,
+             (unsigned)fwmin, (unsigned)fwmed, (unsigned)fwavg,
+             (unsigned)snmin, (unsigned)snmed, (unsigned)snavg,
+             (unsigned)c->first_ready_us, (long long)steady_us,
+             steady_us > 0 ? (double)(got - 1) * 1e6 / (double)steady_us : 0.0,
              (long long)dt, dt > 0 ? (double)got * 1e6 / (double)dt : 0.0,
              (int)c->err);
     bench_reply(ctx);
