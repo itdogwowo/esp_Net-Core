@@ -2737,3 +2737,35 @@ H.264 Constrained Baseline、yuv420p、crf23、gop30、bf0、1394 kb/s）。用 
   image 3,128,528 B、sha256 `eb31bc99…5ec8`。default 3 runs total 25.0/25.1/25.1、
   first 179.6/152.5/151.7ms、steady 26.6/26.3/26.3。
 - data：`result-mp4-player-breakdown-20261225.json`。
+
+<a id="7-975"></a>
+
+### 7.975 2026-12-25 esp_player per-stage：demux 8.94ms／I420 copy 4.38ms／render 0.35ms
+
+用臨時 timer（reverted）量 `esp_extractor_read_frame`、GMF `esp_video_dec_process`、
+`esp_h264_dec_process`、`copy_output_frame`、`esp_video_render_stream_write`；
+stage build app `11343528`、fw `v0.1.0-56-gffe8dd47-dirty`。default warm 2 runs：
+
+| stage | total（60 frames） | per frame |
+|---|---:|---:|
+| `esp_extractor_read_frame`（91 calls） | 536,158 µs | **8.94 ms** |
+| GMF `esp_video_dec_process`（60 calls） | 2,146,354 µs | 35.77 ms |
+| ├ `esp_h264_dec_process`（60 calls） | 1,987,619 µs | 33.13 ms |
+| └ 解碼輸出 I420 memcpy | 263,011 µs | 4.38 ms |
+| `esp_video_render_stream_write`（60 calls） | 21,248 µs | 0.35 ms |
+| steady total | 2,270,544 µs | **37.84 ms → 26.4 fps** |
+
+- `h264_us` wall 包含被 extractor 同 core0 preempt 嘅時間：`33.13−8.94 = 24.19 ms`，
+  同 standalone decode-only 23.78 ms 幾乎一樣 → **decoder 本身冇變慢；係 extractor 佔咗佢約 9ms/frame。**
+- 加返：`23.78 (decode) + 8.94 (extract) + 4.38 (I420 copy) + 0.35 (render) = 37.45ms`
+  → 對得上實測 steady 37.84ms（差 0.39ms）。即 **decode-only → player 差 14.06ms，
+  demux 約 64%、I420 copy 約 31%、render 約 2.5%**。
+- mode3（decoder core1）warm：ext 314,168µs（5.24ms/f）、h264 30.13ms/f、
+  copy 4.37ms/f、render 0.33ms/f → steady 2,109,794µs → 28.4 fps。
+- **回答「係唔係要預處理」：是，runtime 抽 MP4 出 H.264 真係最主要額外成本（~9ms/f）；
+  另外 decode 後再 copy 一次完整 I420（115,200B）都要 ~4.4ms/f。** 唔係單純 5.8KB H264 copy。
+  `video_render` 幾乎免費。 Temporary instrumentation 已還原；clean rebuild+OTA →
+  app `d1d0d6a3`、fw `v0.1.0-56-gffe8dd47`；default 再量 steady 26.4。
+- data: `result-mp4-player-stages-20261225.json`。
+- 依賴：`espressif/esp_player` → `espressif/esp_video_codec` → `espressif/esp_h264`；
+  用 esp_player 只需 declare esp_player，esp_h264 自動拉入（dependencies.lock 有）。
