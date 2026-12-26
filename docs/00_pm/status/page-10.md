@@ -3082,3 +3082,39 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   heap：boot 4895、claim 後 22227、h_ps 7,410,296（冇明顯 leak）。
 - host tests 全過；`git diff --check` OK。
 - data：`modules/lab/data/jpeg_bench/result-readahead-20261226.json`。
+
+<a id="7-985"></a>
+
+### 7.985 2026-12-26 async mix submit/wait：decode i+1 同 display mix i 重疊；修 task-notification 撞通知
+
+接 §7.984（read-ahead 只重疊 read）→ 今次將 mix 都拆 async：
+
+- **`player_mix_task` 加 `nc_player_mix_submit()` / `nc_player_mix_wait()`**：
+  submit 只交 frame 入 page ring（唔等 TFT）；wait 等 drain；`nc_player_mix_frame()`
+  保留＝submit+wait。`s_frame_pending` 保證一次最多一 frame outstanding。
+- **`player_task` pipeline**：prologue：wait read0 → start read1 → decode0 → submit mix0；
+  然後喺 **mix i 進行中**：wait read i+1 →（JPEG）start read i+2 → decode i+1 →
+  wait mix i → pacing → submit mix i+1。即係 **read/decode i+1 同 display mix i 重疊**。
+  梗頸／出錯 cleanup 先等 pending read／mix 才 free buffer。
+- **debug：第一次 async build `1e3a40a8` 出現「notification 撞車」**：
+  AVI 播到 done2 就停喺 stage8（>6s 仲 busy）；下一個 PPLAY `queued0 err259`；
+  snow raw err=-1 done0。根因：read async completion、decode、mix 全部用
+  `xTaskNotifyGive(player_task)`／`ulTaskNotifyTake`——同一個 task notification
+  冇 source tag，read 完成通知會被 decode/mix wait 食咗。
+  **修**：每個 service 自己一個 **binary semaphore `s_done`**（read／decode／mix 各一），
+  API 只等自己嗰個→ rebuild `e75d3559`；SD 5×AVI＋3×seq＋raw 全過。
+
+**真機（CP-F tests build、app `e75d3559`、fw `v0.1.0-66-g86a8929b-dirty`、
+3,367,488 B、sha `849d9203…95fe`）**
+- SD：sdclip320.avi **5/5 done4/4 err0**（0.77–0.79s）；sdseq320 **3/3 done3/3**（0.62–0.63s）；
+  snow320.raw done4/4 err0（0.83s）。
+- `/data` playtest.raw 2 frames fps1：done2/2 err0；LVGL 暫停 sample：t0.32–1.93 busy1、
+  `lv_n=6778` 唔郁 → 2.32 busy0 done2、`lv_n→6779`；done1→2 at1.52；draws 38→39、
+  pages 18→19。back：busy1 done1 → VBTN back → busy0 done1；page home errors0；reloads6。
+- heap：boot(pre-claim) **4619**、claim 後 21951、h_dma 21339、h_ps 7,410,140；
+  rst 3；27 tasks。
+- hwm：read_loop **1312**（4K，仲係偏緊）、decode_loop 6952、player_loop 1100、
+  player_mix_loop 1944、lvgl_loop 2896，其餘同前。
+- host tests 全過；`git diff --check`。
+- data：`modules/lab/data/jpeg_bench/result-asyncmix-20261226.json`。
+- 未做：stage chain 搬離 render_task；overlay 合成；封面縮圖。

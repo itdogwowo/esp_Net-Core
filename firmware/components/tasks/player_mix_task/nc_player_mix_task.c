@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 
 #include "nc_display_out.h"
@@ -24,9 +25,11 @@ static const char *TAG = "player_mix";
 // lvgl_task 提供；唔想 inlcude LVGL header。
 void nc_ui_request_reload(void);
 
-#define MIX_REQ_BEGIN 1
-#define MIX_REQ_FRAME 2
-#define MIX_REQ_END   3
+#define MIX_REQ_BEGIN  1
+#define MIX_REQ_FRAME  2
+#define MIX_REQ_END    3
+#define MIX_REQ_SUBMIT 4
+#define MIX_REQ_WAIT   5
 
 typedef struct {
     uint8_t     cmd;
@@ -38,7 +41,9 @@ typedef struct {
 } mix_req_t;
 
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_done;
 static bool s_session;
+static bool s_frame_pending;     // submit 咗、仲未 drain 完
 static volatile bool s_last_ok;
 
 static bool mix_begin_impl(void)
@@ -57,6 +62,7 @@ static bool mix_begin_impl(void)
         return false;
     }
     s_session = true;
+    s_frame_pending = false;
     ESP_LOGI(TAG, "session begin（lvgl paused）");
     return true;
 }
@@ -67,6 +73,7 @@ static bool mix_end_impl(void)
         return true;
     }
     const bool drain_ok = nc_display_external_drain(2000);
+    s_frame_pending = false;
     nc_display_pause(false);
     nc_ui_request_reload();
     s_session = false;
@@ -88,11 +95,36 @@ static void mix_loop(void *arg)
             ok = mix_begin_impl();
             break;
         case MIX_REQ_FRAME:
-            if (s_session) {
+            if (s_session && !s_frame_pending) {
                 ok = nc_display_external_submit(req.px, 0, 0, req.w, req.h,
                                                 req.fmt, req.timeout_ms);
                 if (ok) {
+                    s_frame_pending = true;
                     ok = nc_display_external_drain(req.timeout_ms);
+                    if (ok) {
+                        s_frame_pending = false;
+                    }
+                }
+            }
+            break;
+        case MIX_REQ_SUBMIT:
+            if (s_session && !s_frame_pending) {
+                ok = nc_display_external_submit(req.px, 0, 0, req.w, req.h,
+                                                req.fmt, req.timeout_ms);
+                if (ok) {
+                    s_frame_pending = true;
+                }
+            }
+            break;
+        case MIX_REQ_WAIT:
+            if (s_session) {
+                if (s_frame_pending) {
+                    ok = nc_display_external_drain(req.timeout_ms);
+                    if (ok) {
+                        s_frame_pending = false;
+                    }
+                } else {
+                    ok = true;
                 }
             }
             break;
@@ -103,8 +135,8 @@ static void mix_loop(void *arg)
             break;
         }
         s_last_ok = ok;
-        if (req.waiter != NULL) {
-            xTaskNotifyGive(req.waiter);
+        if (s_done != NULL) {
+            xSemaphoreGive(s_done);
         }
         nc_task_beat();
     }
@@ -120,11 +152,15 @@ static esp_err_t mix_start(const nc_task_res_view_t *res, int nres)
     if (s_q == NULL) {
         s_q = xQueueCreate(1, sizeof(mix_req_t));
     }
-    if (s_q == NULL) {
+    if (s_done == NULL) {
+        s_done = xSemaphoreCreateBinary();
+    }
+    if (s_q == NULL || s_done == NULL) {
         return ESP_ERR_NO_MEM;
     }
     xQueueReset(s_q);
     s_session = false;
+    s_frame_pending = false;
     s_last_ok = false;
     return ESP_OK;
 }
@@ -165,11 +201,10 @@ NC_TASK_AUTO_REG(player_mix, &s_task);
 static bool mix_request(uint8_t cmd, const uint8_t *px, uint16_t w, uint16_t h,
                         uint8_t fmt, uint32_t timeout_ms)
 {
-    if (s_q == NULL) {
+    if (s_q == NULL || s_done == NULL) {
         return false;
     }
-    // 清走可能舊嘅通知（上一次 timeout），保證今次等到嘅係今次 response。
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)xSemaphoreTake(s_done, 0);   // 清舊 completion
     mix_req_t r = {
         .cmd = cmd, .px = px, .w = w, .h = h, .fmt = fmt,
         .timeout_ms = timeout_ms,
@@ -178,7 +213,7 @@ static bool mix_request(uint8_t cmd, const uint8_t *px, uint16_t w, uint16_t h,
     if (xQueueSend(s_q, &r, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
-    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms)) == 0) {
+    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
     return s_last_ok;
@@ -194,6 +229,19 @@ bool nc_player_mix_frame(const uint8_t *pixels, uint16_t w, uint16_t h,
 {
     return mix_request(MIX_REQ_FRAME, pixels, w, h, fmt,
                        timeout_ms > 0 ? timeout_ms : 2000);
+}
+
+bool nc_player_mix_submit(const uint8_t *pixels, uint16_t w, uint16_t h,
+                          uint8_t fmt, uint32_t timeout_ms)
+{
+    return mix_request(MIX_REQ_SUBMIT, pixels, w, h, fmt,
+                       timeout_ms > 0 ? timeout_ms : 2000);
+}
+
+bool nc_player_mix_wait(uint32_t timeout_ms)
+{
+    return mix_request(MIX_REQ_WAIT, NULL, 0, 0, 0,
+                       timeout_ms > 0 ? timeout_ms : 3000);
 }
 
 bool nc_player_mix_end(void)

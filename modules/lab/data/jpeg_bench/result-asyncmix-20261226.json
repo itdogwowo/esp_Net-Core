@@ -1,0 +1,92 @@
+{
+ "date": "2026-12-26",
+ "title": "async mix submit/wait: decode i+1 overlaps display/mix i; fix task-notification crosstalk with per-service semaphores",
+ "build": {
+  "app": "e75d3559",
+  "fw": "v0.1.0-66-g86a8929b-dirty",
+  "image_size": 3367488,
+  "sha256": "849d920382ea7b2014a4636c8647e1ce8490d368361393ede8027544153395fe",
+  "built_at": "2026-12-26T23:45:38",
+  "git": "86a8929b"
+ },
+ "implemented": [
+  "player_mix_task: nc_player_mix_submit() queues frame to page ring without waiting; nc_player_mix_wait() drains; nc_player_mix_frame() kept as submit+wait wrapper; s_frame_pending guards one outstanding frame",
+  "player_task pipeline: prologue wait read0 + start read1 + decode0 + submit mix0; during mix i: wait read i+1, start read i+2 (JPEG), decode i+1; then wait mix i, pace, submit mix i+1. decode/read i+1 overlap display/mix i",
+  "per-service binary completion semaphores: player_read_task s_done, player_decode_task s_done, player_mix_task s_done (replaces ulTaskNotifyTake/xTaskNotifyGive on player_task)",
+  "cleanup waits pending read/mix before freeing buffers; stop during pacing breaks before submitting next frame"
+ ],
+ "bug_found_and_fixed": {
+  "symptom": "first async build 1e3a40a8: AVI PPLAY stuck busy1 done2 stage8 for >6s; next PPLAY queued0 err259; snow raw err-1 done0",
+  "root_cause": "all three services used xTaskNotifyGive(player_task) + ulTaskNotifyTake; with async read pending, read completion notification could be consumed by a decode/mix wait (or vice versa), causing false completion/stale notifications",
+  "fix": "each service owns a binary semaphore s_done; API waits its own semaphore; no shared task notification channel; rebuild e75d3559; SD 5x AVI + 3x seq + raw all pass"
+ },
+ "tests": {
+  "sd": {
+   "sdclip320.avi": "5/5 done4/4 err0 (0.77-0.79s)",
+   "sdseq320": "3/3 done3/3 err0 (0.62-0.63s)",
+   "snow320.raw": "done4/4 err0 (0.83s)"
+  },
+  "data_raw_2f": {
+   "playback": "done2/2 err0",
+   "pause": [
+    {
+     "t": 0.32,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 6778
+    },
+    {
+     "t": 0.73,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 6778
+    },
+    {
+     "t": 1.11,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 6778
+    },
+    {
+     "t": 1.52,
+     "busy": 1,
+     "done": 2,
+     "lv_n": 6778
+    },
+    {
+     "t": 1.93,
+     "busy": 1,
+     "done": 2,
+     "lv_n": 6778
+    },
+    {
+     "t": 2.32,
+     "busy": 0,
+     "done": 2,
+     "lv_n": 6779
+    }
+   ],
+   "back": "busy1 done1 -> VBTN back -> busy0 done1; page home errors0; reloads6"
+  },
+  "stack_hwm": {
+   "read_loop": 1312,
+   "decode_loop": 6952,
+   "player_loop": 1100,
+   "player_mix_loop": 1944,
+   "lvgl_loop": 2896
+  },
+  "heap": {
+   "boot_pre_claim": 4619,
+   "after_claim_play": 21951,
+   "h_dma_after": 21339,
+   "h_ps_after": 7410140,
+   "rst": 3
+  }
+ },
+ "notes": [
+  "decode task is still a synchronous call; overlap comes from async mix: decode i+1 runs while display/mix i in flight. No decode queue/ring beyond that.",
+  "read_loop hwm again tight: 1312 B left of 4096; player_loop 1100 left of 6144; do not trim.",
+  "Need rerun all SD formats after every pipeline change (the notification crosstalk showed as format-dependent)!",
+  "Still TODO: stage chain out of render_task, overlay composition, cover thumbnail."
+ ]
+}

@@ -9,6 +9,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nc_task.h"
 
@@ -25,6 +26,7 @@ typedef struct {
 } decode_req_t;
 
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_done;
 static volatile bool s_last_ok;
 
 static bool decode_jpeg_impl(const uint8_t *in, size_t in_len, uint8_t *out,
@@ -83,8 +85,8 @@ static void decode_loop(void *arg)
         }
         s_last_ok = decode_jpeg_impl(req.in, req.in_len, req.out, req.out_cap,
                                      req.expect_w, req.expect_h);
-        if (req.waiter != NULL) {
-            xTaskNotifyGive(req.waiter);
+        if (s_done != NULL) {
+            xSemaphoreGive(s_done);
         }
         nc_task_beat();
     }
@@ -97,7 +99,10 @@ static esp_err_t decode_start(const nc_task_res_view_t *res, int nres)
     if (s_q == NULL) {
         s_q = xQueueCreate(1, sizeof(decode_req_t));
     }
-    if (s_q == NULL) {
+    if (s_done == NULL) {
+        s_done = xSemaphoreCreateBinary();
+    }
+    if (s_q == NULL || s_done == NULL) {
         return ESP_ERR_NO_MEM;
     }
     xQueueReset(s_q);
@@ -141,10 +146,10 @@ bool nc_player_decode_jpeg(const uint8_t *in, size_t in_len,
                            uint16_t expect_w, uint16_t expect_h,
                            uint32_t timeout_ms)
 {
-    if (s_q == NULL || in == NULL || out == NULL || in_len == 0 || out_cap == 0) {
+    if (s_q == NULL || s_done == NULL || in == NULL || out == NULL || in_len == 0 || out_cap == 0) {
         return false;
     }
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)xSemaphoreTake(s_done, 0);
     decode_req_t r = {
         .in = in, .in_len = in_len, .out = out, .out_cap = out_cap,
         .expect_w = expect_w, .expect_h = expect_h,
@@ -154,7 +159,7 @@ bool nc_player_decode_jpeg(const uint8_t *in, size_t in_len,
     if (xQueueSend(s_q, &r, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
-    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms)) == 0) {
+    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
     return s_last_ok;

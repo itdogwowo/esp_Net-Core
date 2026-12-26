@@ -14,6 +14,7 @@
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
+#include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nc_task.h"
 
@@ -34,6 +35,7 @@ typedef struct {
 } read_req_t;
 
 static QueueHandle_t s_q;
+static SemaphoreHandle_t s_done;
 static volatile bool s_last_ok;
 static size_t s_last_len;
 static bool s_last_raw;
@@ -223,8 +225,8 @@ static void read_loop(void *arg)
         s_last_ok = ok;
         s_last_len = len;
         s_last_raw = raw;
-        if (req.waiter != NULL) {
-            xTaskNotifyGive(req.waiter);
+        if (s_done != NULL) {
+            xSemaphoreGive(s_done);
         }
         nc_task_beat();
     }
@@ -238,7 +240,10 @@ static esp_err_t read_start(const nc_task_res_view_t *res, int nres)
     if (s_q == NULL) {
         s_q = xQueueCreate(1, sizeof(read_req_t));
     }
-    if (s_q == NULL) {
+    if (s_done == NULL) {
+        s_done = xSemaphoreCreateBinary();
+    }
+    if (s_q == NULL || s_done == NULL) {
         return ESP_ERR_NO_MEM;
     }
     xQueueReset(s_q);
@@ -282,10 +287,10 @@ NC_TASK_AUTO_REG(player_read, &s_task);
 static bool read_request(uint8_t cmd, const nc_media_entry_t *e, uint8_t *dst,
                          size_t cap, uint32_t timeout_ms)
 {
-    if (s_q == NULL || s_async_pending) {
+    if (s_q == NULL || s_done == NULL || s_async_pending) {
         return false;
     }
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)xSemaphoreTake(s_done, 0);
     read_req_t r = {
         .cmd = cmd, .e = e, .dst = dst, .cap = cap,
         .timeout_ms = timeout_ms,
@@ -294,7 +299,7 @@ static bool read_request(uint8_t cmd, const nc_media_entry_t *e, uint8_t *dst,
     if (xQueueSend(s_q, &r, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
-    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms)) == 0) {
+    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;
     }
     return s_last_ok;
@@ -307,11 +312,11 @@ bool nc_player_read_open(const nc_media_entry_t *e)
 
 bool nc_player_read_start(uint8_t *dst, size_t cap, uint32_t timeout_ms)
 {
-    if (s_q == NULL || dst == NULL || cap == 0 || s_async_pending) {
+    if (s_q == NULL || s_done == NULL || dst == NULL || cap == 0 || s_async_pending) {
         return false;
     }
     // 清走上次可能剩低嘅通知，保證 wait 等到嘅係今次。
-    (void)ulTaskNotifyTake(pdTRUE, 0);
+    (void)xSemaphoreTake(s_done, 0);
     read_req_t r = {
         .cmd = READ_REQ_NEXT, .dst = dst, .cap = cap,
         .timeout_ms = timeout_ms,
@@ -329,7 +334,7 @@ bool nc_player_read_wait(size_t *len_out, bool *is_raw_out, uint32_t timeout_ms)
     if (!s_async_pending) {
         return false;
     }
-    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms)) == 0) {
+    if (xSemaphoreTake(s_done, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
         return false;       // 仲未完成：pending 留住，caller cleanup 可以再等
     }
     s_async_pending = false;

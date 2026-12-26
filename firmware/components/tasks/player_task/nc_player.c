@@ -5,7 +5,7 @@
 //   → player_decode_task（JPEG → RGB565_BE）
 //   → nc_player_mix_frame()（player_mix_task → lvgl page ring → render_task）。
 // 只支援 FULLSCREEN；back／confirm 由 hw_action 接住並 nc_player_stop()。
-// read(decode) 重疊：wait i 後立即 start read i+1，先 decode/mix i；decode 仍同步。
+// read/decode/mix 重疊：async mix 期間等 read i+1、decode i+1。
 
 #include "nc_player.h"
 
@@ -105,10 +105,11 @@ static uint8_t *player_alloc_buf(size_t bytes)
                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-// 2026-12-26 拆分＋read-ahead：read 由 player_read_task、JPEG decode 由
-// player_decode_task；player_task 只做 orchestration＋pacing。
-// 雙 buffer：wait 到 frame i 之後，即刻 start read i+1（背景讀），先 decode/mix i；
-// 所以 read 下一格同 decode/mix 當前格重疊。decode 仍係同步 call（未 async）。
+// 2026-12-26 拆分＋read-ahead＋async mix：
+//   player_read_task → player_decode_task → player_mix_task → page ring → render_task
+// Pipeline（雙 frame／inbuf）：start mix i（async，唔等 TFT）→ 喺 mix i 進行中：
+//   wait read i+1、decode i+1（JPEG）、（JPEG）start read i+2 → wait mix i → pacing →
+//   start mix i+1。即係 read i+1／decode i+1 同 display mix i 重疊。
 static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
 {
     if (e->w == 0 || e->h == 0 || e->fps == 0 || e->frames == 0) {
@@ -140,6 +141,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     bool mix_on = false;
     bool read_on = false;
     bool read_pending = false;
+    bool mix_pending = false;
     esp_err_t err = ESP_OK;
 
     s_dbg_stage = 4;
@@ -159,63 +161,101 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     s_total = e->frames;
     const int64_t t_start = esp_timer_get_time();
     int cur = 0;
+
+    // ── Prologue：read0 → start read1 → decode0 → start mix0（async）──
     if (err == ESP_OK) {
-        if (nc_player_read_start(raw_kind ? frame[0] : inbuf[0],
-                                 in_cap, 2000)) {
-            read_pending = true;
-        } else {
+        if (!nc_player_read_start(raw_kind ? frame[0] : inbuf[0], in_cap, 2000)) {
             err = ESP_FAIL;
+        } else {
+            read_pending = true;
+        }
+    }
+    if (err == ESP_OK) {
+        size_t len = 0;
+        bool is_raw = false;
+        s_dbg_stage = 8;
+        if (!nc_player_read_wait(&len, &is_raw, 3000)) {
+            err = ESP_FAIL;
+        } else {
+            read_pending = false;
+            if (raw_kind) {
+                if (!is_raw || len != frame_bytes) {
+                    err = ESP_FAIL;
+                }
+            } else if (is_raw) {
+                err = ESP_FAIL;
+            } else if (!nc_player_decode_jpeg(inbuf[0], len, frame[0], frame_bytes,
+                                              e->w, e->h, 2000)) {
+                err = ESP_FAIL;
+            }
+        }
+    }
+    if (err == ESP_OK && e->frames > 1) {
+        if (!nc_player_read_start(raw_kind ? frame[1] : inbuf[1], in_cap, 2000)) {
+            err = ESP_FAIL;
+        } else {
+            read_pending = true;
+        }
+    }
+    if (err == ESP_OK) {
+        s_dbg_stage = 9;
+        if (!nc_player_mix_submit(frame[0], e->w, e->h,
+                                  NC_DISP_FMT_RGB565_BE, 2000)) {
+            err = ESP_FAIL;
+        } else {
+            mix_pending = true;
         }
     }
 
     for (int i = 0; err == ESP_OK && i < (int)e->frames && !s_stop_req; i++) {
-        size_t len = 0;
-        bool is_raw = false;
-        s_dbg_stage = 8;
-        if (!read_pending || !nc_player_read_wait(&len, &is_raw, 3000)) {
-            // 如果係 timeout，pending 仲喺度：留 read_pending=true 畀 cleanup 再等。
-            if (!read_pending) {
-                read_pending = false;
-            }
-            err = ESP_FAIL;
-            break;
-        }
-        read_pending = false;
-
         const int nxt = cur ^ 1;
+
+        // ── 喺 mix i 進行中：等 read i+1、decode i+1、（JPEG）start read i+2 ──
         if (i + 1 < (int)e->frames) {
-            // 先排下一格 read，再 decode/mix 今格 → read 同 decode/mix 重疊。
-            if (!nc_player_read_start(raw_kind ? frame[nxt] : inbuf[nxt],
-                                      in_cap, 2000)) {
+            if (!read_pending) {
                 err = ESP_FAIL;
                 break;
             }
-            read_pending = true;
+            size_t len = 0;
+            bool is_raw = false;
+            s_dbg_stage = 8;
+            if (!nc_player_read_wait(&len, &is_raw, 3000)) {
+                err = ESP_FAIL;
+                break;
+            }
+            read_pending = false;
+            if (raw_kind) {
+                if (!is_raw || len != frame_bytes) {
+                    err = ESP_FAIL;
+                    break;
+                }
+            } else {
+                if (is_raw) {
+                    err = ESP_FAIL;
+                    break;
+                }
+                if (i + 2 < (int)e->frames) {
+                    // inbuf[cur] 嘅 decode i 已完成 → free，可讀下一格。
+                    if (!nc_player_read_start(inbuf[cur], in_cap, 2000)) {
+                        err = ESP_FAIL;
+                        break;
+                    }
+                    read_pending = true;
+                }
+                if (!nc_player_decode_jpeg(inbuf[nxt], len, frame[nxt],
+                                           frame_bytes, e->w, e->h, 2000)) {
+                    err = ESP_FAIL;
+                    break;
+                }
+            }
         }
 
-        if (raw_kind) {
-            if (!is_raw || len != frame_bytes) {
-                err = ESP_FAIL;
-                break;
-            }
-        } else {
-            if (is_raw) {
-                err = ESP_FAIL;
-                break;
-            }
-            if (!nc_player_decode_jpeg(inbuf[cur], len, frame[cur], frame_bytes,
-                                       e->w, e->h, 2000)) {
-                err = ESP_FAIL;
-                break;
-            }
-        }
-
-        s_dbg_stage = 9;
-        if (!nc_player_mix_frame(frame[cur], e->w, e->h,
-                                 NC_DISP_FMT_RGB565_BE, 2000)) {
+        // ── 等 mix i（TFT）完成 ──
+        if (!mix_pending || !nc_player_mix_wait(3000)) {
             err = ESP_FAIL;
             break;
         }
+        mix_pending = false;
         s_dbg_stage = 10;
         s_done = (uint32_t)(i + 1);
         nc_task_beat();
@@ -230,15 +270,40 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
             vTaskDelay(pdMS_TO_TICKS(left_ms > 10 ? 10 : (left_ms > 0 ? left_ms : 1)));
             nc_task_beat();
         }
+        if (s_stop_req) {
+            break;
+        }
+
+        if (i + 1 < (int)e->frames) {
+            if (raw_kind && i + 2 < (int)e->frames) {
+                // raw：frame[cur] 啱啱 mix 完 free → 讀 i+2。
+                if (!nc_player_read_start(frame[cur], in_cap, 2000)) {
+                    err = ESP_FAIL;
+                    break;
+                }
+                read_pending = true;
+            }
+            s_dbg_stage = 9;
+            if (!nc_player_mix_submit(frame[nxt], e->w, e->h,
+                                      NC_DISP_FMT_RGB565_BE, 2000)) {
+                err = ESP_FAIL;
+                break;
+            }
+            mix_pending = true;
+        }
         cur = nxt;
     }
 
-    // 停／出錯時可能仲有一個 prefetch read 未 wait；等佢完先 close，唔好留 notification。
+    // 停／出錯：可能有 async read／mix 仲喺度 → 先等完成（唔好 free 咗 buffer）。
     if (read_pending) {
         size_t l = 0;
         bool r = false;
         (void)nc_player_read_wait(&l, &r, 2000);
         read_pending = false;
+    }
+    if (mix_pending) {
+        (void)nc_player_mix_wait(3000);
+        mix_pending = false;
     }
     if (read_on) {
         nc_player_read_close();

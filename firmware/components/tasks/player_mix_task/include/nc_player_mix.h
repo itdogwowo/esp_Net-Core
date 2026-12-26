@@ -18,6 +18,12 @@ extern "C" {
 bool nc_player_mix_begin(void);
 bool nc_player_mix_frame(const uint8_t *pixels, uint16_t w, uint16_t h,
                          uint8_t fmt, uint32_t timeout_ms);
+
+// 2026-12-26 async：submit 只係將 frame 交 page ring（唔等 TFT 完成）；wait 等 drain。
+// caller 喺 wait 完之前唔可以重用 pixels buffer。一次最多一 frame outstanding。
+bool nc_player_mix_submit(const uint8_t *pixels, uint16_t w, uint16_t h,
+                          uint8_t fmt, uint32_t timeout_ms);
+bool nc_player_mix_wait(uint32_t timeout_ms);
 bool nc_player_mix_end(void);
 
 #ifdef __cplusplus
