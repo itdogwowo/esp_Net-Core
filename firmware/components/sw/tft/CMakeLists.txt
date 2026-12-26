@@ -10,11 +10,11 @@ idf_component_register(
     SRCS "tft.c" "tft_cache.c" "tft_panel.c" "tft_ctrl_gpio.c" "tft_bus_spi.c" "tft_bus_i80.c"
          # stage 鏈（純 C、只食 buffer）由 render 的 display backend 執行；
          # 放喺 tft 係因為佢同 panel／frame 格式係同一層軟件（唔碰硬件）。
-         "nc_disp_stage.c"
+         "nc_disp_stage.c" "nc_disp_stage_chain.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "."
     # 公開標頭 nc_tft_bus_spi.h 用 nc_spi_bus_* → drv_spi 要 public（transitive include）
     REQUIRES drv_spi
     PRIV_REQUIRES espressif__cjson esp_driver_gpio esp_driver_ledc esp_timer drv_i80 log
-                 cache
+                 cache config
 )

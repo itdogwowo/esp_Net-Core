@@ -3196,3 +3196,44 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   UI overlay 合成）；封面＝existing media page（清單，冇縮圖／冇預播）；backend 舊 stage
   code 仍留畀 pixel path；`render_task` pixel 分支唔受影響（只改 display-only 分支）。
 - data：`modules/lab/data/jpeg_bench/result-acceptance-20261227.json`。
+
+<a id="7-988"></a>
+
+### 7.988 2026-12-27 清 stage fork：pixel 同 display-only 共用一份 `nc_disp_stage_chain`
+
+接 §7.987：用家指出 pixel 同 display-only 應該係獨立兩條路，唔應該為「唔影響舊 code」留
+一條 fallback／fork。今次清走：
+
+- **新 `sw/tft/nc_disp_stage_chain.c/.h`**：唯一 stage chain builder（driver.json
+  TFT.pipeline）＋PSRAM stage pool＋mutex＋OSD overlay。
+  - pixel LCD：`render_task/nc_display_backend.c` 嘅 `nc_display_stage_apply()` wrapper
+    呼叫它（`lcd_encode` band path 不變）；
+  - display-only：`lvgl_task` `page_send()` 直接呼叫它。
+- **刪除重覆**：
+  - render backend 內 `s_stage_pool`／`build_stage_chain`／`stage_kind_name`／stage_desc 等；
+  - `lvgl_task/nc_disp_pipeline.c/.h`（連 CMake source）；
+  - `NC_DISP_JOB_PRESTAGED` flag／`job.flags` 同所有 fallback 分支。
+- **流程**：
+  - display-only `page_send()`：`nc_disp_stage_chain_ready()` → build bf → apply chain →
+    `job.fmt=bf.fmt`、`prep_us`；未 ready 直接 drop（唔再 fallback）。
+  - `nc_display_backend_stage()`：只 validate＋forward（stage_us=job.prep_us）；
+    `nc_display_backend_step()`（serial 對照）只 validate＋submit。
+  - pixel `lcd_encode`：仍然經 `nc_display_stage_apply()`→shared chain，band 流程不變。
+  - `nc_disp_stage_chain_init()` 喺 backend boot（tft init 後）叫；desc 由 shared chain 出。
+- tft CMake 加 `config` PRIV_REQUIRES＋新 source。Image **−1136 B**；boot heap
+  3619→**6531**（stage pool 由 internal BSS 搬 PSRAM；claim 後 **23875**、h_dma 19163）。
+
+**驗收（CP-F tests build、app `12a7f2a5`、fw `v0.1.0-69-ge66b3857-dirty`、
+3,368,144 B、sha `4f20bf6e…f483`）**
+- `tools/accept_player_flow.py` → **ACCEPT PASS**：page media errors0；
+  prestaged==pages_done；SD avi4/4 seq3/3 raw4/4；`/data` 播放 `lv_n=3542` 凍結；
+  back busy0 done1、返 media；replay OK；rt 26 tasks、只有 lcd_out。
+- DISPPIPE：mode0 20 pages **50.2 pages/s**、mode1 49.8、drops0 fail0。
+- hwm：lvgl2320、lcd_out1552、decode7192、player1020、read1560、mix1948。
+- pixel compile check：`python3 make.py build ESP32-S3-Matrix --no-doctor` rc0、
+  +496 B（但 Matrix 冇 LCD，pixel LCD `lcd_encode` branch 未 compile 到；冇 default
+  project 同時 pixel＋LCD，所以呢段只做源碼一致性檢查）。
+- host tests 全過；status pages check OK。
+- **未做**：色彩格式單一來源＋decoder auto-match（565／888／666）；overlay 合成；
+  封面縮圖。
+- data：`modules/lab/data/jpeg_bench/result-stageunify-20261227.json`。

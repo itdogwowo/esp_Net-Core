@@ -2,9 +2,8 @@
 //
 // 邊界（用家 2026-12-09 定案）：
 //   · `lvgl_task` 只生產「一頁 buffer」（NC 排版用嘅 job），唔碰硬件；
-//   · 2026-12-26：display-only 嘅 stage 鏈搬去生產者（lvgl_task page_send）做；
-//     帶 NC_DISP_JOB_PRESTAGED flag 嘅 job 喺 backend 只 validate＋submit。
-//     pixel path／舊 caller 冇 flag → 仍然行 backend 舊 stage 鏈（保留）。
+//   · 2026-12-27：stage 鏈只一份（tft/nc_disp_stage_chain）；display-only producer
+//     （lvgl_task page_send）同 pixel lcd_encode 共用；backend 只 validate＋submit。
 //   · 面板 boot／背光／submit 仍然喺 render_task 呢個 backend；
 //   · 對 pixel（LED）backend 對等：一個輸出層、多個 backend。
 //

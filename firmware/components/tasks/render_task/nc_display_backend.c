@@ -6,10 +6,8 @@
 //   lvgl_task（生產者）  ──job／slot──►  render_task 的 lcd_out loop（本檔）
 //     · LVGL 繪製＋UI                      · 面板／匯流排 boot
 //     · page buffer（雙 slot）             · stage（2026-12-26：display-only 已搬去
-//     · producer stage（nc_disp_pipeline）     lvgl_task page_send；帶 PRESTAGED flag
-//     · 亮度請求（pending）                    嘅 job 呢度只 validate＋submit）
+//     · 亮度請求（pending）                 · 共用 stage chain（tft/nc_disp_stage_chain）
 //                                          · nc_tft_submit（硬件）
-//                                          · pixel path 仍用呢度舊 stage 鏈
 //
 // 好處：
 //   · 同一條「輸出層只佔一個任務」邊界：LVGL 同 pixel 生產者對等；
@@ -32,6 +30,7 @@
 
 #include "nc_cfg.h"
 #include "nc_disp_stage.h"
+#include "nc_disp_stage_chain.h"
 #include "nc_display_out.h"
 #include "nc_display_settings.h"
 #include "nc_tft.h"
@@ -54,14 +53,6 @@ static bool        s_first_frame_shown;   // 第一張正式 frame 完成前，�
 static void       *s_bus_ctx;
 static uint8_t     s_bus_kind;
 
-// stage 鏈（由 driver.json:TFT.pipeline 建；overlay 每頁由 job 帶入）
-#define DISP_STAGES_MAX (NC_CFG_DISP_STAGES_MAX + 1)
-static nc_disp_stage_t  s_stage_pool[DISP_STAGES_MAX];
-static nc_disp_stage_t *s_stages[DISP_STAGES_MAX];
-static uint8_t          s_n_stages;
-static nc_disp_stage_t  s_overlay;
-static char             s_stage_desc[96];
-static uint16_t         s_view_w, s_view_h;
 
 // ───────────────────────────── 配置 → bus 形狀 ─────────────────────────────
 static esp_err_t panel_cfg_from_config(panel_cfg_t *out)
@@ -165,123 +156,6 @@ static void bus_uninstall(uint8_t kind, void *ctx)
 }
 
 // ───────────────────────────── stage 鏈 ─────────────────────────────
-static const char *stage_kind_name(uint8_t kind)
-{
-    switch (kind) {
-    case NC_DISP_STAGE_FMT: return "fmt";
-    case NC_DISP_STAGE_BRIGHTNESS: return "brightness";
-    case NC_DISP_STAGE_GAMMA: return "gamma";
-    case NC_DISP_STAGE_CONTRAST: return "contrast";
-    case NC_DISP_STAGE_GAIN: return "gain";
-    case NC_DISP_STAGE_POSTERIZE: return "posterize";
-    case NC_DISP_STAGE_INVERT: return "invert";
-    case NC_DISP_STAGE_FILL: return "fill";
-    case NC_DISP_STAGE_BORDER: return "border";
-    case NC_DISP_STAGE_CHECKSUM: return "checksum";
-    default: return "?";
-    }
-}
-
-static void stage_desc_add(uint8_t kind)
-{
-    size_t used = strlen(s_stage_desc);
-    if (used > 0 && used + 1 < sizeof(s_stage_desc)) {
-        s_stage_desc[used++] = ',';
-        s_stage_desc[used] = '\0';
-    }
-    const char *nm = stage_kind_name(kind);
-    const size_t room = sizeof(s_stage_desc) - used - 1;
-    if (room > 0) {
-        strncat(s_stage_desc, nm, room);
-    }
-}
-
-// 由 driver.json:TFT.pipeline 建 stage 鏈；缺段＝預設 fmt＋brightness(100%)。
-// fmt 的 target 由 panel descriptor 決定（唔准 config 寫錯格式）；border 用 view 尺寸。
-static void build_stage_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t sh)
-{
-    s_n_stages = 0;
-    s_stage_desc[0] = '\0';
-    s_view_w = sw;
-    s_view_h = sh;
-    const nc_disp_fmt_t panel_fmt = (nc_disp_fmt_t)nc_tft_color_format();
-
-    const bool have_cfg = (dv != NULL && dv->tft.pipeline.present &&
-                           dv->tft.pipeline.n_stages > 0);
-    if (!have_cfg) {
-        if (dv != NULL && dv->tft.pipeline.present) {
-            ESP_LOGW(TAG, "TFT.pipeline 冇有效 stage → 用預設 fmt＋brightness(100%%)");
-        }
-        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
-        s_stages[0] = &s_stage_pool[0];
-        nc_disp_stage_brightness(&s_stage_pool[1], 100);
-        s_stages[1] = &s_stage_pool[1];
-        s_n_stages = 2;
-        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
-        nc_disp_stage_overlay(&s_overlay, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
-        snprintf(s_stage_desc + strlen(s_stage_desc),
-                 sizeof(s_stage_desc) - strlen(s_stage_desc), ",overlay");
-        return;
-    }
-
-    const uint8_t want = dv->tft.pipeline.n_stages;
-    for (uint8_t i = 0; i < want && s_n_stages < NC_CFG_DISP_STAGES_MAX; i++) {
-        const nc_cfg_disp_stage_t *c = &dv->tft.pipeline.stages[i];
-        nc_disp_stage_t *st = &s_stage_pool[s_n_stages];
-        switch (c->kind) {
-        case NC_DISP_STAGE_FMT:
-            nc_disp_stage_fmt(st, panel_fmt);
-            break;
-        case NC_DISP_STAGE_BRIGHTNESS:
-            nc_disp_stage_brightness(st, c->a);
-            break;
-        case NC_DISP_STAGE_GAMMA:
-            nc_disp_stage_gamma(st, c->a, c->b);
-            break;
-        case NC_DISP_STAGE_CONTRAST:
-            nc_disp_stage_contrast(st, c->a);
-            break;
-        case NC_DISP_STAGE_GAIN:
-            nc_disp_stage_gain(st, c->a, c->b, c->c);
-            break;
-        case NC_DISP_STAGE_POSTERIZE:
-            nc_disp_stage_posterize(st, c->a);
-            break;
-        case NC_DISP_STAGE_INVERT:
-            nc_disp_stage_invert(st);
-            break;
-        case NC_DISP_STAGE_FILL:
-            nc_disp_stage_fill(st, c->color);
-            break;
-        case NC_DISP_STAGE_BORDER:
-            nc_disp_stage_border(st, c->color, c->a, sw, sh);
-            break;
-        case NC_DISP_STAGE_CHECKSUM:
-            nc_disp_stage_checksum(st);
-            break;
-        default:
-            continue;
-        }
-        stage_desc_add(c->kind);
-        s_stages[s_n_stages] = st;
-        s_n_stages++;
-    }
-    if (s_n_stages == 0) {
-        ESP_LOGE(TAG, "TFT.pipeline stage 全部無效 → 用預設");
-        nc_disp_stage_fmt(&s_stage_pool[0], panel_fmt);
-        s_stages[0] = &s_stage_pool[0];
-        nc_disp_stage_brightness(&s_stage_pool[1], 100);
-        s_stages[1] = &s_stage_pool[1];
-        s_n_stages = 2;
-        snprintf(s_stage_desc, sizeof(s_stage_desc), "fmt,brightness");
-    }
-    // overlay 永遠喺鏈尾（alpha 0 = no-op）；每頁由 job 帶入 OSD layer。
-    nc_disp_stage_overlay(&s_overlay, NULL, 0, 0, 0, 0, NC_DISP_FMT_RGB565_LE, 0);
-    snprintf(s_stage_desc + strlen(s_stage_desc),
-             sizeof(s_stage_desc) - strlen(s_stage_desc), ",overlay");
-}
-
-// ───────────────────────────── boot／step ─────────────────────────────
 esp_err_t nc_display_backend_boot(void)
 {
     if (s_booted) {
@@ -329,11 +203,13 @@ esp_err_t nc_display_backend_boot(void)
     s_bus_ctx = bus_ctx;
     s_bus_kind = pcfg.kind;
     s_booted = true;
-    build_stage_chain(nc_cfg_devices(), nc_tft_view_width(), nc_tft_view_height());
-    nc_display_note_stages(s_stage_desc);      // status 由生產者印
-    ESP_LOGI(TAG, "面板通道就緒（%s；stage %u：%s；boot 由 render 發起）",
+    // 2026-12-27：stage 鏈只此一份（tft/nc_disp_stage_chain）——pixel lcd_encode
+    // 同 display-only page_send 共用；backend 唔再自己 build。
+    nc_disp_stage_chain_init();
+    nc_display_note_stages(nc_disp_stage_chain_desc());
+    ESP_LOGI(TAG, "面板通道就緒（%s；stage：%s；boot 由 render 發起）",
              (pcfg.kind == NC_TFT_LINK_I80) ? "I80" : "SPI",
-             (unsigned)s_n_stages, s_stage_desc);
+             nc_disp_stage_chain_desc());
     return ESP_OK;
 }
 
@@ -355,21 +231,9 @@ bool nc_display_stage_apply(nc_disp_frame_t *bf, const nc_disp_job_t *job,
     if (bf == NULL || job == NULL || payload == NULL) {
         return false;
     }
-    bool ok = true;
-    for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], bf, payload)) {
-            ok = false;
-            break;
-        }
-    }
-    if (ok) {
-        // OSD overlay：每頁由 job 帶入（band 只會掃到自己範圍）。
-        nc_disp_stage_overlay(&s_overlay, job->ov_src, job->ov_w, job->ov_h,
-                              job->ov_x, job->ov_y, (nc_disp_fmt_t)job->ov_fmt,
-                              job->ov_alpha);
-        ok = nc_disp_stage_run(&s_overlay, bf, payload);
-    }
-    return ok;
+    // 唯一 stage engine：同 display-only producer 用同一份（tft/nc_disp_stage_chain）。
+    return nc_disp_stage_chain_apply(bf, payload, job->ov_src, job->ov_w, job->ov_h,
+                                     job->ov_x, job->ov_y, job->ov_fmt, job->ov_alpha);
 }
 
 bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out)
@@ -399,49 +263,12 @@ bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out)
         return false;
     }
 
-    // 2026-12-26：display-only 生產者已經做咗 stage（flag）→ render 只 validate＋forward。
-    // Pixel path／舊 callers 冇 flag → 照舊行下面 stage 鏈。
-    if (job.flags & NC_DISP_JOB_PRESTAGED) {
-        *out = (nc_disp_stage_out_t){
-            .job = job,
-            .fmt = job.fmt,
-            .stage_us = job.prep_us,
-        };
-        return true;
-    }
-
-    const int64_t st0 = esp_timer_get_time();
-    nc_disp_frame_t bf = {
-        .x = job.x,
-        .y = job.y,
-        .w = job.w,
-        .h = job.h,
-        .stride = (uint16_t)(job.w * 2u),
-        .fmt = job.fmt,
-        .bytes = job.bytes,
-        .seq = job.seq,
-    };
-    bool ok = true;
-    for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], &bf, job.px)) {
-            ok = false;
-            break;
-        }
-    }
-    if (ok) {
-        nc_disp_stage_overlay(&s_overlay, job.ov_src, job.ov_w, job.ov_h,
-                              job.ov_x, job.ov_y, (nc_disp_fmt_t)job.ov_fmt,
-                              job.ov_alpha);
-        ok = nc_disp_stage_run(&s_overlay, &bf, job.px);
-    }
-    if (!ok) {
-        nc_display_page_done(&job, false, (uint32_t)(esp_timer_get_time() - st0), 0);
-        return false;
-    }
+    // 2026-12-27：display-only job 已經由生產者（lvgl_task page_send）跑完
+    // nc_disp_stage_chain；render 唔再有 stage／overlay 分支，只 validate＋forward。
     *out = (nc_disp_stage_out_t){
         .job = job,
-        .fmt = bf.fmt,
-        .stage_us = (uint32_t)(esp_timer_get_time() - st0),
+        .fmt = job.fmt,
+        .stage_us = job.prep_us,
     };
     return true;
 }
@@ -502,64 +329,26 @@ bool nc_display_backend_step(uint32_t wait_ms)
         return true;
     }
 
-    const int64_t st0 = esp_timer_get_time();
-    nc_disp_frame_t bf = {
-        .x = job.x,
-        .y = job.y,
-        .w = job.w,
-        .h = job.h,
-        .stride = (uint16_t)(job.w * 2u),
-        .fmt = job.fmt,
-        .bytes = job.bytes,
-        .seq = job.seq,
-    };
-    bool ok = true;
-    uint32_t stage_us;
-    if (job.flags & NC_DISP_JOB_PRESTAGED) {
-        // producer 已 stage（display-only serial mode）；render 只 submit。
-        bf.fmt = job.fmt;
-        stage_us = job.prep_us;
-    } else {
-        for (uint8_t i = 0; i < s_n_stages; i++) {
-            if (!nc_disp_stage_run(s_stages[i], &bf, job.px)) {
-                ok = false;
-                break;
-            }
-        }
-        if (ok) {
-            // OSD overlay：每頁由 job 帶入（唔使跨任務共用 stage 參數）。
-            nc_disp_stage_overlay(&s_overlay, job.ov_src, job.ov_w, job.ov_h,
-                                  job.ov_x, job.ov_y, (nc_disp_fmt_t)job.ov_fmt,
-                                  job.ov_alpha);
-            ok = nc_disp_stage_run(&s_overlay, &bf, job.px);
-        }
-        stage_us = (uint32_t)(esp_timer_get_time() - st0);
-    }
-
+    // serial 對照模式同樣收到 producer 已 stage 嘅 job：只 submit（唔再 stage）。
     const int64_t tx0 = esp_timer_get_time();
-    if (ok) {
-        const nc_tft_frame_t rf = {
-            .pixels = job.px,
-            .x = job.x,
-            .y = job.y,
-            .w = job.w,
-            .h = job.h,
-            .format = bf.fmt,
-        };
-        const esp_err_t se = nc_tft_submit(&rf);
-        if (se != ESP_OK) {
-            static bool s_once;
-            if (!s_once) {
-                s_once = true;
-                ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u fmt=%u（panel fmt=%u）",
-                         esp_err_to_name(se), (unsigned)rf.w, (unsigned)rf.h,
-                         (unsigned)rf.format, (unsigned)nc_tft_color_format());
-            }
-            ok = false;
+    const nc_tft_frame_t rf = {
+        .pixels = job.px,
+        .x = job.x, .y = job.y,
+        .w = job.w, .h = job.h,
+        .format = job.fmt,
+    };
+    bool ok = (nc_tft_submit(&rf) == ESP_OK);
+    if (!ok) {
+        static bool s_once;
+        if (!s_once) {
+            s_once = true;
+            ESP_LOGE(TAG, "submit 失敗 w=%u h=%u fmt=%u（panel fmt=%u）",
+                     (unsigned)rf.w, (unsigned)rf.h, (unsigned)rf.format,
+                     (unsigned)nc_tft_color_format());
         }
     }
     const uint32_t out_us = (uint32_t)(esp_timer_get_time() - tx0);
-    nc_display_page_done(&job, ok, stage_us, out_us);
+    nc_display_page_done(&job, ok, job.prep_us, out_us);
     if (ok) {
         nc_display_backend_first_frame_done(job.seq);
     }

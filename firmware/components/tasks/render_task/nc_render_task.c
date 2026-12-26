@@ -1604,7 +1604,7 @@ const nc_task_t *nc_render_task(void)
 //
 // 2026-12-27：render_task display-only 而家只有一個 lcd_out loop——
 // stage 已搬去生產者（lvgl_task page_send）；呢度只做
-//   wait job → validate（backend_stage 見 PRESTAGED 即跳 stage）→ submit →
+//   wait job → validate（producer 已 stage，backend 唔再 stage）→ submit →
 //   page_done／stats → timer tick（10ms）。
 // 冇咗 lcd_dispatch 中介 loop／stage queue；render_task 真係只有推送節拍。
 static volatile bool s_lcd_serial;   // 1 = 對照用：dispatch 直接 step（stage+submit 同 task）

@@ -1,0 +1,39 @@
+{
+ "date": "2026-12-27",
+ "title": "remove pixel/display-only stage fork: one shared tft/nc_disp_stage_chain; PRESTAGED flag/pipeline duplicate deleted",
+ "build": {
+  "app": "12a7f2a5",
+  "fw": "v0.1.0-69-ge66b3857-dirty",
+  "image_size": 3368144,
+  "sha256": "4f20bf6e7a4af78119fa92f5eb66d8387cc5a5969c46ae4c00dd408219bdf483",
+  "built_at": "2026-12-27T00:49:34",
+  "git": "e66b3857"
+ },
+ "changes": [
+  "new sw/tft/nc_disp_stage_chain.c/.h: single stage chain builder+PSRAM pool+mutex+overlay; shared by pixel lcd_encode (via nc_display_stage_apply) and display-only page_send",
+  "removed duplicated stage pool/build_stage_chain from render_task/nc_display_backend.c; removed lvgl_task/nc_disp_pipeline.c/.h",
+  "removed NC_DISP_JOB_PRESTAGED flag and fallback branch: page_send always stages (and drops if chain not ready); backend_stage just validates+forwards; backend_step serial just submits; pixel lcd_encode still calls nc_display_stage_apply (shared chain)",
+  "tft component adds config dependency + nc_disp_stage_chain source; stage desc from shared chain; boot heap up 3619->6531 (stage pool out of internal BSS into PSRAM)",
+  "image -1136 B"
+ ],
+ "tests": {
+  "acceptance": "tools/accept_player_flow.py -> ACCEPT PASS rc=0 (page media errors0; prestaged==pages_done; SD avi4/4 seq3/3 raw4/4; /data pause lv_n 3542 frozen; back busy0 done1; replay OK; rt26 only lcd_out no lcd_dispatch)",
+  "disppipe": "mode0 20 pages 50.2 pages/s, mode1 49.8, drops0 fail0; stage_avg 3433/3431us",
+  "heap_after": "boot 6531 -> after claim 23875; h_dma19163; h_ps7431864; rst3",
+  "hwm": {
+   "lvgl_loop": 2320,
+   "lcd_out": 1552,
+   "decode_loop": 7192,
+   "player_loop": 1020,
+   "read_loop": 1560,
+   "player_mix_loop": 1948
+  },
+  "pixel_build": "ESP32-S3-Matrix --no-doctor build rc=0 (+496B); this project has no LCD, so pixel LCD branch (lcd_encode) was not compiled in that check"
+ },
+ "notes": [
+  "stage chain now single implementation; no PRESTAGED seam, no fallback path",
+  "color-format single-source/decoder auto-match (565/888/666) is still outstanding; not changed in this commit",
+  "pixel LCD branch compile not directly verified on a pixel+LCD project (none default); source compiles in pixel build but NC_HAS_LCD path unbuilt",
+  "boot heap improved 3619->6531; h_dma 19163 after claim; image -1136B"
+ ]
+}

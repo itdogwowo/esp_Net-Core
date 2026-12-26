@@ -1,9 +1,9 @@
-// nc_disp_pipeline.c — display-only 生產者 stage 鏈（2026-12-26 由 render 搬出）。
-// 邏輯同 nc_display_backend.c 嘅 stage build／apply 一樣；render 收到
-// NC_DISP_JOB_PRESTAGED flag 就唔再跑 stage。Pixel path 仍沿用 backend 舊 stage。
+// nc_disp_stage_chain.c — 單一 display stage 鏈（2026-12-27）。
+// 由 render backend 抽出：pixel LCD 的 lcd_encode band path 同 display-only
+// page_send 共用同一份 builder／pool／overlay（mutex）。
 #include "sdkconfig.h"
 
-#include "nc_disp_pipeline.h"
+#include "nc_disp_stage_chain.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -18,7 +18,7 @@
 #include "nc_disp_stage.h"
 #include "nc_tft.h"
 
-static const char *TAG = "disp_pipe";
+static const char *TAG = "stage_chain";
 
 #define PIPE_STAGES_MAX (NC_CFG_DISP_STAGES_MAX + 1)
 // PSRAM（2026-12-26）：stage pool 同 backend 個 pool 重覆；擺 static BSS 會硬食
@@ -116,7 +116,7 @@ static void build_chain(const nc_devices_cfg_t *dv, uint16_t sw, uint16_t sh)
     snprintf(s_desc + strlen(s_desc), sizeof(s_desc) - strlen(s_desc), ",overlay");
 }
 
-void nc_disp_pipeline_init(void)
+void nc_disp_stage_chain_init(void)
 {
     if (s_lock == NULL) {
         s_lock = xSemaphoreCreateMutex();
@@ -143,52 +143,43 @@ void nc_disp_pipeline_init(void)
     ESP_LOGI(TAG, "producer stage chain：%u stages（%s）", (unsigned)s_n_stages, s_desc);
 }
 
-bool nc_disp_pipeline_ready(void)
+bool nc_disp_stage_chain_ready(void)
 {
     return s_ready && s_n_stages > 0 && s_lock != NULL && s_stage_pool != NULL && s_overlay != NULL;
 }
 
-const char *nc_disp_pipeline_desc(void)
+const char *nc_disp_stage_chain_desc(void)
 {
     return s_desc;
 }
 
-bool nc_disp_pipeline_apply(nc_disp_job_t *job)
+bool nc_disp_stage_chain_apply(nc_disp_frame_t *bf, uint8_t *payload,
+                               const uint8_t *ov_src, uint16_t ov_w, uint16_t ov_h,
+                               int16_t ov_x, int16_t ov_y,
+                               uint8_t ov_fmt, uint8_t ov_alpha)
 {
-    if (job == NULL || job->px == NULL || job->w == 0 || job->h == 0 ||
-        job->bytes != (uint32_t)job->w * (uint32_t)job->h * 2u) {
+    if (bf == NULL || payload == NULL || bf->w == 0 || bf->h == 0 ||
+        bf->bytes != (uint32_t)bf->w * (uint32_t)bf->h * 2u) {
+        return false;
+    }
+    if (!nc_disp_stage_chain_ready()) {
         return false;
     }
     if (xSemaphoreTake(s_lock, portMAX_DELAY) != pdTRUE) {
         return false;
     }
-    nc_disp_frame_t bf = {
-        .x = job->x,
-        .y = job->y,
-        .w = job->w,
-        .h = job->h,
-        .stride = (uint16_t)(job->w * 2u),
-        .fmt = job->fmt,
-        .bytes = job->bytes,
-        .seq = job->seq,
-    };
     bool ok = true;
     for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], &bf, job->px)) {
+        if (!nc_disp_stage_run(s_stages[i], bf, payload)) {
             ok = false;
             break;
         }
     }
     if (ok) {
-        nc_disp_stage_overlay(s_overlay, job->ov_src, job->ov_w, job->ov_h,
-                              job->ov_x, job->ov_y, (nc_disp_fmt_t)job->ov_fmt,
-                              job->ov_alpha);
-        ok = nc_disp_stage_run(s_overlay, &bf, job->px);
-    }
-    if (ok) {
-        job->fmt = bf.fmt;
+        nc_disp_stage_overlay(s_overlay, ov_src, ov_w, ov_h, ov_x, ov_y,
+                              (nc_disp_fmt_t)ov_fmt, ov_alpha);
+        ok = nc_disp_stage_run(s_overlay, bf, payload);
     }
     xSemaphoreGive(s_lock);
     return ok;
 }
-

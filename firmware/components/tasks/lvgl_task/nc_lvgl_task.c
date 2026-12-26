@@ -11,7 +11,8 @@
 // 緩衝：2 個整頁 job slot（PSRAM，double buffer）。生產者填好、放上 queue 之後
 // 所有權歸 render；`nc_display_page_done()` 回報完成才還格。
 // 2026-12-26：display-only 嘅 stage 鏈（fmt／brightness／γ／overlay…）搬咗來
-// lvgl_task page_send（nc_disp_pipeline）做；render 收到 PRESTAGED job 只 validate＋push。
+// lvgl_task page_send 做（同 pixel lcd_encode 共用 tft/nc_disp_stage_chain）；
+// render 收到已 stage job 只 validate＋push。
 // pixel path 仍用 render 舊 backend stage。
 //
 // 唔知 pixel／燈／協議：那些係 render／NC4 的事。
@@ -39,7 +40,7 @@
 #include "nc_prio.h"
 #include "nc_task.h"
 #include "nc_display_out.h"
-#include "nc_disp_pipeline.h"
+#include "nc_disp_stage_chain.h"
 #include "nc_display_settings.h"
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
@@ -406,14 +407,31 @@ static bool page_send(nc_disp_job_t *j)
         return false;
     }
 #if !CONFIG_NETCORE_PIXEL
-    // 2026-12-26：display-only 嘅 stage 鏈喺生產者做（render 只 validate＋push）。
-    // Pixel path 仍然交畀 render 舊 backend stage，所以呢度 guard 住唔好 stage 兩次。
-    if (!(j->flags & NC_DISP_JOB_PRESTAGED) && nc_disp_pipeline_ready()) {
+    // 2026-12-27：唯一 stage engine 喺 tft/nc_disp_stage_chain（pixel lcd_encode 共用）。
+    // Display-only 嘅頁喺 producer 做 stage；render 只 validate＋push。
+    if (!nc_disp_stage_chain_ready()) {
+        ESP_LOGE(TAG, "stage chain 未 ready（seq=%u）", (unsigned)j->seq);
+        s_slot_busy[j->slot] = false;
+        if (s_in_flight > 0) {
+            s_in_flight--;
+        }
+        s_page_drops++;
+        return false;
+    }
+    {
         const int64_t st0 = esp_timer_get_time();
-        const bool sok = nc_disp_pipeline_apply(j);
+        nc_disp_frame_t bf = {
+            .x = j->x, .y = j->y, .w = j->w, .h = j->h,
+            .stride = (uint16_t)(j->w * 2u),
+            .fmt = j->fmt, .bytes = j->bytes, .seq = j->seq,
+        };
+        const bool sok = nc_disp_stage_chain_apply(&bf, j->px,
+                                                    j->ov_src, j->ov_w, j->ov_h,
+                                                    j->ov_x, j->ov_y,
+                                                    j->ov_fmt, j->ov_alpha);
         j->prep_us += (uint32_t)(esp_timer_get_time() - st0);
         if (sok) {
-            j->flags |= NC_DISP_JOB_PRESTAGED;
+            j->fmt = bf.fmt;
             s_prestaged++;
         } else {
             ESP_LOGE(TAG, "producer stage 失敗（seq=%u %ux%u fmt=%u）",
@@ -917,12 +935,15 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_ui_pending = ui_ready;
     s_started = true;
 #if !CONFIG_NETCORE_PIXEL
-    // 生產者 side stage：一定要喺 render backend boot（tft init）之後。
-    nc_disp_pipeline_init();
-    if (nc_disp_pipeline_ready()) {
-        nc_display_note_stages(nc_disp_pipeline_desc());
+    // 生產者 side stage：shared chain 已由 render backend boot（tft init 後）init；
+    // 呢度只確保 ready（idempotent）＋更新 status desc。
+    if (!nc_disp_stage_chain_ready()) {
+        nc_disp_stage_chain_init();
+    }
+    if (nc_disp_stage_chain_ready()) {
+        nc_display_note_stages(nc_disp_stage_chain_desc());
     } else {
-        ESP_LOGW(TAG, "producer stage pipeline 未 ready → 交返 render 舊 stage");
+        ESP_LOGE(TAG, "stage chain 未 ready → display 會 drop page（唔再 fallback）");
     }
 #endif
     ESP_LOGI(TAG,
