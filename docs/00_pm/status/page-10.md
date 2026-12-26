@@ -3162,3 +3162,37 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
 - **未做**：backend 舊 stage code 仍未刪（pixel path／fallback 用）；overlay 合成；
   封面縮圖；`lcd_dispatch` 仍係一個 validation-forward loop（未 merge 入 `lcd_out`）。
 - data：`modules/lab/data/jpeg_bench/result-stagemove-20261227.json`。
+
+<a id="7-987"></a>
+
+### 7.987 2026-12-27 驗收關：render_task 單一 lcd_out loop＋LVGL stack 保底＋accept_player_flow.py PASS
+
+接 §7.986，做最後收口：
+
+- **render_task display-only 合併做一個 `lcd_out` loop**：拎走 `lcd_dispatch`／
+  stage queue／`xQueueSend` 中介；`lcd_out` 自己 `backend_stage(5)`（PRESTAGED → 只
+  validate）→ `submit` → `page_done`／first frame。原本 `lcd_dispatch` 嘅 **10ms
+  `nc_timer_tick` / tick_gap** 搬入 `lcd_out`。序列模式（DISPPIPE mode1）照用 `step`。
+  runtime FreeRTOS tasks **27→26**；display-only render_task 真係只有推送節拍。
+- **lvgl_loop stack 8192→9216**：media page＋producer stage 之後 hwm 由 2916 跌到 **1460 B**；
+  加 1KB 後 hwm **2468 B**（boot heap 4643→3619、claim 後 20963）。其他 hwm：
+  player_loop1008、read_loop1376、decode_loop7048、player_mix1944、lcd_out1580。
+- **新 `tools/accept_player_flow.py`**（驗收腳本；前置：已 claim、板喺 media page、
+  `/data/media/playtest.raw` 2f fps1 + SD 三 fixture）。實機最後 build
+  **app `231bb619`**、fw `v0.1.0-68-g10cda715-dirty`、3,369,280 B、sha `175fe602…ecb1`：
+  **ACCEPT PASS（rc=0）**：
+  - board on media page、errors0、prestaged==pages_done
+  - sdclip320.avi done4/4、sdseq320 done3/3、snow320.raw done4/4 → 全部返 media errors0
+  - slow `/data` playtest.raw：0.34／0.72／1.13s samples 都 busy1、`lv_n=9904` 唔郁
+    → VBTN back：busy0 err0 done1<2 → 返 media errors0
+  - back 後 replay sdseq done3/3 err0
+  - rt 26 tasks：有 `lcd_out`、冇 `lcd_dispatch`；lvgl/read/decode/player/mix loops 齊
+  - hwm：lvgl2468、player1008、read1376、decode7048、mix1944、lcd_out1580
+  - heap：boot3619、claim 後20963、h_dma20351、h_ps7431892
+- **DISPPIPE**（單 loop 後）：mode0 20 pages 49.4 pages/s、mode1 49.9、drops0 fail0。
+- 現時板 state：**page=media、errors0、prestaged==pages_done**；`/data/media/playtest.raw`
+  + SD 三 fixture 在；`/ui/action` 係 `page.enter media`（無害）。
+- 已知界線（fullscreen flow 驗收範圍）：`player_mix_task` 仍係 fullscreen pass-through（冇
+  UI overlay 合成）；封面＝existing media page（清單，冇縮圖／冇預播）；backend 舊 stage
+  code 仍留畀 pixel path；`render_task` pixel 分支唔受影響（只改 display-only 分支）。
+- data：`modules/lab/data/jpeg_bench/result-acceptance-20261227.json`。

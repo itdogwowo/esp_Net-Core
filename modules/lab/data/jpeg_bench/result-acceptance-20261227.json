@@ -1,0 +1,48 @@
+{
+ "date": "2026-12-27",
+ "title": "acceptance PASS: single lcd_out render loop, LVGL stack margin, repeatable accept_player_flow.py",
+ "build": {
+  "app": "231bb619",
+  "fw": "v0.1.0-68-g10cda715-dirty",
+  "image_size": 3369280,
+  "sha256": "175fe602c5cb9435708bf9c5da1771ff212141d01f3aae8cc6764a2b0b768cb1",
+  "built_at": "2026-12-27T00:12:29",
+  "git": "10cda715"
+ },
+ "changes": [
+  "display-only render_task merged lcd_dispatch + lcd_out into one lcd_out loop: take -> validate (backend_stage skips PRESTAGED stage) -> submit -> page_done/first_frame; 10ms timer tick moved into lcd_out; s_lcd_stage_q removed",
+  "lvgl_loop stack 8192 -> 9216: after media page + producer stage hwm was 1460 B; after increase 2468 B left",
+  "tools/accept_player_flow.py added: automated acceptance checks listed below"
+ ],
+ "acceptance_script_result": "ACCEPT PASS (rc=0)",
+ "checks": [
+  "board on UI media page; ui.errors==0; prestaged==pages_done",
+  "media://sd/sdclip320.avi done4/4 err0 -> returns media errors0",
+  "media://sd/sdseq320 done3/3 err0 -> returns media errors0",
+  "media://sd/snow320.raw done4/4 err0 -> returns media errors0",
+  "slow /data/media/playtest.raw (2f fps1): samples at 0.34/0.72/1.13s busy1, lv_n=9904 unchanged; back VBTN -> busy0 err0 done1<2; returns media errors0",
+  "replay sdseq done3/3 err0 works after back",
+  "status rt 26 tasks: lcd_out present, lcd_dispatch absent; lvgl_loop/player_loop/player_mix_loop/read_loop/decode_loop present"
+ ],
+ "final_hwm": {
+  "lvgl_loop": 2468,
+  "player_loop": 1008,
+  "read_loop": 1376,
+  "player_mix_loop": 1944,
+  "decode_loop": 7048,
+  "lcd_out": 1580
+ },
+ "final_heap": {
+  "boot": 3619,
+  "after_claim": 20963,
+  "h_dma": 20351,
+  "h_ps": 7431892
+ },
+ "final_bench": "DISPPIPE 20 pages mode0 49.4 pages/s, mode1 49.9 pages/s, drops0 fail0 (before final acceptance script)",
+ "device_final_state": "page=media, errors=0, prestaged==pages_done (after acceptance script); /data/media/playtest.raw + SD fixtures present",
+ "known_limits": [
+  "fullscreen only; player_mix_task still pass-through (no UI/video overlay composition); cover is existing media page/list (no thumbnail/preplay)",
+  "backend old stage code remains for pixel path/serial fallback; display-only uses producer stage (PRESTAGED)",
+  "boot heap pre-claim 3619 (low); after claim 20963; lvgl_loop hwm2468 after 9216 stack"
+ ]
+}

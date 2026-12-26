@@ -1388,7 +1388,8 @@ static const nc_task_loop_t s_loops[] = {
     {
         .name = "lvgl_loop",
         .fn = display_loop,
-        .stack = 8192,
+        // 2026-12-27：media page＋producer stage 之後 hwm 跌到 1460 B（4 度）；加 1 KB 保安全。
+        .stack = 9216,
         .prio = 5,             // 唔搶解碼（8）／生產者（7）；反應夠快
         .core = NC_TASK_CORE_ANY,   // 由 tasks.json affinity 決定（同 pixel 一樣）
         .layer = 6,
