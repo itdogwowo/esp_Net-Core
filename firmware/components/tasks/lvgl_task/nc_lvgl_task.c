@@ -86,6 +86,7 @@ static uint64_t      s_adj_us_sum; static uint32_t s_adj_n;
 static uint32_t      s_tick_us_last;    // nc_ui_tick 時間
 static uint64_t      s_tick_us_sum; static uint32_t s_tick_n;
 static bool          s_started;
+static volatile bool s_display_paused;   // player session：display_loop 休息（保留 LVGL state）
 static bool          s_ui_spec;
 static bool          s_ui_pending;       // 起始頁未 build（延後到 loop 第二個 tick）
 static uint8_t       s_ui_delay;         // 已等幾個 tick（讓 LVGL 先配置好繪製緩衝）
@@ -947,6 +948,14 @@ static void display_loop(void *arg)
             nc_task_beat();
             continue;
         }
+        if (s_display_paused) {
+            // player fullscreen / 合成期間：停止 lv_timer_handler、page 生產、UI 輸入。
+            // LVGL state 保留；resume 後 caller 會 nc_ui_request_reload()。
+            vTaskDelay(pdMS_TO_TICKS(10));
+            have_prev_now = false;
+            nc_task_beat();
+            continue;
+        }
         if (s_ui_pending) {
             // 第一個 tick 先讓 LVGL 用空畫面跑一次：draw buffer／scratch 這類
             // 「第一次 render 才配置」的記憶體就位，第二個 tick 才建起始頁。
@@ -1263,6 +1272,52 @@ void nc_display_page_done(const nc_disp_job_t *job, bool ok,
     if (s_job_done != NULL) {
         xSemaphoreGive(s_job_done);
     }
+}
+
+// ── 外部（player）frame：共用 page ring／queue，但 px 由 caller 持有（no copy）──
+bool nc_display_external_submit(const uint8_t *px, uint16_t x, uint16_t y,
+                                uint16_t w, uint16_t h, uint8_t fmt,
+                                uint32_t timeout_ms)
+{
+    if (!s_started || s_job_q == NULL || px == NULL || w == 0 || h == 0) {
+        return false;
+    }
+    if ((uint32_t)x + w > nc_tft_view_width() || (uint32_t)y + h > nc_tft_view_height()) {
+        return false;
+    }
+    const uint32_t t0 = tick_ms();
+    int si = -1;
+    for (;;) {
+        si = page_claim_slot();
+        if (si >= 0) break;
+        const uint32_t el = tick_ms() - t0;
+        if (el >= timeout_ms || s_job_done == NULL) {
+            return false;
+        }
+        (void)xSemaphoreTake(s_job_done, pdMS_TO_TICKS(timeout_ms - el));
+    }
+    nc_disp_job_t *j = &s_job[si];
+    memset(j, 0, sizeof(*j));
+    j->slot = (uint8_t)si;
+    j->px = (uint8_t *)px;
+    j->x = x; j->y = y; j->w = w; j->h = h;
+    j->bytes = (uint32_t)w * (uint32_t)h * 2u;
+    j->fmt = fmt;
+    j->seq = ++s_job_seq;
+    if (!page_send(j)) {
+        return false;
+    }
+    return true;
+}
+
+bool nc_display_external_drain(uint32_t timeout_ms)
+{
+    return page_drain(timeout_ms);
+}
+
+void nc_display_pause(bool on)
+{
+    s_display_paused = on;
 }
 
 void nc_display_note_tick_gap(uint32_t gap_us)

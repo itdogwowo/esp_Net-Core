@@ -1,10 +1,11 @@
-// nc_player.h — 播放器 producer（功能驗證版）。
+// nc_player.h — 播放器 producer（fullscreen v1）。
 //
-// player_task 只做讀入＋decode；唔 own TFT。現階段 fullscreen 模式：
-//   disable lvgl_task → 等 200ms → stop render_task（唯一 writer）→
-//   nc_tft_submit(full frame) → start render_task → lvgl_task enable →
-//   nc_ui_request_reload() 重繪 UI。
-// UI 模式（LVGL 下 coexistence）下一步；呢版會回 ESP_ERR_NOT_SUPPORTED。
+// 2026-12-26 新 flow：player_task 只做讀入＋decode，唔直接摸 TFT／唔再 stop render_task。
+//   nc_player_mix_begin() → player_mix_task pause lvgl_task（保留 LVGL state）+
+//   drain UI pages → 每 frame nc_player_mix_frame() 經 page ring 交 render_task
+//   → nc_player_mix_end() → resume LVGL + nc_ui_request_reload()。
+// 播放中按 back／confirm 由 hw_action 直接 nc_player_stop()（見 nc_hw_action.c）。
+// UI 模式（LVGL 下 coexistence）仍未支援。
 #pragma once
 
 #include <stdbool.h>

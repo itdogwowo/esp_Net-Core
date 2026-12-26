@@ -1606,12 +1606,14 @@ static size_t status_put_log(char *buf, size_t cap)
 #if CONFIG_FREERTOS_USE_TRACE_FACILITY
 static size_t status_put_rt(char *buf, size_t cap)
 {
-    static TaskStatus_t st[24];
+    // 2026-12-26：新增 player_mix_loop 後系統 task 去到 25 個；原本 24 唔夠 →
+    // uxTaskGetSystemState 回 0（status rt 空）。加到 40。
+    static TaskStatus_t st[40];
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
     configRUN_TIME_COUNTER_TYPE total = 0;
-    const UBaseType_t n = uxTaskGetSystemState(st, 24, &total);
+    const UBaseType_t n = uxTaskGetSystemState(st, 40, &total);
 #else
-    const UBaseType_t n = uxTaskGetSystemState(st, 24, NULL);
+    const UBaseType_t n = uxTaskGetSystemState(st, 40, NULL);
 #endif
     size_t off = 0;
 #if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS

@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "driver/gpio.h"
+#include "esp_err.h"
 #include "esp_log.h"
 #include "nc4.h"
 #include "nc_action.h"
@@ -30,6 +31,20 @@ static const char *TAG = "hw_action";
 static uint8_t s_btn_prev[2] = {1, 1};    // [0]=back、[1]=confirm（active-low）
 static uint8_t s_vbtn_prev[2] = {1, 1};   // 舊 _VBTN_SYNC：vbtn0=btn、vbtn1=encC
 
+// player_task 可能唔喺度（非 display build）；weak ref，有 build 先接。
+extern bool nc_player_busy(void) __attribute__((weak));
+extern esp_err_t nc_player_stop(void) __attribute__((weak));
+
+static bool stop_player_if_busy(void)
+{
+    if (nc_player_busy != NULL && nc_player_stop != NULL && nc_player_busy()) {
+        (void)nc_player_stop();
+        ESP_LOGI(TAG, "播放中→按鍵停 play（返 UI）");
+        return true;
+    }
+    return false;
+}
+
 static void send_payload(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
 {
     if (ctx == NULL || ctx->send == NULL) {
@@ -49,6 +64,10 @@ static void inject_button_edge(uint8_t *prev, bool is_confirm, uint8_t value)
 {
     // 舊協議 active-low：0 = 按下。只喺 1→0 邊沿注入一次（對齊實體按鈕）。
     if (value == 0 && prev[0] != 0) {
+        if (stop_player_if_busy()) {
+            prev[0] = value;
+            return;       // 唔注入 UI；player_task 收 stop→player_mix end→reload UI
+        }
         if (is_confirm) {
             nc_enc_drv_inject_confirm();
         } else {
@@ -68,6 +87,9 @@ static void on_hw_ctl(nc4_ctx_t *ctx, const nc4_frame_t *f)
     }
 
     if (c.type == HW_TYPE_ENC_EVENT && strcmp(c.label, "enc_home") == 0) {
+        if (stop_player_if_busy()) {
+            return;
+        }
         nc_enc_drv_inject_home();
         ESP_LOGI(TAG, "HW_CTL enc_home（長按返回）");
         return;

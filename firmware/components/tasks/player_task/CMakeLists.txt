@@ -3,6 +3,6 @@ idf_component_register(
     SRCS "nc_player.c"
     INCLUDE_DIRS "include"
     REQUIRES task tft player lvgl_task
-    PRIV_REQUIRES esp_timer espressif__esp_new_jpeg
+    PRIV_REQUIRES esp_timer espressif__esp_new_jpeg player_mix_task
     WHOLE_ARCHIVE
 )

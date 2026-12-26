@@ -54,6 +54,18 @@ void nc_display_note_tick_gap(uint32_t gap_us);
 // 亮度請求（-1 = 冇）；硬件由 render 上下文套用。
 int  nc_display_take_brightness(void);
 
+// ── 外部（player）frame 路徑（2026-12-26 新 flow 試作）──
+// 同 LVGL page ring 共用 2 個 slot／queue，但 px 由 caller 持有（唔 copy 入 slot）；
+// caller 必須等 `nc_display_external_drain()` 回 true 後才可重用 px。
+// 呼叫前要先停 lvgl_task loop；render_task 唔使改：frame 照樣經 lcd_dispatch→stage→lcd_out。
+bool nc_display_external_submit(const uint8_t *px, uint16_t x, uint16_t y,
+                                uint16_t w, uint16_t h, uint8_t fmt,
+                                uint32_t timeout_ms);
+bool nc_display_external_drain(uint32_t timeout_ms);
+// 暫停／恢復 LVGL display_loop（player fullscreen session）。
+// 注意：nc_task_enable("lvgl_task", false) 對 long-running loop 無效；要用呢個 flag。
+void nc_display_pause(bool on);
+
 #ifdef __cplusplus
 }
 #endif

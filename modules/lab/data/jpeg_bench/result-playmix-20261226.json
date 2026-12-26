@@ -1,0 +1,97 @@
+{
+ "date": "2026-12-26",
+ "title": "new fullscreen play flow: LVGL cover/UI → player_mix_task → display page ring → render_task; pause LVGL; back exits & UI reloads",
+ "build": {
+  "app": "f9902818",
+  "fw": "v0.1.0-63-gc9f9305f-dirty",
+  "image_size": 3365104,
+  "sha256": "ff8fceb1d8dd4ed19e4a2767637381f28fdb1077fe4ee8a3a99990e47b17c70c",
+  "built_at": "2026-12-26T21:09:04",
+  "git": "c9f9305f"
+ },
+ "changes": [
+  "new *task player_mix_task (component firmware/components/tasks/player_mix_task): session begin/frame/end via request queue; fullscreen pass-through for now (compositor later)",
+  "lvgl_task: nc_display_external_submit/drain (caller-owned px, no copy, same page ring/queue; render_task unchanged) + nc_display_pause(bool)",
+  "player_task fullscreen: nc_player_mix_begin/frame/end; no direct nc_tft_submit; no nc_task_stop(render_task); no render restart",
+  "hw_action: weak hooks player_task busy/stop; back/confirm/enc_home during playback stops player and is not injected to UI",
+  "main.c status_put_rt: TaskStatus_t st[24]->st[40] because adding player_mix_loop takes system tasks to 25; before fix status rt was empty",
+  "all 14 project tasks.json: player_mix_task entry (CP-F level4, others -2); NC_TASK_COMPONENT_NAMES + player_mix_task"
+ ],
+ "boot": {
+  "tasks_rt": 25,
+  "includes": [
+   "player_mix_loop",
+   "player_loop",
+   "lvgl_loop",
+   "lcd_dispatch",
+   "lcd_out"
+  ],
+  "heap": 9779,
+  "h_dma": 1991,
+  "note": "tests build at boot before download"
+ },
+ "test_fixture": {
+  "path": "/data/media/playtest.raw",
+  "sidecar": "w320 h240 fps1 frames4; raw = /tmp raw_snow 4 frames 614400B"
+ },
+ "normal_play": {
+  "pstatus_mid": [
+   {
+    "t": 0.21,
+    "busy": 1,
+    "done": 0,
+    "stage": 4
+   },
+   {
+    "t": 0.52,
+    "busy": 1,
+    "done": 1,
+    "stage": 10
+   },
+   {
+    "t": 1.0,
+    "busy": 1,
+    "done": 2,
+    "stage": 10
+   },
+   {
+    "t": 1.5,
+    "busy": 1,
+    "done": 3,
+    "stage": 10
+   },
+   {
+    "t": 2.5,
+    "busy": 0,
+    "done": 4,
+    "stage": 15
+   }
+  ],
+  "lv_n_samples": {
+   "pre": 2971,
+   "mid1": 3083,
+   "mid2": 3083,
+   "post": 3638
+  },
+  "draws_pages": "draws 23->28, pipe pages3->8; ui.reloads1->2; page home errors0 after",
+  "verdict": "LVGL loop paused during playback (lv_n frozen); player frames go via page ring; UI resume + reload after done"
+ },
+ "exit_test": {
+  "method": "0x1401 HW_CTL VBTN id0 back active-low press/release while PPLAY busy at done1",
+  "result": "busy0 done1 total4 err0; ui.reloads incremented; page home errors0"
+ },
+ "replay_test": {
+  "method": "PPLAY same URI after stop",
+  "result": "queued ok; done4 busy0; UI reloaded; works"
+ },
+ "notes": [
+  "nc_task_enable(\"lvgl_task\", false) did NOT stop display_loop (long-running loop never returns to trampoline) -> measured lv_n still +328 over 1.5s during playback; added nc_display_pause flag, then lv_n frozen.",
+  "render_task remains unchanged; still stage chain in lcd_dispatch (future move out); no overlay composition implemented yet; player_mix_task is pass-through now.",
+  "UI cover is existing media page; no thumbnail/video preplay added."
+ ],
+ "ui_click_test": {
+  "method": "upload /data/ui/action = \"player.play 0\"; index0 from 0xF098 MEDIASCAN = media://flash/playtest.raw",
+  "result": "PSTATUS busy1 done1 stage10 -> after ~5s busy0 done4 stage15 err0; ui.reloads4->5; page home errors0",
+  "note": "same nc_player_play_uri path as UI media page click"
+ }
+}

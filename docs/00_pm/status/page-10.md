@@ -2962,3 +2962,46 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
 - 搬 buffer 後 tests boot heap **10,647 B**（之前 5,879）；上載檔／bench 後 27,979 B。
   build app `22218a20`、fw `v0.1.0-62-gae099482-dirty`、sha `e0b61ea0…1f88`。
   data 加入 `sdcopy_ab_20261226`。
+
+<a id="7-982"></a>
+
+### 7.982 2026-12-26 新 fullscreen flow：player_mix_task 整合；LVGL 休息；back 退出返 UI
+
+按照用家定案做第一章「新 flow」：
+
+- **新 `*_task`：`player_mix_task`**（`firmware/components/tasks/player_mix_task/`）。
+  有 request queue 嘅 session task：`begin → frame → end`；現階段 **fullscreen
+  pass-through**（未做 UI+video overlay 合成）。加咗去 `NC_TASK_COMPONENT_NAMES`；
+  14 個 project tasks.json 都有（CP-F level4、其餘 -2）。
+- **`lvgl_task` 加 external frame 路徑**（`nc_display_out.h`）：
+  `nc_display_external_submit()`（caller 自己嘅 RGB565 buffer；**唔 copy**，共用
+  page ring／queue；`drain()` 前 caller 唔可以重用 px）＋ `nc_display_external_drain()`。
+  **`render_task` 一行都冇改**——仍然 lcd_dispatch→stage→lcd_out push。
+  加 **`nc_display_pause(bool)`** flag。
+- **`player_task` fullscreen 改為新 flow**：唔再 `nc_tft_submit`／唔再 stop
+  render_task；改 `nc_player_mix_begin()` → 每 frame `nc_player_mix_frame()` →
+  `nc_player_mix_end()`。播放中 **back／confirm／enc_home** 由 `hw_action` weak hook
+  接住 → `nc_player_stop()`（唔注入 UI）。
+- **Bug 發現**：`nc_task_enable("lvgl_task", false)` **停唔到** long-running
+  `display_loop`（loop 唔會返去 trampoline 睇 enabled）；未加 flag 前量到播放中
+  `lv_n` 仍然 +328/1.5s。加 `nc_display_pause` 後：pre 2971 → mid 3083 → mid 3083
+  → post 3638 —— **播放期間 lv_n 完全凍結，完結後恢復**。
+- **`status rt` 修復**：加 `player_mix_loop` 後系統 task 25 個，`status_put_rt()` 原本
+  `TaskStatus_t st[24]` → `uxTaskGetSystemState` 回 0（rt 空）；改 st[40] 後正常見
+  lvgl_loop／player_loop／player_mix_loop／lcd_dispatch／lcd_out。
+- **真機測試**（CP-F tests build app `f9902818`、fw `v0.1.0-63-gc9f9305f-dirty`、
+  3,365,104 B、sha `ff8fceb1…c70c`；/data/media/playtest.raw = 320×240×4 frames fps1）：
+  - PPLAY → PSTATUS busy1 done1…4 err0 → busy0 done4 stage15；draws 23→28、
+    pipe pages3→8；ui.reloads1→2；page home、errors0。播放期間 lv_n 3083→3083。
+  - **back 退出**：PPLAY 後 0.35s 注入 0x1401 VBTN back（active-low 0→1）；
+    PSTATUS 即刻 busy0 done1（提早停）；ui.reloads 有加；page home errors0。
+  - 停完再 PPLAY 同一 URI：queued ok、done4 busy0 —— 可返 UI 再揀片。
+- Task 數：CP-F active `*_task` **5**（+player_mix_task）；tasks.json 總 entries9；
+  runtime FreeRTOS tasks **25**（含 system）。
+- 未做：player_read_task／player_decode_task 仍未有（player_task 兼讀入＋decode）；
+  overlay 合成；把 stage chain 搬離 render_task；封面縮圖（now media page 而已）。
+  data：`modules/lab/data/jpeg_bench/result-playmix-20261226.json`。
+- **UI click path**：`0xF098 MEDIASCAN` index0 = `media://flash/playtest.raw`；寫
+  `/data/ui/action` = `player.play 0` → PSTATUS busy1 done1…4 → busy0 err0；
+  ui.reloads 4→5、page home errors0。即 existing UI action／media page 照用，
+  只係 fullscreen 期間 LVGL pause（唔預播、唔經 LVGL draw）。

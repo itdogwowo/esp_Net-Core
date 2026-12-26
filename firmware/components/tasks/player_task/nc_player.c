@@ -1,10 +1,12 @@
-// player_task — 播放器 producer v0（功能驗證）：
-// raw RGB565／排序 JPEG sequence／MJPEG AVI → esp_new_jpeg → nc_tft_submit。
+// player_task — 播放器 producer v1（2026-12-26 新 flow）：
+// raw RGB565／排序 JPEG sequence／MJPEG AVI → esp_new_jpeg → RGB565_BE frame。
 //
-// 現階段只支援 FULLSCREEN：先 nc_task_enable("lvgl_task",false) → 等 200 ms →
-// nc_task_stop("render_task",2000)，確保唯一 TFT writer，然後由呢個 task
-// submit full frame。完結順序回頭 start render、enable lvgl、request UI reload。
-// UI mode（LVGL 下共存）下一步（API 已預留，會回 ESP_ERR_NOT_SUPPORTED）。
+// 只支援 FULLSCREEN；唔再直接 nc_tft_submit、唔再 stop render_task：
+//   nc_player_mix_begin()（player_mix_task pause lvgl_task＋drain 舊 UI page）
+//   → 每 frame nc_player_mix_frame()（經 lvgl page ring → render_task）→
+//   nc_player_mix_end()（resume LVGL＋UI reload）。
+// 播放中 back／confirm 由 hw_action 接住並 nc_player_stop()。
+// UI mode（LVGL 下 coexistence）仍未支援（API 已預留，會回 ESP_ERR_NOT_SUPPORTED）。
 
 #include "nc_player.h"
 
@@ -24,6 +26,8 @@
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "nc_media.h"
+#include "nc_player_mix.h"
+#include "nc_disp_stage.h"
 #include "nc_task.h"
 #include "nc_tft.h"
 
@@ -217,7 +221,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
         }
     }
 
-    bool lvgl_off = false, render_stopped = false;
+    bool mix_on = false;
     esp_err_t err = ESP_OK;
     FILE *rf = NULL;
     nc_media_avi_t avi;
@@ -247,19 +251,14 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     }
 
     s_dbg_stage = 4;
+    // 2026-12-26 新 flow：唔再 stop render_task（保留唯一輸出層）；player_mix_task
+    // 會 pause lvgl_task、drain 舊 UI page，然後我哋逐 frame 經佢交 display page ring。
     if (err == ESP_OK) {
-        if (nc_task_enable("lvgl_task", false) != ESP_OK) {
-            err = ESP_ERR_INVALID_STATE;
-        } else {
-            lvgl_off = true;
+        if (nc_player_mix_begin()) {
+            mix_on = true;
             s_dbg_stage = 5;
-            vTaskDelay(pdMS_TO_TICKS(200));
-            s_dbg_stage = 6;
-            if (nc_task_stop("render_task", 2000) != ESP_OK) {
-                err = ESP_ERR_TIMEOUT;
-            } else {
-                render_stopped = true;
-            }
+        } else {
+            err = ESP_ERR_INVALID_STATE;
         }
     }
 
@@ -320,12 +319,10 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
             }
         }
 
-        nc_tft_frame_t fr = {
-            .pixels = frame, .x = 0, .y = 0, .w = e->w, .h = e->h,
-            .format = NC_TFT_FMT_RGB565_BE,
-        };
         s_dbg_stage = 9;
-        if (nc_tft_submit(&fr) != ESP_OK) {
+        // player_mix_task 會等 render display pipeline 完成才回 true；frame buffer
+        // 可以安全重用；render_task 仍然係唯一 TFT writer（唔再 stop 佢）。
+        if (!nc_player_mix_frame(frame, e->w, e->h, NC_DISP_FMT_RGB565_BE, 2000)) {
             err = ESP_FAIL;
             break;
         }
@@ -352,14 +349,9 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     jpeg_free_align(frame);
 
     s_dbg_stage = 11;
-    if (render_stopped) {
-        (void)nc_task_start("render_task");
-    }
-    s_dbg_stage = 12;
-    if (lvgl_off) {
-        (void)nc_task_enable("lvgl_task", true);
+    if (mix_on) {
+        (void)nc_player_mix_end();   // drain → enable lvgl_task → nc_ui_request_reload()
         s_dbg_stage = 13;
-        nc_ui_request_reload();     // 重繪 LVGL page（唔係 full redraw 都要 reload）
     }
     s_dbg_stage = 14;
     return err;
