@@ -1,32 +1,29 @@
-// player_task — 播放器 producer v1（2026-12-26 新 flow）：
-// raw RGB565／排序 JPEG sequence／MJPEG AVI → esp_new_jpeg → RGB565_BE frame。
-//
-// 只支援 FULLSCREEN；唔再直接 nc_tft_submit、唔再 stop render_task：
-//   nc_player_mix_begin()（player_mix_task pause lvgl_task＋drain 舊 UI page）
-//   → 每 frame nc_player_mix_frame()（經 lvgl page ring → render_task）→
-//   nc_player_mix_end()（resume LVGL＋UI reload）。
-// 播放中 back／confirm 由 hw_action 接住並 nc_player_stop()。
-// UI mode（LVGL 下 coexistence）仍未支援（API 已預留，會回 ESP_ERR_NOT_SUPPORTED）。
+// player_task — 播放器 controller v2（2026-12-26 read/decode 拆分第一版）：
+// raw RGB565／排序 JPEG sequence／MJPEG AVI。職責：掃 media、開場、pacing、
+// 混音 session，唔再自己做 file read／JPEG decode：
+//   player_read_task（file/AVI/seq → bytes）
+//   → player_decode_task（JPEG → RGB565_BE）
+//   → nc_player_mix_frame()（player_mix_task → lvgl page ring → render_task）。
+// 只支援 FULLSCREEN；back／confirm 由 hw_action 接住並 nc_player_stop()。
+// 暫為順序 service call；下一步才做 read/decode 重疊 queue。
 
 #include "nc_player.h"
 
-#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <strings.h>
-#include <sys/stat.h>
 
 #include "esp_attr.h"
 #include "esp_heap_caps.h"
-#include "esp_jpeg_dec.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "nc_media.h"
+#include "nc_player_decode.h"
 #include "nc_player_mix.h"
+#include "nc_player_read.h"
 #include "nc_disp_stage.h"
 #include "nc_task.h"
 #include "nc_tft.h"
@@ -34,7 +31,6 @@
 #include "sdkconfig.h"
 
 #define PLAYER_JPEG_IN_MAX (1024u * 1024u)
-#define PLAYER_SEQ_MAX      128
 
 static const char *TAG = "player";
 
@@ -103,100 +99,14 @@ int nc_player_status_json(char *out, size_t cap)
                     (unsigned)s_dbg_stage, s_dbg_jerr);
 }
 
-static int jpg_cmp(const void *a, const void *b)
+static uint8_t *player_alloc_buf(size_t bytes)
 {
-    return strcmp((const char *)a, (const char *)b);
+    return (uint8_t *)heap_caps_aligned_alloc(16, bytes,
+                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 }
 
-/* 排序 folder 內 .jpg name（heap PSRAM）；成功回 count（0 = 唔係 sequence）。 */
-static int seq_load(const char *dir, char (**out)[NC_MEDIA_NAME_MAX])
-{
-    *out = NULL;
-    DIR *d = opendir(dir);
-    if (d == NULL) {
-        return 0;
-    }
-    char (*names)[NC_MEDIA_NAME_MAX] =
-        heap_caps_malloc((size_t)PLAYER_SEQ_MAX * NC_MEDIA_NAME_MAX,
-                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (names == NULL) {
-        closedir(d);
-        return -1;
-    }
-    int n = 0;
-    struct dirent *de;
-    while ((de = readdir(d)) != NULL && n < PLAYER_SEQ_MAX) {
-        if (de->d_name[0] == '.') {
-            continue;   // 跳過 macOS AppleDouble（._xxx.jpg）／隱藏檔
-        }
-        const size_t l = strlen(de->d_name);
-        if (l < 5 || l >= NC_MEDIA_NAME_MAX) {
-            continue;
-        }
-        if (strcasecmp(de->d_name + l - 4, ".jpg") != 0 &&
-            strcasecmp(de->d_name + l - 5, ".jpeg") != 0) {
-            continue;
-        }
-        snprintf(names[n], NC_MEDIA_NAME_MAX, "%s", de->d_name);
-        n++;
-    }
-    closedir(d);
-    if (n == 0) {
-        heap_caps_free(names);
-        return 0;
-    }
-    qsort(names, (size_t)n, NC_MEDIA_NAME_MAX, jpg_cmp);
-    *out = names;
-    return n;
-}
-
-static esp_err_t jpeg_to_rgb565_be(const uint8_t *in, int inlen, uint8_t *out,
-                                   int outcap, uint16_t *ow, uint16_t *oh)
-{
-    jpeg_dec_config_t cfg = DEFAULT_JPEG_DEC_CONFIG();
-    // 用 bench 已驗證嘅 RGB565_LE output，再 in-place byteswap 去 panel 要嘅
-    // RGB565_BE（唔假設 decoder 嘅 BE output path 同 bench 驗過嘅行為一致）。
-    cfg.output_type = JPEG_PIXEL_FORMAT_RGB565_LE;
-    jpeg_dec_handle_t dh = NULL;
-    jpeg_error_t je = jpeg_dec_open(&cfg, &dh);
-    if (je != JPEG_ERR_OK) {
-        return ESP_FAIL;
-    }
-    jpeg_dec_io_t io;
-    jpeg_dec_header_info_t info;
-    memset(&io, 0, sizeof(io));
-    memset(&info, 0, sizeof(info));
-    io.inbuf = (uint8_t *)in;
-    io.inbuf_len = inlen;
-    je = jpeg_dec_parse_header(dh, &io, &info);
-    if (je == JPEG_ERR_OK) {
-        const int need = (int)info.width * (int)info.height * 2;
-        if (need <= 0 || need > outcap) {
-            je = JPEG_ERR_INVALID_PARAM;
-        } else {
-            io.outbuf = out;
-            io.out_size = need;
-            je = jpeg_dec_process(dh, &io);
-            if (je == JPEG_ERR_OK) {
-                const size_t npx = (size_t)info.width * (size_t)info.height;
-                for (size_t i = 0; i < npx; i++) {
-                    uint8_t *p = out + i * 2u;
-                    const uint8_t t = p[0];
-                    p[0] = p[1];
-                    p[1] = t;
-                }
-                *ow = info.width;
-                *oh = info.height;
-            }
-        }
-    }
-    (void)jpeg_dec_close(dh);
-    if (je != JPEG_ERR_OK) {
-        s_dbg_jerr = (int)je;
-    }
-    return (je == JPEG_ERR_OK) ? ESP_OK : ESP_FAIL;
-}
-
+// 2026-12-26 拆分：讀入由 player_read_task、JPEG decode 由 player_decode_task；
+// 呢度只做 orchestration＋pacing。全部係同步 service（下一步才做重疊 ring）。
 static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
 {
     if (e->w == 0 || e->h == 0 || e->fps == 0 || e->frames == 0) {
@@ -208,52 +118,29 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
 
     s_dbg_stage = 3;
     const size_t frame_bytes = (size_t)e->w * (size_t)e->h * 2u;
-    uint8_t *frame = jpeg_calloc_align(frame_bytes, 16);
+    uint8_t *frame = player_alloc_buf(frame_bytes);
     if (frame == NULL) {
         return ESP_ERR_NO_MEM;
     }
+    const bool raw_kind = (e->kind == NC_MEDIA_KIND_RAW_RGB565);
     uint8_t *inbuf = NULL;
-    if (e->kind != NC_MEDIA_KIND_RAW_RGB565) {
-        inbuf = jpeg_calloc_align(PLAYER_JPEG_IN_MAX, 16);
+    if (!raw_kind) {
+        inbuf = player_alloc_buf(PLAYER_JPEG_IN_MAX);
         if (inbuf == NULL) {
-            jpeg_free_align(frame);
+            heap_caps_free(frame);
             return ESP_ERR_NO_MEM;
         }
     }
 
     bool mix_on = false;
+    bool read_on = false;
     esp_err_t err = ESP_OK;
-    FILE *rf = NULL;
-    nc_media_avi_t avi;
-    memset(&avi, 0, sizeof(avi));
-    bool avi_open = false;
-    char (*seq_names)[NC_MEDIA_NAME_MAX] = NULL;
-    int seq_n = 0;
-
-    if (e->kind == NC_MEDIA_KIND_RAW_RGB565) {
-        rf = fopen(e->path, "rb");
-        if (rf == NULL) {
-            err = ESP_FAIL;
-        }
-    } else if (e->kind == NC_MEDIA_KIND_AVI_MJPEG) {
-        if (nc_media_avi_open(&avi, e->path) != 0) {
-            err = ESP_FAIL;
-        } else {
-            avi_open = true;
-        }
-    } else if (e->kind == NC_MEDIA_KIND_JPEG_SEQ) {
-        seq_n = seq_load(e->path, &seq_names);
-        if (seq_n <= 0) {
-            err = ESP_FAIL;
-        }
-    } else {
-        err = ESP_ERR_INVALID_ARG;
-    }
 
     s_dbg_stage = 4;
-    // 2026-12-26 新 flow：唔再 stop render_task（保留唯一輸出層）；player_mix_task
-    // 會 pause lvgl_task、drain 舊 UI page，然後我哋逐 frame 經佢交 display page ring。
-    if (err == ESP_OK) {
+    if (!nc_player_read_open(e)) {
+        err = ESP_FAIL;
+    } else {
+        read_on = true;
         if (nc_player_mix_begin()) {
             mix_on = true;
             s_dbg_stage = 5;
@@ -266,62 +153,33 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     s_total = e->frames;
     const int64_t t_start = esp_timer_get_time();
     for (int i = 0; err == ESP_OK && i < (int)e->frames && !s_stop_req; i++) {
-        const uint8_t *jpg = NULL;
-        size_t jlen = 0;
-
-        if (e->kind == NC_MEDIA_KIND_RAW_RGB565) {
-            if (fseek(rf, (long)i * (long)frame_bytes, SEEK_SET) != 0 ||
-                fread(frame, 1, frame_bytes, rf) != frame_bytes) {
-                err = ESP_FAIL;
-                break;
-            }
-        } else if (e->kind == NC_MEDIA_KIND_AVI_MJPEG) {
-            const int r = nc_media_avi_next(&avi, inbuf, PLAYER_JPEG_IN_MAX, &jlen);
-            if (r != 1) {
-                err = ESP_FAIL;
-                break;
-            }
-            jpg = inbuf;
-        } else {
-            const char *nm = seq_names[i % seq_n];
-            char fp[NC_MEDIA_PATH_MAX + NC_MEDIA_NAME_MAX + 4];
-            snprintf(fp, sizeof(fp), "%s/%s", e->path, nm);
-            FILE *jf = fopen(fp, "rb");
-            if (jf == NULL) {
-                err = ESP_FAIL;
-                break;
-            }
-            fseek(jf, 0, SEEK_END);
-            const long jsz = ftell(jf);
-            fseek(jf, 0, SEEK_SET);
-            if (jsz <= 0 || jsz > (long)PLAYER_JPEG_IN_MAX ||
-                fread(inbuf, 1, (size_t)jsz, jf) != (size_t)jsz) {
-                fclose(jf);
-                err = ESP_FAIL;
-                break;
-            }
-            fclose(jf);
-            jpg = inbuf;
-            jlen = (size_t)jsz;
-        }
-
+        size_t len = 0;
+        bool is_raw = false;
         s_dbg_stage = 8;
-        if (jpg != NULL) {
-            uint16_t dw = 0, dh = 0;
-            if (jpeg_to_rgb565_be(jpg, (int)jlen, frame, (int)frame_bytes,
-                                  &dw, &dh) != ESP_OK) {
+        if (!nc_player_read_next(raw_kind ? frame : inbuf,
+                                 raw_kind ? frame_bytes : PLAYER_JPEG_IN_MAX,
+                                 &len, &is_raw, 2000)) {
+            err = ESP_FAIL;
+            break;
+        }
+        if (raw_kind) {
+            if (!is_raw || len != frame_bytes) {
                 err = ESP_FAIL;
                 break;
             }
-            if (dw != e->w || dh != e->h) {
+        } else {
+            if (is_raw) {
+                err = ESP_FAIL;
+                break;
+            }
+            if (!nc_player_decode_jpeg(inbuf, len, frame, frame_bytes,
+                                       e->w, e->h, 2000)) {
                 err = ESP_FAIL;
                 break;
             }
         }
 
         s_dbg_stage = 9;
-        // player_mix_task 會等 render display pipeline 完成才回 true；frame buffer
-        // 可以安全重用；render_task 仍然係唯一 TFT writer（唔再 stop 佢）。
         if (!nc_player_mix_frame(frame, e->w, e->h, NC_DISP_FMT_RGB565_BE, 2000)) {
             err = ESP_FAIL;
             break;
@@ -342,17 +200,17 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
         }
     }
 
-    if (rf != NULL) fclose(rf);
-    if (avi_open) nc_media_avi_close(&avi);
-    if (seq_names != NULL) heap_caps_free(seq_names);
-    if (inbuf != NULL) jpeg_free_align(inbuf);
-    jpeg_free_align(frame);
-
-    s_dbg_stage = 11;
+    if (read_on) {
+        nc_player_read_close();
+    }
     if (mix_on) {
-        (void)nc_player_mix_end();   // drain → enable lvgl_task → nc_ui_request_reload()
+        (void)nc_player_mix_end();
         s_dbg_stage = 13;
     }
+    if (inbuf != NULL) {
+        heap_caps_free(inbuf);
+    }
+    heap_caps_free(frame);
     s_dbg_stage = 14;
     return err;
 }

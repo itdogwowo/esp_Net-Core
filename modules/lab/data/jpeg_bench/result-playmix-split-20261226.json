@@ -1,0 +1,66 @@
+{
+ "date": "2026-12-26",
+ "title": "player pipeline split step 1: player_read_task + player_decode_task; /data PSRAM-stack panic fixed",
+ "build": {
+  "app": "5f449b62",
+  "fw": "v0.1.0-64-gf59476c8-dirty",
+  "image_size": 3366320,
+  "sha256": "ffedfa9050bdd9ee65cf01dcaae67eb031dac92818cb4d4a99d6abfc06898571",
+  "built_at": "2026-12-26T22:43:44",
+  "git": "f59476c8"
+ },
+ "tasks": {
+  "active_task_series": 7,
+  "runtime_free_rtos_tasks": 27,
+  "new": [
+   "player_read_task",
+   "player_decode_task"
+  ],
+  "lists": [
+   "render_task",
+   "lvgl_task",
+   "trigger_task",
+   "player_task",
+   "player_mix_task",
+   "player_read_task",
+   "player_decode_task"
+  ]
+ },
+ "changes": [
+  "new player_read_task: media file/AVI/JPEG-seq open + next frame bytes into caller buffer; synchronous request queue (waiter notify); 4096 B internal stack",
+  "new player_decode_task: esp_new_jpeg JPEG -> RGB565_BE decode (moved from player_task); synchronous request; 8192 B PSRAM stack (no flash access)",
+  "player_task: now orchestration only: media scan, read_open/next, decode_jpeg, mix_frame, fps pacing, back-stop, status; buffers allocated with heap_caps_aligned_alloc",
+  "all 14 default project tasks.json: player_read_task & player_decode_task added (CP-F level4, others -2); NC_TASK_COMPONENT_NAMES updated",
+  "player_task idf_component.yml esp_new_jpeg dependency moved to player_decode_task manifest; player_task no longer includes esp_jpeg_dec.h",
+  "player_read_task/player_decode_task loop names shortened to read_loop/decode_loop (FreeRTOS task-name truncation in status rt)"
+ ],
+ "panic_found_and_fixed": {
+  "symptom": "first split build app 7e50e2b4: PPLAY media://flash/playtest.raw -> serial disappears, rst=4 (panic)",
+  "root_cause": "player_read_task ran on PSRAM stack and fread() /data (SPI flash); IDF flash cache disable path asserts against PSRAM stack (same class as status 7.973 GMF assert)",
+  "fix": "player_read_task loop stack_in_ext=false, stack 4096 internal; SD reads unaffected; after fix /data raw completes, rst stays 3",
+  "evidence": "read_loop hwm 2048 left of 4096 after tests; boot heap 4939 (pre-claim) -> 22243 after claim; heap h_dma 18671 after claim"
+ },
+ "tests": {
+  "sd_avi": "media://sd/sdclip320.avi: done4/4 err0; 320x240; page home errors0",
+  "sd_seq": "media://sd/sdseq320: done3/3 err0",
+  "sd_raw": "media://sd/snow320.raw: done4/4 err0",
+  "data_raw_2f": "media://flash/playtest.raw (307200B, 2 frames fps1): done2/2 err0; rst unchanged 3; back stop at done1 -> busy0, reloads++; page home errors0",
+  "lvgl_pause_during_play": "single CDC session: t0.31..2.13 busy1, lv_n=16121 unchanged; done1->2 at1.52 (draws32->33, pages12->13); at2.42 busy0 done2, reloads4->5, lv_n->16122 => LVGL paused while player frames flow",
+  "stack_hwm_after_tests": {
+   "read_loop": 2048,
+   "decode_loop": 7336,
+   "player_loop": 1164,
+   "player_mix_loop": 1944,
+   "lvgl_loop": 2896,
+   "lcd_dispatch": 2064,
+   "lcd_out": 1516
+  }
+ },
+ "notes": [
+  "read/decode are synchronous service calls from player_task; NOT yet overlapped ring (read next while decode current). Next step: queue/ring overlap.",
+  "player_task stack hwm 1164 left of 6144 after media scan/play (used ~4980) -> do NOT trim player_loop yet.",
+  "player_read_task must stay on internal RAM stack for /data (SPI flash); SD or RAM sources can use PSRAM.",
+  "decode task is PSRAM stack; it never reads flash.",
+  "tests build after OTA needs nc4_file claim before SD/data visible (storage mode usb->app)."
+ ]
+}

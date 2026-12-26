@@ -35,6 +35,12 @@
       "name": "player_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
     },
     {
+      "name": "player_read_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
+    },
+    {
+      "name": "player_decode_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
+    },
+    {
       "name": "player_mix_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
     }
   ]

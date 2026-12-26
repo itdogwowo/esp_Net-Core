@@ -3005,3 +3005,49 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   `/data/ui/action` = `player.play 0` → PSTATUS busy1 done1…4 → busy0 err0；
   ui.reloads 4→5、page home errors0。即 existing UI action／media page 照用，
   只係 fullscreen 期間 LVGL pause（唔預播、唔經 LVGL draw）。
+
+<a id="7-983"></a>
+
+### 7.983 2026-12-26 player pipeline 拆到 read/decode stage（7 個 active `*_task`）
+
+接 §7.982：再按「pixel 四層」精神拆 read／decode 出嚟（**第一版係同步 service**）：
+
+- **新 `player_read_task`**：`read_loop`。`open(entry)` 開 raw／AVI／JPEG seq，
+  `next(dst,cap)` 讀下一 frame bytes；同步 request queue（waiter notify）。
+  檔案讀入（含 `/data` SPI flash）→ **必須 internal stack**。
+- **新 `player_decode_task`**：`decode_loop`。由 player_task 搬出
+  `jpeg_to_rgb565_be`（esp_new_jpeg），JPEG → RGB565_BE；同步 request。
+  唔掂 flash → stack 可 PSRAM（8192，hwm 剩 7336）。
+- **`player_task`**：變 orchestration（media scan、read_open/next、decode、mix_frame、
+  fps pacing、back-stop、status）；唔再自己 fread／decode。
+  `frame`／`inbuf` 用 `heap_caps_aligned_alloc(16, …, PSRAM)`。
+- 14 個 tasks.json 加 `player_read_task`／`player_decode_task`（CP-F level4，其餘 -2）；
+  `NC_TASK_COMPONENT_NAMES` 更新。**CP-F active `*_task` = 7**：
+  render／lvgl／trigger／player／player_mix／player_read／player_decode；
+  tasks.json entries 11；runtime FreeRTOS tasks **27**。
+- `player_task` idf_component.yml 冇再拉 esp_new_jpeg；改由 `player_decode_task` manifest 拉。
+  Loop FreeRTOS 名改短做 `read_loop`／`decode_loop`（`player_read_loop` 會被 15-char 截斷）。
+
+**debug：拆完第一次 build `7e50e2b4`，PPLAY `/data/media/playtest.raw` 即 reboot（rst=4 panic）**
+- 根因：`read_loop` 用 **PSRAM stack** 行 `fread()` 讀 `/data`（SPI flash）；
+  flash cache disable 路徑 assert（同 §7.973 係同一類）。
+- 修：`read_loop` 改 `stack_in_ext=false`、4096 B **internal**；SD 讀唔受影響，之後 `/data`
+  raw 正常，rst 保持 3。`read_loop` hwm 剩 2048。成本：boot heap 4939→（claim 後）22243；
+  比未拆前 claim 後 26523 少 ~4.3 KB（read stack internal）。
+- 注意：`/data` 讀一定要 internal stack；decode 唔讀 flash，可 PSRAM。
+
+**測試（CP-F tests build、app `5f449b62`、fw `v0.1.0-64-gf59476c8-dirty`、
+3,366,320 B、sha `ffedfa90…8571`）**
+- SD：`sdclip320.avi` done4/4 err0；`sdseq320` done3/3 err0；`snow320.raw` done4/4 err0。
+- `/data`：playtest.raw 307200 B、2 frames fps1 → done2/2 err0、
+  rst 保持 3、page home errors0。
+- **LVGL 暫停**（同一 CDC session 密密問 status）：t0.31–2.13 busy1、`lv_n=16121` **完全唔郁**；
+  done1→2 at 1.52（draws32→33、pages12→13）；2.42 busy0 done2、reloads4→5、lv_n→16122。
+- **back 退出**（分拆後）：busy1 done1 時注入 0x1401 VBTN back → busy0 done1、reloads++、
+  page home errors0。
+- hwm（測試後）：read_loop 2048、decode_loop 7336、player_loop **1164**（6144 用咗~4980，
+  唔好亂減）、player_mix_loop 1944、lvgl_loop 2896、lcd_dispatch 2064、lcd_out 1516。
+- 已驗：host tests 全過；`git diff --check`。
+- **未做**：read/decode **重疊 ring**（依家係 player_task 順序 call：read→decode→mix）；
+  player_read 用同步 service，未有 queue interlock；overlay 合成；stage 搬離 render_task。
+- data：`modules/lab/data/jpeg_bench/result-playmix-split-20261226.json`。

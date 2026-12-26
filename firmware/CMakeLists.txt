@@ -43,7 +43,7 @@ set(ENV{NC_PROJECT} "${PROJECT}")
 #   · 冇 tasks.json（--no-project）→ 跟舊行為，全部 task component 加入
 # -2 只係 project build gate；firmware runtime 唔做 build，見到 -2 當負數（唔跑）。
 # 注意：tasks.json 缺一條 task 時仍然「加入」（backward compat）；新 project 請列齊。
-set(NC_TASK_COMPONENT_NAMES lvgl_task player_task player_mix_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task)
+set(NC_TASK_COMPONENT_NAMES lvgl_task player_task player_mix_task player_read_task player_decode_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task)
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
     # 改 level 之後下次 idf.py build 會自動 reconfigure（唔使手動改 CMake 或清 build dir）。
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS

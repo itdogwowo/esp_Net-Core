@@ -1,9 +1,10 @@
-// nc_player.h — 播放器 producer（fullscreen v1）。
+// nc_player.h — 播放器 controller（fullscreen v2）。
 //
-// 2026-12-26 新 flow：player_task 只做讀入＋decode，唔直接摸 TFT／唔再 stop render_task。
-//   nc_player_mix_begin() → player_mix_task pause lvgl_task（保留 LVGL state）+
-//   drain UI pages → 每 frame nc_player_mix_frame() 經 page ring 交 render_task
-//   → nc_player_mix_end() → resume LVGL + nc_ui_request_reload()。
+// 2026-12-26 新 flow：player_task 只做 controller（掃 media／pacing／session），
+// 唔直接摸 TFT、唔再 stop render_task；read→decode→mix 分三層：
+//   player_read_task → player_decode_task → player_mix_frame() → page ring → render_task。
+//   nc_player_mix_begin() → pause lvgl_task（保留 state）+ drain UI pages →
+//   nc_player_mix_end() → resume LVGL + nc_ui_request_reload()。
 // 播放中按 back／confirm 由 hw_action 直接 nc_player_stop()（見 nc_hw_action.c）。
 // UI 模式（LVGL 下 coexistence）仍未支援。
 #pragma once

@@ -753,6 +753,7 @@ esp_Net-Core/
   （板上 `status tasks` 見唔到）；所有 default project 已列齊 7 個 task。runtime 仍會為缺條目
   （例如 runtime `.nct`）自動補寫；
   **只加不改**；每個條目固定四欄 `name`／`level`／`affinity`／`prio`。
+  **2026-12-26 更新**：default project tasks.json 已列 11 個 task（新增 player_mix_task／player_read_task／player_decode_task；CP-F level4，其餘 -2）。
   租戶新條目 `level=-1`、`affinity=[0,0]`、`prio` 跟 loop 宣告；`trigger_task`（SYSTEM）
   係 declared 鏡像（level 2／[1,0]／prio 6）但 config 改唔到佢。
 - Pixel 四層四任務（2026-11-25 正名）：`pixel_effect_task`（效果值）→
