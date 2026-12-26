@@ -3051,3 +3051,34 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
 - **未做**：read/decode **重疊 ring**（依家係 player_task 順序 call：read→decode→mix）；
   player_read 用同步 service，未有 queue interlock；overlay 合成；stage 搬離 render_task。
 - data：`modules/lab/data/jpeg_bench/result-playmix-split-20261226.json`。
+
+<a id="7-984"></a>
+
+### 7.984 2026-12-26 player read-ahead 雙 buffer：讀下一格同 decode／mix 當前格重疊
+
+接 §7.983（read/decode 分拆但係順序 call）→ 今次加 **read-ahead**：
+
+- `player_read_task` 加 **`nc_player_read_start()` / `nc_player_read_wait()`**：
+  `start` 即刻排 NEXT request（唔等讀完）；`wait` 等 task notify。一次最多一個 pending。
+  `nc_player_read_next()` 變成 start+wait wrapper；`close` 前會 drain pending。
+- `player_task` 用 **雙 buffer**：`frame[2]`＋（非 raw）`inbuf[2]`。流程：
+  wait frame i → **即刻 start read i+1 入另一 buffer** → decode i → mix i（TFT 交頁）→
+  pacing → swap；所以 **read i+1 同 decode i／mix i 重疊**。
+  timeout 時 pending 留住畀 cleanup 再等，唔會 free 咗 buffer 被 read task 寫。
+- **仍未 async decode**：decode 由 player_task 同步 call player_decode_task；decode i 同 mix i
+  未重疊（read i+1 有重疊）。下一步可做 decode/mix async ring。
+
+**真機（CP-F tests build、app `98c385cc`、fw `v0.1.0-65-g3b797fc3-dirty`、
+3,366,832 B、sha `e3909721…305c`）**
+- SD：`sdclip320.avi` done4/4 err0（**第一次 OTA+claim 後即播曾 err=-1 done0**；之後
+  重試＋5 次重複＋再 claim 後 2 次，**8/8 done4/4**，未重現；留意 SD 喺 claim 後未完全就緒）；
+  `sdseq320` done3/3 err0；`snow320.raw` done4/4 err0。
+- `/data` playtest.raw 2 frames fps1：done2/2 err0、rst 保持 3（read stack internal 修正有效）。
+- LVGL 暫停（同一 CDC 密集 sample）：t0.33–1.93 busy1、`lv_n=9521` 唔郁 → 2.32 busy0 done2、
+  `lv_n→9522`；done1→2 at1.51；player frames draws64→65、pages44→45。
+- back：busy1 done1 → VBTN back → busy0 done1；page home errors0；reloads12。
+- hwm（測試後）：**read_loop 1376**（4K 用多咗；唔好再剪）、decode_loop 7128、player_loop 1100、
+  player_mix_loop 1944、lvgl_loop 2896、lcd_dispatch 2064、lcd_out 1564。
+  heap：boot 4895、claim 後 22227、h_ps 7,410,296（冇明顯 leak）。
+- host tests 全過；`git diff --check` OK。
+- data：`modules/lab/data/jpeg_bench/result-readahead-20261226.json`。

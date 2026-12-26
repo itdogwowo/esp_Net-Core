@@ -1,7 +1,7 @@
 // nc_player_read_task.c — player_read_task：media 讀入 stage。
 // 2026-12-26 由 player_task 拆出：開 file／AVI／JPEG seq，逐 frame 讀 bytes 去
 // caller 嘅 buffer（raw = RGB565_BE frame；JPEG/AVI = 壓縮 JPEG bytes）。
-// 同步 request（queue＋notify）方便 player_task 接；真正重疊 ring 下一步。
+// request（queue＋notify）；NEXT 可 start/wait 拆開做 read-ahead（雙 buffer）。
 #include "nc_player_read.h"
 
 #include <dirent.h>
@@ -47,6 +47,7 @@ static nc_media_kind_t s_kind;
 static uint16_t s_w, s_h;
 static uint32_t s_frames, s_idx;
 static char s_path[NC_MEDIA_PATH_MAX];
+static bool s_async_pending;
 
 static int jpg_cmp(const void *a, const void *b)
 {
@@ -281,7 +282,7 @@ NC_TASK_AUTO_REG(player_read, &s_task);
 static bool read_request(uint8_t cmd, const nc_media_entry_t *e, uint8_t *dst,
                          size_t cap, uint32_t timeout_ms)
 {
-    if (s_q == NULL) {
+    if (s_q == NULL || s_async_pending) {
         return false;
     }
     (void)ulTaskNotifyTake(pdTRUE, 0);
@@ -304,22 +305,66 @@ bool nc_player_read_open(const nc_media_entry_t *e)
     return (e != NULL) && read_request(READ_REQ_OPEN, e, NULL, 0, 2000);
 }
 
+bool nc_player_read_start(uint8_t *dst, size_t cap, uint32_t timeout_ms)
+{
+    if (s_q == NULL || dst == NULL || cap == 0 || s_async_pending) {
+        return false;
+    }
+    // 清走上次可能剩低嘅通知，保證 wait 等到嘅係今次。
+    (void)ulTaskNotifyTake(pdTRUE, 0);
+    read_req_t r = {
+        .cmd = READ_REQ_NEXT, .dst = dst, .cap = cap,
+        .timeout_ms = timeout_ms,
+        .waiter = xTaskGetCurrentTaskHandle(),
+    };
+    if (xQueueSend(s_q, &r, pdMS_TO_TICKS(timeout_ms)) != pdTRUE) {
+        return false;
+    }
+    s_async_pending = true;
+    return true;
+}
+
+bool nc_player_read_wait(size_t *len_out, bool *is_raw_out, uint32_t timeout_ms)
+{
+    if (!s_async_pending) {
+        return false;
+    }
+    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(timeout_ms)) == 0) {
+        return false;       // 仲未完成：pending 留住，caller cleanup 可以再等
+    }
+    s_async_pending = false;
+    if (!s_last_ok) {
+        return false;
+    }
+    if (len_out != NULL) {
+        *len_out = s_last_len;
+    }
+    if (is_raw_out != NULL) {
+        *is_raw_out = s_last_raw;
+    }
+    return true;
+}
+
 bool nc_player_read_next(uint8_t *dst, size_t cap, size_t *len_out,
                          bool *is_raw_out, uint32_t timeout_ms)
 {
     if (dst == NULL || len_out == NULL || is_raw_out == NULL) {
         return false;
     }
-    if (!read_request(READ_REQ_NEXT, NULL, dst, cap,
-                      timeout_ms > 0 ? timeout_ms : 2000)) {
+    const uint32_t t = timeout_ms > 0 ? timeout_ms : 2000;
+    if (!nc_player_read_start(dst, cap, t)) {
         return false;
     }
-    *len_out = s_last_len;
-    *is_raw_out = s_last_raw;
-    return true;
+    return nc_player_read_wait(len_out, is_raw_out, t);
 }
 
 void nc_player_read_close(void)
 {
+    // 如果仲有一個 async read 未 wait，先等佢完咗，否則通知會亂。
+    if (s_async_pending) {
+        size_t l = 0;
+        bool r = false;
+        (void)nc_player_read_wait(&l, &r, 2000);
+    }
     (void)read_request(READ_REQ_CLOSE, NULL, NULL, 0, 1000);
 }

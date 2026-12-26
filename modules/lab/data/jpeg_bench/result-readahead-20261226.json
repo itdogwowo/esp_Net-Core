@@ -1,0 +1,83 @@
+{
+ "date": "2026-12-26",
+ "title": "read-ahead double-buffer: player_read_task starts frame i+1 while player_task decodes/mixes frame i",
+ "build": {
+  "app": "98c385cc",
+  "fw": "v0.1.0-65-g3b797fc3-dirty",
+  "image_size": 3366832,
+  "sha256": "e3909721641881d6b8b11c8a4c939d4f95920c4ca6fc1f2abc060eec8c3c305c",
+  "built_at": "2026-12-26T23:25:31",
+  "git": "3b797fc3"
+ },
+ "implemented": [
+  "nc_player_read_start(dst,cap,timeout) queues NEXT without waiting; nc_player_read_wait(len,is_raw,timeout) waits via task notification; one async pending max",
+  "player_task allocates frame[2] + (non-raw) inbuf[2]; after wait frame i, immediately start read i+1 into other buffer, then decode/mix frame i; swap buffers",
+  "cleanup drains pending read before close; read_wait timeout keeps pending true so cleanup can retry before freeing buffers",
+  "read_request guard: synchronous OPEN/CLOSE cannot run while async pending; close drains pending first"
+ ],
+ "tests": {
+  "sd": {
+   "sdclip320.avi": "done4/4 err0; first attempt after OTA+claim gave err=-1 done0 (transient); retry + 5 repeats + after re-claim 2 runs all done4/4 (8/8 after retry)",
+   "sdseq320": "done3/3 err0",
+   "snow320.raw": "done4/4 err0"
+  },
+  "data_raw_2f": {
+   "playback": "done2/2 err0; rst stays3; no panic",
+   "pause_samples": [
+    {
+     "t": 0.33,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 9521
+    },
+    {
+     "t": 0.72,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 9521
+    },
+    {
+     "t": 1.12,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 9521
+    },
+    {
+     "t": 1.51,
+     "busy": 1,
+     "done": 2,
+     "lv_n": 9521
+    },
+    {
+     "t": 1.93,
+     "busy": 1,
+     "done": 2,
+     "lv_n": 9521
+    },
+    {
+     "t": 2.32,
+     "busy": 0,
+     "done": 2,
+     "lv_n": 9522
+    }
+   ],
+   "back_stop": "busy1 done1 -> back VBTN -> busy0 done1; page home errors0; reloads12"
+  },
+  "stack_hwm_after_tests": {
+   "read_loop": 1376,
+   "decode_loop": 7128,
+   "player_loop": 1100,
+   "player_mix_loop": 1944,
+   "lvgl_loop": 2896,
+   "lcd_dispatch": 2064,
+   "lcd_out": 1564
+  },
+  "heap": "boot 4895 -> after claim 22227; h_ps 7410296-7410312; no leak apparent after many plays"
+ },
+ "notes": [
+  "read i+1 overlaps decode i + mix i (display); decode is still a synchronous call from player_task, NOT async/overlapped with mix; next step could make decode/mix async ring.",
+  "read_loop hwm dropped from 2048 to 1376 left of 4096 after AVI runs: watch; do not trim.",
+  "first SD AVI after claim err=-1 was not reproduced (8 later successes); likely SD readiness after claim or transient; keep an eye.",
+  "build only after-host-tests; no new build after comment/document edits."
+ ]
+}
