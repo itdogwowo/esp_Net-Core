@@ -49,6 +49,8 @@ void nc_display_page_done(const nc_disp_job_t *job, bool ok,
                           uint32_t stage_us, uint32_t out_us);
 // backend boot 時把 stage 鏈描述交返生產者（status／log 顯示用）。
 void nc_display_note_stages(const char *desc);
+// render 節拍 jitter：lcd_only scheduler 每次 timer tick 報實際間隔（status display pipe.tick_*）。
+void nc_display_note_tick_gap(uint32_t gap_us);
 // 亮度請求（-1 = 冇）；硬件由 render 上下文套用。
 int  nc_display_take_brightness(void);
 

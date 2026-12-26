@@ -113,6 +113,10 @@ static volatile uint64_t s_stage_us_sum;
 static volatile uint64_t s_out_us_sum;
 static volatile uint64_t s_bytes_sum;
 static volatile uint32_t s_pages_done;
+// render 節拍 jitter（lcd_only loop 每次 timer tick 回報）：max/avg 用嚟睇 submit 有冇卡住節拍。
+static volatile uint32_t s_tick_gap_n;
+static volatile uint32_t s_tick_gap_max_us;
+static volatile uint64_t s_tick_gap_sum_us;
 
 // 頁大小直方圖（cumulative；status pages 回報；host 取兩次差額）。
 // bucket：0 <1 KB、1 <4 KB、2 <16 KB、3 <48 KB、4 <96 KB、5 96–128 KB、6 >=128 KB。
@@ -1128,6 +1132,75 @@ static void display_loop(void *arg)
     }
 }
 
+// ── 試作：synthetic full-page stress（lab 0xF0A1 用）──────────────────
+// 唔經 LVGL rebuild，直接由現有 page slots 送 N 張 320×240 全頁，量 render pipeline。
+// 目的：UI scroll 工作負載太輕（LVGL rebuild 本身係瓶頸），睇唔到拆分效益。
+size_t nc_display_bench_json(int count, char *out, size_t cap)
+{
+    if (out == NULL || cap == 0) {
+        return 0;
+    }
+    if (!s_started || count <= 0 || count > 4000) {
+        return (size_t)snprintf(out, cap, "{\"ok\":0,\"err\":\"not_started_or_count\"}");
+    }
+    const uint16_t vw = nc_tft_view_width();
+    const uint16_t vh = nc_tft_view_height();
+    const uint32_t bytes = (uint32_t)vw * (uint32_t)vh * 2u;
+    uint8_t *src = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (src == NULL) {
+        return (size_t)snprintf(out, cap, "{\"ok\":0,\"err\":\"nomem\"}");
+    }
+    uint16_t *px16 = (uint16_t *)src;
+    for (uint32_t i = 0; i < bytes / 2u; i++) {
+        px16[i] = (uint16_t)((i & 1u) ? 0xF800u : 0x001Fu);   // 紅／藍幼條
+    }
+    const uint32_t p0 = s_pages_done;
+    const uint64_t st0 = s_stage_us_sum;
+    const uint64_t ou0 = s_out_us_sum;
+    const uint32_t drop0 = s_page_drops;
+    const uint32_t fail0 = s_flush_fail;
+    const int64_t t0 = esp_timer_get_time();
+    int sent = 0;
+    for (int i = 0; i < count; i++) {
+        int si = -1;
+        for (int tries = 0; tries < 300; tries++) {
+            si = page_claim_slot();
+            if (si >= 0) break;
+            if (s_job_done != NULL) {
+                (void)xSemaphoreTake(s_job_done, pdMS_TO_TICKS(100));
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(1));
+            }
+        }
+        if (si < 0) break;
+        memcpy(s_slot_buf[si], src, bytes);
+        page_fill_job(&s_job[si], si, 0, 0, vw, vh);
+        if (!page_send(&s_job[si])) break;
+        sent++;
+    }
+    const int64_t t_enq = esp_timer_get_time();
+    (void)page_drain(3000);
+    const int64_t t_end = esp_timer_get_time();
+    heap_caps_free(src);
+    const uint32_t done = s_pages_done - p0;
+    const uint32_t drops = s_page_drops - drop0;
+    const uint32_t fails = s_flush_fail - fail0;
+    const uint64_t wall_us = (uint64_t)(t_end - t0);
+    const uint64_t enq_us = (uint64_t)(t_enq - t0);
+    const uint32_t st_avg = done ? (uint32_t)((s_stage_us_sum - st0) / done) : 0u;
+    const uint32_t ou_avg = done ? (uint32_t)((s_out_us_sum - ou0) / done) : 0u;
+    const int n = snprintf(out, cap,
+        "{\"ok\":%d,\"requested\":%d,\"sent\":%d,\"done\":%u,\"drops\":%u,\"fail\":%u,"
+        "\"wall_us\":%llu,\"enqueue_us\":%llu,\"pages_per_s\":%.1f,"
+        "\"stage_avg_us\":%u,\"out_avg_us\":%u}",
+        (sent == count && done == (uint32_t)sent && drops == 0 && fails == 0) ? 1 : 0,
+        count, sent, (unsigned)done, (unsigned)drops, (unsigned)fails,
+        (unsigned long long)wall_us, (unsigned long long)enq_us,
+        wall_us ? (double)done * 1000000.0 / (double)wall_us : 0.0,
+        (unsigned)st_avg, (unsigned)ou_avg);
+    return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
+}
+
 // ── 生產者 ↔ render 的頁交接（S2）────────────────────────────────────────
 // queue 傳 slot descriptor 指標；完成回執由 nc_display_page_done() 還格。
 bool nc_display_page_take(nc_disp_job_t *out, uint32_t wait_ms)
@@ -1189,6 +1262,15 @@ void nc_display_page_done(const nc_disp_job_t *job, bool ok,
     }
     if (s_job_done != NULL) {
         xSemaphoreGive(s_job_done);
+    }
+}
+
+void nc_display_note_tick_gap(uint32_t gap_us)
+{
+    s_tick_gap_n++;
+    s_tick_gap_sum_us += gap_us;
+    if (gap_us > s_tick_gap_max_us) {
+        s_tick_gap_max_us = gap_us;
     }
 }
 
@@ -1328,6 +1410,10 @@ size_t nc_display_status_json(char *buf, size_t cap)
         ? (uint32_t)(s_out_us_sum / pages_done) : 0u;
     const uint32_t avg_bytes = pages_done
         ? (uint32_t)(s_bytes_sum / pages_done) : 0u;
+    const uint32_t tick_gap_n = s_tick_gap_n;
+    const uint32_t tick_gap_max_us = s_tick_gap_max_us;
+    const uint32_t tick_gap_avg_us = tick_gap_n
+        ? (uint32_t)(s_tick_gap_sum_us / tick_gap_n) : 0u;
     if (nc_px_paint_steps_played != NULL) {
         m_steps = nc_px_paint_steps_played();
         m_total = (nc_px_paint_steps_total != NULL) ? nc_px_paint_steps_total() : 0;
@@ -1357,6 +1443,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"pages_done\":%u,\"drops\":%u,\"waits\":%u,\"fill\":%u,"
         "\"stage_us\":%u,\"out_us\":%u,\"stage_avg_us\":%u,\"out_avg_us\":%u,\"avg_bytes\":%u,"
         "\"wait_us\":%u,\"fail\":%u,"
+        "\"tick_n\":%u,\"tick_gap_max_us\":%u,\"tick_gap_avg_us\":%u,"
         "\"job\":{\"seq\":%u,\"x\":%u,\"y\":%u,\"w\":%u,\"h\":%u,\"bytes\":%u,\"ready\":%u}},"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
         "\"theme_mode\":\"%s\",\"font\":\"%s/%s\",\"pages\":%d,\"nav\":%d,"
@@ -1398,6 +1485,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         (unsigned)stage_avg_us, (unsigned)out_avg_us, (unsigned)avg_bytes,
         0u,
         (unsigned)s_flush_fail,
+        (unsigned)tick_gap_n, (unsigned)tick_gap_max_us, (unsigned)tick_gap_avg_us,
         (unsigned)s_job_last.seq, (unsigned)s_job_last.x, (unsigned)s_job_last.y,
         (unsigned)s_job_last.w, (unsigned)s_job_last.h, (unsigned)s_job_last.bytes,
         (unsigned)(s_in_flight > 0 ? 1u : 0u),

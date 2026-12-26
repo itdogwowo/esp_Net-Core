@@ -69,6 +69,9 @@
 #define NC4_CMD_MP4STAGE     0xF09E
 #define NC4_CMD_MP3BENCH     0xF09F
 #define NC4_CMD_MIXBENCH     0xF0A0
+#define NC4_CMD_DISPPIPE     0xF0A1
+extern size_t nc_display_bench_json(int count, char *out, size_t cap) __attribute__((weak));
+extern void nc_render_set_serial_mode(int on) __attribute__((weak));
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
 #define JPEG_BENCH_MAX_FILES 12
 #define JPEG_BENCH_MAX_REPS  64
@@ -2005,6 +2008,31 @@ static void mixbench_psram_worker(void *arg)
     vTaskSuspend(NULL);
 }
 
+static void on_disppipe(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int count = 100;
+    int serial = 0;
+    if (f != NULL && f->len >= 2) {
+        count = (int)((uint16_t)f->data[0] | ((uint16_t)f->data[1] << 8));
+    }
+    if (f != NULL && f->len >= 3) {
+        serial = (f->data[2] != 0);
+    }
+    if (count < 1 || count > 4000) count = 100;
+    if (nc_display_bench_json == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"ok\":0,\"err\":\"no_display\"}");
+        bench_reply(ctx);
+        return;
+    }
+    if (nc_render_set_serial_mode != NULL) nc_render_set_serial_mode(serial);
+    const int has_json = (nc_display_bench_json(count, s_json, sizeof(s_json)) > 0);
+    if (nc_render_set_serial_mode != NULL) nc_render_set_serial_mode(0);
+    if (!has_json) {
+        snprintf(s_json, sizeof(s_json), "{\"ok\":0,\"err\":\"json\"}");
+    }
+    bench_reply(ctx);
+}
+
 static void on_mixbench(nc4_ctx_t *ctx, const nc4_frame_t *f)
 {
     int n = (f != NULL && f->len > 0) ? (int)f->data[0] : 4;
@@ -2099,6 +2127,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_MP4STAGE, on_mp4stage, "jpeg_bench" },
     { NC4_CMD_MP3BENCH, on_mp3bench, "jpeg_bench" },
     { NC4_CMD_MIXBENCH, on_mixbench, "jpeg_bench" },
+    { NC4_CMD_DISPPIPE, on_disppipe, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);

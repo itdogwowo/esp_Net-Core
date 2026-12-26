@@ -133,6 +133,10 @@ typedef struct {
     // 房東自己話事嘅開關：回 false = 呢個 loop 唔建立（連棧都唔配置）。
     // NULL = 永遠開。config 管唔到 —— 呢個係固件宣告嘅一部分。
     bool (*enabled)(void);
+    // true = 呢個 loop 嘅 task stack 由 PSRAM 配（xTaskCreatePinnedToCoreWithCaps）。
+    // 內部 SRAM 好緊（CP-F h_int ~20KB），大棧或新 helper loop 放 PSRAM 可以
+    // 避免搶走 LVGL task 的 8KB stack；CPU 執行慢少少但呢啲 loop 唔係 hot math。
+    bool stack_in_ext;
 } nc_task_loop_t;
 
 // ── 一個任務的完整宣告 ──

@@ -1599,23 +1599,72 @@ const nc_task_t *nc_render_task(void)
 
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
 // pixel 冇開、但呢塊板有 LCD（display-only project，例如 Control-Panel-F）：
-// render_task 仍然係輸出層，只跑 lcd_out 通道。面板／stage／submit 全部由
+// render_task 仍然係輸出層，只跑 LCD 通道。面板／stage／submit 全部由
 // display backend 負責——同 pixel 版共用同一份，唔會出現「冇 pixel 就冇人 boot 面板」。
-static void lcd_only_loop(void *arg)
+//
+// 2026-12-26 試作（同 pixel 的 lcd_encode／lcd_out 分層對齊）：
+//   lcd_dispatch：等 job → stage（copy／format／overlay）→（10ms timer tick 都喺呢度）
+//                 → 交 descriptor 入 stage queue；唔再做 18ms 的 SPI submit。
+//   lcd_out    ：從 stage queue 取 descriptor → 阻塞 nc_tft_submit →
+//                完成後 nc_display_page_done() 還 page slot／回報 stats。
+// 目標係令 10ms 節拍／下一頁 stage 唔再被 submit 阻塞；page slot 仍係 2 格，
+// submit 完之前唔會歸還（ownership 同舊 lcd_only loop 一樣）。
+static QueueHandle_t s_lcd_stage_q;
+static volatile bool s_lcd_serial;   // 1 = 試作對照：dispatch 直接舊 step（stage+submit 同 task）
+
+void nc_render_set_serial_mode(int on)
+{
+    s_lcd_serial = (on != 0);
+}
+
+static void lcd_dispatch_loop(void *arg)
 {
     (void)arg;
     // 2026-12-25：display-only build 冇 pixel render_tick，所以冇人打
     // nc_timer_tick → JSON page timers（timers[]／timers[].arg 變量）永遠唔 due。
-    // 每 10 ms 由 lcd_out loop 打一次；render_tick 嗰邊照舊。
+    // 每 10 ms 由 lcd_dispatch loop 打一次；render_tick 嗰邊照舊。
     int64_t last_tick_us = 0;
     while (!nc_task_exit_requested()) {
         const int64_t now_us = esp_timer_get_time();
         if (now_us - last_tick_us >= 10000) {
+            if (last_tick_us != 0) {
+                nc_display_note_tick_gap((uint32_t)(now_us - last_tick_us));
+            }
             last_tick_us = now_us;
             nc_timer_tick((uint64_t)now_us);
         }
-        (void)nc_display_backend_step(5);
+        if (s_lcd_serial) {
+            (void)nc_display_backend_step(5);
+        } else {
+            nc_disp_stage_out_t work;
+            if (nc_display_backend_stage(5, &work)) {
+                if (xQueueSend(s_lcd_stage_q, &work, pdMS_TO_TICKS(100)) != pdTRUE) {
+                    // queue 唔夠位：寧願明示 fail、即刻還 slot，唔好靜默遺失。
+                    nc_display_page_done(&work.job, false, work.stage_us, 0);
+                }
+            }
+        }
         nc_task_beat();
+    }
+}
+
+static void lcd_submit_loop(void *arg)
+{
+    (void)arg;
+    while (!nc_task_exit_requested()) {
+        nc_disp_stage_out_t work;
+        if (s_lcd_stage_q != NULL &&
+            xQueueReceive(s_lcd_stage_q, &work, pdMS_TO_TICKS(200)) == pdTRUE) {
+            uint32_t out_us = 0;
+            const bool ok = nc_display_backend_submit(&work, &out_us);
+            nc_display_page_done(&work.job, ok, work.stage_us, out_us);
+            if (ok) {
+                nc_display_backend_first_frame_done(work.job.seq);
+            }
+            nc_task_beat();
+        } else {
+            nc_task_beat();
+        }
     }
 }
 
@@ -1623,7 +1672,19 @@ static esp_err_t lcd_only_start(const nc_task_res_view_t *res, int nres)
 {
     (void)res;
     (void)nres;
-    return nc_display_backend_boot();
+    const esp_err_t e = nc_display_backend_boot();
+    if (e != ESP_OK) {
+        return e;
+    }
+    if (s_lcd_stage_q == NULL) {
+        s_lcd_stage_q = xQueueCreate(2, sizeof(nc_disp_stage_out_t));
+    }
+    if (s_lcd_stage_q == NULL) {
+        ESP_LOGE("lcd_out", "stage queue 建立失敗");
+        return ESP_ERR_NO_MEM;
+    }
+    xQueueReset(s_lcd_stage_q);
+    return ESP_OK;
 }
 
 static void lcd_only_stop(void)
@@ -1633,9 +1694,22 @@ static void lcd_only_stop(void)
 
 static const nc_task_loop_t s_lcd_loops[] = {
     {
-        .name = "lcd_out",
-        .fn = lcd_only_loop,
+        // 等 job → stage → stage queue；timer tick 都喺呢度（唔再被 submit 卡）。
+        .name = "lcd_dispatch",
+        .fn = lcd_dispatch_loop,
         .stack = 3072,
+        .stack_in_ext = true,   // PSRAM stack：唔搶 LVGL 的內部 SRAM stack
+        .prio = NC_PRIO_OTHERS_MAX,
+        .core = NC_TASK_CORE_ANY,
+        .layer = 6,
+        .period_ms = 0,
+        .watchdog = true,
+    },
+    {
+        // 只做阻塞 submit＋done（試作：下一步可以換成 async token）。
+        .name = "lcd_out",
+        .fn = lcd_submit_loop,
+        .stack = 2048,
         .prio = NC_PRIO_OTHERS_MAX,
         .core = NC_TASK_CORE_ANY,
         .layer = 6,
@@ -1653,7 +1727,7 @@ static const nc_task_t s_lcd_task = {
     .on_start = lcd_only_start,
     .on_stop = lcd_only_stop,
     .loops = s_lcd_loops,
-    .nloops = 1,
+    .nloops = (int)(sizeof(s_lcd_loops) / sizeof(s_lcd_loops[0])),
 };
 
 NC_TASK_AUTO_REG(render, &s_lcd_task);

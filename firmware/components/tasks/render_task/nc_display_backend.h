@@ -29,6 +29,21 @@ bool nc_display_backend_step(uint32_t wait_ms);
 // 第一張正式 frame 已成功 submit → 開背光（PWM）。每個 boot 只會開一次。
 void nc_display_backend_first_frame_done(uint32_t seq);
 
+// display-only 流水線（試作）：stage（CPU copy／format／overlay）同 submit（阻塞 SPI DMA）
+// 拆開，lcd_dispatch 做 stage → ready queue → lcd_out loop 做 submit＋done。
+// 兩者之間只傳 descriptor；page slot 仍然由 page_done 歸還，buffer 唔會提前重用。
+typedef struct {
+    nc_disp_job_t job;
+    uint8_t       fmt;       // stage 後 format（panel format）
+    uint32_t      stage_us;
+} nc_disp_stage_out_t;
+
+// 等 job → stage；成功交到 out 回 true。冇 job／validation fail 回 false。
+// validation fail 會即刻 page_done(false)（同 NC_DISPLAY_BACKEND_STEP 舊行為）。
+bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out);
+// 做 TFT submit（阻塞）；回 true = 成功，*out_us = wall time。
+bool nc_display_backend_submit(const nc_disp_stage_out_t *in, uint32_t *out_us);
+
 // 對一個 band（或整頁）跑 stage 鏈＋job 帶入的 OSD overlay。
 // payload 係 band buffer；bf 描述 band rect；完成後 bf->fmt 會係 panel format。
 bool nc_display_stage_apply(nc_disp_frame_t *bf, const nc_disp_job_t *job,

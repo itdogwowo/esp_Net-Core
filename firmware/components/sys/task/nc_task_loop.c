@@ -7,6 +7,7 @@
 
 #include "esp_log.h"
 #include "esp_task_wdt.h"
+#include "freertos/idf_additions.h"
 
 static const char *TAG = "task";
 
@@ -120,7 +121,12 @@ esp_err_t nc_task_rt_start(nc_task_rt_t *rt)
     }
 
     BaseType_t ok;
-    if (rt->core == NC_TASK_CORE_ANY) {
+    if (rt->def->stack_in_ext) {
+        ok = xTaskCreatePinnedToCoreWithCaps(trampoline, rt->def->name,
+                                             rt->def->stack, rt, prio, &rt->handle,
+                                             (BaseType_t)rt->core,
+                                             MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    } else if (rt->core == NC_TASK_CORE_ANY) {
         ok = xTaskCreate(trampoline, rt->def->name, rt->def->stack, rt, prio, &rt->handle);
     } else {
         ok = xTaskCreatePinnedToCore(trampoline, rt->def->name, rt->def->stack, rt,

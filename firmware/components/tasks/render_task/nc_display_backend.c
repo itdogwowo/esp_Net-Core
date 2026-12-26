@@ -370,6 +370,100 @@ bool nc_display_stage_apply(nc_disp_frame_t *bf, const nc_disp_job_t *job,
     return ok;
 }
 
+bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out)
+{
+    if (out == NULL) {
+        return false;
+    }
+    if (!s_booted) {
+        vTaskDelay(pdMS_TO_TICKS(wait_ms > 0 ? wait_ms : 1));
+        return false;
+    }
+    const int bright = nc_display_take_brightness();
+    if (bright >= 0) {
+        (void)nc_tft_set_brightness((uint8_t)bright);
+    }
+
+    nc_disp_job_t job;
+    if (!nc_display_page_take(&job, wait_ms)) {
+        return false;
+    }
+    if (job.px == NULL || job.w == 0 || job.h == 0 ||
+        job.bytes != (uint32_t)job.w * (uint32_t)job.h * 2u) {
+        ESP_LOGE(TAG, "job 幾何唔一致（%ux%u、%u B、seq=%u）",
+                 (unsigned)job.w, (unsigned)job.h, (unsigned)job.bytes,
+                 (unsigned)job.seq);
+        nc_display_page_done(&job, false, 0, 0);
+        return false;
+    }
+
+    const int64_t st0 = esp_timer_get_time();
+    nc_disp_frame_t bf = {
+        .x = job.x,
+        .y = job.y,
+        .w = job.w,
+        .h = job.h,
+        .stride = (uint16_t)(job.w * 2u),
+        .fmt = job.fmt,
+        .bytes = job.bytes,
+        .seq = job.seq,
+    };
+    bool ok = true;
+    for (uint8_t i = 0; i < s_n_stages; i++) {
+        if (!nc_disp_stage_run(s_stages[i], &bf, job.px)) {
+            ok = false;
+            break;
+        }
+    }
+    if (ok) {
+        nc_disp_stage_overlay(&s_overlay, job.ov_src, job.ov_w, job.ov_h,
+                              job.ov_x, job.ov_y, (nc_disp_fmt_t)job.ov_fmt,
+                              job.ov_alpha);
+        ok = nc_disp_stage_run(&s_overlay, &bf, job.px);
+    }
+    if (!ok) {
+        nc_display_page_done(&job, false, (uint32_t)(esp_timer_get_time() - st0), 0);
+        return false;
+    }
+    *out = (nc_disp_stage_out_t){
+        .job = job,
+        .fmt = bf.fmt,
+        .stage_us = (uint32_t)(esp_timer_get_time() - st0),
+    };
+    return true;
+}
+
+bool nc_display_backend_submit(const nc_disp_stage_out_t *in, uint32_t *out_us)
+{
+    if (in == NULL) {
+        return false;
+    }
+    const int64_t tx0 = esp_timer_get_time();
+    const nc_tft_frame_t rf = {
+        .pixels = in->job.px,
+        .x = in->job.x,
+        .y = in->job.y,
+        .w = in->job.w,
+        .h = in->job.h,
+        .format = in->fmt,
+    };
+    const esp_err_t se = nc_tft_submit(&rf);
+    if (out_us != NULL) {
+        *out_us = (uint32_t)(esp_timer_get_time() - tx0);
+    }
+    if (se != ESP_OK) {
+        static bool s_once;
+        if (!s_once) {
+            s_once = true;
+            ESP_LOGE(TAG, "submit 失敗 %s：w=%u h=%u fmt=%u（panel fmt=%u）",
+                     esp_err_to_name(se), (unsigned)rf.w, (unsigned)rf.h,
+                     (unsigned)rf.format, (unsigned)nc_tft_color_format());
+        }
+        return false;
+    }
+    return true;
+}
+
 bool nc_display_backend_step(uint32_t wait_ms)
 {
     if (!s_booted) {

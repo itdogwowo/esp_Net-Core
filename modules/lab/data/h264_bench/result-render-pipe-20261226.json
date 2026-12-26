@@ -1,0 +1,127 @@
+{
+ "date": "2026-12-26",
+ "title": "render_task display-only pipeline trial: lcd_dispatch (stage) + lcd_out (blocking submit worker)",
+ "build": {
+  "app": "c9079d1b",
+  "fw": "v0.1.0-59-g026671bc-dirty",
+  "idf": "v6.1.1",
+  "board": "ESP32-S3-Control-Panel-F",
+  "image_size": 3192128,
+  "sha256": "07074c73e51f0313330356730a2b18a2ab1731761e4afa3ddbe6dc80f25ce1fc",
+  "git": "026671bc",
+  "built_at": "2026-12-26T19:37:55"
+ },
+ "change": [
+  "display-only render_task: split old lcd_only loop into lcd_dispatch (take job + stage + 10ms timer tick) and lcd_out worker (blocking nc_tft_submit + page_done); stage queue depth 2.",
+  "new nc_task_loop_t.stack_in_ext (PSRAM stack) used by lcd_dispatch; lcd_out stack 2048.",
+  "tick-gap instrumentation in status display.pipe.tick_n / tick_gap_max_us / tick_gap_avg_us.",
+  "synthetic full-page bench: NC4 0xF0A1 payload u16 count + u8 mode (0=pipeline,1=serial old single-loop); lvgl_task nc_display_bench_json()."
+ ],
+ "ui_scroll_workload": {
+  "method": "8.4s alternating HW_CTL 0x1401 enc_delta +2/-2 every 30ms (scroll home); status pages delta",
+  "baseline_instrumented_single_loop": {
+   "wall_s": 8.43,
+   "pages": 59,
+   "pages_per_s": 7.0,
+   "stage_avg_ms": 5.97,
+   "out_avg_ms": 19.26,
+   "tick_n": 1108,
+   "tick_gap_max_us": 39112,
+   "tick_gap_avg_us": 13316
+  },
+  "after_split": {
+   "wall_s": 8.42,
+   "pages": 65,
+   "pages_per_s": 7.72,
+   "stage_avg_ms": 5.69,
+   "out_avg_ms": 19.02,
+   "tick_n": 1478,
+   "tick_gap_max_us": 38387,
+   "tick_gap_avg_us": 12438
+  },
+  "earlier_uninstrumented_baseline": {
+   "pages_per_s": 7.95,
+   "stage_avg_ms": 5.64,
+   "out_avg_ms": 18.66
+  },
+  "conclusion": "UI scroll rate basically unchanged; LVGL/scroll producer (~130ms/page) is bottleneck, not render. tick gap max not improved (boot/large-gap event dominates); no rhythm claim."
+ },
+ "synthetic_full_page": {
+  "method": "NC4 0xF0A1; 320x240 RGB565 full page = 153600 B; source pattern copied into page slots; 200 pages/run unless noted; same boot/build; serial mode calls old nc_display_backend_step in dispatch loop",
+  "warmup_pipeline_20": {
+   "pages_per_s": 38.8,
+   "wall_us": 515977,
+   "stage_avg_us": 6288,
+   "out_avg_us": 25166
+  },
+  "runs": [
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 44.1,
+    "wall_us": 4537443,
+    "stage_avg_us": 5318,
+    "out_avg_us": 22568
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 40.3,
+    "wall_us": 4961376,
+    "stage_avg_us": 5716,
+    "out_avg_us": 18946
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 50.6,
+    "wall_us": 3951914,
+    "stage_avg_us": 3594,
+    "out_avg_us": 19687
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 41.4,
+    "wall_us": 4830475,
+    "stage_avg_us": 5687,
+    "out_avg_us": 18404
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 50.7,
+    "wall_us": 3946486,
+    "stage_avg_us": 3572,
+    "out_avg_us": 19660
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 41.4,
+    "wall_us": 4832420,
+    "stage_avg_us": 5688,
+    "out_avg_us": 18414
+   }
+  ],
+  "steady_summary": {
+   "pipeline_pages_per_s": [
+    50.6,
+    50.7
+   ],
+   "serial_pages_per_s": [
+    41.4,
+    41.4
+   ],
+   "gain_pct": 22.5,
+   "pipeline_frame_ms": 19.73,
+   "serial_frame_ms": 24.16
+  },
+  "correctness": "every run ok:1, sent==done==count, drops=0, fail=0; 200/200."
+ },
+ "notes": [
+  "Memory pressure: two internal loop stacks starved LVGL's 8KB task stack (lvgl_loop absent, UI page '-', heap4.6-7.7k). Added stack_in_ext for lcd_dispatch; reduced lcd_out 3072->2048; LVGL then starts, UI home/scroll works (errors0, drops0, fail0).",
+  "Post-split fresh-ish boot: heap 3827 B, h_dma 2187 B; lcd_out stack hwm 528 B; VERY TIGHT. No fresh-boot A/B against old build was taken, so do not attribute all heap drop to split; must remeasure before relying on memory margin.",
+  "lcd_out still does blocking nc_tft_submit (19.7ms); this trial only proves stage/submit overlap is real. Next step for true async token/completion + I2S channel remains."
+ ]
+}

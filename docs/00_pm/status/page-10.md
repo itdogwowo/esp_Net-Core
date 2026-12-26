@@ -2843,3 +2843,44 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   係 cache-set conflict 引起，唔係 decode 成本；pure mix 數字唔受影響。
 - final build：app `0e8632a7`、fw `v0.1.0-58-g2d1abe05-dirty`、image 3,189,920 B、
   sha `e89cb098…a7b9`。data: `result-mp3-mix-20261225.json`。
+
+<a id="7-978"></a>
+
+### 7.978 2026-12-26 render_task display-only 試作：lcd_dispatch → lcd_out 流水線
+
+跟「燈效流水作業」試做 CP-F display-only render_task 第一刀：舊 `lcd_only_loop` 一個 loop
+包 stage＋blocking `nc_tft_submit`（~19–20ms）＋10ms timer tick。今次拆成：
+
+- **`lcd_dispatch`**：等 job → stage（copy／format／overlay）→ 交 descriptor 入 queue
+  （depth 2）；10ms `nc_timer_tick` 都喺呢度打；**唔再做 submit**。
+- **`lcd_out`**：由 queue 取 descriptor → 阻塞 `nc_tft_submit` → 完成後
+  `nc_display_page_done()` 還 page slot／報 stats。
+- 為咗 memory：`nc_task_loop_t` 加 `stack_in_ext`，`lcd_dispatch` stack 3072 放
+  PSRAM；`lcd_out` stack 3072→2048。`status display.pipe` 加
+  `tick_n/tick_gap_max_us/tick_gap_avg_us` 診斷。
+- `0xF0A1 DISPPIPE`（lab）：payload `u16 count + u8 mode`（0=pipeline、1=舊 serial
+  `nc_display_backend_step` 對照）；由 `lvgl_task` 用現有 page slots 直送 N 張
+  320×240 RGB565 全頁，量 render pipeline（唔經 LVGL rebuild）。
+
+**Synthetic full-page（200 頁／run、同 build 對照，全部 sent=done=200、drops=0、fail=0）**
+
+| mode | pages/s | wall | stage_avg | out_avg |
+|---|---:|---:|---:|---:|
+| pipeline | 50.6 / 50.7 | 3.95s | 3.57–3.59ms | 19.66–19.69ms |
+| serial（舊） | 41.4 / 41.4 | 4.83s | 5.69ms | 18.41ms |
+
+- 穩定 pipeline **50.6–50.7 頁/s**（19.73ms/頁）vs serial **41.4**（24.16ms/頁）
+  → **+22.5%**；pipeline 每頁時間 ≈ `out_avg`，證明 stage（~3.6ms）藏咗喺 submit 的
+  19.7ms 裡面。第一次 warmup 後 pipeline 44.1、serial 40.3；後續穩定為上面 pair。
+- **UI scroll 工作負載**（8.4s 交替 enc_delta ±2）：before 7.0 頁/s／after 7.72 頁/s
+  （之前未 instrument baseline 7.95），差異唔顯著——LVGL scroll 本身 ~130ms/page
+  係瓶頸；`tick_gap_max` 仍 38.4ms vs baseline 39.1ms，**未證到節拍 jitter 改善**。
+- **Memory 好緊**：兩個新 loop stack 用 internal SRAM 時 LVGL 8KB task 起唔到
+  （`lvgl_loop` 消失、UI page `'-'`；heap 4.6–7.7k）。加 `stack_in_ext`＋
+  lcd_out 2048 後 LVGL 返嚟（page home、scroll 65 頁 errors0）；boot heap 3.8k、
+  h_dma 2.2k、lcd_out stack hwm 528B。**冇做到舊 build fresh-boot A/B，唔可以
+  全歸因 split；之後要再量 memory margin。**
+- 未做：lcd_out 仍係 blocking submit；真正 async token／completion（M1b）同
+  I2S channel 下一步。data：`result-render-pipe-20261226.json`。
+- final build：app `c9079d1b`、fw `v0.1.0-59-g026671bc-dirty`、image 3,192,128 B、
+  sha `07074c73…e1fc`。
