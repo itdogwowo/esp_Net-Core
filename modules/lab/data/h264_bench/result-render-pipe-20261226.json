@@ -274,5 +274,56 @@
    "lcd_out_hwm": 1676
   },
   "conclusion": "The 5.9KB low number was mainly the --tests lab build, not running task stacks. A release image has 48.9KB h_int / 41.1KB h_dma. Many preexisting stacks have large HWM slack (main 6.4KB used of 12.3KB; swdraw 1.6KB used of 8.2KB; player 1.9KB of 6.1KB) but was not trimmed in this round; needs stress validation."
+ },
+ "sdcopy_ab_20261226": {
+  "method": "0xF0A2 SDCOPY; source /data/raw_snow_320x240_rgb565be.bin 614400 B -> /sd/sdcopy_dst.bin; 8KB buffer; internal heap vs PSRAM heap; interleaved modes per rep; time wraps fopen/fread/fwrite/fclose",
+  "build": {
+   "app": "22218a20",
+   "fw": "v0.1.0-62-gae099482-dirty",
+   "image_size": 3363120,
+   "sha256": "e0b61ea0ca7b2104669bcbcfe5603e63ce017e79fb6ed7f10bef2f4b33111f88",
+   "built_at": "2026-12-26T20:22:31",
+   "git": "ae099482"
+  },
+  "reps3": {
+   "internal_us": [
+    273256,
+    290774,
+    275870
+   ],
+   "psram_us": [
+    296438,
+    288961,
+    296275
+   ]
+  },
+  "reps5": {
+   "internal_us": [
+    335210,
+    272122,
+    272565,
+    295005,
+    276952
+   ],
+   "psram_us": [
+    285229,
+    311255,
+    289155,
+    286961,
+    289655
+   ]
+  },
+  "summary": {
+   "internal_avg_us": 286469.25,
+   "psram_avg_us": 292991.125,
+   "psram_slower_pct": 2.28,
+   "internal_MBps": 2.14,
+   "psram_MBps": 2.1,
+   "reps3_pct": 4.97,
+   "reps5_pct": 0.72,
+   "note": "8 runs; one outlier internal 335210us; median internal 276411us vs psram 289405us (+4.7%)."
+  },
+  "conclusion": "PSRAM buffer ~2.3% slower average for a 614KB one-time flash→SD copy (~0.29s, 2.1MB/s). Keep PSRAM buffer: 8KB SRAM freed, cost negligible; not on playback hot path.",
+  "tests_build_restore": "After release build pruned conditional esp_player video deps, tests build failed to resolve esp_h264; added explicit jpeg_bench manifest deps esp_h264 1.5.2, esp_video_codec 0.5.7, esp_video_render 1.2.0~1, gmf_video 1.2.0, esp_image_effects 1.2.2. Tests build now 3,363,120 B (+797,216 vs release). Tests boot heap after moving 8KB buf: 10,647 B (was 5,879); after upload/bench 27,979 B."
  }
 }

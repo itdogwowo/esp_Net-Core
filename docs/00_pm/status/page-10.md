@@ -2937,3 +2937,28 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   `lcd_dispatch`（PSRAM）3,072→2,064；`lcd_out`（PSRAM）3,072→1,676。
   **確實有不少 preexisting stack 好鬆**，但 hwm 只係已見峰值，未改住（要 stress 過先減）；
   release 48.9KB 之後，唔急。data 已更新 `result-render-pipe-20261226.json`。
+
+<a id="7-981"></a>
+
+### 7.981 2026-12-26 SD copy 8KB buffer：internal SRAM vs PSRAM A/B
+
+用家問：將 `raw_sd_copy` 嘅 8KB buffer 搬 PSRAM 要唔要實測，因為傳送量大。做咗 **`0xF0A2 SDCOPY`**
+（同一 614,400 B `/data/raw_snow_320x240_rgb565be.bin` → `/sd/sdcopy_dst.bin`、
+8KB buffer、internal vs PSRAM 交替、計 fopen/fread/fwrite/fclose）：
+
+| reps | internal avg | PSRAM avg | PSRAM 慢 |
+|---:|---:|---:|---:|
+| 3 | 279,967 µs | 293,891 µs | +4.97% |
+| 5 | 290,371 µs | 292,451 µs | +0.72% |
+| 全部 8 run | **286,469 µs**（2.14 MB/s） | **292,991 µs**（2.10 MB/s） | **+2.28%** |
+
+- 8 次平均慢 ~2.3%（median：internal276,411 vs PSRAM289,405，+4.7%；一次 internal 335ms outlier）。
+- 614KB copy 約 **0.29s**；呢個係一次性 setup（唔喺播放 hot path），**保留 PSRAM buffer**
+  換 8KB SRAM，覺得值得。
+- 之後修復 tests build：release build prune 咗 esp_player conditional video deps，令
+  `espressif__esp_h264` 等無法 resolve；喺 `jpeg_bench/idf_component.yml` 明確加
+  esp_h264 1.5.2／esp_video_codec 0.5.7／esp_video_render 1.2.0~1／gmf_video 1.2.0／
+  esp_image_effects 1.2.2 → tests build 可重現（3,363,120 B，+797,216 vs release）。
+- 搬 buffer 後 tests boot heap **10,647 B**（之前 5,879）；上載檔／bench 後 27,979 B。
+  build app `22218a20`、fw `v0.1.0-62-gae099482-dirty`、sha `e0b61ea0…1f88`。
+  data 加入 `sdcopy_ab_20261226`。

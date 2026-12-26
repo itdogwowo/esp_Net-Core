@@ -14,3 +14,15 @@ dependencies:
     version: "2.7.0"
   espressif/media_lib_sal:
     version: "1.0.2"
+  # 2026-12-26：release build prune 咗 esp_player 的 conditional video deps（依賴 CONFIG_*），
+  # jpeg_bench 直接 REQUIRES 佢哋 → 喺 lab manifest 明確列出，tests build 先可重現。
+  espressif/esp_h264:
+    version: "1.5.2"
+  espressif/esp_video_codec:
+    version: "0.5.7"
+  espressif/esp_video_render:
+    version: "1.2.0~1"
+  espressif/gmf_video:
+    version: "1.2.0"
+  espressif/esp_image_effects:
+    version: "1.2.2"

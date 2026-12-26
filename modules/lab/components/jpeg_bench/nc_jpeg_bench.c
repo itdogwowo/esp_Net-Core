@@ -70,6 +70,7 @@
 #define NC4_CMD_MP3BENCH     0xF09F
 #define NC4_CMD_MIXBENCH     0xF0A0
 #define NC4_CMD_DISPPIPE     0xF0A1
+#define NC4_CMD_SDCOPY       0xF0A2
 extern size_t nc_display_bench_json(int count, char *out, size_t cap) __attribute__((weak));
 extern void nc_render_set_serial_mode(int on) __attribute__((weak));
 #define JPEG_BENCH_DIR       "/data/jpeg_bench"
@@ -512,6 +513,76 @@ static bool raw_sd_copy(void)
         (void)remove(RAWSD_DST);
     }
     return ok;
+}
+
+// ── 0xF0A2 SDCOPY：8KB copy buffer internal vs PSRAM A/B ──
+// raw_sd_copy 用嘅 buffer 喺 tests build 由 static .bss 搬咗去 PSRAM。呢個 test
+// 同一來源（/data raw 圖）→ /sd，兩個 8KB buffer 交替做 Fread/Fwrite，量時間。
+#define SDCOPY_BUF 8192
+#define SDCOPY_DST "/sd/sdcopy_dst.bin"
+static void on_sdcopy(nc4_ctx_t *ctx, const nc4_frame_t *f)
+{
+    int reps = 3;
+    if (f != NULL && f->len >= 1) reps = (int)f->data[0];
+    if (reps < 1) reps = 1;
+    if (reps > 8) reps = 8;
+    FILE *in = fopen(RAWSD_SRC, "rb");
+    if (in == NULL) {
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"no_src\",\"path\":\"%s\"}", RAWSD_SRC);
+        bench_reply(ctx);
+        return;
+    }
+    fseek(in, 0, SEEK_END);
+    const long size = ftell(in);
+    fseek(in, 0, SEEK_SET);
+    uint8_t *bi = heap_caps_malloc(SDCOPY_BUF, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    uint8_t *bp = heap_caps_malloc(SDCOPY_BUF, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (size <= 0 || bi == NULL || bp == NULL) {
+        fclose(in);
+        if (bi) heap_caps_free(bi);
+        if (bp) heap_caps_free(bp);
+        snprintf(s_json, sizeof(s_json), "{\"err\":\"alloc\",\"size\":%ld,\"int\":%d,\"ps\":%d}",
+                 size, bi != NULL, bp != NULL);
+        bench_reply(ctx);
+        return;
+    }
+    uint32_t ius[8] = {0}, pus[8] = {0};
+    bool ok = true;
+    for (int r = 0; r < reps && ok; r++) {
+        for (int mode = 0; mode < 2 && ok; mode++) {
+            uint8_t *buf = (mode == 0) ? bi : bp;
+            FILE *out = fopen(SDCOPY_DST, "wb");
+            if (out == NULL) { ok = false; break; }
+            fseek(in, 0, SEEK_SET);
+            const int64_t t0 = esp_timer_get_time();
+            size_t total = 0;
+            for (;;) {
+                const size_t n = fread(buf, 1, SDCOPY_BUF, in);
+                if (n == 0) break;
+                if (fwrite(buf, 1, n, out) != n) { ok = false; break; }
+                total += n;
+            }
+            fclose(out);
+            const int64_t t1 = esp_timer_get_time();
+            if (ok && total != (size_t)size) ok = false;
+            if (mode == 0) ius[r] = (uint32_t)(t1 - t0);
+            else pus[r] = (uint32_t)(t1 - t0);
+            nc_task_beat();
+        }
+    }
+    fclose(in);
+    heap_caps_free(bi);
+    heap_caps_free(bp);
+    (void)remove(SDCOPY_DST);
+    size_t off = 0;
+    s_json[0] = '\0';
+    json_add(&off, "{\"ok\":%d,\"bytes\":%ld,\"reps\":%d,\"internal_us\":[", ok ? 1 : 0,
+             size, reps);
+    for (int r = 0; r < reps; r++) json_add(&off, "%s%u", r ? "," : "", (unsigned)ius[r]);
+    json_add(&off, "],\"psram_us\":[");
+    for (int r = 0; r < reps; r++) json_add(&off, "%s%u", r ? "," : "", (unsigned)pus[r]);
+    json_add(&off, "]}");
+    bench_reply(ctx);
 }
 
 static void on_rawsd(nc4_ctx_t *ctx, const nc4_frame_t *f)
@@ -2136,6 +2207,7 @@ static const nc_action_t k_actions[] = {
     { NC4_CMD_MP3BENCH, on_mp3bench, "jpeg_bench" },
     { NC4_CMD_MIXBENCH, on_mixbench, "jpeg_bench" },
     { NC4_CMD_DISPPIPE, on_disppipe, "jpeg_bench" },
+    { NC4_CMD_SDCOPY, on_sdcopy, "jpeg_bench" },
 };
 
 NC_ACTION_TABLE_DEF(nc_jpeg_bench_table, "jpeg_bench", k_actions);
