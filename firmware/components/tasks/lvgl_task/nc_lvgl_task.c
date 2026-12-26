@@ -10,7 +10,9 @@
 //
 // 緩衝：2 個整頁 job slot（PSRAM，double buffer）。生產者填好、放上 queue 之後
 // 所有權歸 render；`nc_display_page_done()` 回報完成才還格。
-// stage 鏈（fmt／brightness／γ／overlay…）喺 render 的 display backend（S2）。
+// 2026-12-26：display-only 嘅 stage 鏈（fmt／brightness／γ／overlay…）搬咗來
+// lvgl_task page_send（nc_disp_pipeline）做；render 收到 PRESTAGED job 只 validate＋push。
+// pixel path 仍用 render 舊 backend stage。
 //
 // 唔知 pixel／燈／協議：那些係 render／NC4 的事。
 //
@@ -22,6 +24,7 @@
 #include <stdio.h>
 #include "nc4_espnow.h"
 #include <string.h>
+#include "sdkconfig.h"
 
 #include "esp_err.h"
 #include "esp_heap_caps.h"
@@ -36,6 +39,7 @@
 #include "nc_prio.h"
 #include "nc_task.h"
 #include "nc_display_out.h"
+#include "nc_disp_pipeline.h"
 #include "nc_display_settings.h"
 #include "nc_enc_drv.h"
 #include "nc_disp_stage.h"
@@ -104,6 +108,7 @@ static QueueHandle_t      s_job_q;         // 傳 nc_disp_job_t*（slot descript
 static SemaphoreHandle_t  s_job_done;      // 完成通知（drain／FULL 等格用）
 static nc_disp_job_t s_job_last;           // 最近一次完成（status 用）
 static uint32_t      s_job_seq;
+static volatile uint32_t s_prestaged;    // 經 producer stage 嘅頁數
 static volatile uint32_t s_page_puts;      // 交頁次數（生產者）
 static volatile uint32_t s_page_cons;      // 實際送出頁數（render 回報）
 static volatile uint32_t s_page_drops;     // 冇空 slot／queue 滿（背壓，唔算錯）
@@ -400,6 +405,29 @@ static bool page_send(nc_disp_job_t *j)
         }
         return false;
     }
+#if !CONFIG_NETCORE_PIXEL
+    // 2026-12-26：display-only 嘅 stage 鏈喺生產者做（render 只 validate＋push）。
+    // Pixel path 仍然交畀 render 舊 backend stage，所以呢度 guard 住唔好 stage 兩次。
+    if (!(j->flags & NC_DISP_JOB_PRESTAGED) && nc_disp_pipeline_ready()) {
+        const int64_t st0 = esp_timer_get_time();
+        const bool sok = nc_disp_pipeline_apply(j);
+        j->prep_us += (uint32_t)(esp_timer_get_time() - st0);
+        if (sok) {
+            j->flags |= NC_DISP_JOB_PRESTAGED;
+            s_prestaged++;
+        } else {
+            ESP_LOGE(TAG, "producer stage 失敗（seq=%u %ux%u fmt=%u）",
+                     (unsigned)j->seq, (unsigned)j->w, (unsigned)j->h,
+                     (unsigned)j->fmt);
+            s_slot_busy[j->slot] = false;
+            if (s_in_flight > 0) {
+                s_in_flight--;
+            }
+            s_page_drops++;
+            return false;
+        }
+    }
+#endif
     if (xQueueSend(s_job_q, &j, 0) != pdTRUE) {
         // queue 深度 = slot 數，正常唔會滿；滿 = 生產者／render 同步出錯，明示。
         s_slot_busy[j->slot] = false;
@@ -859,6 +887,7 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     s_in_flight = 0;
     memset(&s_job_last, 0, sizeof(s_job_last));
     s_page_puts = s_page_cons = s_page_drops = 0;
+    s_prestaged = 0;
     s_page_stage_us = s_page_out_us = 0;
     s_stage_us_sum = s_out_us_sum = s_bytes_sum = 0;
     s_pages_done = 0;
@@ -887,6 +916,15 @@ static esp_err_t display_start(const nc_task_res_view_t *res, int nres)
     }
     s_ui_pending = ui_ready;
     s_started = true;
+#if !CONFIG_NETCORE_PIXEL
+    // 生產者 side stage：一定要喺 render backend boot（tft init）之後。
+    nc_disp_pipeline_init();
+    if (nc_disp_pipeline_ready()) {
+        nc_display_note_stages(nc_disp_pipeline_desc());
+    } else {
+        ESP_LOGW(TAG, "producer stage pipeline 未 ready → 交返 render 舊 stage");
+    }
+#endif
     ESP_LOGI(TAG,
              "顯示就緒：panel %s（%s）%ux%u、%u 個整頁 job slot（各 %u B，PSRAM）、"
              "%s、stage：%s（一頁一頁交、render 負責輸出）",
@@ -1498,7 +1536,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         "\"pages_done\":%u,\"drops\":%u,\"waits\":%u,\"fill\":%u,"
         "\"stage_us\":%u,\"out_us\":%u,\"stage_avg_us\":%u,\"out_avg_us\":%u,\"avg_bytes\":%u,"
         "\"wait_us\":%u,\"fail\":%u,"
-        "\"tick_n\":%u,\"tick_gap_max_us\":%u,\"tick_gap_avg_us\":%u,"
+        "\"tick_n\":%u,\"tick_gap_max_us\":%u,\"tick_gap_avg_us\":%u,\"prestaged\":%u,"
         "\"job\":{\"seq\":%u,\"x\":%u,\"y\":%u,\"w\":%u,\"h\":%u,\"bytes\":%u,\"ready\":%u}},"
         "\"ui\":{\"spec\":%d,\"src\":\"%s\",\"page\":\"%s\",\"theme\":\"%s\","
         "\"theme_mode\":\"%s\",\"font\":\"%s/%s\",\"pages\":%d,\"nav\":%d,"
@@ -1541,6 +1579,7 @@ size_t nc_display_status_json(char *buf, size_t cap)
         0u,
         (unsigned)s_flush_fail,
         (unsigned)tick_gap_n, (unsigned)tick_gap_max_us, (unsigned)tick_gap_avg_us,
+        (unsigned)s_prestaged,
         (unsigned)s_job_last.seq, (unsigned)s_job_last.x, (unsigned)s_job_last.y,
         (unsigned)s_job_last.w, (unsigned)s_job_last.h, (unsigned)s_job_last.bytes,
         (unsigned)(s_in_flight > 0 ? 1u : 0u),

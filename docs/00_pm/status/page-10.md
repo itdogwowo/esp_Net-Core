@@ -3118,3 +3118,47 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
 - host tests 全過；`git diff --check`。
 - data：`modules/lab/data/jpeg_bench/result-asyncmix-20261226.json`。
 - 未做：stage chain 搬離 render_task；overlay 合成；封面縮圖。
+
+<a id="7-986"></a>
+
+### 7.986 2026-12-27 搬 stage 鏈出 render_task：producer `page_send` 做，render 只 validate＋push
+
+接 §7.985 → 做用戶一直講嘅「render_task 唔應該有合成／stage」：
+
+- **新 `lvgl_task/nc_disp_pipeline.c/.h`**（producer side stage）：由 backend copy 過嚟
+  嘅 chain builder（driver.json TFT.pipeline：fmt／brightness／gamma／contrast／gain／
+  posterize／invert／fill／border／checksum）＋ OSD overlay。
+- **`nc_display_out.h`**：`nc_disp_job_t` 加 `flags`＋`prep_us`；新
+  `NC_DISP_JOB_PRESTAGED` flag。
+- **`page_send()`**（lvgl_task；UI page、player external frame、bench 都經）：
+  display-only（`!CONFIG_NETCORE_PIXEL`）→ 先 `nc_disp_pipeline_apply(job)`，成功後
+  `flags|=PRESTAGED`、`prep_us=stage時間`；再入 queue。shared stage／overlay 用 mutex。
+  `display_start()` 喺 tft boot 後 `nc_disp_pipeline_init()`（stage pool＋overlay 擺
+  **PSRAM**）。
+- **render backend**：`nc_display_backend_stage`／`step` 見到 `PRESTAGED` flag →
+  validation＋forward／submit，**唔再跑 stage／overlay**；用 `job.fmt`、`job.prep_us`。
+  brightness request／hardware、validation、submit、pacing 照舊。
+- **pixel path** 用 `#if !CONFIG_NETCORE_PIXEL` guard，仍然行 backend 舊 stage（backend
+  stage code 保留）；CP-F display-only 路徑 runtime 真正跳過。
+- **debug**：第一版 producer stage 用 static BSS stage pool（同 backend 重覆）→ boot heap
+  4619→**1559**；將 pool＋overlay 改 PSRAM heap 後 boot heap **4343**。
+- 新 status：`display.pipe.prestaged`（producer stage 頁數）證明有行。
+
+**真機（CP-F tests build、app `3b520a24`、fw `v0.1.0-67-g0b774452-dirty`、
+3,369,536 B、sha `3cb2bb98…9602`）**
+- Boot＋claim：page home errors0 reloads1；`prestaged=3 = pages_done=3`；
+  stage_desc `fmt,brightness,overlay`。
+- SD：AVI done4/4、seq done3/3、raw done4/4；之後 `prestaged=17 = pages_done=17`；
+  stage_avg 1181us（UI page ~3.2ms、player BE frame 平好多；混合平均唔係 A/B）。
+- UI action `player.play 0`→AVI：busy1 done3 → busy0 done4 err0；reloads 有加。
+- `/data` 2f raw：done2/2 err0；LVGL 暂停 `lv_n 7530` 凍結→done2 7531；back busy0 done1；
+  page home errors0 reloads7；`prestaged27=pages27`；rst3。
+- DISPPIPE bench：mode0（pipeline）／mode1（serial）各20 pages 都 **49.9 pages/s**、
+  drops0 fail0（wall 401183／400983us；stage_avg3437／3438us、out_avg19605／19563us）。
+- hwm：lvgl_loop 2896（同之前）、player_mix_loop 1940、read_loop 1552、decode7192、
+  player1100、lcd_dispatch **1516**（低咗，因為唔再跑 stage）、lcd_out1640。
+  heap：boot4343、claim 後21675、h_dma21063、h_ps7391808。
+- host tests 全過；status pages check OK。
+- **未做**：backend 舊 stage code 仍未刪（pixel path／fallback 用）；overlay 合成；
+  封面縮圖；`lcd_dispatch` 仍係一個 validation-forward loop（未 merge 入 `lcd_out`）。
+- data：`modules/lab/data/jpeg_bench/result-stagemove-20261227.json`。

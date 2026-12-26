@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.978 2026-12-26 render_task display-only 試作：lcd_dispatch → lcd_out 流水線](status/page-10.md#7-978)
 - [7.979 2026-12-26 兩個 render loop stack 都放 PSRAM（用家提醒：樽頸唔在 stack 速度）](status/page-10.md#7-979)
 - [7.980 2026-12-26 SRAM 審計：5.9KB 主因係 `--tests` lab build；release 48.9KB](status/page-10.md#7-980)
 - [7.981 2026-12-26 SD copy 8KB buffer：internal SRAM vs PSRAM A/B](status/page-10.md#7-981)
@@ -21,6 +20,7 @@
 - [7.983 2026-12-26 player pipeline 拆到 read/decode stage（7 個 active `*_task`）](status/page-10.md#7-983)
 - [7.984 2026-12-26 player read-ahead 雙 buffer：讀下一格同 decode／mix 當前格重疊](status/page-10.md#7-984)
 - [7.985 2026-12-26 async mix submit/wait：decode i+1 同 display mix i 重疊；修 task-notification 撞通知](status/page-10.md#7-985)
+- [7.986 2026-12-27 搬 stage 鏈出 render_task：producer `page_send` 做，render 只 validate＋push](status/page-10.md#7-986)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.985 | 2026-12-22 – 2026-12-26 | 85 | 221 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.986 | 2026-12-22 – 2026-12-27 | 86 | 224 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.985**
+**page-10.md · §7.901–§7.986**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1044,6 +1044,7 @@
 - [7.983 2026-12-26 player pipeline 拆到 read/decode stage（7 個 active `*_task`）](status/page-10.md#7-983)
 - [7.984 2026-12-26 player read-ahead 雙 buffer：讀下一格同 decode／mix 當前格重疊](status/page-10.md#7-984)
 - [7.985 2026-12-26 async mix submit/wait：decode i+1 同 display mix i 重疊；修 task-notification 撞通知](status/page-10.md#7-985)
+- [7.986 2026-12-27 搬 stage 鏈出 render_task：producer `page_send` 做，render 只 validate＋push](status/page-10.md#7-986)
 
 ---
 

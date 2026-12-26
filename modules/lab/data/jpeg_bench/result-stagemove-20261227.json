@@ -1,0 +1,79 @@
+{
+ "date": "2026-12-27",
+ "title": "display-only stage chain moved out of render_task to producer page_send (lvgl_task nc_disp_pipeline); backend skips PRESTAGED jobs",
+ "build": {
+  "app": "3b520a24",
+  "fw": "v0.1.0-67-g0b774452-dirty",
+  "image_size": 3369536,
+  "sha256": "3cb2bb98faf9dbc843264e12fd17bdc00c953c40c5dcb2ed5426aef425549602",
+  "built_at": "2026-12-27T00:04:58",
+  "git": "0b774452"
+ },
+ "implemented": [
+  "new lvgl_task/nc_disp_pipeline.c/.h: producer-side stage chain (build from driver.json TFT.pipeline, fmt/brightness/gamma/contrast/gain/posterize/invert/fill/border/checksum + OSD overlay)",
+  "nc_display_out.h: nc_disp_job_t gains flags + prep_us; NC_DISP_JOB_PRESTAGED flag",
+  "page_send (lvgl_task) runs pipeline for display-only (!CONFIG_NETCORE_PIXEL) jobs (UI pages, external player frames, bench) before queue; sets flag and prep_us; mutex protects shared stage/overlay; pipeline stage pool+overlay in PSRAM",
+  "display_start initializes pipeline after tft boot; calls nc_display_note_stages(desc)",
+  "render backend nc_display_backend_stage / step: if PRESTAGED flag → validate + forward/submit using job.fmt and job.prep_us; brightness request path unchanged; skip stage & overlay",
+  "pixel path guarded by !CONFIG_NETCORE_PIXEL: still uses render backend old stage chain; backend stage code kept for pixel/serial fallback",
+  "new status pipe.prestaged counter to prove producer stage ran"
+ ],
+ "heap_note": "first producer-stage build e37d9566 (static stage pool in lvgl_task BSS) boot heap 4619->1559; moved pool+overlay to PSRAM -> boot heap 4343",
+ "tests": {
+  "boot_ui": "after OTA+claim: page home errors0 reloads1; pipe.prestaged=3 pages_done=3; stage_desc fmt,brightness,overlay",
+  "sd": "sdclip320.avi done4/4, sdseq320 done3/3, snow320.raw done4/4; after them prestaged=17 pages_done=17; stage_avg 1181us",
+  "ui_action": "upload /data/ui/action = player.play 0 -> media://sd/sdclip320.avi busy1 done3 -> busy0 done4 err0; ui reloads incremented",
+  "data_raw_2f": {
+   "playback": "done2/2 err0; rst stays 3",
+   "pause": [
+    {
+     "t": 0.31,
+     "busy": 1,
+     "done": 1,
+     "lv_n": 7530,
+     "prestaged": 23
+    },
+    {
+     "t": 1.51,
+     "busy": 1,
+     "done": 2,
+     "lv_n": 7530,
+     "prestaged": 24
+    },
+    {
+     "t": 2.33,
+     "busy": 0,
+     "done": 2,
+     "lv_n": 7531,
+     "prestaged": 24
+    }
+   ],
+   "back": "busy1 done1 -> VBTN back -> busy0 done1; page home errors0; reloads7; prestaged27 pages27"
+  },
+  "disppipe_bench": {
+   "mode0_pipeline": "ok1 count20 sent20 done20 drops0 fail0 wall401183us 49.9 pages/s stage_avg3437us out_avg19605us",
+   "mode1_serial": "ok1 count20 sent20 done20 wall400983us 49.9 pages/s stage_avg3438us out_avg19563us"
+  },
+  "hwm": {
+   "lvgl_loop": 2896,
+   "player_mix_loop": 1940,
+   "read_loop": 1552,
+   "decode_loop": 7192,
+   "player_loop": 1100,
+   "lcd_dispatch": 1516,
+   "lcd_out": 1640
+  },
+  "heap": {
+   "boot": 4343,
+   "after_claim": 21675,
+   "h_dma": 21063,
+   "h_ps": 7391808
+  }
+ },
+ "notes": [
+  "render_task source still contains stage chain for pixel path/serial fallback; CP-F display-only runtime path now takes PRESTAGED jobs and doesn't run stage.",
+  "stage_avg_us mixed average: UI pages ~3.2ms (LE->BE byteswap etc), player frames much cheaper because already BE; after player pages average ~1.1ms. Do not compare old/new as pure stage speedup.",
+  "lvgl_loop stack hwm unchanged 2896; producer stage added in lvgl loop but stack usage didn't move (hwm same before/after).",
+  "boot heap 4343 (was 4619); stage pool PSRAM ~18KB h_ps reduction; boot pre-claim headroom still low."
+ ]
+}

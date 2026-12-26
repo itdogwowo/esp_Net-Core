@@ -24,6 +24,10 @@ extern "C" {
 // `bright` 的「唔改」值；render 每步用 nc_display_take_brightness() 取請求。
 #define NC_DISP_BRIGHT_NONE 255u
 
+// 2026-12-26：job 已由生產者跑完 stage 鏈（fmt→panel fmt、brightness、overlay）。
+// render backend 見到呢個 flag 就只做 validation＋submit，唔再 stage。
+#define NC_DISP_JOB_PRESTAGED 0x01u
+
 typedef struct {
     // ── 生產者填 ──
     uint8_t   slot;        // 0..NC_DISP_PAGE_SLOTS-1（done 時用來還格）
@@ -39,6 +43,9 @@ typedef struct {
     int16_t   ov_x, ov_y;
     uint8_t   ov_fmt;
     uint8_t   ov_alpha;
+    // 生產者 stage 結果（2026-12-26 搬 stage 出 render）
+    uint8_t   flags;       // NC_DISP_JOB_PRESTAGED
+    uint32_t  prep_us;     // producer stage 耗時（status stage_avg_us 用）
 } nc_disp_job_t;
 
 // ── render（display backend）呼叫 ──

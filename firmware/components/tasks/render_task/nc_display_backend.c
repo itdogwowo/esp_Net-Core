@@ -5,9 +5,11 @@
 //
 //   lvgl_task（生產者）  ──job／slot──►  render_task 的 lcd_out loop（本檔）
 //     · LVGL 繪製＋UI                      · 面板／匯流排 boot
-//     · page buffer（雙 slot）             · stage 鏈（fmt／brightness／γ…）
-//     · 亮度請求（pending）                · OSD overlay 合成
+//     · page buffer（雙 slot）             · stage（2026-12-26：display-only 已搬去
+//     · producer stage（nc_disp_pipeline）     lvgl_task page_send；帶 PRESTAGED flag
+//     · 亮度請求（pending）                    嘅 job 呢度只 validate＋submit）
 //                                          · nc_tft_submit（硬件）
+//                                          · pixel path 仍用呢度舊 stage 鏈
 //
 // 好處：
 //   · 同一條「輸出層只佔一個任務」邊界：LVGL 同 pixel 生產者對等；
@@ -397,6 +399,17 @@ bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out)
         return false;
     }
 
+    // 2026-12-26：display-only 生產者已經做咗 stage（flag）→ render 只 validate＋forward。
+    // Pixel path／舊 callers 冇 flag → 照舊行下面 stage 鏈。
+    if (job.flags & NC_DISP_JOB_PRESTAGED) {
+        *out = (nc_disp_stage_out_t){
+            .job = job,
+            .fmt = job.fmt,
+            .stage_us = job.prep_us,
+        };
+        return true;
+    }
+
     const int64_t st0 = esp_timer_get_time();
     nc_disp_frame_t bf = {
         .x = job.x,
@@ -501,20 +514,27 @@ bool nc_display_backend_step(uint32_t wait_ms)
         .seq = job.seq,
     };
     bool ok = true;
-    for (uint8_t i = 0; i < s_n_stages; i++) {
-        if (!nc_disp_stage_run(s_stages[i], &bf, job.px)) {
-            ok = false;
-            break;
+    uint32_t stage_us;
+    if (job.flags & NC_DISP_JOB_PRESTAGED) {
+        // producer 已 stage（display-only serial mode）；render 只 submit。
+        bf.fmt = job.fmt;
+        stage_us = job.prep_us;
+    } else {
+        for (uint8_t i = 0; i < s_n_stages; i++) {
+            if (!nc_disp_stage_run(s_stages[i], &bf, job.px)) {
+                ok = false;
+                break;
+            }
         }
+        if (ok) {
+            // OSD overlay：每頁由 job 帶入（唔使跨任務共用 stage 參數）。
+            nc_disp_stage_overlay(&s_overlay, job.ov_src, job.ov_w, job.ov_h,
+                                  job.ov_x, job.ov_y, (nc_disp_fmt_t)job.ov_fmt,
+                                  job.ov_alpha);
+            ok = nc_disp_stage_run(&s_overlay, &bf, job.px);
+        }
+        stage_us = (uint32_t)(esp_timer_get_time() - st0);
     }
-    if (ok) {
-        // OSD overlay：每頁由 job 帶入（唔使跨任務共用 stage 參數）。
-        nc_disp_stage_overlay(&s_overlay, job.ov_src, job.ov_w, job.ov_h,
-                              job.ov_x, job.ov_y, (nc_disp_fmt_t)job.ov_fmt,
-                              job.ov_alpha);
-        ok = nc_disp_stage_run(&s_overlay, &bf, job.px);
-    }
-    const uint32_t stage_us = (uint32_t)(esp_timer_get_time() - st0);
 
     const int64_t tx0 = esp_timer_get_time();
     if (ok) {
