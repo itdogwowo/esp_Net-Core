@@ -123,5 +123,92 @@
   "Memory pressure: two internal loop stacks starved LVGL's 8KB task stack (lvgl_loop absent, UI page '-', heap4.6-7.7k). Added stack_in_ext for lcd_dispatch; reduced lcd_out 3072->2048; LVGL then starts, UI home/scroll works (errors0, drops0, fail0).",
   "Post-split fresh-ish boot: heap 3827 B, h_dma 2187 B; lcd_out stack hwm 528 B; VERY TIGHT. No fresh-boot A/B against old build was taken, so do not attribute all heap drop to split; must remeasure before relying on memory margin.",
   "lcd_out still does blocking nc_tft_submit (19.7ms); this trial only proves stage/submit overlap is real. Next step for true async token/completion + I2S channel remains."
- ]
+ ],
+ "both_psram_stack_followup": {
+  "change": "lcd_out stack 2048 internal -> 3072 PSRAM via stack_in_ext; lcd_dispatch already PSRAM; both new loops now PSRAM-stack.",
+  "build": {
+   "app": "59bfecdb",
+   "fw": "v0.1.0-60-g9228a8fb-dirty",
+   "image_size": 3192128,
+   "sha256": "bbacd34b39077fbb59fceb2ee33b72e032eed65aa0279befbafae5c02a403041",
+   "built_at": "2026-12-26T19:59:06",
+   "git": "9228a8fb"
+  },
+  "boot": {
+   "lvgl_loop": "present",
+   "ui_page": "home",
+   "ui_errors": 0,
+   "heap": 5879,
+   "h_dma": 4239,
+   "lcd_dispatch_hwm": 2064,
+   "lcd_out_hwm": 1676
+  },
+  "runs": [
+   {
+    "mode": "pipeline",
+    "count": 20,
+    "pages_per_s": 47.5,
+    "wall_us": 420802,
+    "stage_avg_us": 4390,
+    "out_avg_us": 20409
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 49.0,
+    "wall_us": 4078719,
+    "stage_avg_us": 3916,
+    "out_avg_us": 20297
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 41.4,
+    "wall_us": 4827055,
+    "stage_avg_us": 5652,
+    "out_avg_us": 18423
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 49.9,
+    "wall_us": 4008335,
+    "stage_avg_us": 3480,
+    "out_avg_us": 19974
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 41.4,
+    "wall_us": 4829173,
+    "stage_avg_us": 5655,
+    "out_avg_us": 18433
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 49.9,
+    "wall_us": 4008132,
+    "stage_avg_us": 3494,
+    "out_avg_us": 19972
+   },
+   {
+    "mode": "pipeline",
+    "count": 200,
+    "pages_per_s": 49.9,
+    "wall_us": 4008634,
+    "stage_avg_us": 3477,
+    "out_avg_us": 19975
+   },
+   {
+    "mode": "serial",
+    "count": 200,
+    "pages_per_s": 41.4,
+    "wall_us": 4826165,
+    "stage_avg_us": 5654,
+    "out_avg_us": 18418
+   }
+  ],
+  "summary": "pipeline 49.0/49.9/49.9/49.9 vs serial 41.4; +20.5% over serial. Previous config (lcd_out internal 2048) was 50.6/50.7; ~1.4% lower, similar to the earlier MP3 PSRAM-stack ~2% observation; still pipeline stage hidden. All ok:1, 200/200 sent=done, drops0 fail0. Memory gained: heap 3827->5879, h_dma 2187->4239; lcd_out stack hwm 528->1676."
+ }
 }

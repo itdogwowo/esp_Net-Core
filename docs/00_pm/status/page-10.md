@@ -2884,3 +2884,24 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   I2S channel 下一步。data：`result-render-pipe-20261226.json`。
 - final build：app `c9079d1b`、fw `v0.1.0-59-g026671bc-dirty`、image 3,192,128 B、
   sha `07074c73…e1fc`。
+
+<a id="7-979"></a>
+
+### 7.979 2026-12-26 兩個 render loop stack 都放 PSRAM（用家提醒：樽頸唔在 stack 速度）
+
+用家提醒：之前討論過 stack 可以放 PSRAM，性能差不多，因為樽頸唔在緩衝速度。跟做：
+
+- `lcd_out` stack 由 internal **2048 → PSRAM 3072**（`.stack_in_ext=true`）；`lcd_dispatch`
+  本身已經係 PSRAM 3072。兩個新 loop 都由 `xTaskCreatePinnedToCoreWithCaps`
+  （MALLOC_CAP_SPIRAM）開，唔再佔內部 SRAM stack。
+- OTA 後真機：`lvgl_loop` 正常、page home、errors0；boot **heap 3827→5879**、
+  **h_dma 2187→4239**；`lcd_out` stack hwm **528→1676**、`lcd_dispatch` hwm2064。
+- Same synthetic 0xF0A1（200 頁／run）：
+  - **pipeline 49.0／49.9／49.9／49.9 pages/s**（stage 3.48–3.92ms；out 19.97–20.30ms）
+  - **serial 41.4／41.4／41.4**（stage 5.65ms；out 18.42–18.43ms）
+  - 之前（lcd_out internal 2048）pipeline 50.6／50.7、serial 41.4。**改兩 stack 都 PSRAM
+    後 pipeline 低約 1.4%**（大概同之前 MP3 PSRAM-stack ~2% 一致，屬小成本），但仍然
+    **比 serial 高 20.5%**；全部 sent=done=200、drops0、fail0。值唔值：換到 +2KB heap／
+    +2KB h_dma 同 stack margin，抵。
+- build app `59bfecdb`、fw `v0.1.0-60-g9228a8fb-dirty`、image 3,192,128 B、
+  sha `bbacd34b…3041`。data 已更新 `result-render-pipe-20261226.json`。

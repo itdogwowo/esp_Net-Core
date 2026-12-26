@@ -1707,9 +1707,12 @@ static const nc_task_loop_t s_lcd_loops[] = {
     },
     {
         // 只做阻塞 submit＋done（試作：下一步可以換成 async token）。
+        // 2026-12-26：兩個新 loop stack 都放 PSRAM（用家提醒：樽頸係 TFT submit
+        // 唔係 stack 速度）；lcd_out 由 internal 2048 改 PSRAM 3072，釋放內部 SRAM。
         .name = "lcd_out",
         .fn = lcd_submit_loop,
-        .stack = 2048,
+        .stack = 3072,
+        .stack_in_ext = true,
         .prio = NC_PRIO_OTHERS_MAX,
         .core = NC_TASK_CORE_ANY,
         .layer = 6,
