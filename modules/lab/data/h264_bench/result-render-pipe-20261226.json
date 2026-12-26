@@ -210,5 +210,69 @@
    }
   ],
   "summary": "pipeline 49.0/49.9/49.9/49.9 vs serial 41.4; +20.5% over serial. Previous config (lcd_out internal 2048) was 50.6/50.7; ~1.4% lower, similar to the earlier MP3 PSRAM-stack ~2% observation; still pipeline stage hidden. All ok:1, 200/200 sent=done, drops0 fail0. Memory gained: heap 3827->5879, h_dma 2187->4239; lcd_out stack hwm 528->1676."
+ },
+ "sram_audit_20261226": {
+  "tests_build_before_release": {
+   "app": "59bfecdb",
+   "heap": 5879,
+   "h_dma": 4239,
+   "h_ps": 7475932,
+   "task_count": 23,
+   "note": "includes jpeg_bench/test_action lab components; two new render loop stacks are PSRAM"
+  },
+  "release_build": {
+   "app": "fb2ec8bd",
+   "fw": "v0.1.0-61-g73812c4d-dirty",
+   "image_size": 2565904,
+   "sha256": "d48cf221013f45cb5d2d31453e7b0719d24d3db87af99da1feaff8bb697b794e",
+   "built_at": "2026-12-26T20:10:50",
+   "heap": 48867,
+   "h_dma": 41079,
+   "h_ps": 7427516,
+   "up_s": 17,
+   "ui_page": "home",
+   "ui_errors": 0,
+   "note": "no --tests; test commands 0xF0A1 etc absent"
+  },
+  "recovered_internal_sram": 42988,
+  "test_static_bss": {
+   "jpeg_bench": 17395,
+   "test_action": 5597,
+   "sum": 22992,
+   "note": "nm size of archives; tests build also pulls extra libs/config; total SRAM delta 42,988"
+  },
+  "changes": [
+   "player_task CMakeLists: remove unused espressif__esp_jpeg dependency (it blocked release build; code uses esp_new_jpeg only)",
+   "jpeg_bench raw_sd_copy static uint8_t buf[8192] -> PSRAM heap buffer (+8KB expected on tests build; not yet measured in tests image)"
+  ],
+  "hwm_snapshot_release": {
+   "main_stack": 12288,
+   "main_hwm": 5876,
+   "swdraw_stack": 8192,
+   "swdraw_hwm": 6628,
+   "player_loop_stack": 6144,
+   "player_loop_hwm": 4252,
+   "wifi_stack": 6656,
+   "wifi_hwm": 4496,
+   "tcpip_stack": 3072,
+   "tcpip_hwm": 2440,
+   "esp_timer_stack": 3584,
+   "esp_timer_hwm": 3196,
+   "tinyusb_stack": 4096,
+   "tinyusb_hwm": 3040,
+   "i2c_w_stack": 3072,
+   "i2c_w_hwm": 2272,
+   "espnow_rx_stack": 4096,
+   "espnow_rx_hwm": 3060,
+   "decode0_stack": 5120,
+   "decode0_hwm": 2232,
+   "lvgl_stack": 8192,
+   "lvgl_hwm": 2896,
+   "lcd_dispatch_stack(PSRAM)": 3072,
+   "lcd_dispatch_hwm": 2064,
+   "lcd_out_stack(PSRAM)": 3072,
+   "lcd_out_hwm": 1676
+  },
+  "conclusion": "The 5.9KB low number was mainly the --tests lab build, not running task stacks. A release image has 48.9KB h_int / 41.1KB h_dma. Many preexisting stacks have large HWM slack (main 6.4KB used of 12.3KB; swdraw 1.6KB used of 8.2KB; player 1.9KB of 6.1KB) but was not trimmed in this round; needs stress validation."
  }
 }

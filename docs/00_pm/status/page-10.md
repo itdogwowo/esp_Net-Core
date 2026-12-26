@@ -2905,3 +2905,35 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
     +2KB h_dma 同 stack margin，抵。
 - build app `59bfecdb`、fw `v0.1.0-60-g9228a8fb-dirty`、image 3,192,128 B、
   sha `bbacd34b…3041`。data 已更新 `result-render-pipe-20261226.json`。
+
+<a id="7-980"></a>
+
+### 7.980 2026-12-26 SRAM 審計：5.9KB 主因係 `--tests` lab build；release 48.9KB
+
+用家問 5.9KB 係咪測試任務／stack 給多咗。查完：
+
+- **冇測試 worker 常駐**：`status rt` 冇 mp3/rawsd/mp4bench 等；`effect_bench`
+  component 內嘅 `ebench` task 冇 build／冇跑。running task 只有新增嘅
+  `lcd_dispatch`（同舊 `lcd_out`），兩個 stack 已經 PSRAM，唔佔 internal SRAM。
+- **主因：`--tests` build 的 lab 靜態資料／依賴**。`nm`：`jpeg_bench.a` .bss
+  **17,395 B**＋`test_action.a` .bss **5,597 B**（合計 ~23KB static；`test_file`
+  未計）。另外 tests build 會拉 esp_player／h264／audio 等 libs 嘅 static；總之差額更大。
+- **做咗**：
+  - `player_task/CMakeLists.txt` 移除冇用嘅 `espressif__esp_jpeg` 依賴（code 用
+    `esp_new_jpeg`）；之前依賴只由 jpeg_bench manifest 拉，release build 會
+    `Failed to resolve component 'espressif__esp_jpeg'` — 修好後 release 可 build。
+  - `jpeg_bench raw_sd_copy` 個 `static uint8_t buf[8192]` → PSRAM heap（tests build
+    下次可省 ~8KB；今次未 OTA tests 量）。
+- **OTA release（冇 --tests）真機**：`app fb2ec8bd`、fw `v0.1.0-61-g73812c4d-dirty`、
+  image 2,565,904 B、sha `d48cf221…794e`；boot **heap 48,867 / h_dma 41,079 /
+  h_ps 7,427,516**（之前 tests build 5,879 / 4,239）→ **+42,988 B internal SRAM**；
+  UI home、errors0、fail0。注意 **而家板上係 release，0xF0A1 等 tests 指令暫時冇**；
+  再量要 OTA tests build。
+- **Stack 審計（release `status rt` hwm；hwm = 最小剩餘 bytes）**：est 過大：
+  `main` 12,288→hwm 5,876（用 ~6.4KB）；`swdraw` 8,192→6,628（用~1.56KB）；
+  `player_loop` 6,144→4,252（用~1.89KB）；`wifi` 6,656→4,496；`esp_timer`
+  3,584→3,196；`TinyUSB` 4,096→3,040；`tcpip` 3,072→2,440；`i2c_w` 3,072→2,272；
+  `espnow_rx` 4,096→3,060；`decode0` 5,120→2,232；`lvgl_loop` 8,192→2,896；
+  `lcd_dispatch`（PSRAM）3,072→2,064；`lcd_out`（PSRAM）3,072→1,676。
+  **確實有不少 preexisting stack 好鬆**，但 hwm 只係已見峰值，未改住（要 stress 過先減）；
+  release 48.9KB 之後，唔急。data 已更新 `result-render-pipe-20261226.json`。

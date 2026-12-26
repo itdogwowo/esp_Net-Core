@@ -489,10 +489,17 @@ static bool raw_sd_copy(void)
         fclose(in);
         return false;
     }
-    static uint8_t buf[8192];
+    // 測試 build 的 static BSS 本身佔好多 internal SRAM（jpeg_bench 合共 ~17KB）；
+    // 呢個 8KB copy buffer 只係 raw->SD 搬檔用，搬去 PSRAM 唔影響量測。
+    uint8_t *buf = heap_caps_malloc(8192, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (buf == NULL) {
+        fclose(in);
+        fclose(out);
+        return false;
+    }
     size_t n;
     bool ok = true;
-    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+    while ((n = fread(buf, 1, 8192, in)) > 0) {
         if (fwrite(buf, 1, n, out) != n) {
             ok = false;
             break;
@@ -500,6 +507,7 @@ static bool raw_sd_copy(void)
     }
     fclose(in);
     fclose(out);
+    heap_caps_free(buf);
     if (!ok) {
         (void)remove(RAWSD_DST);
     }
