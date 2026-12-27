@@ -240,6 +240,7 @@ static int s_lf_to_x, s_lf_to_y, s_lf_to_w, s_lf_to_h;
 static bool      s_apply_guard;         // 程式改 state 時唔好觸發 action
 static lv_obj_t *s_widgets[UI_MAX_WIDGETS];
 static char      s_widget_ids[UI_MAX_WIDGETS][UI_ID_MAX];
+static uint8_t   s_widget_press[UI_MAX_WIDGETS];   // widget 有 on_press → nav_auto_rows 自動可選
 static int       s_nwidgets;
 // 8 KB static BSS；只喺 LVGL task／event 用，放 PSRAM 以留 internal RAM 畀
 // WiFi／TinyUSB CDC（EXT_RAM_BSS_ATTR 冇開時自動照舊 internal BSS）。
@@ -1695,6 +1696,8 @@ static void remember_widget(lv_obj_t *obj, const cJSON *node)
     }
     snprintf(s_widget_ids[s_nwidgets], UI_ID_MAX, "%s", id);
     s_widgets[s_nwidgets] = obj;
+    s_widget_press[s_nwidgets] =
+        (cJSON_GetObjectItemCaseSensitive(node, "on_press") != NULL) ? 1u : 0u;
     s_nwidgets++;
 }
 
@@ -2284,13 +2287,13 @@ static void load_nav(const cJSON *page)
         }
         s_nav[s_nnav++] = o;
     }
-    // 2026-12-27：首頁選單用 generic obj rows（row_*）；加 row 唔應該再另改 nav[]
-    // 才可選。開啟 nav_auto_rows 嘅 page，會自動把未列嘅 row_* widget 按 build
-    // 次序補入 nav（保持 nav 內 explicit 項目在前、其後動態 rows）。
+    // 2026-12-27：nav_auto_rows=true → 唔使再手動列 nav[]；任何有 on_press 嘅
+    // widget（按 build 次序）若未喺 nav 就自動補入。首頁 add row 只需加 widget。
+    // （row_* 命名都唔再係必要條件；media list 等由 list widget 自己加。）
     const cJSON *auto_rows = cJSON_GetObjectItemCaseSensitive(page, "nav_auto_rows");
     if (cJSON_IsTrue(auto_rows)) {
         for (int i = 0; i < s_nwidgets; i++) {
-            if (strncmp(s_widget_ids[i], "row_", 4) != 0) {
+            if (!s_widget_press[i]) {
                 continue;
             }
             bool exists = false;

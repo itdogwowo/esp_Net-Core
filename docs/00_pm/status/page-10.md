@@ -3264,3 +3264,27 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
   - VBTN id0 back → **home nav8 focus7 row_media scroll_y170** errors0（focus 記憶保持）。
   - heap boot 6479 → claim 後 23823；rst3；26 tasks；板最後停喺 home focus row_media。
 - data：`modules/lab/data/jpeg_bench/result-navfix-20261227.json`。
+
+<a id="7-990"></a>
+
+### 7.990 2026-12-27 再收：首頁 nav 完全自動（nav[] 清空；任何 on_press widget 自動可選）
+
+用家再問：可否真係動態，唔好要維護太多「位置」？→ 再做深一層：
+
+- `remember_widget()` 記低每個 widget 有冇 `on_press`（`s_widget_press[]`）。
+- `load_nav()` 嘅 `nav_auto_rows:true` 改為：**所有有 on_press 嘅 widget** 未喺 nav
+  就按 build 次序自動補入，**唔再靠 `row_*` 命名**。
+- `home.json` 嘅 **`nav[]` 清空**（`"nav": []`）＋`nav_auto_rows:true`：8 個 on_press
+  row 全部自動成為 focus 位置；以後加 row 只需加 widget，唔使再改 nav／改名。
+- 其他 page 冇開 `nav_auto_rows`，佢哋嘅 explicit nav／edit ordering 不變。
+- UI baseline 更新；`ui_spec.py check` PASS、host tests 全過。
+
+**真機（app `85cb2ce1`、fw `v0.1.0-71-g34ffb71b-dirty`、3,368,112 B、
+sha `ffe97de4…5b77`）**
+- Home：`nav=8`（雖然 JSON `nav:[]`）、focus0 row_pixel_controller、errors0。
+- 注入 enc_delta +7 → focus7 **row_media**、scroll_y136、errors0。
+- confirm → **page media**（nav5＝3 SD items＋2 buttons）、errors0；back → home
+  nav8 focus7 row_media scroll_y170、errors0。
+- heap boot6383 → claim 後23727；h_dma19015；h_ps7396140；rst3。
+- 板最後停喺 **home、focus row_media**。
+- data：`modules/lab/data/jpeg_bench/result-navfix2-20261227.json`。

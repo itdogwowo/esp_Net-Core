@@ -664,35 +664,6 @@
       }
     ]
   },
-  "nav": [
-    {
-      "id": "row_pixel_controller",
-      "kind": "row"
-    },
-    {
-      "id": "row_pixel_lab_pca",
-      "kind": "row"
-    },
-    {
-      "id": "row_pixel_lab_rgb",
-      "kind": "row"
-    },
-    {
-      "id": "row_pixel_lab_apa",
-      "kind": "row"
-    },
-    {
-      "id": "row_remote",
-      "kind": "row"
-    },
-    {
-      "id": "row_now_setting",
-      "kind": "row"
-    },
-    {
-      "id": "row_settings",
-      "kind": "row"
-    }
-  ],
+  "nav": [],
   "nav_auto_rows": true
 }

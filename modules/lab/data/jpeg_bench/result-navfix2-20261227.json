@@ -1,0 +1,28 @@
+{
+ "date": "2026-12-27",
+ "title": "home nav fully automatic: nav[] emptied; nav_auto_rows appends any on_press widget in build order",
+ "build": {
+  "app": "85cb2ce1",
+  "fw": "v0.1.0-71-g34ffb71b-dirty",
+  "image_size": 3368112,
+  "sha256": "ffe97de4f05fb6d938a095ebf3510c49472e9fec087e1294611446ccb6c05b77",
+  "built_at": "2026-12-27T19:28:31",
+  "git": "34ffb71b"
+ },
+ "changes": [
+  "nc_ui_spec.c: remember_widget records on_press flag; load_nav nav_auto_rows now appends ALL remembered on_press widgets not already in nav (no row_ prefix requirement)",
+  "home.json: nav[] emptied; only nav_auto_rows:true; build-order rows become focus list automatically",
+  "UI_MAX_NAV remains 32; UI baseline + host tests updated",
+  "device left: page home nav8 focus7 row_media scroll_y170 errors0"
+ ],
+ "verified": {
+  "home_nav": "nav=8 from nav:[] (8 on_press rows); focus0 row_pixel_controller errors0",
+  "knob": "0x1401 enc_delta +7 → focus7 row_media scroll_y136",
+  "confirm": "VBTN id1 → page media nav5 (3 SD items + 2 buttons) errors0",
+  "back": "VBTN id0 → home nav8 focus7 row_media scroll_y170 errors0",
+  "heap": "boot 6383 -> after claim 23727; h_dma19015; h_ps7396140; rst3"
+ },
+ "notes": [
+  "Only home opts into nav_auto_rows; other pages keep explicit nav/edit ordering unchanged"
+ ]
+}
