@@ -1,0 +1,33 @@
+{
+ "date": "2026-12-27",
+ "title": "dynamic home row nav: home showed 8 rows but nav[] had only 7 so row_media was unreachable by encoder",
+ "build": {
+  "app": "bc78ba63",
+  "fw": "v0.1.0-70-gcfa2cbeb-dirty",
+  "image_size": 3368544,
+  "sha256": "f52a791ace04e61567864ce26dc6d76f471b18ec7f7a7474bf501dbb67816489",
+  "built_at": "2026-12-27T19:23:39",
+  "git": "cfa2cbeb"
+ },
+ "root_cause": "home.json had 8 row_* on_press rows (row_pixel_controller..row_settings, row_media) but nav[] only listed 7; load_nav only used explicit nav. UI rendered 8 rows but s_nnav=7 → encoder could not focus row_media.",
+ "fix": [
+  "nc_ui_spec.c load_nav: page-level nav_auto_rows=true → auto-append any remembered row_* widget not already in nav, in widget build order",
+  "home.json: nav_auto_rows true; comment updated",
+  "UI_MAX_NAV 12→32 so dynamic lists (media items etc) do not hit nav capacity",
+  "static page count text already dynamic via flow_home_sync (ui.pages.count=9)"
+ ],
+ "verification": {
+  "before": "page home nav7 focus6 row_settings scroll_y168",
+  "after_ota": "page home nav8 focus0 row_pixel_controller errors0 pages9 widgets11",
+  "knob": "inject 0x1401 enc_delta +7 → focus7 focus_id row_media scroll_y167 errors0",
+  "confirm": "0x1401 VBTN id1 press/release → page media nav5 (3 SD items+2 buttons) focus0 errors0",
+  "back": "VBTN id0 → page home nav8 focus7 row_media scroll_y170 errors0",
+  "device_final": "home page, focus row_media, ready for user confirm",
+  "ui_spec_check": "PASS — 9 page(s), 0 error(s), 0 warning(s)",
+  "heap": "boot 6479 → after claim 23823; rst3; 26 tasks"
+ },
+ "notes": [
+  "auto nav is opt-in via nav_auto_rows; other pages with custom nav/edit widgets unaffected",
+  "media page list rows already auto-added to nav by list widget; UI_MAX_NAV raised to 32 for larger dynamic lists"
+ ]
+}

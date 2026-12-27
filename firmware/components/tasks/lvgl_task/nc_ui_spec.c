@@ -98,7 +98,7 @@ static nc_ui_file_stamp_t s_watch_font_icon;
 
 #define UI_MAX_WIDGETS  64
 #define UI_MAX_BINDINGS 24
-#define UI_MAX_NAV      12
+#define UI_MAX_NAV      32
 #define UI_MAX_COLORS   20
 #define UI_MAX_NUMS     10
 #define UI_MAX_ICONS    80
@@ -2283,6 +2283,33 @@ static void load_nav(const cJSON *page)
             continue;
         }
         s_nav[s_nnav++] = o;
+    }
+    // 2026-12-27：首頁選單用 generic obj rows（row_*）；加 row 唔應該再另改 nav[]
+    // 才可選。開啟 nav_auto_rows 嘅 page，會自動把未列嘅 row_* widget 按 build
+    // 次序補入 nav（保持 nav 內 explicit 項目在前、其後動態 rows）。
+    const cJSON *auto_rows = cJSON_GetObjectItemCaseSensitive(page, "nav_auto_rows");
+    if (cJSON_IsTrue(auto_rows)) {
+        for (int i = 0; i < s_nwidgets; i++) {
+            if (strncmp(s_widget_ids[i], "row_", 4) != 0) {
+                continue;
+            }
+            bool exists = false;
+            for (int k = 0; k < s_nnav; k++) {
+                if (s_nav[k] == s_widgets[i]) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (exists) {
+                continue;
+            }
+            if (s_nnav >= UI_MAX_NAV) {
+                ESP_LOGE(TAG, "nav_auto_rows 超過 %d（%s）", UI_MAX_NAV, s_widget_ids[i]);
+                s_errors++;
+                break;
+            }
+            s_nav[s_nnav++] = s_widgets[i];
+        }
     }
     s_nav_focus = 0;
 }

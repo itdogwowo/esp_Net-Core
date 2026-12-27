@@ -3237,3 +3237,30 @@ PSRAM-stack worker 純 mix 只慢 ~2%（154,084／232,197／294,842µs for 2/4/5
 - **未做**：色彩格式單一來源＋decoder auto-match（565／888／666）；overlay 合成；
   封面縮圖。
 - data：`modules/lab/data/jpeg_bench/result-stageunify-20261227.json`。
+
+<a id="7-989"></a>
+
+### 7.989 2026-12-27 修動態選單焦點：home 顯示 8 行但 nav[] 只 7 → 旋鈕去唔到「媒體播放」
+
+用家：「可選的位置不會隨着選單自動增多；UI 睇到多咗，但旋鈕去唔到媒體播放」。
+
+- **Root cause**：`home.json` 有 8 個 `row_*` on_press widgets（…row_settings＋**row_media**），
+  但 `nav[]` 只列 7 個；`load_nav()` 只讀 explicit nav → `s_nnav=7`。
+  UI 畫到 8 行，但 focus 最多 index6；所以旋鈕永遠去唔到 row_media。
+  （`ui.pages.count` 同 pages_count_txt 本身係 dynamic：page=9，text 已經係9。）
+- **Fix（generic）**：
+  - `nc_ui_spec.c load_nav()`：page 有 `nav_auto_rows:true` → 將 **所有未列嘅 `row_*`
+    widget** 按 build 次序自動補入 `s_nav`（explicit nav 項目優先，動態 rows 跟後）。
+    以後再加 row 唔使再手改 nav[]。
+  - `home.json` 加 `"nav_auto_rows": true`。
+  - `UI_MAX_NAV` **12→32**（media list 等動態 items 多啲都唔會爆 nav）。
+- `ui_spec.py check` → **PASS 9 pages 0 err 0 warn**。
+- **真機（app `bc78ba63`、fw `v0.1.0-70-gcfa2cbeb-dirty`、3,368,544 B、
+  sha `f52a791a…6489`）**：
+  - Before: page home nav7 focus6 row_settings scroll_y168。
+  - After: page home **nav8** focus0 row_pixel_controller errors0 pages9 widgets11。
+  - 注入 0x1401 `enc_delta +7` → **focus7 / focus_id=row_media / scroll_y167** errors0。
+  - 注入 VBTN id1 confirm → **page media**（nav5＝3 SD items＋2 buttons）errors0。
+  - VBTN id0 back → **home nav8 focus7 row_media scroll_y170** errors0（focus 記憶保持）。
+  - heap boot 6479 → claim 後 23823；rst3；26 tasks；板最後停喺 home focus row_media。
+- data：`modules/lab/data/jpeg_bench/result-navfix-20261227.json`。

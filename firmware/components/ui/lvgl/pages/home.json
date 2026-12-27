@@ -1,5 +1,5 @@
 {
-  "_comment": "主頁（renderdock-glass home）：28px 圓形頁數＋16px 標題；玻璃卡內 7 行 42px 選單（scroll 容器，一屏 4 行＋第 5 行露出少少）；行有 icon／標題／描述／chip，確認＝page.enter。",
+  "_comment": "主頁（renderdock-glass home）：28px 圓形頁數＋16px 標題；玻璃卡內 row_* 42px 選單（scroll 容器，一屏 4 行＋第 5 行露出少少）；nav_auto_rows=true 會自動把 row_* 補入可選位置；行有 icon／標題／描述／chip，確認＝page.enter。",
   "version": 1,
   "focus_color": "0x3DDC97",
   "meta": {
@@ -693,5 +693,6 @@
       "id": "row_settings",
       "kind": "row"
     }
-  ]
+  ],
+  "nav_auto_rows": true
 }
