@@ -79,7 +79,8 @@ def _mini_catalog(workdir, monkeypatch):
     src = workdir / "main-ports"
     _board(src, "S3", "Board-A")
     _project(src, "S3", "Board-A", "S3/Board-A", default=True,
-             seed=["hardware"], display=False, pixel=False, wifi=False)
+             seed=["hardware"], tft=False, lvgl=False, player=False,
+             pixel=False, wifi=False)
     _write(src / "project/S3/Board-A/data/config/system.json",
            json.dumps({"name": "sys", "n": 1}))
     dest = workdir / "catalog" / "ports"
@@ -98,23 +99,39 @@ def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
     assert "project.json" not in d["editableFiles"]
 
     out = web_catalog.save_project("Board-A", "Board-A", {
-        "display": True, "pixel": True, "wifi": False,
+        "tft": True, "lvgl": True, "player": True,
+        "pixel": True, "wifi": False,
         "seed": ["hardware", "system", "network"]})
     pj = out["projectJson"]
-    assert pj["display"] is True and pj["pixel"] is True and pj["wifi"] is False
+    assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
+            and pj["pixel"] is True and pj["wifi"] is False and "display" not in pj)
     assert pj["seed"] == ["hardware", "system", "network"]
     # 只寫網頁副本
     mp = json.loads((src / "project/S3/Board-A/project.json").read_text(encoding="utf-8"))
-    assert mp["display"] is False and mp["pixel"] is False and mp["wifi"] is False
+    assert (mp["tft"] is False and mp["lvgl"] is False and mp["player"] is False
+            and mp["pixel"] is False and mp["wifi"] is False)
     assert mp["seed"] == ["hardware"]
     assert web_catalog.source_status(src, meta)["changed"] is True
     # 唔准經 patch 改 name／hardware
-    for bad in ({"name": "x"}, {"display": "yes"}, {"seed": "hardware"}):
+    for bad in ({"name": "x"}, {"tft": "yes"}, {"lvgl": "yes"}, {"player": 1},
+                {"seed": "hardware"}):
         try:
             web_catalog.save_project("Board-A", "Board-A", bad)
             raise AssertionError(f"應該拒絕 {bad}")
         except ValueError:
             pass
+    # lvgl／player 都要求 tft=true
+    for bad in ({"tft": False, "lvgl": True, "player": False},
+                {"tft": False, "lvgl": False, "player": True}):
+        try:
+            web_catalog.save_project("Board-A", "Board-A", bad)
+            raise AssertionError(f"應該拒絕 {bad}")
+        except ValueError as e:
+            assert "tft" in str(e)
+    # 舊 display 欄位兼容：map 去 tft+lvgl（唔再寫 display）
+    legacy = web_catalog.save_project("Board-A", "Board-A", {"display": True})
+    lp = legacy["projectJson"]
+    assert lp["tft"] is True and lp["lvgl"] is True and "display" not in lp
 
 
 def test_project_file_read_write_validation(workdir, monkeypatch):
@@ -152,11 +169,13 @@ def test_project_file_read_write_validation(workdir, monkeypatch):
 def test_create_project_copies_template_into_web_copy_only(workdir, monkeypatch):
     src, dest, meta = _mini_catalog(workdir, monkeypatch)
     out = web_catalog.create_project("Board-A", "My-Demo", template="Board-A",
-                                     fields={"display": True, "pixel": False, "wifi": True})
+                                     fields={"tft": True, "lvgl": True, "player": True,
+                                             "pixel": False, "wifi": True})
     assert out["project"] == "My-Demo" and out["isDefault"] is False
     pj = out["projectJson"]
     assert pj["name"] == "My-Demo" and pj["hardware"] == "S3/Board-A"
-    assert pj["display"] is True and pj["pixel"] is False and pj["wifi"] is True
+    assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
+            and pj["pixel"] is False and pj["wifi"] is True and "display" not in pj)
     assert "data/config/system.json" in out["files"]
     assert (dest / "project/S3/My-Demo/data/config/system.json").is_file()
     assert not (src / "project/S3/My-Demo").exists()
@@ -177,6 +196,12 @@ def test_create_project_copies_template_into_web_copy_only(workdir, monkeypatch)
         raise AssertionError("重複 project 應該拒絕")
     except ValueError:
         pass
+    try:
+        web_catalog.create_project("Board-A", "Bad-Dep", template="Board-A",
+                                   fields={"tft": False, "lvgl": True})
+        raise AssertionError("lvgl 而冇 tft 應該拒絕")
+    except ValueError as e:
+        assert "tft" in str(e)
 
 
 def _chip_catalog(workdir, monkeypatch):
@@ -184,7 +209,8 @@ def _chip_catalog(workdir, monkeypatch):
     _write(src / "hardware/S3/ESP32-S3-Board-A/board.json",
            json.dumps({"name": "ESP32-S3-Board-A", "chip": "esp32s3"}))
     _project(src, "S3", "ESP32-S3-Board-A", "S3/ESP32-S3-Board-A",
-             default=True, seed=["hardware"], display=False, pixel=False, wifi=False)
+             default=True, seed=["hardware"], tft=False, lvgl=False, player=False,
+             pixel=False, wifi=False)
     _write(src / "project/S3/ESP32-S3-Board-A/data/config/system.json",
            json.dumps({"name": "sys", "n": 1}))
     dest = workdir / "catalog3" / "ports"

@@ -117,6 +117,30 @@ def test_tasks_warns_missing_level_and_affinity():
     assert any("非標準 task 名" in w for w in warns)
 
 
+def test_tasks_project_flag_two_layer_warnings():
+    """lvgl／player 係 project flag＋tasks.json level 兩層閘：互相唔一致要提醒。"""
+    d = _tasks()
+    off_flags = {"tft": False, "lvgl": False, "player": False}
+    warns = pc.validate_project_config(pc.TASKS_PATH, d, project_json=off_flags)
+    assert any("lvgl=false" in w for w in warns)
+    assert any("player=false" in w for w in warns)
+    on_flags = {"tft": True, "lvgl": True, "player": True}
+    assert pc.validate_project_config(pc.TASKS_PATH, d, project_json=on_flags) == []
+    # lvgl=true 但 lvgl_task level=-2；player=true 但 player tasks 全部 -2
+    off_tasks = _tasks()
+    for t in off_tasks["tasks"]:
+        if t["name"] == "lvgl_task" or t["name"].startswith("player"):
+            t["level"] = -2
+    warns = pc.validate_project_config(pc.TASKS_PATH, off_tasks, project_json=on_flags)
+    assert any("lvgl_task level=-2" in w for w in warns)
+    assert any("player tasks 全部 level=-2" in w for w in warns)
+    # 舊 project.json display=true 當 lvgl=true（player 另外旗）
+    legacy = {"display": True, "player": True}
+    assert pc.validate_project_config(pc.TASKS_PATH, d, project_json=legacy) == []
+    warns = pc.validate_project_config(pc.TASKS_PATH, off_tasks, project_json=legacy)
+    assert any("lvgl_task level=-2" in w for w in warns)
+
+
 # ── network.json ──────────────────────────────────────────────
 
 def test_network_wifi_valid_and_build_flag_warning():
@@ -355,7 +379,7 @@ def _mini_catalog(workdir, monkeypatch):
     (pdir / "data/config").mkdir(parents=True)
     (pdir / "project.json").write_text(json.dumps({
         "name": "Board-A", "hardware": "S3/Board-A", "default": True,
-        "display": False, "pixel": False, "wifi": False,
+        "tft": True, "lvgl": True, "player": True, "pixel": False, "wifi": False,
     }), encoding="utf-8")
     for name, data in (("tasks.json", _tasks()), ("network.json", _network()),
                        ("hardware.json", _hardware())):

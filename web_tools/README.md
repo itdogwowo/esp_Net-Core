@@ -327,17 +327,18 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 
 - Build 卡下面新增 `#projCatalogCard`（`static/js/62-catalog.js`）：
   - 跟住上面揀嘅 board／project 讀 `GET /api/build/catalog/project?board=…&project=…`
-    → 顯示 `projName`／`projBoard`、`project.json` 的 `display`／`pixel`／`wifi`／
+    → 顯示 `projName`／`projBoard`、`project.json` 的 `tft`／`lvgl`／`player`／`pixel`／`wifi`／
     `seed`（表單）＋可編輯細節檔清單（`data/config/*.json`、`sdkconfig.defaults`…）。
   - 「儲存 project.json」→ `POST /api/build/catalog/project/save`
-    body `{board, project, patch:{display?, pixel?, wifi?, seed?}}`；只准呢四個
-    key，bool／string list 要正確；改完會 rehash meta。`name`／`hardware` 唯讀。
+    body `{board, project, patch:{tft?, lvgl?, player?, pixel?, wifi?, seed?}}`；只准呢啲
+    key，bool／string list 要正確；`lvgl`／`player` 要 `tft=true`；舊 `display` 仍收
+    （map 去 tft+lvgl）；改完會 rehash meta。`name`／`hardware` 唯讀。
   - 細節檔：`GET /api/build/catalog/project/file?board=…&project=…&path=…` 讀、
     `POST /api/build/catalog/project/file` body `{board, project, path, content}` 寫。
     只准 project 目錄內 `.json`／`.defaults`，唔准 `project.json`、`..`、absolute、
     非文字；`.json` 會先 `json.loads` validate（parse 後 canonical indent 2）。
   - 「＋ 新增 project」→ `POST /api/build/catalog/project/new`
-    body `{board, name, template?, fields?:{display?,pixel?,wifi?}, confirm:true}`。
+    body `{board, name, template?, fields?:{tft?,lvgl?,player?,pixel?,wifi?}, confirm:true}`。
     `name` 2–64 字元 `[A-Za-z][A-Za-z0-9._-]*`；由同一塊板嘅 template（預設該板
     default project）copy 一份入 `catalog/ports/project/<chip>/<name>/`，
     `project.json` 改 `name`／`hardware`、`default:false`、套 fields；重複／錯名
@@ -349,8 +350,8 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     因為副本已客製化，唔代表主程式有更新。想還原就用「匯入 ports」（confirm，
     會覆蓋副本；主程式不受影響）。
 - 實機 UI 測試（之後已還原）：
-  - `#projCatalogCard` 顯示 `ESP32-S3-Matrix` default：`pixel:true`、`display:false`、
-    `wifi:false`、seed 6 層、6 個 data/config 檔；`data/config/system.json` 自動
+  - `#projCatalogCard` 顯示 `ESP32-S3-Matrix` default：`tft:false`、`lvgl:false`、
+    `player:false`、`pixel:true`、`wifi:false`、seed 6 層、6 個 data/config 檔；`data/config/system.json` 自動
     讀入。
   - 按「儲存 project.json」→ hint「已儲存到 WebMaster 副本；再按 Build 才會影響
     firmware。」（只有副本改，主程式 project.json 不變）。
@@ -460,12 +461,13 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 - catalog 重新由主程式 `ports/` 同步：**14 板／14 project／224 檔**；主程式 12/26 新增的
   `player_task`／`player_read_task`／`player_decode_task`／`player_mix_task` 已帶入 14 個
   `tasks.json`（每個 11 個 task）；`sourceChanged=false`；只寫網頁副本，主程式 `ports/` 不變。
-- `#flash` 來源卡加 `#flashProjectFlagsRow`（`#flashFlagDisplay`／`#flashFlagWifi`／
-  `#flashFlagPixel`）：跟所選 board/project 讀 `GET /api/build/catalog/project` →
-  `projectJson.{display,pixel,wifi}`，綠 chip 顯示「LVGL 開／WiFi 開／pixel 開」、off 顯示「關」；
+- `#flash` 來源卡加 `#flashProjectFlagsRow`（`#flashFlagTft`／`#flashFlagLvgl`／
+  `#flashFlagPlayer`／`#flashFlagWifi`／`#flashFlagPixel`）：跟所選 board/project 讀
+  `GET /api/build/catalog/project` → `projectJson.{tft,lvgl,player,pixel,wifi}`，綠 chip
+  顯示「TFT 開／LVGL 開／player 開／WiFi 開／pixel 開」、off 顯示「關」；
   `#flashFlagsHint` 註明只讀、改 flag 去「建立固件」→ Project 細節設定再 Build。board/project
-  切換、`project.json` 儲存、catalog sync 都會 refresh。例：Matrix＝LVGL 關／WiFi 關／pixel 開；
-  CP-F＝LVGL 開／WiFi 開／pixel 關。
+  切換、`project.json` 儲存、catalog sync 都會 refresh。例：Matrix＝TFT/LVGL/player/WiFi 關、pixel 開；
+  CP-F＝TFT/LVGL/player/WiFi 開、pixel 關。
 - 新增 `static/js/62-config.js`（`ProjectConfigUI`）＋ server `project_config.py`：
   - `#projCatalogCard` 加「結構化設定」：`#structKind` 揀 `tasks.json`／`network.json`（WiFi）／
     `hardware.json`（GPIO mapping）。
@@ -490,7 +492,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
   `setMode("flash")`、揀返 build 的 board/project、refresh flags/artifacts、選中剛 build 的 artifact，
   並自動 `useFlashArtifact()` 載入 `state.fwFile`／`state.espFile`（`#flashSourceState=已揀映像`）。
 - 真 UI 驗證（2026-12-28，Windows；server 經 `/api/server/restart` 重啟、page reload）：
-  - Matrix default：LVGL 關／WiFi 關／pixel 開；切 CP-F：LVGL 開／WiFi 開／pixel 關；將
+  - Matrix default：TFT/LVGL/player/WiFi 關、pixel 開；切 CP-F：TFT/LVGL/player/WiFi 開、pixel 關；將
     project.json wifi=true 儲存後 `#flashFlagWifi` 變 WiFi 開、WiFi 提示的 amber 警告消失
     （測試後已重新同步 catalog 還原）。
   - 結構化表單：Matrix tasks 11 行；hardware 12 section／32 GPIO 欄；ssid 11 個中文字（33 bytes）
@@ -507,6 +509,55 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
   - 測試後 `POST /api/build/catalog/sync {confirm:true}` 重新同步主程式（14/14/224、
     `sourceChanged=false`）。
 
+**2026-12-28 續整理（二）：project flags 拆 `tft`／`lvgl`／`player`（新播放器入開關）**
+
+- 用家：新加嘅播放器要入 project 開關；LVGL 同 TFT 應該分開。`project.json` 舊單一
+  `display` 拆成三個 independent build flags：
+  - `tft` → `NC_TFT`：TFT 面板層＋display page ring＋render display backend
+    （TFT-only 可以冇 LVGL／player）。
+  - `lvgl` → `NC_LVGL`：LVGL UI／`lvgl_task`（要 `tft=true`）。
+  - `player` → `NC_PLAYER`：新播放器 `sw/player`＋`player_task`／`read`／`decode`／`mix`
+    tasks（要 `tft=true`；唔依賴 LVGL）。
+  - 舊 `display` 兼容：builder／board.py／WebMaster 見到舊檔只有 display 就 map
+    `tft=lvgl=display`；14 個 main `project.json` 已 migrate（CP-F tft/lvgl/player=true；
+    其餘 false），每個 project 明確列 `tft/lvgl/player/pixel/wifi` 五個 bool。
+- Builder（`tools/ncbuild/builder.py`）：`_project_flags` 讀五 flags＋legacy display
+  fallback；`_idf_args` 每次明確傳 `-DNC_TFT`／`-DNC_LVGL`／`-DNC_PLAYER`（唔再傳
+  `NC_DISPLAY`）；build dir 加 `project_flags.json` marker，tft／lvgl／player 改變
+  自動 `--fresh`（避免 CMake cache／sdkconfig 沿用）。
+- Firmware（`firmware/CMakeLists.txt` 等）：
+  - `NC_TFT`／`NC_LVGL`／`NC_PLAYER` options；lvgl／player 而 tft=off → CMake
+    `FATAL_ERROR`；`sdkconfig.display.defaults` 只喺 `NC_LVGL` append。
+  - `sw/tft` 只喺 `NC_TFT`；`sw/player` 喺 `NC_LVGL OR NC_PLAYER`；`lvgl_task` 只喺
+    `NC_LVGL`（仍跟 tasks.json `level=-2`）；`NC_PLAYER=OFF` 時 player*_task 全部
+    唔加入（即使 tasks.json level>=0）。
+  - display page ring（slot／queue／stats／external frame／pause／`nc_display_pages_json`）
+    ＋亮度 NVS 由 `lvgl_task` 搬入 `sw/tft`（新 `nc_display_out.c`／`nc_display_settings.c`）；
+    OSD 仍留 lvgl_task。`render_task` 只 include/link `tft`（唔再 link `lvgl_task`）；
+    `player_mix_task`／`player_task` 移除 `lvgl_task` 依賴；player_mix 加 weak
+    `nc_ui_request_reload` no-op stub（有 LVGL 時 strong override）。
+  - TFT-only 冇 `nc_display_status_json`（main weak fallback `display.en=0`）；`status pages`
+    由 tft ring 提供。LVGL build status 行為不變。
+- WebMaster UI／API：
+  - `#projCatalogCard` flags 改 `#projTft`／`#projLvgl`／`#projPlayer`／`#projPixel`／
+    `#projWifi`（新 project `#newProjTft`／`Lvgl`／`Player`…）；client／server 都拒
+    lvgl／player=true 而 tft=false；舊 display patch 仍收並 migrate。`#flash` chips 改
+    `#flashFlagTft`／`#flashFlagLvgl`／`#flashFlagPlayer`／`#flashFlagWifi`／`#flashFlagPixel`。
+  - project file warnings 加 tasks level／project flag 兩層閘提醒（例：lvgl=true 但
+    lvgl_task -2；player=true 但所有 player tasks -2）。
+- 真 build 驗證（CLI，WSL IDF v6.1.1，fresh）：
+  - CP-F `tft+lvgl+player`：**ok rc=0、366 s、0x275490（2,576,528 B）**；log 見
+    `-DNC_TFT=ON -DNC_LVGL=ON -DNC_PLAYER=ON`、`顯示：TFT 已加入建置（LVGL=ON、PLAYER=ON）`。
+  - Matrix `tft/lvgl/player=false`：**ok rc=0、129 s、0x109000（1,085,440 B）**。
+  - 臨時 CP-F-NoLvgl project（`tft=true、lvgl=false、player=true`）：**ok rc=0、94 s、
+    0x1957c0（1,660,864 B）** — 證明 TFT＋player 真係唔使 LVGL；temp project 已刪。
+  - WebMaster full pytest：**575 passed／2 skipped／2 failed**（同一對舊 `test_lvgl_studio`
+    assertion；其中兩個 static test 已跟 ring API 搬遷更新）；host suite：**48/49**
+    （唯一 `media_test` 係既有 `nc_media.c:430` format-truncation，非今次改動）。
+  - 真 UI reload：Matrix＝TFT 關／LVGL 關／player 關／WiFi 關／pixel 開；CP-F＝五個
+    （除 pixel 外）開；project flags form 讀到相同值；tft 關而 lvgl/player 開時 client
+    顯示「lvgl／player 要 tft=true」並拒絕儲存；catalog sync 後 `sourceChanged=false`。
+
 | API | 作用 |
 |---|---|
 | `GET /api/build/info` | repo／make.py 存在／IDF 路徑＋候選／boards／projects／**`backends[]`／`defaultBackend`**／上次 build |
@@ -516,7 +567,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `GET /api/build/catalog` | WebMaster ports 副本：完整 boards／projects／meta＋`sourceChanged` |
 | `POST /api/build/catalog/sync` | body `{confirm:true}`；由主程式 `ports/` 快照覆蓋 WebMaster 副本（唔改主程式） |
 | `GET /api/build/catalog/project?board=…&project=…` | project.json、seed、可編輯檔案清單（空 project＝default） |
-| `POST /api/build/catalog/project/save` | body `{board, project, patch:{display?,pixel?,wifi?,seed?}}`（只改副本） |
+| `POST /api/build/catalog/project/save` | body `{board, project, patch:{tft?,lvgl?,player?,pixel?,wifi?,seed?}}`；lvgl／player 要 tft=true；舊 display map；只改副本 |
 | `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本；tasks／network／hardware 另做 firmware-aligned validation，成功回 `data.warnings[]` |

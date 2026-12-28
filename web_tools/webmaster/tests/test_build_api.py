@@ -168,19 +168,44 @@ def test_catalog_project_edit_create_and_file_isolation(client, fake_repo):
     assert "data/config/system.json" in d["editableFiles"]
     assert "project.json" not in d["editableFiles"]
 
-    # 改 project.json：display／pixel／wifi／seed
+    # 改 project.json：tft／lvgl／player／pixel／wifi／seed
     save = client.post("/api/build/catalog/project/save", json={
         "board": BOARD, "project": BOARD,
-        "patch": {"display": True, "pixel": True, "wifi": False,
+        "patch": {"tft": True, "lvgl": True, "player": True,
+                  "pixel": True, "wifi": False,
                   "seed": ["hardware", "system", "network", "tasks", "resources", "driver"]}})
     assert save.status_code == 200, save.text
     pj = save.json()["data"]["projectJson"]
-    assert pj["display"] is True and pj["pixel"] is True and pj["wifi"] is False
+    assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
+            and pj["pixel"] is True and pj["wifi"] is False and "display" not in pj)
     assert pj["seed"] == ["hardware", "system", "network", "tasks", "resources", "driver"]
+    # lvgl／player 要 tft；單獨開 lvgl 而 tft=false → 400（唔准靜默 build 唔到）
+    dep_bad = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"tft": False, "lvgl": True, "player": False}})
+    assert dep_bad.status_code == 400, dep_bad.text
+    assert "tft" in dep_bad.json()["detail"]
+    dep_bad2 = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"tft": False, "lvgl": False, "player": True}})
+    assert dep_bad2.status_code == 400 and "tft" in dep_bad2.json()["detail"]
+    # 舊 display 欄位仍接受：map 去 tft+lvgl
+    legacy = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"display": False, "player": False}})
+    assert legacy.status_code == 200, legacy.text
+    lpj = legacy.json()["data"]["projectJson"]
+    assert (lpj["tft"] is False and lpj["lvgl"] is False
+            and lpj["player"] is False and "display" not in lpj)
+    # 還原 tft／lvgl／player 為 true（保持下面 project/new template 用）
+    again = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"tft": True, "lvgl": True, "player": True}})
+    assert again.status_code == 200, again.text
     # 主程式 ports 的 project.json 冇被改（隔離）
     main_pj = json.loads((root / "ports/project/S3/ESP32-S3-Matrix/project.json")
                          .read_text(encoding="utf-8"))
-    assert "display" not in main_pj and "pixel" not in main_pj
+    assert "tft" not in main_pj and "pixel" not in main_pj
     bad = client.post("/api/build/catalog/project/save", json={
         "board": BOARD, "project": BOARD, "patch": {"name": "Hacked"}})
     assert bad.status_code == 400
@@ -213,13 +238,15 @@ def test_catalog_project_edit_create_and_file_isolation(client, fake_repo):
     assert no_confirm.status_code == 400
     newr = client.post("/api/build/catalog/project/new", json={
         "board": BOARD, "name": "My-Demo", "template": BOARD, "confirm": True,
-        "fields": {"display": True, "pixel": False, "wifi": True}})
+        "fields": {"tft": True, "lvgl": True, "player": True,
+                   "pixel": False, "wifi": True}})
     assert newr.status_code == 200, newr.text
     newd = newr.json()["data"]
     assert newd["project"] == "My-Demo" and newd["isDefault"] is False
     assert newd["projectJson"]["name"] == "My-Demo"
     assert newd["projectJson"]["hardware"] == "S3/ESP32-S3-Matrix"
-    assert newd["projectJson"]["display"] is True
+    assert (newd["projectJson"]["tft"] is True and newd["projectJson"]["lvgl"] is True
+            and newd["projectJson"]["player"] is True)
     assert "data/config/system.json" in newd["files"]
     info = client.get("/api/build/info").json()["data"]
     b = next(x for x in info["boards"] if x["name"] == BOARD)
@@ -234,7 +261,7 @@ def test_catalog_project_write_blocked_while_build_running(client):
     job.running = True
     try:
         r = client.post("/api/build/catalog/project/save", json={
-            "board": BOARD, "project": BOARD, "patch": {"display": False}})
+            "board": BOARD, "project": BOARD, "patch": {"tft": False}})
         assert r.status_code == 409
     finally:
         job.running = False

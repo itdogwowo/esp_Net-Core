@@ -173,7 +173,9 @@ const FlowUI = (function () {
     const psel = $("#flashProject");
     const hint = $("#flashFlagsHint");
     const reset = () => {
-      setFlagChip("#flashFlagDisplay", false, "LVGL —", "");
+      setFlagChip("#flashFlagTft", false, "TFT —", "");
+      setFlagChip("#flashFlagLvgl", false, "LVGL —", "");
+      setFlagChip("#flashFlagPlayer", false, "player —", "");
       setFlagChip("#flashFlagWifi", false, "WiFi —", "");
       setFlagChip("#flashFlagPixel", false, "pixel —", "");
     };
@@ -188,10 +190,16 @@ const FlowUI = (function () {
         + "&project=" + encodeURIComponent(psel ? psel.value : ""));
       if (seq !== S.flagSeq) return;
       const pj = (r.data && r.data.projectJson) || {};
-      setFlagChip("#flashFlagDisplay", !!pj.display, "LVGL 關", "LVGL 開");
+      const legacy = (typeof pj.tft !== "boolean" && typeof pj.lvgl !== "boolean"
+        && typeof pj.display === "boolean") ? pj.display : false;
+      const tft = typeof pj.tft === "boolean" ? pj.tft : legacy;
+      const lvgl = typeof pj.lvgl === "boolean" ? pj.lvgl : legacy;
+      setFlagChip("#flashFlagTft", !!tft, "TFT 關", "TFT 開");
+      setFlagChip("#flashFlagLvgl", !!lvgl, "LVGL 關", "LVGL 開");
+      setFlagChip("#flashFlagPlayer", !!pj.player, "player 關", "player 開");
       setFlagChip("#flashFlagWifi", !!pj.wifi, "WiFi 關", "WiFi 開");
       setFlagChip("#flashFlagPixel", !!pj.pixel, "pixel 關", "pixel 開");
-      if (hint) hint.textContent = "只讀；依 WebMaster 副本 project.json（改 flag／再 Build 去「建立固件」）。";
+      if (hint) hint.textContent = "只讀；依 WebMaster 副本 project.json（tft／lvgl／player／wifi／pixel；改 flag 再 Build 去「建立固件」）。";
     } catch (e) {
       if (seq !== S.flagSeq) return;
       reset();

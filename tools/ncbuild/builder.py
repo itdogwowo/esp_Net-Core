@@ -59,16 +59,51 @@ def _wifi_now(build: Path) -> bool | None:
     return False
 
 
+PROJECT_FLAG_KEYS = ("tft", "lvgl", "player", "pixel", "wifi")
+
+
 def _project_flags(port: env.Port) -> dict[str, bool]:
-    """project.json 的簡單 project 開關：display／pixel／wifi（只認 bool）。"""
+    """project.json 的 project 開關：tft／lvgl／player／pixel／wifi（只認 bool）。
+
+    舊 project.json 用單一 `display`：若新 key 全冇寫，就當 tft=lvgl=display
+    （向後兼容；14 個 default project 已改寫成明確 tft／lvgl／player）。
+    """
     if port.pj is None:
         return {}
     try:
         meta = json.loads((port.pj / "project.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return {}
-    return {k: meta[k] for k in ("display", "pixel", "wifi")
-            if isinstance(meta.get(k), bool)}
+    flags = {k: meta[k] for k in PROJECT_FLAG_KEYS
+             if isinstance(meta.get(k), bool)}
+    if "tft" not in flags and "lvgl" not in flags and isinstance(meta.get("display"), bool):
+        flags["tft"] = flags["lvgl"] = meta["display"]
+    # 新三個 gate 永遠有明確 true/false（舊 project.json 冇寫 = off，唔靠 .get）。
+    for k in ("tft", "lvgl", "player"):
+        flags.setdefault(k, False)
+    return flags
+
+
+def _read_flags_marker(build: Path) -> dict:
+    """上一次 build 用過的 tft／lvgl／player（CMake option 改變要 --fresh／fresh）。"""
+    p = build / "project_flags.json"
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_flags_marker(build: Path, flags: dict[str, bool]) -> None:
+    p = build / "project_flags.json"
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps({k: bool(flags.get(k, False))
+                                 for k in ("tft", "lvgl", "player")},
+                                ensure_ascii=False, indent=2) + "\n",
+                     encoding="utf-8")
+    except OSError:
+        pass
 
 
 def _feature_defaults(build: Path, flags: dict[str, bool]) -> Path | None:
@@ -150,9 +185,11 @@ def _idf_args(port: env.Port, build: Path, minimal: bool, tests: bool = False,
     if extra:
         # NC_EXTRA_DEFAULTS 是 CMake list；用 ; 串，後者（--wifi CLI）贏 project 開關。
         args.append("-DNC_EXTRA_DEFAULTS=" + ";".join(extra))
-    # 顯示（TFT＋LVGL）：project.json 的 "display": true → CMake gate NC_DISPLAY。
-    # 一定要每次明確傳：CMake cache 會記住上一次的值（同 NC_ENABLE_TESTS 同一個坑）。
-    args.append("-DNC_DISPLAY=" + ("ON" if flags.get("display", False) else "OFF"))
+    # TFT／LVGL／player：project.json 分開三個 compile gate（要喺 component discovery
+    # 之前決定）。一定要每次明確傳：CMake cache 會記住上一次的值。
+    args.append("-DNC_TFT=" + ("ON" if flags.get("tft", False) else "OFF"))
+    args.append("-DNC_LVGL=" + ("ON" if flags.get("lvgl", False) else "OFF"))
+    args.append("-DNC_PLAYER=" + ("ON" if flags.get("player", False) else "OFF"))
     return args
 
 
@@ -189,6 +226,16 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
             return 1
 
     flags = _project_flags(port)
+    prev_flags = _read_flags_marker(build)
+    flag_changed = [
+        f"{k}: {int(bool(prev_flags.get(k, False)))} → {int(bool(flags.get(k, False)))}"
+        for k in ("tft", "lvgl", "player")
+        if k in prev_flags and bool(prev_flags.get(k, False)) != bool(flags.get(k, False))
+    ]
+    if flag_changed and not fresh:
+        print("→ project.json 顯示／player 開關改變（" + "；".join(flag_changed)
+              + "）：強制 fresh 重新 configure")
+        fresh = True
     mismatch = _feature_mismatch(build, flags)
     if mismatch and not fresh:
         print("→ project.json 開關同 sdkconfig 唔一致（" + "；".join(mismatch)
@@ -208,6 +255,7 @@ def build(cfg: dict, board_query: str | None, *, minimal: bool = False,
             print(f"→ 清掉 {build.relative_to(env.ROOT) if build.is_relative_to(env.ROOT) else build}")
 
     build.parent.mkdir(parents=True, exist_ok=True)
+    _write_flags_marker(build, flags)
     args = _idf_args(port, build, minimal, tests, wifi, tests_ids)
     out_dir = env.artifacts_dir(cfg)
     ts = artifacts.stamp()

@@ -3,7 +3,8 @@
 // 新 flow：lvgl_task 只顯示封面／UI；按 play 後由 player_mix_task 接管：
 //   begin：pause lvgl_task loop → drain 舊 UI page → render_task 繼續只做 push
 //   frame：player_task decode 出 RGB565_BE frame → 經 display page ring 交 render_task
-//   end  ：drain → enable lvgl_task → nc_ui_request_reload() 返 UI
+//   end  ：drain → resume lvgl（如有）→ nc_ui_request_reload() 返 UI
+//          冇 LVGL 的 TFT+player build 唔會 reload UI（weak stub）。
 // 現階段係 fullscreen pass-through（未做 overlay 合成）；player_mix_task 之後就係
 // 「合成器」嘅所在：UI layer＋video layer 都入呢度，出 final frame 畀 render_task。
 #pragma once

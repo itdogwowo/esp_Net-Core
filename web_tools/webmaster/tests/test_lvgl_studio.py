@@ -845,7 +845,8 @@ def test_firmware_boot_never_publishes_lvgl_default_white_screen():
     assert "s_page_dirty && s_started && s_ui_pending" in src, "partial 模式冇 discard 首個空 screen"
     assert "lv_obj_set_style_bg_color(lv_screen_active(), lv_color_hex(0x000000), 0)" in src
     start = src.index("if (s_page_dirty && s_started && s_ui_pending)")
-    assert start < src.index("page_claim_slot()", start)
+    # 2026-12-28：page ring 搬去 tft 層，producer 改用 nc_display_ring_claim_slot()
+    assert start < src.index("nc_display_ring_claim_slot()", start)
     # FULL 模式的 flush_cb 也一樣，第一 frame 直接 flush_ready、唔送 job。
     flush = src[src.index("static void flush_cb("):src.index("// ── OSD")]
     assert "s_ui_pending" in flush[:flush.index("#else")]
@@ -922,7 +923,8 @@ def test_lvgl_display_loop_ms_clock_does_not_truncate_microseconds_first():
     src = (repo / "firmware" / "components" / "tasks" / "lvgl_task" /
            "nc_lvgl_task.c").read_text(encoding="utf-8")
     assert "const uint32_t now = (uint32_t)esp_timer_get_time() / 1000" not in src, "先截 32-bit µs 再做除法（71.58 分鐘 wrap）"
-    dl = src[src.index("static void display_loop(void *arg)"):src.index("// ── 生產者 ↔ render 的頁交接")]
+    dl = src[src.index("static void display_loop(void *arg)"):
+             src.index("// ── 試作：synthetic full-page stress")]
     assert "const uint32_t now = tick_ms();" in dl
     # 除 49.7 日 wrap 外，再加兩道保險：wrap 對時（now 向後跳 → next=now）＋
     # 反常 due > 一個 period 一律重設，唔准 vTaskDelay 幾百萬 ms。

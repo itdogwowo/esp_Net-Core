@@ -36,7 +36,8 @@ GUIDED_FLOW_IDS = [
     "flowModeHint", "flowBuild", "flowFlash", "flashSourceCard",
     "flashSourceState", "flashSourceHint", "flashBoard", "flashProject",
     "flashArtifactSelect", "btnFlashUseArtifact", "fwUploadCard",
-    "flashProjectFlagsRow", "flashFlagDisplay", "flashFlagWifi", "flashFlagPixel",
+    "flashProjectFlagsRow", "flashFlagTft", "flashFlagLvgl", "flashFlagPlayer",
+    "flashFlagWifi", "flashFlagPixel",
     "flashFlagsHint",
     "flashMethodCard", "btnMethodOta", "btnMethodEsp", "btnMethodBrowser",
     "flashMethodState", "flashMethodHint", "flashOtaPanel", "espCard",
@@ -47,6 +48,8 @@ GUIDED_FLOW_IDS = [
     "structWifiPw", "structWifiTimeout", "structWifiHint",
     "structHw", "structHwSections", "structHwWarn", "structHwHint",
     "btnStructSave", "structHint",
+    "projTft", "projLvgl", "projPlayer", "projPixel", "projWifi",
+    "newProjTft", "newProjLvgl", "newProjPlayer", "newProjPixel", "newProjWifi",
 ]
 
 
@@ -241,12 +244,27 @@ def test_struct_config_module_loaded_after_catalog():
 def test_flash_page_shows_project_compile_flags():
     page = html()
     assert 'id="flashProjectFlagsRow"' in page
-    for word in ("LVGL", "WiFi", "pixel"):
+    for word in ("TFT", "LVGL", "player", "WiFi", "pixel"):
         assert word in page
     text = js("63-flow.js")
     assert "/api/build/catalog/project?board=" in text
     assert "refreshProjectFlags" in text
-    assert "flashFlagDisplay" in text and "flashFlagWifi" in text and "flashFlagPixel" in text
+    for token in ("flashFlagTft", "flashFlagLvgl", "flashFlagPlayer",
+                  "flashFlagWifi", "flashFlagPixel"):
+        assert token in text, f"63-flow.js 缺 {token}"
+
+
+def test_project_flag_form_separates_tft_lvgl_player_and_legacy_display():
+    page = html()
+    for ident in ("projTft", "projLvgl", "projPlayer", "projPixel", "projWifi",
+                  "newProjTft", "newProjLvgl", "newProjPlayer"):
+        assert f'id="{ident}"' in page
+    assert 'id="projDisplay"' not in page and 'id="newProjDisplay"' not in page
+    cat = js("62-catalog.js")
+    assert "effectiveFlags" in cat and 'pj.display' in cat
+    assert "lvgl／player 要 tft=true" in cat
+    flow = js("63-flow.js")
+    assert 'pj.display' in flow and "flashFlagTft" in flow and "flashFlagPlayer" in flow
 
 
 def test_build_success_auto_transfers_to_flash_and_preselects_artifact():

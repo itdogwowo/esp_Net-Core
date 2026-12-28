@@ -460,9 +460,43 @@ def validate_project_config(rel_path: str, data: Any, *,
                             chip: str | None = None) -> list[str]:
     """驗 structured 表單支援的幾份 config；回 warnings list，錯就 raise ValueError。"""
     if rel_path == TASKS_PATH:
-        return validate_tasks(data)
+        warnings = validate_tasks(data)
+        _tasks_flags_warnings(data, project_json or {}, warnings)
+        return warnings
     if rel_path == NETWORK_PATH:
         return validate_network(data, project_json)
     if rel_path == HARDWARE_PATH:
         return validate_hardware(data, chip)
     return []
+
+
+def _tasks_flags_warnings(data: Any, pj: dict, warnings: list[str]) -> None:
+    """tasks.json level 同 project.json 的 lvgl／player flag 兩層閘互相提醒。
+
+    Build gate：project flag 決定 component 會唔會加入；tasks.json level=-2 再過濾。
+    兩層任何一層熄咗，task 都唔會喺 firmware 出現——寫清楚免得用家以為開咗。
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("tasks"), list):
+        return
+    levels: dict[str, Any] = {}
+    for t in data["tasks"]:
+        if isinstance(t, dict) and isinstance(t.get("name"), str):
+            levels[t["name"]] = t.get("level")
+    # 舊 project.json display=true → tft=lvgl=true
+    flags = {k: bool(pj.get(k)) for k in ("tft", "lvgl", "player")
+             if isinstance(pj.get(k), bool)}
+    if "tft" not in flags and "lvgl" not in flags and isinstance(pj.get("display"), bool):
+        flags["tft"] = flags["lvgl"] = pj["display"]
+    lvgl_level = levels.get("lvgl_task", "__missing__")
+    if flags.get("lvgl"):
+        if lvgl_level == -2:
+            warnings.append("project.json lvgl=true 但 lvgl_task level=-2：LVGL task 唔會編入 build")
+    elif lvgl_level != "__missing__" and lvgl_level != -2:
+        warnings.append("project.json lvgl=false：lvgl_task 唔會編入（即使 tasks.json level>=0）")
+    player_names = [n for n in ("player_task", "player_read_task",
+                                "player_decode_task", "player_mix_task")]
+    if flags.get("player"):
+        if all(n in levels and levels[n] == -2 for n in player_names):
+            warnings.append("project.json player=true 但 player tasks 全部 level=-2：player 唔會編入 build")
+    elif any(n in levels and levels[n] != -2 for n in player_names):
+        warnings.append("project.json player=false：player tasks 唔會編入（即使 tasks.json level>=0）")

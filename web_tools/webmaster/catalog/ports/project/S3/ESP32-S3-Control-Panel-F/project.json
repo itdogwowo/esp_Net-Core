@@ -1,12 +1,14 @@
 {
-  "_comment": "Project 層：這塊硬體上「跑什麼」——只放 runtime 設定（project.json ＋ data/config），唔放 build 設定。硬體事實與能力碎片一律在 ports/hardware/。 display=true → 建置會加入 components/display（TFT＋LVGL），傳 -DNC_DISPLAY=ON。",
+  "_comment": "Project 層：這塊硬體上「跑什麼」——只放 runtime 設定（project.json ＋ data/config），唔放 build 設定。硬體事實與能力碎片一律在 ports/hardware/。 tft=true → 加入 TFT 面板／輸出層（render display backend＋display page ring）；lvgl=true → 加入 LVGL UI／lvgl_task（要 tft=true）；player=true → 加入播放器 pipeline／player tasks（要 tft=true，唔要 LVGL）。三個 flag 分開，舊 display 已 migrate。",
   "version": 1,
   "name": "ESP32-S3-Control-Panel-F",
   "hardware": "S3/ESP32-S3-Control-Panel-F",
+  "tft": true,
+  "lvgl": true,
+  "player": true,
   "pixel": false,
   "wifi": true,
   "seed": ["hardware","system","network","tasks","resources","driver"],
   "default": true,
-  "aliases": ["ESP32-S3-Control_Panel_F"],
-  "display": true
+  "aliases": ["ESP32-S3-Control_Panel_F"]
 }

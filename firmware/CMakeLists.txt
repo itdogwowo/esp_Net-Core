@@ -172,11 +172,36 @@ set(_nc_extra_dirs
     "${CMAKE_CURRENT_LIST_DIR}/components/sys/mode")
 
 # ── 任務（生產任務）：邊個 task component 加入，睇上面 NC_TASK_OFF（project tasks.json）──
+# ── 顯示（TFT／LVGL／player 三分）：CMake option gate ──
+# 為什麼用 CMake option 而唔用 Kconfig：
+#   top-level 喺 project() 之前讀唔到 CONFIG_*；而且 LVGL 係 managed component，
+#   component manager 喺 project() 內 resolve 依賴，所以要喺加入 EXTRA_COMPONENT_DIRS
+#   之前就決定「呢個 build 要唔要 lvgl_task／player tasks」。builder 每次明確傳
+#   -DNC_TFT=ON/OFF -DNC_LVGL=ON/OFF -DNC_PLAYER=ON/OFF（cache 會記舊值）。
+# 語義：
+#   · NC_TFT    ：TFT 面板層＋display page ring＋render display backend（NC_HAS_LCD）。
+#   · NC_LVGL   ：LVGL UI／lvgl_task；必須 NC_TFT=ON（亦係唯一追加 display defaults 的開關）。
+#   · NC_PLAYER ：player 媒體庫／player tasks；必須 NC_TFT=ON；唔依賴 LVGL。
+# option 一定要喺 task loop 之前定義：下面要即時用 NC_PLAYER 過濾 player*_task。
+option(NC_TFT "TFT 面板層／display page ring（project.json tft=true）" OFF)
+option(NC_LVGL "LVGL UI／lvgl_task（project.json lvgl=true；需要 NC_TFT）" OFF)
+option(NC_PLAYER "播放器 pipeline／player tasks（project.json player=true；需要 NC_TFT）" OFF)
+if(NC_LVGL AND NOT NC_TFT)
+    message(FATAL_ERROR "NC_LVGL=ON 需要 NC_TFT=ON（LVGL 唔可以獨立於 TFT）")
+endif()
+if(NC_PLAYER AND NOT NC_TFT)
+    message(FATAL_ERROR "NC_PLAYER=ON 需要 NC_TFT=ON（player 經 TFT page ring 輸出）")
+endif()
+
 # pixel 管線四層四任務（2026-11-25）：pixel_effect_task → pixel_paint_task →
 # pixel_encode_task → render_task（公用推送／渲染）；另有 trigger_task／schedule_task；
-# lvgl_task 喺 NC_DISPLAY block 加入（同樣跟 NC_TASK_OFF）。
+# lvgl_task／player_*_task 喺下面 display feature blocks 加入（同樣跟 NC_TASK_OFF／
+# NC_LVGL／NC_PLAYER；NC_PLAYER=OFF 時就算 tasks.json level>=0 都唔加 player task）。
 foreach(_t IN LISTS NC_TASK_COMPONENT_NAMES)
     if(_t STREQUAL "lvgl_task")
+        continue()
+    endif()
+    if(_t MATCHES "^player.*_task$" AND NOT NC_PLAYER)
         continue()
     endif()
     list(FIND NC_TASK_OFF "${_t}" _off)
@@ -216,30 +241,30 @@ if(NC_ENABLE_TESTS)
     unset(_nc_test_dirs)
     unset(_nc_test_dir)
 endif()
-# ── 顯示（TFT 面板＋LVGL）：CMake option gate ──
-# 為什麼用 CMake option 而唔用 Kconfig：
-#   top-level 喺 project() 之前讀唔到 CONFIG_*；而且 LVGL 係 managed component，
-#   component manager 喺 project() 內 resolve 依賴，所以要喺加入 EXTRA_COMPONENT_DIRS
-#   之前就決定「呢個 build 要唔要 lvgl_task」。project.json 有 "display": true →
-#   tools/ncbuild 每次明確傳 -DNC_DISPLAY=ON（同 NC_ENABLE_TESTS 一樣要傳，cache 會記舊值）。
-option(NC_DISPLAY "顯示（TFT 面板＋LVGL；project.json display=true）" OFF)
-# Display／LVGL 公共 build 設定：只喺 display build 追加（LVGL Kconfig 先存在），
+# ── 顯示 feature blocks（EXTRA_COMPONENT_DIRS）──
+# LVGL 公共 build 設定：只喺 NC_LVGL build 追加（LVGL Kconfig 先存在）；
 # project 唔再各自抄一份；LV_OS／font／cache policy 全部 project 共用。
-if(NC_DISPLAY AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.display.defaults")
+if(NC_LVGL AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.display.defaults")
     list(APPEND SDKCONFIG_DEFAULTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.display.defaults")
 endif()
-if(NC_DISPLAY)
-    # LCD 面板層（panel init／rotation／亮度／rect submit）係軟件 → components/sw；
-    # 純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
+if(NC_TFT)
+    # LCD 面板層（panel init／rotation／亮度／rect submit、page ring、亮度偏好）係軟件
+    # → components/sw；純硬體（SPI／I80 匯流排）住 components/driver，唔含面板邏輯。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/tft")
-    # 播放器媒體庫／輸入 adapter（純 C library；player_task 下一步先用）
+endif()
+if(NC_LVGL OR NC_PLAYER)
+    # 播放器媒體庫／輸入 adapter（純 C library；lvgl_task 的 nc_ui_data 用 nc_media）。
     list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/sw/player")
+endif()
+if(NC_LVGL)
     # 任務層（同 pixel_*_task 一樣住 components/tasks）；同樣跟 tasks.json level=-2 過濾。
     list(FIND NC_TASK_OFF "lvgl_task" _lvgl_off)
     if(_lvgl_off EQUAL -1)
         list(APPEND _nc_extra_dirs "${CMAKE_CURRENT_LIST_DIR}/components/tasks/lvgl_task")
     endif()
-    message(STATUS "顯示：TFT＋LVGL 已加入建置")
+endif()
+if(NC_TFT)
+    message(STATUS "顯示：TFT 已加入建置（LVGL=${NC_LVGL}、PLAYER=${NC_PLAYER}）")
 endif()
 set(EXTRA_COMPONENT_DIRS ${_nc_extra_dirs})
 

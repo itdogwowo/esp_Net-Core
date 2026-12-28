@@ -29,8 +29,8 @@ META_PATH = BASE / "meta.json"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = 1
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
-PROJECT_FIELDS = ("display", "pixel", "wifi")
-PROJECT_EDIT_KEYS = {"display", "pixel", "wifi", "seed"}
+PROJECT_FIELDS = ("tft", "lvgl", "player", "pixel", "wifi")
+PROJECT_EDIT_KEYS = {"tft", "lvgl", "player", "pixel", "wifi", "seed", "display"}
 BOARD_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$")
 CHIP_NAME_PREFIX = {
     "esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3",
@@ -175,6 +175,33 @@ def _write_json_atomic(path: Path, data: dict) -> None:
     os.replace(tmp, path)
 
 
+def project_flags(pj: dict) -> dict[str, bool]:
+    """有效 project build flags（舊單一 display 兼容 → tft=lvgl=display）。"""
+    flags = {k: bool(pj[k]) for k in PROJECT_FIELDS
+             if isinstance(pj.get(k), bool)}
+    if "tft" not in flags and "lvgl" not in flags and isinstance(pj.get("display"), bool):
+        flags["tft"] = flags["lvgl"] = pj["display"]
+    return flags
+
+
+def validate_project_flag_deps(flags: dict[str, bool]) -> None:
+    """LVGL／player 都要 TFT 輸出；唔可以只開 lvgl／player 而 tft=false。"""
+    if flags.get("lvgl") and not flags.get("tft"):
+        raise ValueError("lvgl=true 需要 tft=true（LVGL UI 要 TFT 輸出層）")
+    if flags.get("player") and not flags.get("tft"):
+        raise ValueError("player=true 需要 tft=true（播放器要 TFT 輸出層）")
+
+
+def _migrate_legacy_flags(pj: dict) -> None:
+    """把舊 project.json 的 display 換成 tft＋lvgl（保留其他新 flag 優先）。"""
+    if "display" not in pj:
+        return
+    legacy = pj.pop("display")
+    if isinstance(legacy, bool):
+        pj.setdefault("tft", legacy)
+        pj.setdefault("lvgl", legacy)
+
+
 def sync_from_ports(source_ports: Path | str | None = None,
                     dest_ports: Path | str | None = None,
                     meta_path: Path | str | None = None) -> dict:
@@ -293,6 +320,7 @@ def get_project(board_query: str, project_name: str | None = None) -> dict:
     pj = _read_json(pdir / "project.json")
     if not pdir.is_dir() or not pj:
         raise ValueError(f"{board['name']} / {rec['name']} 的 project.json 唔存在或壞咗")
+    _migrate_legacy_flags(pj)
     files = sorted(p.relative_to(pdir).as_posix()
                    for p in pdir.rglob("*") if p.is_file())
     editable = [f for f in files
@@ -323,6 +351,7 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
     pj = _read_json(pdir / "project.json")
     if not pj:
         raise ValueError(f"{rec['name']} 的 project.json 唔存在或壞咗")
+    _migrate_legacy_flags(pj)
     for key, value in patch.items():
         if key not in PROJECT_EDIT_KEYS:
             raise ValueError(f"project.json 唔可以經呢度改 {key!r}"
@@ -332,10 +361,18 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
                     isinstance(x, str) and x.strip() for x in value):
                 raise ValueError("seed 要係非空字串陣列")
             pj["seed"] = [x.strip() for x in value]
+        elif key == "display":
+            # 舊單一開關（TFT＋LVGL）；map 去新兩個 flag，唔再寫 display。
+            if not isinstance(value, bool):
+                raise ValueError("display 要係 true／false")
+            pj["tft"] = value
+            pj["lvgl"] = value
         else:
             if not isinstance(value, bool):
                 raise ValueError(f"{key} 要係 true／false")
             pj[key] = value
+    _migrate_legacy_flags(pj)
+    validate_project_flag_deps(project_flags(pj))
     _write_json_atomic(pdir / "project.json", pj)
     _refresh_catalog_meta()
     return get_project(board["name"], rec["name"])
@@ -382,12 +419,21 @@ def create_project(board_query: str, name: str, template: str | None = None,
         pj["name"] = name
         pj["hardware"] = board["dir"]
         pj["default"] = False
+        _migrate_legacy_flags(pj)
         for key, value in (fields or {}).items():
+            if key == "display":
+                if not isinstance(value, bool):
+                    raise ValueError("display 要係 true／false")
+                pj["tft"] = value
+                pj["lvgl"] = value
+                continue
             if key not in PROJECT_FIELDS:
                 raise ValueError(f"唔可以設定 {key!r}（可設：{PROJECT_FIELDS}）")
             if not isinstance(value, bool):
                 raise ValueError(f"{key} 要係 true／false")
             pj[key] = value
+        _migrate_legacy_flags(pj)
+        validate_project_flag_deps(project_flags(pj))
         _write_json_atomic(dest / "project.json", pj)
     except Exception:
         if dest.exists():
@@ -535,6 +581,8 @@ def create_board(template: str, name: str) -> dict:
                 pj["name"] = name
                 pj["hardware"] = f"{chip_dir}/{name}"
                 pj["default"] = True
+                _migrate_legacy_flags(pj)
+                validate_project_flag_deps(project_flags(pj))
                 _write_json_atomic(dest_project / "project.json", pj)
                 cloned_project = name
     except Exception:

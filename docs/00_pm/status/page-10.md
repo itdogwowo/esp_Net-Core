@@ -3395,3 +3395,79 @@ sha `ffe97de4…5b77`）**
   Low integrity 令 WSL probe 回 `Wsl/E_ACCESSDENIED`。）
 - 更新 `web_tools/README.md`、`AGENTS.md` 頂部、`server.py /api/ai guided_flow`
   （project_file_save validation／project_flags）。
+
+<a id="7-992"></a>
+
+### 7.992 2026-12-28 project flags 拆 tft／lvgl／player（新播放器入 project 開關）
+
+**用家**：新加嘅播放器要加入 project 開關；LVGL 同 TFT 應該分開。之前
+`project.json` 只有單一 `display`（同時 gate TFT＋LVGL），新 `player` 功能亦未有
+project flag（只靠 tasks.json level）。
+
+**① 新 project flags／向後兼容**
+- `tft` → `NC_TFT`：TFT 面板層＋display page ring＋render display backend；TFT-only
+  可以冇 LVGL／player。
+- `lvgl` → `NC_LVGL`：LVGL UI／`lvgl_task`（要 `tft=true`）。
+- `player` → `NC_PLAYER`：`sw/player`＋`player_task`／`player_read_task`／
+  `player_decode_task`／`player_mix_task`（要 `tft=true`；唔依賴 LVGL）。
+- 舊 `display` 只喺新 `tft`／`lvgl` 都冇寫時 map `tft=lvgl=display`；builder、
+  board.py、web_catalog 都兼容，WebMaster 寫入會 migrate 走 display。
+- 14 個 main `ports/project/*/project.json` 明確列 `tft/lvgl/player/pixel/wifi`
+  （CP-F tft/lvgl/player=true；其餘 false），用 `tools/json_fmt.py` canonical；
+  catalog 已 sync。
+
+**② firmware 分拆**
+- top-level `firmware/CMakeLists.txt`：移除 `NC_DISPLAY`；新 `NC_TFT`／`NC_LVGL`／
+  `NC_PLAYER`（default OFF）；`NC_LVGL`／`NC_PLAYER` 而 `NC_TFT=OFF` → `FATAL_ERROR`；
+  `sdkconfig.display.defaults` 只 `NC_LVGL` append。
+- `sw/tft` 只 `NC_TFT`；`sw/player` 若 `NC_LVGL OR NC_PLAYER`；`lvgl_task` 只
+  `NC_LVGL`（跟 tasks.json -2）；`NC_PLAYER=OFF` 時所有 `player*_task` 唔加入（即使
+  tasks level>=0）；`player` true 仍要 tasks player levels>=0 先真正編入（兩層閘）。
+- 新 `sw/tft/nc_display_out.c`：由 `nc_lvgl_task.c` 抽出 display page ring（slot／
+  queue／stats／hist／tick gap／external submit／drain／pause／`nc_display_pages_json`）；
+  新 `nc_display_settings.c`：亮度 NVS `disp.bright`＋`nc_display_take_brightness`；
+  headers 搬去 `sw/tft/include/`。`lvgl_task` 改用 ring producer API；OSD 仍留
+  lvgl_task（`osd_settings_init` 在 display_start 登記 `disp.osd`；亮度 weak hook
+  `nc_display_brightness_changed` 維持 `s_force_full_band`）。`nc_display_pages_json`
+  由 tft 提供；TFT-only 冇 `nc_display_status_json`（main weak fallback `en=0`）。
+- `render_task`：`if(NC_TFT)` include/link `idf::tft`、`NC_HAS_LCD=1`，唔再 link
+  lvgl_task；display backend boot 加 `nc_display_ring_init()`（失敗 teardown）。
+- `player_mix_task`：`PRIV_REQUIRES freertos task tft`（移除 lvgl_task）；加 weak
+  `nc_ui_request_reload()` no-op（有 LVGL 時 strong override）。`player_task`：
+  `REQUIRES task tft player`（移除 lvgl_task）。`player_mix`／`player` 用 tft ring。
+
+**③ Builder／board／WebMaster**
+- `tools/ncbuild/builder.py`：`_project_flags` 讀 5 flags＋legacy display；
+  `_idf_args` 每次明確傳 `-DNC_TFT`／`-DNC_LVGL`／`-DNC_PLAYER`（唔再 `NC_DISPLAY`）；
+  build dir `project_flags.json` marker：tft／lvgl／player 改變 → 自動 fresh。
+- `tools/board.py`：allowlist 加 tft／lvgl／player，bool 檢查，lvgl／player 而
+  tft=false → error；legacy display 照兼容。
+- `web_catalog.py`：`PROJECT_FIELDS=tft,lvgl,player,pixel,wifi`；save／create／
+  create_board 驗證 dependency、legacy display migrate；`get_project` 回 migrated。
+  `server.py /api/ai` examples／project_flags 更新。
+- UI：`#projTft`／`#projLvgl`／`#projPlayer`／`#projPixel`／`#projWifi`（新 project
+  同名 `#newProj*`）；client＋server 拒 lvgl／player 而冇 tft；`#flash` chips 改
+  `#flashFlagTft`／`#flashFlagLvgl`／`#flashFlagPlayer`／`#flashFlagWifi`／
+  `#flashFlagPixel`。project file warnings 加 tasks vs project flag 兩層閘（lvgl=true
+  但 lvgl_task -2；player=true 但所有 player tasks -2；反向旗開 task 都會 warn）。
+- 真 UI（2026-12-28 reload）：Matrix＝TFT/LVGL/player/WiFi 關、pixel 開；CP-F＝TFT/
+  LVGL/player/WiFi 開、pixel 關；build form CP-F 五個 checkbox 對；uncheck tft 而
+  lvgl/player 開 → hint「lvgl／player 要 tft=true」且唔寫入。
+
+**④ 驗證（CLI，WSL，IDF v6.1.1，全部 `--fresh`）**
+- CP-F（tft+lvgl+player）：**ok rc=0、366 s、0x275490（2,576,528 B）**；
+  CMake 見 `-DNC_TFT=ON -DNC_LVGL=ON -DNC_PLAYER=ON`；log
+  `顯示：TFT 已加入建置（LVGL=ON、PLAYER=ON）`；player task objects 有 build。
+- Matrix（tft/lvgl/player=false）：**ok rc=0、129 s、0x109000（1,085,440 B）**。
+- 臨時 CP-F-NoLvgl（`tft=true、lvgl=false、player=true`）：**ok rc=0、94 s、
+  0x1957c0（1,660,864 B，60% free）**——證明 TFT＋player 唔使 LVGL；temp project
+  已刪。
+- WebMaster full pytest：**575 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio`：renderdock cp950 讀檔／CP-F watchdog true 期望）；兩個 static
+  test 已跟 ring API 更新（`nc_display_ring_claim_slot()`、新 slice marker）；
+  新 `tests/test_project_flags.py`（builder new flags／legacy display／NC_TFT 等 args／
+  flag marker fresh）＋ project_catalog dependency tests。
+- Host suite：**48/49**；唯一 `media_test` 係既有 `nc_media.c:430`
+  `-Werror=format-truncation`（同今次改動無關）；`portgen_test` 初次因新
+  project.json 未 canonical fail，json_fmt 後 PASS。
+- `node --check` 改動 JS OK；`git diff --check` OK。**冇 OTA／flash**。

@@ -207,7 +207,7 @@ if(NOT CMAKE_SCRIPT_MODE_FILE)
 endif()
 # ── 系統最基礎的預設形狀（同 project 無關）──
 # ui.json 是 firmware 正式版本 firmware/components/ui/lvgl/ui.json，不是 project 資產；不論這個 project
-# 有沒有 UI（NC_DISPLAY），都嵌入並在開機 seed 到 /data/ui/ui.json。
+# 有沒有 UI（NC_LVGL），都嵌入並在開機 seed 到 /data/ui/ui.json。
 # 為什麼不靠 lvgl_task 的內嵌版本（nc_ui_global_json）：冇 display 的 build 冇
 # 呢個 component，骨架就會少一支 —— 同一份「系統預設形狀」在不同 project 之間
 # 就唔一致，而用家要的正正係「所有 project 一樣」。

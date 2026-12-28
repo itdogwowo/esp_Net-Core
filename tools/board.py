@@ -1380,13 +1380,24 @@ def check_board(d: Path, cfg_common: dict, cfg_port: dict) -> Report:
                        + ("…" if len(shadow) > 4 else ""))
         _check_seeds(pdir, p.get("seed") or [], r)
         known_p = {"version", "name", "hardware", "seed", "aliases", "default", "_comment",
-                   "display", "pixel", "wifi"}
+                   "display", "tft", "lvgl", "player", "pixel", "wifi"}
         for k in p:
             if k not in known_p:
                 r.warn(f"project.json 有未知欄位 {k!r}")
-        for k in ("display", "pixel", "wifi"):
+        for k in ("display", "tft", "lvgl", "player", "pixel", "wifi"):
             if k in p and not isinstance(p[k], bool):
                 r.err(f"{rel(pdir)}/project.json {k} 必須是 true／false")
+        # display 係舊單一開關（TFT＋LVGL）；新 project 用 tft／lvgl／player 分開。
+        legacy_display = p.get("display") if isinstance(p.get("display"), bool) else False
+        tft = p["tft"] if isinstance(p.get("tft"), bool) else (
+            legacy_display if "tft" not in p and "lvgl" not in p else False)
+        lvgl = p["lvgl"] if isinstance(p.get("lvgl"), bool) else (
+            legacy_display if "tft" not in p and "lvgl" not in p else False)
+        player = bool(p.get("player")) if isinstance(p.get("player"), bool) else False
+        if lvgl and not tft:
+            r.err(f"{rel(pdir)}/project.json lvgl=true 需要 tft=true（LVGL 要 TFT 輸出）")
+        if player and not tft:
+            r.err(f"{rel(pdir)}/project.json player=true 需要 tft=true（播放器要 TFT 輸出）")
 
     # --- board.json 裡有沒有未處理的鍵 ---
     known = {"name", "chip", "flash", "psram", "cpu_mhz", "console", "profiles",

@@ -44,7 +44,8 @@
 #if defined(NC_HAS_LCD) && NC_HAS_LCD
 #include "esp_heap_caps.h"
 #include "nc_display_backend.h"   // display backend（S2）：面板／stage／submit 都歸 render
-#include "nc_display_out.h"       // 生產者 job／page take／done（lvgl_task）
+#include "nc_display_out.h"       // 頁 ring job／page take／done（tft 層）
+#include "nc_display_settings.h"  // 亮度請求（tft 層 settings）
 #include "nc_tft.h"               // 窗口／submit／背光（硬件只由 render 掂）
 
 static esp_err_t lcd_pipe_init(void);

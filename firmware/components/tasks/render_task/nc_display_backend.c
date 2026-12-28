@@ -182,7 +182,7 @@ esp_err_t nc_display_backend_boot(void)
         return e;
     }
     // 背光亮度：config 預設 → NVS 持久值（有就覆蓋）；要喺 init 前套。
-    // 亮度偏好（NVS）仍然由 lvgl_task 管；呢度只係喺 render 上下文叫佢初始化硬件。
+    // 亮度偏好住 tft 層（NC_TFT），TFT-only／player-only 都唔使 lvgl_task。
     {
         const nc_devices_cfg_t *dev = nc_cfg_devices();
         const uint8_t dflt = (dev != NULL && dev->tft.present) ? dev->tft.brightness : 100;
@@ -206,6 +206,15 @@ esp_err_t nc_display_backend_boot(void)
     // 2026-12-27：stage 鏈只此一份（tft/nc_disp_stage_chain）——pixel lcd_encode
     // 同 display-only page_send 共用；backend 唔再自己 build。
     nc_disp_stage_chain_init();
+    // 頁 ring 亦住 tft 層：TFT-only 冇 lvgl_task 都要有 slot 令 lcd_out loop 正常空等。
+    if (!nc_display_ring_init()) {
+        ESP_LOGE(TAG, "頁 ring 初始化失敗");
+        nc_tft_uninstall();
+        bus_uninstall(pcfg.kind, bus_ctx);
+        s_bus_ctx = NULL;
+        s_booted = false;
+        return ESP_ERR_NO_MEM;
+    }
     nc_display_note_stages(nc_disp_stage_chain_desc());
     ESP_LOGI(TAG, "面板通道就緒（%s；stage：%s；boot 由 render 發起）",
              (pcfg.kind == NC_TFT_LINK_I80) ? "I80" : "SPI",

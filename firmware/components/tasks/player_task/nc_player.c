@@ -50,9 +50,6 @@ static uint16_t s_w, s_h;
 static RTC_NOINIT_ATTR uint32_t s_dbg_stage;
 static volatile int s_dbg_jerr;
 
-// lvgl_task 提供（nc_ui_spec.h 會拉 lvgl.h；player 唔想直接 depend LVGL headers）。
-void nc_ui_request_reload(void);
-
 esp_err_t nc_player_play_uri(const char *uri, nc_player_mode_t mode)
 {
     if (s_q == NULL) {

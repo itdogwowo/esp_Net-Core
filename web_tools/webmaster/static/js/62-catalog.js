@@ -50,6 +50,20 @@ const CatalogUI = (function () {
     return def ? def.name : "";
   }
 
+  /* project.json 有效 build flags；舊 display=true → tft+lvgl（兼容未 migrate 的舊檔）。 */
+  function effectiveFlags(pj) {
+    const out = { tft: false, lvgl: false, player: false, pixel: false, wifi: false };
+    if (!pj) return out;
+    const legacy = (typeof pj.tft !== "boolean" && typeof pj.lvgl !== "boolean"
+      && typeof pj.display === "boolean") ? pj.display : false;
+    out.tft = typeof pj.tft === "boolean" ? pj.tft : legacy;
+    out.lvgl = typeof pj.lvgl === "boolean" ? pj.lvgl : legacy;
+    out.player = !!pj.player;
+    out.pixel = !!pj.pixel;
+    out.wifi = !!pj.wifi;
+    return out;
+  }
+
   function showEmpty(msg, tone) {
     S.data = null;
     const ed = $("#projCatalogEditor");
@@ -92,11 +106,14 @@ const CatalogUI = (function () {
     const ed = $("#projCatalogEditor");
     if (ed) ed.classList.remove("hidden");
     const pj = d.projectJson || {};
+    const ef = effectiveFlags(pj);
     $("#projName").value = d.project;
     $("#projBoard").value = d.board.name + "  [" + d.board.chip + "]";
-    $("#projDisplay").checked = !!pj.display;
-    $("#projPixel").checked = !!pj.pixel;
-    $("#projWifi").checked = !!pj.wifi;
+    $("#projTft").checked = ef.tft;
+    $("#projLvgl").checked = ef.lvgl;
+    $("#projPlayer").checked = ef.player;
+    $("#projPixel").checked = ef.pixel;
+    $("#projWifi").checked = ef.wifi;
     $("#projSeed").value = (d.seed || []).join(", ");
     setHint("#projCatalogHint",
       "只改 WebMaster ports 副本（" + (d.projectDir || "") + "）；主程式 ports/ 唔會變。"
@@ -135,9 +152,11 @@ const CatalogUI = (function () {
       tsel.appendChild(o);
     }
     if ((d.board.projects || []).some((p) => p.name === d.project)) tsel.value = d.project;
-    $("#newProjDisplay").checked = !!pj.display;
-    $("#newProjPixel").checked = !!pj.pixel;
-    $("#newProjWifi").checked = !!pj.wifi;
+    $("#newProjTft").checked = ef.tft;
+    $("#newProjLvgl").checked = ef.lvgl;
+    $("#newProjPlayer").checked = ef.player;
+    $("#newProjPixel").checked = ef.pixel;
+    $("#newProjWifi").checked = ef.wifi;
   }
 
   async function loadFile(silent) {
@@ -161,11 +180,18 @@ const CatalogUI = (function () {
     if (!S.data) return;
     const d = S.data;
     const patch = {
-      display: !!$("#projDisplay").checked,
+      tft: !!$("#projTft").checked,
+      lvgl: !!$("#projLvgl").checked,
+      player: !!$("#projPlayer").checked,
       pixel: !!$("#projPixel").checked,
       wifi: !!$("#projWifi").checked,
       seed: $("#projSeed").value.split(",").map((s) => s.trim()).filter(Boolean),
     };
+    if ((patch.lvgl || patch.player) && !patch.tft) {
+      setHint("#projSaveHint", "lvgl／player 要 tft=true（LVGL／播放器都要 TFT 輸出）", "err");
+      toast("lvgl／player 要 tft=true", "err", 7000);
+      return;
+    }
     setHint("#projSaveHint", "儲存中…", "");
     try {
       await api("/api/build/catalog/project/save", {
@@ -224,10 +250,17 @@ const CatalogUI = (function () {
     if (!name) { setHint("#newProjHint", "要輸入新 project 名稱", "err"); return; }
     const template = $("#newProjTemplate").value || d.project;
     const fields = {
-      display: !!$("#newProjDisplay").checked,
+      tft: !!$("#newProjTft").checked,
+      lvgl: !!$("#newProjLvgl").checked,
+      player: !!$("#newProjPlayer").checked,
       pixel: !!$("#newProjPixel").checked,
       wifi: !!$("#newProjWifi").checked,
     };
+    if ((fields.lvgl || fields.player) && !fields.tft) {
+      setHint("#newProjHint", "lvgl／player 要 tft=true（LVGL／播放器都要 TFT 輸出）", "err");
+      toast("lvgl／player 要 tft=true", "err", 7000);
+      return;
+    }
     if (!confirm("喺 WebMaster ports 副本新增 project「" + name + "」？\n\n"
       + "由 " + template + " 複製一份（同一塊板 " + d.board.name + "）；\n"
       + "只寫 web_tools/webmaster/catalog/ports，唔會改主程式 ports/。")) return;

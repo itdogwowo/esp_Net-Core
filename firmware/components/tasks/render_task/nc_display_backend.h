@@ -41,7 +41,7 @@ typedef struct {
 } nc_disp_stage_out_t;
 
 // 等 job → stage；成功交到 out 回 true。冇 job／validation fail 回 false。
-// validation fail 會即刻 page_done(false)（同 NC_DISPLAY_BACKEND_STEP 舊行為）。
+// validation fail 會即刻 page_done(false)（同舊單步 backend 行為）。
 bool nc_display_backend_stage(uint32_t wait_ms, nc_disp_stage_out_t *out);
 // 做 TFT submit（阻塞）；回 true = 成功，*out_us = wall time。
 bool nc_display_backend_submit(const nc_disp_stage_out_t *in, uint32_t *out_us);

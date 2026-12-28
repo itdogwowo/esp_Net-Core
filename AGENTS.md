@@ -188,6 +188,15 @@
 > 都會提示）；Build 成功 dispatch `espwm:build-done` → 自動切燒錄、預選並載入新映像。
 > 真 UI Build Matrix ok 78.09 s／1,087,264 B；pytest 551 passed／2 skipped／2 failed
 > （同一對舊 lvgl_studio assertion）＋6 errors（tmp_path ACL 環境）。詳情 status §7.991。
+> **2026-12-28 WebMaster+firmware project flags 分拆**：`project.json` 舊單一 `display`
+> 拆成 `tft`／`lvgl`／`player` 三個 flags（lvgl／player 要 tft；舊 display 仍兼容
+> map 做 tft=lvgl）；新播放器入 `player`（TFT＋player 可以唔要 LVGL）。`NC_TFT`／
+> `NC_LVGL`／`NC_PLAYER` CMake options；display page ring＋亮度由 lvgl_task 搬入
+> `sw/tft`，render／player 唔再 require lvgl_task。14 個 default project.json 已 migrate。
+> 真 build：CP-F（tft+lvgl+player）ok 366 s／2,576,528 B；Matrix（off）ok 129 s／
+> 1,085,440 B；temp CP-F-NoLvgl（tft+player、lvgl=false）ok 94 s／1,660,864 B。
+> pytest 575 passed／2 skipped／2 failed（同一對舊 lvgl_studio）；host 48/49（media_test
+> 既有 nc_media.c warning）。詳情 status §7.992。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

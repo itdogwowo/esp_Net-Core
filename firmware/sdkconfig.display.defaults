@@ -1,4 +1,4 @@
-# 顯示（NC_DISPLAY=ON）公共 build 預設：所有 display project 共用，唔再逐個抄。
+# 顯示（NC_LVGL=ON）公共 build 預設：所有 display project 共用，唔再逐個抄。
 # LVGL Kconfig 只喺 display build 存在；唔好放 firmware/sdkconfig.defaults（non-display
 # project 會出 unknown symbol）。用 project.json display=true → CMake 自動追加。
 

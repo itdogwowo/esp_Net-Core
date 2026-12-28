@@ -2192,7 +2192,7 @@ static const char *status_hint(const char *key)
     return NULL;
 }
 
-// 顯示（TFT＋LVGL）：NC_DISPLAY 建置才有；main.c 唔 include UI/driver 標頭，
+// 顯示（TFT＋LVGL）：NC_TFT／NC_LVGL 建置才有；main.c 唔 include UI/driver 標頭，
 // 用 weak symbol 由 component 自己填 JSON（冇就回 en=0）。
 __attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
 __attribute__((weak)) size_t nc_display_pages_json(char *buf, size_t cap);

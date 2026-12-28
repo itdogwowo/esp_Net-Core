@@ -1,6 +1,6 @@
 # lvgl_task：LVGL 任務（tft ＋ stage 鏈 ＋ LVGL ＋ JSON UI runtime）。
 #
-# 只有 NC_DISPLAY=ON 的建置才會被加入 EXTRA_COMPONENT_DIRS（見 firmware/CMakeLists.txt）；
+# 只有 NC_LVGL=ON（且 NC_TFT=ON）的建置才會被加入 EXTRA_COMPONENT_DIRS（見 firmware/CMakeLists.txt）；
 # LVGL 依賴寫在本 component 的 idf_component.yml → 其他 project 完全唔 fetch／唔編。
 #
 # UI 設計層（firmware/components/ui/lvgl/＝正式運行版本 snapshot；同 web_tools/ui_design/ 工具工作區獨立）

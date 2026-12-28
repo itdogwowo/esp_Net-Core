@@ -3,9 +3,11 @@
 // 2026-12-26 新 flow（第一版 fullscreen pass-through）：
 //   - LVGL 只做封面／UI；player play 時 pause lvgl_task loop（唔 destroy state）。
 //   - player_task decode 出 RGB565_BE frame → 呢個 task 經 nc_display_external_* 交
-//     lvgl_task 已有 page ring → render_task 照舊 lcd_dispatch→lcd_out push。
+//     tft 層的 page ring → render_task 照舊 lcd_dispatch→lcd_out push。
 //   - render_task 唔需要知 player／layer：仍然係單一輸出 owner。
-//   - end：drain → enable lvgl_task → nc_ui_request_reload()（返 UI 揀片）。
+//   - end：drain → resume lvgl（如有）→ nc_ui_request_reload()（返 UI 揀片）。
+//   - 冇 LVGL 的 TFT+player build：lvgl_task 唔存在；下面 weak stub 令 session end
+//     唔會 link 失敗，亦冇 UI 要 reload。
 // 之後 overlay 合成（UI layer + video layer）會加喺呢個 task；今次先 pass-through。
 #include "nc_player_mix.h"
 
@@ -22,8 +24,11 @@
 
 static const char *TAG = "player_mix";
 
-// lvgl_task 提供；唔想 inlcude LVGL header。
-void nc_ui_request_reload(void);
+// lvgl_task 有 strong 定義時 override；TFT-only／player-only build 用呢個 no-op。
+// （唔想 include LVGL header。）
+__attribute__((weak)) void nc_ui_request_reload(void)
+{
+}
 
 #define MIX_REQ_BEGIN  1
 #define MIX_REQ_FRAME  2
