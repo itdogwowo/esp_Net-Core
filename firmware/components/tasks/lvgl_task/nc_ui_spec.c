@@ -4347,8 +4347,8 @@ static void nc_cp_on_page_loaded(const char *id)
             }
         }
     }
-    s_cp_bright = 20;
-    uint32_t pb = 20;
+    s_cp_bright = 31;
+    uint32_t pb = 31;
     if (nc_ui_key_u32("pixel.brightness", &pb) && pb <= 31) {
         s_cp_bright = (int)pb;     // 跟返 pixel.brightness（燈效亮度，唔係螢幕背光）
     }

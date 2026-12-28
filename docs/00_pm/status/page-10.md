@@ -842,6 +842,30 @@
   1 skipped；hosttest 47/47、ui_spec 8 頁 PASS、status_pages OK。未改 firmware snapshot／build／baseline。
 - 未 push。
 
+<a id="7-930"></a>
+
+### 7.930 2026-12-28（CP-F 真機：模式名稱中文字型角色修正＋亮度預設 31）
+
+- **現場**：USB 板（ESP32-S3 CP-F，MAC AC:A7:04:0A:91:2C）由舊版 OTA 到 v0.1.0-6-g601ad0f0 後，
+  用家見模式輪盤的中文字消失／變方框、數字正常，且亮度起始應為 31（原本顯示 20 / 31）。
+- **根因（framebuffer 實證）**：GDB 讀 RAM `s_slot_buf[0..1]`（各 153600 B）→ RGB565 big-endian 轉 PNG：
+  固定中文標籤（模式／亮度／計時）正常；`pixel_controller` 的 `mode_prev`／`mode_cur`／`mode_next`
+  三個動態 mode 名稱 label 用了 `numS`／`numM`（Montserrat，冇 CJK）→ 中文全部方框。字型檔本身
+  （embed 與 FAT 載入、cmap、glyph bitmap）正常，`ui.errors=0`；`cp_setup_cells()` 註解亦本身寫
+  中心 16px／上下 zh_s 12px，RenderDock 設計搬入時 JSON 的 font role 設錯。
+- **修正**：`firmware/components/ui/lvgl/pages/pixel_controller.json`：`mode_prev`／`mode_next`
+  → `zh_s`、`mode_cur` → `zh`；同步 `web_tools/ui_design/targets/renderdock-glass/fw/pixel_controller.json`
+  與 firmware UI baseline。亮度：`nc_ui_data.c` `s_pixel_bright` 20→31、`nc_ui_spec.c` CP init 的
+  `s_cp_bright`／`pb` fallback 20→31、`bindings.json` sample→31（燈效亮度 0..31，非螢幕背光）。
+- **驗證**：`ui_spec check` firmware 8 頁 PASS＋baseline OK、工具工作區 12 頁 PASS＋baseline OK；
+  `test_lvgl_studio.py` **27 passed**；`hosttest` 全部通過；CP-F build **2,371,136 B**、sha256
+  `dc532cfc05d93ec1a1761bd441e0edf8d3dfadf22ef062b37ccbcee60e9a3c1e`；OTA applied（`app=af452561`、
+  `fw=v0.1.0-6-g601ad0f0-dirty`、idf v6.1.1）。重啟後 `page=pixel_controller`、`font=embed/embed`、
+  `ui.errors=0`；framebuffer 實見模式名「維修模式」等中文正常、亮度 **31 / 31**。備份檔 16 個已還原；
+  `/ui/ui.json` 用新版 3 categories＋`start=pixel_controller`；`/ui/fonts` 無 FAT `.bin` override。
+- **未做／界線**：修正只針對 CP-F 模式輪盤動態中文 label 的 font role；未重跑 72 分鐘 UI soak（見 §7.874 修正已包含在韌體）。
+  本地 commit，未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

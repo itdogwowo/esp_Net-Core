@@ -176,7 +176,7 @@
             "type": "label",
             "text": "",
             "id": "mode_prev",
-            "font": "numS",
+            "font": "zh_s",
             "color": "0x6F7A8C",
             "align": "center",
             "dy": -28
@@ -199,7 +199,7 @@
             "type": "label",
             "text": "",
             "id": "mode_cur",
-            "font": "numM",
+            "font": "zh",
             "color": "0xE9EEF7",
             "align": "center",
             "dy": 6
@@ -222,7 +222,7 @@
             "type": "label",
             "text": "",
             "id": "mode_next",
-            "font": "numS",
+            "font": "zh_s",
             "color": "0x6F7A8C",
             "align": "center",
             "dy": 36

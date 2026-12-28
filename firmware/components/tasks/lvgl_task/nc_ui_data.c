@@ -33,7 +33,7 @@
 // 兩者係唔同嘅嘢，螢幕背光走 brightness.set／disp.brightness（0..100）。
 // 產品冇 pixel 引擎時 weak → NULL，只 log 警告，唔會令 UI 動作爆。
 __attribute__((weak)) void nc_px_engine_set_gain(uint8_t gain);
-static uint8_t s_pixel_bright = 20;    // 0..31（CP 面板刻度；20/31 ≈ 65%）
+static uint8_t s_pixel_bright = 31;    // 0..31（CP 面板刻度；預設滿度 31/31＝100%）
 
 static const char *TAG = "ui_data";
 

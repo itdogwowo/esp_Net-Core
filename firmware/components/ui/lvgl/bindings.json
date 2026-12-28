@@ -119,7 +119,7 @@
     "pixel.brightness": {
       "type": "u8",
       "source": "pixel engine gain／UI state",
-      "sample": "20",
+      "sample": "31",
       "desc": "燈效亮度 0..31（控制輸出燈，唔係螢幕背光）"
     },
     "ui.pages": {
