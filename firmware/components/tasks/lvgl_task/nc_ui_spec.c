@@ -4097,7 +4097,8 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
 
 static void cp_setup_cells(void)
 {
-    // 固定 cell 闊度：中心 numM 16 用 120、上下 zh_s 12 用 92；
+    // 固定 cell 闊度：中心 zh 16 用 120、上下 zh_s 12 用 92；
+    // zh_s 子集已補齊 mode 名缺字（維修／甦醒／覺醒／儲能／戰爭／閒置／脈動）。
     // 全部 label 同闊＋text 置中，綠點 align_to 左邊就會固定唔跳。
     if (s_cp_label[0]) { lv_obj_set_width(s_cp_label[0], 92); lv_obj_set_style_text_align(s_cp_label[0], LV_TEXT_ALIGN_CENTER, 0); }
     if (s_cp_label[2]) { lv_obj_set_width(s_cp_label[2], 92); lv_obj_set_style_text_align(s_cp_label[2], LV_TEXT_ALIGN_CENTER, 0); }

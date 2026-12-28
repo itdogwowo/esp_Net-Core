@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.923 2026-12-22（用家定案：雙 decoder shared-static 列 v0.1.0 known limitation；先發第一版）](status/page-10.md#7-923)
 - [7.924 2026-12-22（v0.1.0 真・第一版：default 全部 decode0；雙 decoder 留 future／opt-in）](status/page-10.md#7-924)
 - [7.925 2026-12-22（LVGL UI 風格倉庫＋零件目錄：網上調研，16 個方向／22 件零件）](status/page-10.md#7-925)
 - [7.926 2026-12-22（風格倉庫展示頁＋同類開源深挖：4 family × 70 來源）](status/page-10.md#7-926)
@@ -21,6 +20,7 @@
 - [7.928 2026-12-23（WebMaster LVGL 頂部導航「風格倉庫 ↗」＋ static mirror）](status/page-10.md#7-928)
 - [7.929 2026-12-23（展示頁改真 LVGL wasm 即場模擬；收納原本 4 個 target → 20 風格）](status/page-10.md#7-929)
 - [7.930 2026-12-28（CP-F 真機：模式名稱中文字型角色修正＋亮度預設 31）](status/page-10.md#7-930)
+- [7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）](status/page-10.md#7-931)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.930 | 2026-12-22 – 2026-12-28 | 30 | 65 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.931 | 2026-12-22 – 2026-12-28 | 31 | 67 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.930**
+**page-10.md · §7.901–§7.931**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -989,6 +989,7 @@
 - [7.928 2026-12-23（WebMaster LVGL 頂部導航「風格倉庫 ↗」＋ static mirror）](status/page-10.md#7-928)
 - [7.929 2026-12-23（展示頁改真 LVGL wasm 即場模擬；收納原本 4 個 target → 20 風格）](status/page-10.md#7-929)
 - [7.930 2026-12-28（CP-F 真機：模式名稱中文字型角色修正＋亮度預設 31）](status/page-10.md#7-930)
+- [7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）](status/page-10.md#7-931)
 
 ---
 

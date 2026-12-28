@@ -866,6 +866,29 @@
 - **未做／界線**：修正只針對 CP-F 模式輪盤動態中文 label 的 font role；未重跑 72 分鐘 UI soak（見 §7.874 修正已包含在韌體）。
   本地 commit，未 push。
 
+<a id="7-931"></a>
+
+### 7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）
+
+- **用家回報**：上一版仍有幾個中文字未顯示成功（模式輪盤上下行等）。
+- **根因**：§7.930 只把中央 mode label 改用 `zh`；上下行仍是 `zh_s`＝`zh_hant_12.bin` 舊子集
+  （267 glyphs）。舊 `/cache/modes.ncst` 11 個 mode 名包含「維修／甦醒／覺醒／儲能／戰爭／閒置／脈動」
+  等字唔在子集；`timer_chip` 的「停止」亦缺「止」。掃描頁面 JSON＋runtime C 字串共 301 個 CJK
+  字，原本 zh_s 缺 179 個（`ui_spec` 的靜態頁 coverage 唔會掃到 runtime mode 目錄名）。
+- **修正**：用原本 `NotoSansSC-Regular.ttf` 以 `lv_font_conv --size 12 --bpp 4 --format bin
+  --no-compress` 重建 `zh_hant_12.bin`——保留原有 267 個 cmap＋補齊 179 個 UI 可見中文字
+  （**cmap 446、33,060 B**）。既有 glyph 的 metrics／bitmap 與舊檔逐個核對相同（space 除外）。
+  firmware 與 web_tools/ui_design 兩份字型同步、兩邊 baseline 重生；版面唔變：上下行仍
+  `zh_s` 12px、中央仍 `zh` 16px；`cp_setup_cells()` 註解更新。
+- **驗證**：`ui_spec check`＋baseline（firmware 8 頁／工具工作區 12 頁）PASS；`test_lvgl_studio.py`
+  **27 passed**；`hosttest` 全通過；CP-F build **2,385,680 B**、sha256
+  `389ff806088e1055e4acdbaa1d30e3277038a7ff35af31e564a68a45301ee1f2`；OTA applied →
+  **app=`de2664b9`、fw=`v0.1.0-7-g00655bbf-dirty`**（idf v6.1.1）。重啟後 `page=pixel_controller`、
+  `font=embed/embed`、`ui.errors=0`；GDB framebuffer 實見上下 mode 名（脈動模式／亮點模式）
+  正常、亮度 **31 / 31**；「停止」等動態狀態字已在 zh_s cmap 覆蓋檢查中確認。備份 16 檔案＋修正後 `/ui/ui.json`（3 categories、
+  `start=pixel_controller`）已還原；`/ui/fonts` 無 FAT `.bin` override（全用內嵌）。
+- **未做／界線**：未重跑 72 分鐘 UI soak；本地 commit，未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
