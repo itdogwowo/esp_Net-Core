@@ -455,6 +455,58 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 仍然保留畀 API／AI（blocking，回完整 result）；兩條路共用 `_prepare_build`／
 `_finalize_build`。`/api/build/info` 另加 `buildRunning`／`buildJobId`。
 
+**2026-12-28 續整理：catalog 同步／`#flash` project flags／結構化 config／build → 燒錄**
+
+- catalog 重新由主程式 `ports/` 同步：**14 板／14 project／224 檔**；主程式 12/26 新增的
+  `player_task`／`player_read_task`／`player_decode_task`／`player_mix_task` 已帶入 14 個
+  `tasks.json`（每個 11 個 task）；`sourceChanged=false`；只寫網頁副本，主程式 `ports/` 不變。
+- `#flash` 來源卡加 `#flashProjectFlagsRow`（`#flashFlagDisplay`／`#flashFlagWifi`／
+  `#flashFlagPixel`）：跟所選 board/project 讀 `GET /api/build/catalog/project` →
+  `projectJson.{display,pixel,wifi}`，綠 chip 顯示「LVGL 開／WiFi 開／pixel 開」、off 顯示「關」；
+  `#flashFlagsHint` 註明只讀、改 flag 去「建立固件」→ Project 細節設定再 Build。board/project
+  切換、`project.json` 儲存、catalog sync 都會 refresh。例：Matrix＝LVGL 關／WiFi 關／pixel 開；
+  CP-F＝LVGL 開／WiFi 開／pixel 關。
+- 新增 `static/js/62-config.js`（`ProjectConfigUI`）＋ server `project_config.py`：
+  - `#projCatalogCard` 加「結構化設定」：`#structKind` 揀 `tasks.json`／`network.json`（WiFi）／
+    `hardware.json`（GPIO mapping）。
+  - tasks：逐 task 表單（name 唯讀；level select -2/-1/0..7；affinity select 唔跑/core0/core1；
+    prio 1..6；watchdog checkbox）；保留 `_comment`、未寫欄位唔亂加；缺標準 task／非標準 task 提示。
+  - WiFi：enable、mode（sta/ap）、ssid（<=32 bytes）、ssid_pw（<=64 bytes）、timeout_s（1..600）；
+    `project.json wifi=false` 時提示「未編入，enable=1 只會 off_compile」；credentials[] 等保留。
+    AP 模式 ssid ≤31／密碼 ≤63 bytes、密碼 1–7 bytes 警告會變開放熱點；enable 一律寫數字 1／0
+    （firmware UI 只讀 number）；timeout_s 目前 connect 未讀（硬編碼 15 s）提示。
+  - hardware：每個 section enable checkbox＋GPIO 欄位（GPIO object／scalar、RMT.gpio、
+    I80 data/wr/dc/cs）；null／-1 規則提示；未型別化 USB／I2S／XL9555 提示；重複 GPIO 提醒。
+  - 儲存仍走既有 `POST /api/build/catalog/project/file`；server 對 tasks／network／hardware 對齊
+    firmware parser 驗證（tasks level/prio/affinity/watchdog/name/20 條；ssid/pw 長度、mode、
+    timeout、enable；GPIO -1..54/null、ETH／SDIO get_int 欄唔收 null、SPI／SDIO／I80 array 上限、
+    ENC／TFT／SPI／I80／RMT 必要腳位軟提示、TFT bus 引用、I2C sda≠scl、chip-aware pin 上限
+    （S3≤48／C3≤21／P4≤54）、I80 data ≤16）；tasks 缺 level/affinity 提醒；SPI mosi＝data[0]
+    alias ／UART tx==rx 唔會誤報重複。不合法 400，成功回 `data.warnings[]`；raw 儲存都會顯示
+    warnings。
+  - raw 檔案儲存→ `espwm:project-file-saved` 令結構化表單 reload；catalog sync→
+    `espwm:catalog-synced`。
+- Build 成功（`61-build.js` pollBuildOnce）dispatch `espwm:build-done`；`63-flow.js` 收到後
+  `setMode("flash")`、揀返 build 的 board/project、refresh flags/artifacts、選中剛 build 的 artifact，
+  並自動 `useFlashArtifact()` 載入 `state.fwFile`／`state.espFile`（`#flashSourceState=已揀映像`）。
+- 真 UI 驗證（2026-12-28，Windows；server 經 `/api/server/restart` 重啟、page reload）：
+  - Matrix default：LVGL 關／WiFi 關／pixel 開；切 CP-F：LVGL 開／WiFi 開／pixel 關；將
+    project.json wifi=true 儲存後 `#flashFlagWifi` 變 WiFi 開、WiFi 提示的 amber 警告消失
+    （測試後已重新同步 catalog 還原）。
+  - 結構化表單：Matrix tasks 11 行；hardware 12 section／32 GPIO 欄；ssid 11 個中文字（33 bytes）
+    → client「ssid 最多 32 bytes」；I2C scl=99 →「要係 -1..54 整數」；合法儲存成功，hardware
+    USB 未型別化 warning 顯示為「已儲存（有提醒）」。
+  - 真 Build（UI Build，auto→WSL）：job `b-1798430935642` **ok rc0、78.09 s、318 行、1,087,264 B**、
+    artifact `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`；完成後 UI 自動切「燒錄」、
+    `#flashSourceState=已揀映像`、最新 artifact 被選、`#fwInfo` sha256 `d41a810c…afa2de`、
+    `#espFileInfo` 同步、`#btnOta` enabled；冇 OTA／flash。
+  - 測試：新增 `tests/test_project_config.py`＋ `test_build_api.py` 新 API 測試＋
+    `test_frontend*.py`（新 ids／模組次序／事件鏈）；相關 179 passed。Full pytest
+    **551 passed／2 skipped／2 failed**（同一對舊 `test_lvgl_studio` assertion）＋6 errors
+    （pytest tmp_path ACL，環境；非本次程式）；`node --check` 四個改動 JS 全過。
+  - 測試後 `POST /api/build/catalog/sync {confirm:true}` 重新同步主程式（14/14/224、
+    `sourceChanged=false`）。
+
 | API | 作用 |
 |---|---|
 | `GET /api/build/info` | repo／make.py 存在／IDF 路徑＋候選／boards／projects／**`backends[]`／`defaultBackend`**／上次 build |
@@ -467,7 +519,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `POST /api/build/catalog/project/save` | body `{board, project, patch:{display?,pixel?,wifi?,seed?}}`（只改副本） |
 | `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
-| `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本 |
+| `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本；tasks／network／hardware 另做 firmware-aligned validation，成功回 `data.warnings[]` |
 | `POST /api/build/catalog/board/new` | body `{template, name, confirm:true}`；copy 新版型＋預設 project 入 web 副本 |
 | `GET /api/build/artifact?path=…` | 讀 `repo/artifacts/*.bin`（一鍵 OTA 用；只准 artifacts 內 `.bin`，擋 path traversal） |
 | `GET /api/build/artifacts?board=…&project=…` | 燒錄來源：掃 WebMaster 自己的 `web_tools/webmaster/builds/`（主程式 `artifacts/` CLI build 唔列；最新排先） |

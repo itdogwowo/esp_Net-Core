@@ -24,7 +24,7 @@ const CatalogUI = (function () {
     if (!el) return;
     el.textContent = text || "";
     el.style.color = tone === "err" ? "var(--danger)"
-      : (tone === "ok" ? "var(--success)" : "");
+      : (tone === "warn" ? "var(--amber)" : (tone === "ok" ? "var(--success)" : ""));
   }
 
   function setState(text, tone) {
@@ -203,7 +203,14 @@ const CatalogUI = (function () {
       logLine("CATALOG 設定檔已儲存：" + d.project + " / " + path, "info");
       await loadFile(true);
       await BuildApi.loadInfo(true);
-      setHint("#projFileHint", "已寫入 " + path + "（" + (r.data.size || 0) + " B）", "ok");
+      const warns = (r.data && r.data.warnings) || [];
+      setHint("#projFileHint", "已寫入 " + path + "（" + (r.data.size || 0) + " B）"
+        + (warns.length ? "；提醒：" + warns.join("；") : ""),
+        warns.length ? "warn" : "ok");
+      if (warns.length) toast("已寫入，但有提醒：" + warns[0], "warn", 8000);
+      // 62-config.js 的結構化表單要跟住 raw 儲存結果重新讀（同一份檔）。
+      document.dispatchEvent(new CustomEvent("espwm:project-file-saved",
+        { detail: { board: d.board.name, project: d.project, path } }));
     } catch (e) {
       setHint("#projFileHint", "儲存失敗：" + e.message, "err");
       toast("儲存設定檔失敗：" + e.message, "err", 9000);

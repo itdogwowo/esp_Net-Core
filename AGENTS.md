@@ -5,7 +5,8 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-22（AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
+> **最後更新**：2026-12-28（WebMaster 續整理；AGENTS 只講現況＋規則）
+> （2026-12-22 AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
 > 歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git；AGENTS 只講**現況＋規則**）。
 > **2026-12-23（dve）**：USB MSC 加 media-ready 閘門——FAT 經 `/ro` 驗證可讀前唔報 ready；
 > disconnect 後才 arm，再由新一輪列舉見客。詳情 [`fat-ownership.md`](docs/03_notes/fat-ownership.md) §7。
@@ -180,6 +181,13 @@
 > guard build／installer running→409；90-env v=d。真 UI 試過重啟（PID 6008→13924）
 > 自動 reload、停止（listener 消失）再手動 run.py（PID 20452）回 `#env`；pytest 499 passed。
 > 詳情 status §7.961。
+> **2026-12-28 WebMaster 續整理**：catalog 重新同步主程式（14 project×11 task，含 player
+> tasks；`sourceChanged=false`）；`#flash` 顯示 project.json 的 LVGL(TFT)／WiFi／pixel
+> 開關（唯讀 chip；改 flag 去建立固件 0b 再 Build）；新增結構化 tasks／WiFi／GPIO
+> 表單（`62-config.js`＋`project_config.py` server validation，成功回 warnings；raw 儲存
+> 都會提示）；Build 成功 dispatch `espwm:build-done` → 自動切燒錄、預選並載入新映像。
+> 真 UI Build Matrix ok 78.09 s／1,087,264 B；pytest 551 passed／2 skipped／2 failed
+> （同一對舊 lvgl_studio assertion）＋6 errors（tmp_path ACL 環境）。詳情 status §7.991。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

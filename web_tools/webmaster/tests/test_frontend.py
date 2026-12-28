@@ -33,6 +33,7 @@ EXPECTED = [
     "60-flash.js",
     "61-build.js",
     "62-catalog.js",
+    "62-config.js",
     "63-flow.js",
     "64-board.js",
     "65-browser-flash.js",

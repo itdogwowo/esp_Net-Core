@@ -2,8 +2,8 @@
   "schema": 1,
   "kind": "webmaster-ports-copy",
   "source": "ports/",
-  "capturedAt": "2026-12-24T14:03:37+0800",
-  "treeHash": "27c9d964b5752cc2cadc1e76c23fca20d3773b2b4dbfda11b0652c93e5ef2532",
+  "capturedAt": "2026-12-28T12:12:13+0800",
+  "treeHash": "daff47ea7f7e6266a74b05c930c8b7898b12289d49d03f40a84a074a5623eb52",
   "files": 224,
   "note": "WebMaster 中央工具自己的 ports 副本；build 用 NC_PORTS_ROOT 指住呢度，正常操作唔會讀主程式 ports；只有用家按『匯入 ports』才重新快照。"
 }

@@ -313,6 +313,7 @@ const BuildApi = (function () {
       toast("已匯入 WebMaster ports 副本：" + d.boards + " 板／" + d.projects + " project", "ok", 5000);
       logLine("PORTS 副本已匯入：" + (d.boards || 0) + " 板／" + (d.projects || 0) + " project", "info");
       await loadInfo(true);
+      document.dispatchEvent(new CustomEvent("espwm:catalog-synced"));
     } catch (e) {
       toast("匯入 ports 失敗：" + e.message, "err", 9000);
     }
@@ -373,6 +374,8 @@ const BuildApi = (function () {
         logLine("BUILD 完成：" + result.board + (result.project ? " / " + result.project : "")
           + (result.backendLabel ? "（" + result.backendLabel + "）" : "")
           + (result.artifact ? " → " + result.artifact : ""), "info");
+        // 固件頁引導流程（63-flow.js）聽這個事件 → 自動切去「燒錄」並預選新映像。
+        document.dispatchEvent(new CustomEvent("espwm:build-done", { detail: result }));
       } else {
         buildProgressShow(Math.max(3, Math.round((S.progressFrac || 0) * 100)),
           "✘ 建置失敗（rc=" + result.returncode + "，用時 "

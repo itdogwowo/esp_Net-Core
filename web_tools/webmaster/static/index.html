@@ -304,6 +304,44 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .flow-mode-btn.active { border-color: var(--led); color: var(--led); background: rgb(47 224 168 / .10); }
 .flow-mode-btn[data-flow-mode="build"].active { border-color: var(--solder); color: var(--solder); background: rgb(88 196 220 / .10); }
 
+/* Project 結構化設定（tasks／WiFi／GPIO mapping） */
+.struct-task-row {
+  display: grid; grid-template-columns: minmax(150px, 1.5fr) 130px 105px 74px 64px;
+  gap: 8px; align-items: center; padding: 5px 8px;
+  border-bottom: 1px solid var(--bench-800);
+  font: 400 11.5px/1.4 var(--font-mono);
+}
+.struct-task-row.head {
+  color: var(--bench-400);
+  font: 600 9px/1.4 var(--font-display); letter-spacing: .07em; text-transform: uppercase;
+  border-bottom-color: var(--bench-700); background: var(--bench-850);
+}
+.struct-task-row select, .struct-task-row input[type="number"],
+.struct-pin input {
+  width: 100%; height: 26px; padding: 0 6px; border-radius: 5px;
+  border: 1px solid var(--bench-700); background: var(--bench-850);
+  color: var(--bench-100); font: 400 11px/1 var(--font-mono); outline: none;
+}
+.struct-task-row select:focus, .struct-task-row input:focus, .struct-pin input:focus {
+  border-color: var(--solder);
+}
+.struct-hw-sec {
+  border: 1px solid var(--bench-800); border-radius: 6px; padding: 8px 10px;
+  margin-top: 8px; background: var(--bench-950);
+}
+.struct-hw-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.struct-hw-head .sec-name { font: 600 11.5px/1.3 var(--font-mono); color: var(--bench-100); }
+.struct-pin-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
+  gap: 6px 10px; margin-top: 8px;
+}
+.struct-pin { display: flex; align-items: center; gap: 6px; }
+.struct-pin label {
+  flex: 0 0 68px; color: var(--bench-400);
+  font: 400 10px/1.4 var(--font-mono); overflow: hidden; text-overflow: ellipsis;
+}
+.struct-pin input.invalid { border-color: var(--danger); box-shadow: inset 2px 0 0 var(--danger); }
+
 .chip {
   display: inline-flex; align-items: center; flex: 0 0 auto;
   width: max-content; max-width: 100%; height: auto;
@@ -1625,6 +1663,51 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                     <span class="small muted" id="projSaveHint">改完要再按上面 Build 才會影響 firmware。</span>
                   </div>
                   <hr style="border-color: var(--bench-700); margin:14px 0 10px">
+                  <div class="small muted">結構化設定 — tasks.json（任務開關）／WiFi（network.json）／GPIO mapping（hardware.json）。改完同樣只寫 WebMaster 副本；儲存前 server 會驗證，唔合法會拒絕。</div>
+                  <div class="grid2" style="margin-top:8px">
+                    <div class="field"><label for="structKind">設定類型</label>
+                      <select id="structKind" class="sel">
+                        <option value="tasks">tasks.json — 任務開關／核／優先級</option>
+                        <option value="wifi">network.json — WiFi（enable／SSID／mode）</option>
+                        <option value="hardware">hardware.json — GPIO mapping</option>
+                      </select>
+                    </div>
+                    <div class="field"><label>狀態</label>
+                      <div class="btn-row"><span class="chip" id="structState">—</span></div>
+                    </div>
+                  </div>
+                  <div id="structTasks" style="margin-top:10px">
+                    <div class="struct-task-row head"><span>任務（name）</span><span>level</span><span>affinity</span><span>prio</span><span>watchdog</span></div>
+                    <div id="structTaskRows"></div>
+                    <div class="small muted" id="structTasksHint" style="margin-top:6px">level=-2：project build gate（唔編入）；-1：已編入但 runtime 唔啟動；>=0：runtime 按 level／affinity 跑。affinity 只可以 core0 或 core1（唔可以兩個一齊）。</div>
+                  </div>
+                  <div id="structWifi" class="hidden" style="margin-top:10px">
+                    <div class="grid2">
+                      <div class="field"><label>wifi.enable（runtime 開關）</label>
+                        <label class="chip"><input type="checkbox" id="structWifiEnable"> enable（寫 1／0；仍要 project.json wifi=true 先編入）</label>
+                      </div>
+                      <div class="field"><label for="structWifiMode">mode</label>
+                        <select id="structWifiMode" class="sel"><option value="sta">sta（連 AP）</option><option value="ap">ap（自身熱點）</option></select>
+                      </div>
+                      <div class="field"><label for="structWifiSsid">ssid（sta ≤32／ap ≤31 bytes；ap 留空＝esp-netcore）</label>
+                        <input id="structWifiSsid" maxlength="32" spellcheck="false" autocomplete="off"></div>
+                      <div class="field"><label for="structWifiPw">ssid_pw（sta ≤64／ap ≤63 bytes；ap 0 或 &lt;8 bytes＝開放）</label>
+                        <input id="structWifiPw" maxlength="64" spellcheck="false" autocomplete="off"></div>
+                      <div class="field"><label for="structWifiTimeout">timeout_s（1–600；schema 用，connect 目前未讀）</label>
+                        <input id="structWifiTimeout" type="number" min="1" max="600" step="1"></div>
+                    </div>
+                    <div class="small muted" id="structWifiHint" style="margin-top:6px">WiFi 有兩層閘：build-time 睇 project.json 的 wifi flag；runtime 睇 wifi.enable＋SSID。enable 會寫數字 1／0；AP 密碼 1–7 bytes 會變開放熱點。credentials[]／其他 network 欄位保留原狀，要改請用下面 raw 檔案編輯。</div>
+                  </div>
+                  <div id="structHw" class="hidden" style="margin-top:10px">
+                    <div class="small muted" id="structHwHint">只改各段 enable 同 GPIO 腳位；頻率／bus index／其他欄位保留原狀（用下面 raw 檔案編輯）。<code>null</code>＝未接、<code>-1</code>＝未設定，兩種寫法唔可以混用；改完要 Build 才會變 firmware 預設（runtime 可經 device /data 覆蓋）。</div>
+                    <div id="structHwWarn" class="small" style="margin-top:6px"></div>
+                    <div id="structHwSections"></div>
+                  </div>
+                  <div class="btn-row" style="margin-top:10px">
+                    <button id="btnStructSave" class="btn sm primary">儲存結構化設定</button>
+                    <span class="small muted" id="structHint">揀類型後會自動讀取目前 project 的檔案。</span>
+                  </div>
+                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
                   <div class="grid2">
                     <div class="field"><label>細節設定檔（data/config/*.json、sdkconfig.defaults…）</label>
                       <select id="projFileSelect" class="sel"></select>
@@ -1671,6 +1754,13 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                     <select id="flashProject" class="sel"></select></div>
                   <div class="field span2"><label for="flashArtifactSelect">已 build 嘅映像（只列 WebMaster build）</label>
                     <select id="flashArtifactSelect" class="sel"></select></div>
+                </div>
+                <div class="btn-row" id="flashProjectFlagsRow" style="margin-top:10px">
+                  <span class="small muted">project.json 開關（編入 firmware）：</span>
+                  <span class="chip" id="flashFlagDisplay">LVGL —</span>
+                  <span class="chip" id="flashFlagWifi">WiFi —</span>
+                  <span class="chip" id="flashFlagPixel">pixel —</span>
+                  <span class="small muted" id="flashFlagsHint"></span>
                 </div>
                 <div class="btn-row" style="margin-top:10px">
                   <button id="btnFlashUseArtifact" class="btn sm primary" disabled>用呢個映像</button>
@@ -2041,9 +2131,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
-<script src="/static/js/61-build.js?v=20261224h"></script>
-<script src="/static/js/62-catalog.js?v=20261224a"></script>
-<script src="/static/js/63-flow.js?v=20261224c"></script>
+<script src="/static/js/61-build.js?v=20261228a"></script>
+<script src="/static/js/62-catalog.js?v=20261228a"></script>
+<script src="/static/js/62-config.js?v=20261228a"></script>
+<script src="/static/js/63-flow.js?v=20261228a"></script>
 <script src="/static/js/64-board.js?v=20261224a"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>

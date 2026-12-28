@@ -21,6 +21,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+import project_config
+
 BASE = Path(__file__).resolve().parent / "catalog"
 PORTS_DIR = BASE / "ports"
 META_PATH = BASE / "meta.json"
@@ -425,7 +427,11 @@ def read_project_file(board_query: str, project_name: str, rel: str) -> dict:
 
 def write_project_file(board_query: str, project_name: str, rel: str,
                        content: str) -> dict:
-    """寫 project 內一個文字檔（只限 .json／.defaults；JSON 要先 validate）。"""
+    """寫 project 內一個文字檔（只限 .json／.defaults；JSON 要先 validate）。
+
+    tasks.json／network.json／hardware.json 會再做結構化驗證（對齊 firmware
+    parser），唔合法 raise ValueError（API 轉 400）；soft 問題回 warnings。
+    """
     cat = load_catalog()
     if not cat.get("exists"):
         raise ValueError("WebMaster ports 副本未建立")
@@ -434,6 +440,7 @@ def write_project_file(board_query: str, project_name: str, rel: str,
     pdir = _project_path(board, rec["name"])
     p, rel_norm = _safe_project_file(pdir, rel)
     text = str(content if content is not None else "")
+    warnings: list[str] = []
     if rel_norm.endswith(".json"):
         try:
             parsed = json.loads(text)
@@ -441,12 +448,16 @@ def write_project_file(board_query: str, project_name: str, rel: str,
             raise ValueError(f"JSON 無效：{exc}")
         if not isinstance(parsed, (dict, list)):
             raise ValueError("JSON 根要係 object／array")
+        if rel_norm in project_config.KNOWN_CONFIGS:
+            warnings = project_config.validate_project_config(
+                rel_norm, parsed, project_json=_read_json(pdir / "project.json"),
+                chip=board.get("chip"))
         text = json.dumps(parsed, ensure_ascii=False, indent=2) + "\n"
     tmp = p.with_name(p.name + f".tmp-{os.getpid()}")
     tmp.write_text(text, encoding="utf-8")
     os.replace(tmp, p)
     _refresh_catalog_meta()
-    return {"path": rel_norm, "size": p.stat().st_size}
+    return {"path": rel_norm, "size": p.stat().st_size, "warnings": warnings}
 
 
 def artifact_owner_name(board_query: str, project_name: str | None = None) -> dict:

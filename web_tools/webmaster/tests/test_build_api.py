@@ -240,6 +240,98 @@ def test_catalog_project_write_blocked_while_build_running(client):
         job.running = False
 
 
+def test_catalog_structured_config_validation_api(client, fake_repo):
+    """結構化 config（tasks／network／hardware）經既有 project/file API 寫入：
+    壞值 400 且唔改檔；合法寫入回 warnings（server 對齊 firmware parser 驗證）。"""
+    root = fake_repo["root"]
+    cfg = root / "ports/project/S3/ESP32-S3-Matrix/data/config"
+    cfg.mkdir(parents=True, exist_ok=True)
+    (cfg / "tasks.json").write_text(json.dumps({
+        "version": 1,
+        "tasks": [
+            {"name": "render_task", "level": 4, "affinity": [0, 1],
+             "prio": 6, "watchdog": False},
+        ],
+    }), encoding="utf-8")
+    (cfg / "network.json").write_text(json.dumps({
+        "version": 1,
+        "wifi": {"enable": 0, "ssid": "", "ssid_pw": "", "timeout_s": 60, "mode": "sta"},
+    }), encoding="utf-8")
+    (cfg / "hardware.json").write_text(json.dumps({
+        "version": 1,
+        "I2C": {"enable": 1, "list": [{"freq": 400000, "GPIO": {"scl": 12, "sda": 11}}]},
+    }), encoding="utf-8")
+    assert client.post("/api/build/catalog/sync", json={"confirm": True}).status_code == 200
+    q = {"board": BOARD, "project": BOARD}
+
+    def get_file(path):
+        r = client.get("/api/build/catalog/project/file",
+                       params={**q, "path": path})
+        assert r.status_code == 200, r.text
+        return json.loads(r.json()["data"]["content"])
+
+    def save_file(path, obj):
+        return client.post("/api/build/catalog/project/file", json={
+            **q, "path": path, "content": json.dumps(obj),
+        })
+
+    # tasks：非法 affinity → 400；檔案保持原狀
+    bad_tasks = {
+        "version": 1,
+        "tasks": [{"name": "render_task", "level": 4, "affinity": [1, 1]}],
+    }
+    r = save_file("data/config/tasks.json", bad_tasks)
+    assert r.status_code == 400 and "affinity" in r.json()["detail"]
+    assert get_file("data/config/tasks.json")["tasks"][0]["affinity"] == [0, 1]
+    # tasks：合法；只 1 條標準 task → warnings 提未列標準 task
+    r = save_file("data/config/tasks.json", {
+        "version": 1,
+        "tasks": [{"name": "render_task", "level": -2, "affinity": [0, 0],
+                   "prio": 6, "watchdog": True}],
+    })
+    assert r.status_code == 200, r.text
+    d = r.json()["data"]
+    assert d["path"] == "data/config/tasks.json" and d["size"] > 0
+    assert any("未列標準 task" in w for w in d["warnings"])
+    assert get_file("data/config/tasks.json")["tasks"][0]["level"] == -2
+    # 主程式 ports 未被改
+    main_tasks = json.loads((cfg / "tasks.json").read_text(encoding="utf-8"))
+    assert main_tasks["tasks"][0]["level"] == 4
+
+    # network：ssid 太長 → 400；合法 enable=1 但 project.json wifi=false → warning
+    r = save_file("data/config/network.json", {
+        "version": 1,
+        "wifi": {"enable": 1, "ssid": "x" * 33, "ssid_pw": "12345678",
+                 "timeout_s": 30, "mode": "sta"},
+    })
+    assert r.status_code == 400 and "ssid" in r.json()["detail"]
+    r = save_file("data/config/network.json", {
+        "version": 1,
+        "wifi": {"enable": 1, "ssid": "lab-ap", "ssid_pw": "12345678",
+                 "timeout_s": 30, "mode": "sta"},
+    })
+    assert r.status_code == 200, r.text
+    assert any("project.json wifi=false" in w for w in r.json()["data"]["warnings"])
+    nw = get_file("data/config/network.json")
+    assert nw["wifi"]["enable"] == 1 and nw["wifi"]["ssid"] == "lab-ap"
+
+    # hardware：GPIO 99 超出範圍 → 400；合法寫入
+    r = save_file("data/config/hardware.json", {
+        "version": 1,
+        "I2C": {"enable": 1, "list": [{"freq": 400000, "GPIO": {"scl": 99, "sda": 11}}]},
+    })
+    assert r.status_code == 400 and "GPIO" in r.json()["detail"]
+    r = save_file("data/config/hardware.json", {
+        "version": 1,
+        "I2C": {"enable": 1, "list": [{"freq": 400000, "GPIO": {"scl": 12, "sda": 11}}]},
+        "USB": {"enable": 1, "list": []},
+    })
+    assert r.status_code == 200, r.text
+    assert any("USB" in w and "未型別化" in w for w in r.json()["data"]["warnings"])
+    hw = get_file("data/config/hardware.json")
+    assert hw["I2C"]["list"][0]["GPIO"]["scl"] == 12 and hw["USB"]["enable"] == 1
+
+
 WEB_BUILDS = "web_tools/webmaster/builds"
 
 

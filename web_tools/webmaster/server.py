@@ -2373,7 +2373,10 @@ def create_app(sim_root: str | Path | None = None,
                     "project_save": "POST /api/build/catalog/project/save {board,project,patch}",
                     "project_new": "POST /api/build/catalog/project/new {board,name,template?,confirm:true}",
                     "project_file_get": "GET /api/build/catalog/project/file?board=&project=&path=",
-                    "project_file_save": "POST /api/build/catalog/project/file {board,project,path,content}",
+                    "project_file_save": "POST /api/build/catalog/project/file {board,project,path,content}"
+                                         "（tasks／network／hardware 對齊 firmware parser 驗證；成功回 data.warnings[]）",
+                    "project_flags": "GET /api/build/catalog/project → projectJson.{display,pixel,wifi}"
+                                     "（compile 開關；#flash 頁只讀顯示）",
                     "board_new": "POST /api/build/catalog/board/new {template,name,confirm:true}",
                 },
                 "ui_only": ["Step 0 choice", "flash method tab", "browser Web Serial flash"],

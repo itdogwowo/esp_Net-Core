@@ -36,10 +36,17 @@ GUIDED_FLOW_IDS = [
     "flowModeHint", "flowBuild", "flowFlash", "flashSourceCard",
     "flashSourceState", "flashSourceHint", "flashBoard", "flashProject",
     "flashArtifactSelect", "btnFlashUseArtifact", "fwUploadCard",
+    "flashProjectFlagsRow", "flashFlagDisplay", "flashFlagWifi", "flashFlagPixel",
+    "flashFlagsHint",
     "flashMethodCard", "btnMethodOta", "btnMethodEsp", "btnMethodBrowser",
     "flashMethodState", "flashMethodHint", "flashOtaPanel", "espCard",
     "newBoardCard", "newBoardState", "newBoardTemplate", "newBoardName",
     "btnBoardCreate", "newBoardHint",
+    "structKind", "structState", "structTasks", "structTaskRows", "structTasksHint",
+    "structWifi", "structWifiEnable", "structWifiMode", "structWifiSsid",
+    "structWifiPw", "structWifiTimeout", "structWifiHint",
+    "structHw", "structHwSections", "structHwWarn", "structHwHint",
+    "btnStructSave", "structHint",
 ]
 
 
@@ -211,3 +218,51 @@ def test_shell_hooks_build_and_mode_views():
     text = js("75-shell.js")
     assert "BuildApi.loadInfo" in text
     assert "ModeSim.onShow" in text
+
+
+# ── 2026-12-28：結構化 project 設定／燒錄頁 project flags／build → flash ──
+
+def test_struct_config_module_loaded_after_catalog():
+    srcs = script_srcs()
+    assert "62-config.js" in srcs
+    assert srcs.index("62-config.js") == srcs.index("62-catalog.js") + 1
+    assert srcs.index("62-config.js") < srcs.index("63-flow.js")
+    text = js("62-config.js")
+    assert "ProjectConfigUI" in text
+    assert "/api/build/catalog/project/file" in text
+    assert "saveStructured" in text
+    # 結構化表單寫入前後都經既有 project/file API（server 再做 validation）
+    assert 'path: rel' in text
+    for token in ("structTaskRows", "structWifiEnable", "structHwSections",
+                  "structHint", "structKind"):
+        assert token in text, f"62-config.js 缺 {token}"
+
+
+def test_flash_page_shows_project_compile_flags():
+    page = html()
+    assert 'id="flashProjectFlagsRow"' in page
+    for word in ("LVGL", "WiFi", "pixel"):
+        assert word in page
+    text = js("63-flow.js")
+    assert "/api/build/catalog/project?board=" in text
+    assert "refreshProjectFlags" in text
+    assert "flashFlagDisplay" in text and "flashFlagWifi" in text and "flashFlagPixel" in text
+
+
+def test_build_success_auto_transfers_to_flash_and_preselects_artifact():
+    build = js("61-build.js")
+    flow = js("63-flow.js")
+    assert 'new CustomEvent("espwm:build-done"' in build
+    assert 'addEventListener("espwm:build-done"' in flow
+    assert "onBuildDone" in flow and "useFlashArtifact" in flow
+    assert 'setMode("flash")' in flow
+
+
+def test_catalog_raw_save_notifies_structured_editor_and_sync_event():
+    cat = js("62-catalog.js")
+    flow = js("61-build.js")
+    cfg = js("62-config.js")
+    assert 'new CustomEvent("espwm:project-file-saved"' in cat
+    assert 'addEventListener("espwm:project-file-saved"' in cfg
+    assert 'new CustomEvent("espwm:catalog-synced")' in flow
+    assert 'addEventListener("espwm:catalog-synced"' in cfg

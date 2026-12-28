@@ -3288,3 +3288,110 @@ sha `ffe97de4…5b77`）**
 - heap boot6383 → claim 後23727；h_dma19015；h_ps7396140；rst3。
 - 板最後停喺 **home、focus row_media**。
 - data：`modules/lab/data/jpeg_bench/result-navfix2-20261227.json`。
+
+<a id="7-991"></a>
+
+### 7.991 2026-12-28 WebMaster 續整理：catalog 同步、#flash project flags、結構化 config、build→燒錄
+
+**用家方向**：繼續整理網頁工具（`#flash`、`ports/project`）；記得之前有個 `.json`
+決定 LV（TFT/LVGL）／WiFi 會唔會寫入 firmware。用家揀齊四項：同步 WebMaster ports
+副本、`#flash` 顯示 LV/wifi 開關、結構化 project config 編輯、build 完自動帶去燒錄。
+
+**① catalog 同步**
+- `POST /api/build/catalog/sync {confirm:true}` 由主程式 `ports/` 快照入
+  `web_tools/webmaster/catalog/ports/`：**14 板／14 project／224 檔**；14 個
+  `tasks.json` 帶入 12/26 新增的 4 個 player task（每個 project 11 個 task）；
+  `project.json` 的 display／pixel／wifi flag 不變；`sourceChanged=false`。主程式
+  `ports/` 未被改。最終 `meta.capturedAt=2026-12-28T12:12:13+0800`、treeHash 對齊
+  主程式（`daff47ea…3eb52`）。測試後再 sync 一次還原測試期間的改動。
+
+**② `#flash` 頁顯示 project 的 LVGL／WiFi／pixel 開關**
+- `index.html` 的 `#flashSourceCard` 加 `#flashProjectFlagsRow`：
+  `#flashFlagDisplay`（LVGL）、`#flashFlagWifi`、`#flashFlagPixel`、`#flashFlagsHint`。
+- `63-flow.js` 新 `refreshProjectFlags()`：跟 `#flashBoard`／`#flashProject` 讀
+  `GET /api/build/catalog/project` → `projectJson.{display,pixel,wifi}`；on＝
+  `chip led`（「LVGL 開／WiFi 開／pixel 開」）、off＝「關」；hint 講明只讀、
+  改 flag 去「建立固件」→ 0b Project 細節設定再 Build。board/project 切換、
+  `project.json` 儲存（經 build-info）、catalog sync 都會 refresh。
+- 真 UI：Matrix default＝LVGL 關／WiFi 關／pixel 開；切 CP-F＝LVGL 開／WiFi 開／
+  pixel 關；把 Matrix project.json wifi 設 true 儲存後 `#flashFlagWifi` 變「WiFi 開」、
+  `#structWifiHint` 的 amber 警告消失（之後已 sync 還原）。
+
+**③ 結構化 project config（tasks／WiFi／GPIO）**
+- 新 `web_tools/webmaster/project_config.py`：對齊 firmware parser 驗證，回 warnings
+  或 raise ValueError（API 400）。
+  - tasks.json：version 1；tasks array／最多 20 條；name 非空 <24 bytes／唔重複；
+    level -2..7；prio 1..6；watchdog bool；affinity [0/1,0/1] 且唔可以 [1,1]；
+    缺 level／缺 affinity／缺標準 task／非標準 task 回 warning（11 個標準名：
+    render／pixel_encode／pixel_paint／pixel_effect／lvgl／trigger／schedule／
+    player／player_read／player_decode／player_mix）；顯式 version:null 都拒。
+  - network.json（WiFi）：enable bool 或 0/1；mode sta／ap；timeout_s 1..600；
+    STA ssid <=32／ssid_pw/password <=64 bytes；AP ssid <=31／密碼 <=63 bytes
+    （AP 密碼 1–7 bytes warning 會變開放熱點、AP 唔用 credentials）；
+    credentials[] 基本驗＋>10 組／缺 key warning；bool enable warning（UI 只讀
+    number，表單一律寫 1／0）；`project.json wifi=false` 時 warning「未編入，
+    enable=1 只會 off_compile」；STA enable=1 但冇 ssid／credentials 警告。
+  - hardware.json：GPIO scalar -1..54／null；ETH 及 SDIO sck/cmd（get_int）唔收
+    null；SDIO/I80 data array 支援 -1 稀疏（SDIO 最多 4、SPI 最多 8）；
+    ETH.GPIO.spi index -1..8；section enable bool/0/1、list 上限（PIN 16／SPI 2／
+    I80 2／ENC 2／RMT 8…）；ENC a/b、TFT cs、SPI sck/mosi/data、I80 data、RMT gpio
+    軟提示、TFT.bus 引用、I2C sda≠scl；chip-aware pin 上限（S3≤48／C3≤21／P4≤54）；
+    I80 data ≤16；USB／I2S／XL9555 enable=1 未型別化 hint；重複 GPIO 警告
+    （SPI mosi＝data[0] alias、UART tx==rx 半雙工唔誤報）。
+- `web_catalog.write_project_file` 對上述三份檔呼叫 validator；成功回
+  `{path,size,warnings}`；raw 編輯器 `62-catalog.js` 亦顯示 warnings；結構化表單
+  儲存走既有 `POST /api/build/catalog/project/file`（只寫網頁副本）。
+- 新 `static/js/62-config.js`（`ProjectConfigUI`；載入次序 62-catalog →
+  62-config → 63-flow）：`#projCatalogCard` 加「結構化設定」與 `#structKind`
+  （tasks／WiFi／GPIO mapping）：
+  - tasks：`#structTaskRows` 逐 task：level select、affinity select
+    （唔跑/core0/core1）、prio 1..6、watchdog；name 唯讀；保留未寫欄位等。
+  - WiFi：`#structWifiEnable`／`#structWifiMode`／`#structWifiSsid`／
+    `#structWifiPw`／`#structWifiTimeout`；顯示 project wifi flag 警告。
+  - hardware：`#structHwSections` 每 section enable checkbox＋GPIO 輸入
+    （GPIO object/scalar、RMT.gpio、I80 data/wr/dc/cs）、null/-1 提示、未型別化/
+    重複提醒；`#structHwWarn`。
+  - 儲存前 client validation（例如 ssid UTF-8 >32 bytes、GPIO 99）＋server 再驗；
+    raw 儲存 dispatch `espwm:project-file-saved`、catalog sync dispatch
+    `espwm:catalog-synced`，結構化表單跟住 reload。
+- 真 UI 驗證（Windows，server 經 `/api/server/restart` 重啟＋reload）：
+  - Matrix tasks 11 行；hardware 12 section／32 GPIO 欄；WiFi enable=false、
+    mode=sta、timeout=60；raw 檔案可繼續編輯。AP 密碼／bool enable／chip 上限等
+    規則由 unit tests 覆蓋（見下）。
+  - 改 ssid 11 個中文字（33 bytes）→ client「ssid 最多 32 bytes」；I2C scl=99 →
+    「要係 -1..54 整數」（input 標紅）；合法儲存 tasks／network／hardware 成功；
+    hardware USB 未型別化 warning 顯示「已儲存（有提醒）」。API 直測 invalid
+    tasks affinity [1,1] → HTTP 400。所有測試改動已由 catalog sync 還原。
+
+**④ Build 成功自動帶去燒錄**
+- `61-build.js` pollBuildOnce 成功後 dispatch `espwm:build-done`（detail=result）。
+- `63-flow.js` 聽事件：`setMode("flash")`、揀返 build 的 board/project、refresh
+  flags/artifacts、找 `result.artifact` 對應項目、預選並自動 `useFlashArtifact()`
+  載入 `state.fwFile`／`state.espFile`；hint「Build 完成 → 已帶到燒錄並預選 …」。
+- 真 UI Build（Matrix default，auto→WSL）：job `b-1798430935642` **ok rc0、
+  78.09 s、318 行、1,087,264 B**、artifact `web_tools/webmaster/builds/ESP32-S3-Matrix.bin`
+  → UI 自動切「燒錄」、`#flowModeState=燒錄`、`#flashSourceState=已揀映像`、
+  artifact select 最新項、`#fwInfo` sha256 `d41a810c…afa2de`、`#espFileInfo` 同步、
+  `#btnOta` enabled、flags 顯示 Matrix（LVGL 關／WiFi 關／pixel 開）。**冇 OTA／
+  flash**。
+
+**測試／文件**
+- 新 `tests/test_project_config.py`（tasks／network／hardware unit＋
+  `write_project_file` integration）、`test_build_api.py`
+  `test_catalog_structured_config_validation_api`、`test_frontend*.py` 新 ids／
+  模組次序／事件鏈 assertions。
+- 相關 pytest（project_config／build_api／web_catalog／frontend*）：
+  **179 passed**；full pytest **551 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio` assertion：cp950 讀檔 / 舊 CP-F watchdog true 期望）＋
+  **6 errors**（pytest tmp_path ACL，環境；非本次程式）；`node --check`
+  61／62-catalog／62-config／63-flow 全過。
+- Host suite（WSL `bash tools/hosttest/run_all.sh`）：**48/49**；唯一 FAIL 係
+  `media_test` 編譯 `firmware/components/sw/player/nc_media.c:430` 的既有
+  `-Werror=format-truncation`（今次冇改 firmware；同呢次 WebMaster 改動無關），
+  其餘全 OK。
+- 最終 server：`http://127.0.0.1:8011` 正常；`/api/build/info`
+  `defaultBackend=wsl:Ubuntu`（`make`／`wsl:Ubuntu` 都 ok）、catalog
+  `sourceChanged=false`。（以 Normal/Medium 完整性起，避免 workspace-write
+  Low integrity 令 WSL probe 回 `Wsl/E_ACCESSDENIED`。）
+- 更新 `web_tools/README.md`、`AGENTS.md` 頂部、`server.py /api/ai guided_flow`
+  （project_file_save validation／project_flags）。

@@ -10,7 +10,7 @@
 "use strict";
 
 const FlowUI = (function () {
-  const S = { mode: "flash", method: "ota", info: null, items: [], seq: 0 };
+  const S = { mode: "flash", method: "ota", info: null, items: [], seq: 0, flagSeq: 0 };
 
   const MODE_META = {
     flash: {
@@ -142,6 +142,7 @@ const FlowUI = (function () {
     if (!S.info) return;
     populateFlashBoards();
     refreshFlashArtifacts();
+    refreshProjectFlags();
   }
 
   function setSourceHint(text, tone) {
@@ -155,6 +156,47 @@ const FlowUI = (function () {
     if (!file) return;
     setChip("#flashSourceState", "已揀上傳 .bin", "led");
     setSourceHint(file.name + " · " + fmtBytes(file.size), "ok");
+  }
+
+  function setFlagChip(sel, on, offText, onText) {
+    const el = $(sel);
+    if (!el) return;
+    el.textContent = on ? onText : offText;
+    el.className = "chip" + (on ? " led" : "");
+  }
+
+  /* 燒錄來源卡顯示所選 project 的 compile 開關（project.json）。
+   * 只讀：真正改 flag 要喺「建立固件」的 Project 細節設定；燒錄頁只需要一眼知
+   * 呢個 project 有冇編入 LVGL(TFT)／WiFi／pixel。 */
+  async function refreshProjectFlags() {
+    const bsel = $("#flashBoard");
+    const psel = $("#flashProject");
+    const hint = $("#flashFlagsHint");
+    const reset = () => {
+      setFlagChip("#flashFlagDisplay", false, "LVGL —", "");
+      setFlagChip("#flashFlagWifi", false, "WiFi —", "");
+      setFlagChip("#flashFlagPixel", false, "pixel —", "");
+    };
+    if (!bsel || !bsel.value || !S.info) {
+      reset();
+      if (hint) hint.textContent = "";
+      return;
+    }
+    const seq = ++S.flagSeq;
+    try {
+      const r = await api("/api/build/catalog/project?board=" + encodeURIComponent(bsel.value)
+        + "&project=" + encodeURIComponent(psel ? psel.value : ""));
+      if (seq !== S.flagSeq) return;
+      const pj = (r.data && r.data.projectJson) || {};
+      setFlagChip("#flashFlagDisplay", !!pj.display, "LVGL 關", "LVGL 開");
+      setFlagChip("#flashFlagWifi", !!pj.wifi, "WiFi 關", "WiFi 開");
+      setFlagChip("#flashFlagPixel", !!pj.pixel, "pixel 關", "pixel 開");
+      if (hint) hint.textContent = "只讀；依 WebMaster 副本 project.json（改 flag／再 Build 去「建立固件」）。";
+    } catch (e) {
+      if (seq !== S.flagSeq) return;
+      reset();
+      if (hint) hint.textContent = "讀 project.json 失敗：" + e.message;
+    }
   }
 
   async function refreshFlashArtifacts() {
@@ -244,6 +286,33 @@ const FlowUI = (function () {
     }
   }
 
+  /* Build 成功（61-build.js dispatch espwm:build-done）→ 自動切去燒錄 flow，
+   * 揀返同一個 board/project，並預選、載入剛 build 出的映像。 */
+  async function onBuildDone(result) {
+    if (!result || !result.ok || !result.artifact) return;
+    const bsel = $("#flashBoard");
+    const psel = $("#flashProject");
+    if (!bsel || !psel) return;
+    if (S.info && [...bsel.options].some((o) => o.value === result.board)) {
+      bsel.value = result.board;
+    }
+    fillFlashProjects();
+    const want = result.project || "";
+    if ([...psel.options].some((o) => o.value === want)) psel.value = want;
+    setMode("flash");
+    await Promise.all([refreshFlashArtifacts(), refreshProjectFlags()]);
+    const idx = S.items.findIndex((it) => it.path === result.artifact);
+    const sel = $("#flashArtifactSelect");
+    if (idx >= 0 && sel) {
+      sel.value = String(idx);
+      await useFlashArtifact();
+      setSourceHint("Build 完成 → 已帶到燒錄並預選 " + S.items[idx].name + "；再揀方法開始燒錄。", "ok");
+      logLine("FLOW Build 完成 → 已帶到燒錄：" + S.items[idx].name, "info");
+    } else {
+      setSourceHint("Build 完成，但映像清單搵唔到 " + result.artifact + "；可手動揀映像或上傳。", "err");
+    }
+  }
+
   function bind() {
     if (!$("#flashModeCard")) return;
     document.querySelectorAll("#flashModeCard .flow-mode-btn").forEach((btn) => {
@@ -253,9 +322,11 @@ const FlowUI = (function () {
       btn.onclick = () => setMethod(btn.dataset.flashMethod);
     });
     const bsel = $("#flashBoard");
-    if (bsel) bsel.onchange = () => { fillFlashProjects(); refreshFlashArtifacts(); };
+    if (bsel) bsel.onchange = () => {
+      fillFlashProjects(); refreshFlashArtifacts(); refreshProjectFlags();
+    };
     const psel = $("#flashProject");
-    if (psel) psel.onchange = () => { refreshFlashArtifacts(); };
+    if (psel) psel.onchange = () => { refreshFlashArtifacts(); refreshProjectFlags(); };
     const use = $("#btnFlashUseArtifact");
     if (use) use.onclick = () => { useFlashArtifact(); };
 
@@ -271,6 +342,7 @@ const FlowUI = (function () {
       if (f) { pickEspFile(f); markUploadedFile(f); }
     });
     document.addEventListener("espwm:build-info", () => { syncFromBuildInfo(); });
+    document.addEventListener("espwm:build-done", (e) => { onBuildDone(e.detail); });
 
     setMethod("ota");
     syncFromBuildInfo();
