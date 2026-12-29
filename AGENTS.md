@@ -236,7 +236,9 @@
 > TFT SPI data GPIO14 → 有背光但全黑。最終唔用假 LED 宣告：`render_task`
 > `plan_lanes()` 在 driver 冇 LED 宣告且 hardware 冇 enabled I80 時只留 mock lane；
 > `i80_src()` 用 hardware 腳位／冇 enabled I80 就停用（legacy 才 Kconfig fallback）。
-> 配合 `msc=0`，pixel=true／五個 flags true 有正常 UI；pixel_* tasks 仍 -1。
+> `NETCORE_PIXEL_I80` Kconfig 預設改 `n`（只有明示要 I80 的板才開）；CP-F clean
+> build sdkconfig 已冇 I80／PINS，關 I80 的 timing 編譯依賴亦已修好。配合
+> `msc=0`，pixel=true／五個 flags true 有正常 UI；pixel_* tasks 仍 -1。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

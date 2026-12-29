@@ -40,10 +40,13 @@ size_t nc_px_bench_json(uint8_t lanes, uint16_t px, uint8_t frames, char *out, s
     (void)nc_px_format_parse(CONFIG_NETCORE_PIXEL_FORMAT, &fmt);
     cc.fmt = fmt;
     nc_px_wave_default(fmt, &cc.wave);
+#if CONFIG_NETCORE_PIXEL_I80
+    // I80 timing 符號只在 I80 backend 開啟時存在；關閉時用 codec 預設值。
     cc.wave.clk_hz = CONFIG_NETCORE_PIXEL_PCLK_HZ;
     cc.wave.bit_cells = CONFIG_NETCORE_PIXEL_BIT_CELLS;
     cc.wave.t0h = CONFIG_NETCORE_PIXEL_T0H;
     cc.wave.t1h = CONFIG_NETCORE_PIXEL_T1H;
+#endif
     cc.bits = 8;
     cc.dither_mode = 0;
     cc.zone_px = (uint16_t)CONFIG_NETCORE_PIXEL_ZONE_PX;

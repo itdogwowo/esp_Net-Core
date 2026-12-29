@@ -379,10 +379,14 @@ static void codec_cfg_of(nc_px_codec_cfg_t *cc, uint32_t px, const char *be)
             cc->wave.t1h = led->t1h;
         }
     } else {
+#if CONFIG_NETCORE_PIXEL_I80
+        // I80 zero-code timing 只在 I80 backend 開啟時才有 Kconfig 符號；
+        // 其他情況保留 nc_px_wave_default() 的內建值。
         cc->wave.clk_hz = CONFIG_NETCORE_PIXEL_PCLK_HZ;
         cc->wave.bit_cells = CONFIG_NETCORE_PIXEL_BIT_CELLS;
         cc->wave.t0h = CONFIG_NETCORE_PIXEL_T0H;
         cc->wave.t1h = CONFIG_NETCORE_PIXEL_T1H;
+#endif
     }
     cc->bits = (uint8_t)CONFIG_NETCORE_PIXEL_DITHER_BITS;
     cc->dither_mode = (uint8_t)CONFIG_NETCORE_PIXEL_DITHER;
@@ -423,7 +427,9 @@ static bool parse_i80_pins(int out[18], int width)
 // I80 的腳位來源：**hardware 層**（driver.json 只寫 bus index）。
 //   · 有 driver.json 的 LED 段 → nc_cfg_hardware()->i80[led->bus]（wiring.json 的預設，
 //     runtime 可以由 /data/config/hardware.json 覆蓋 —— 唔使重 build）
-//   · 冇 → Kconfig 字串（未遷移的板子，行為不變）
+//   · 冇 LED 宣告 → 用 hardware 已 enabled 的 I80 腳位；全部 disabled 時
+//     plan_lanes() 已經只留 mock lane。
+//   · 完全冇 hardware I80 段（未遷移 legacy 板）→ 才用 Kconfig 字串 fallback。
 // 回 false = 這道 i80 lane 唔應該起。
 static bool i80_src(int out[18], int *width_out, int *lanes_out, int *cs_out)
 {

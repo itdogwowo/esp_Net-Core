@@ -457,8 +457,11 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     `render_task plan_lanes()` 在冇 LED 宣告且 hardware 冇 enabled I80（CP-F
     I80.enable=false）時只留 mock lane；`i80_src()` 有 hardware I80 就用
     hardware 腳位、全部 disabled 就停用，唔再自行讀 Kconfig pin string。
+    `CONFIG_NETCORE_PIXEL_I80` Kconfig 預設亦改為 `n`（只有明示的板才開）；
+    關閉後 timing 編譯依賴已修，CP-F clean build sdkconfig 冇 I80／PINS。
     Build 15.8 s／OTA 16.71 s，pixel=true＋五 flags 全 true 有正常 UI
-    （driver.json 冇加假 LED 宣告）；pixel_* runtime tasks 仍 -1。詳情 status §7.999。
+    （driver.json 冇加假 LED 宣告）；之後 clean build 1.5 min／OTA 16.14 s
+    再確認；pixel_* runtime tasks 仍 -1。詳情 status §7.999。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。

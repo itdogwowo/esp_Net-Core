@@ -358,10 +358,14 @@ menu "esp_Net-Core"
     config NETCORE_PIXEL_I80
         bool "I80 後端（LCD_CAM 8080 + DMA 產生歸零碼波形）"
         depends on NETCORE_PIXEL && SOC_LCD_I80_SUPPORTED
-        default y
+        default n
         help
             用 I80 的 8 條資料線當 8 條 lane：每條 lane 一位，OR 進同一個 byte，
             所以一次 DMA 同時送 8 條燈鏈 —— 這是 I80 相對 RMT 的唯一好處。
+
+            預設關：只有 hardware/project 的 sdkconfig 明確要 I80 的板才開
+            （例如 Matrix／Generic-16IO）。實際腳位由 hardware.json 的 I80
+            決定；Kconfig 的 _PINS 只係舊板 fallback，唔好當成腳位來源。
 
             注意 I80 一定要 8 條資料線 + WR + DC 都是有效 GPIO；
             沒接燈的資料線會出現在排針上（會一直跳，不要接到東西）。

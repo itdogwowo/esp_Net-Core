@@ -3808,5 +3808,21 @@ flags 全部 true；`node --check`、`git diff --check`、status_pages check OK�
   WebMaster UI Build 15.8 s、OTA APPLY 16.71 s：board `mode=app`、
   `ui.spec=1 src=fat page=home`、app `fc0d7007`、畫面正常（用家確認）。
   pixel_* tasks 保持 -1（已編入、runtime 關）。
+- 用家再追問為何 build 時會「預先觸發」GPIO：GPIO 並冇喺 build 時設定，
+  真正安裝係開機 B08 `ph_start()` → `nc_task_start_all()` → render_task
+  `px_start()` → `setup_backends()`；build 只決定 backend 有冇編入同 Kconfig
+  常數字符串。舊 bug 係開機時冇 LED 宣告而誤信 build-time 預設，才在
+  `setup_backends()` 安裝 i80 lane 搶腳。故再收緊 build 預設：
+  `CONFIG_NETCORE_PIXEL_I80` 由 `default y` 改 `default n`，只有明示要 I80 的
+  板（Matrix／Generic-16IO 等 sdkconfig）才開；CP-F 新 build 的 sdkconfig
+  只有 `# CONFIG_NETCORE_PIXEL_I80 is not set`，完全冇 `_I80_PINS`。
+  關閉 I80 後 `nc_pixel_bench.c` 同 `codec_cfg_of()` 仍會引用
+  `PCLK_HZ`／`BIT_CELLS`／`T0H`／`T1H`（它們 depends on I80）而編譯失敗；
+  已用 `#if CONFIG_NETCORE_PIXEL_I80` 包住，關閉時用
+  `nc_px_wave_default()` 內建時序（唔涉 GPIO）。
+- 最終 clean build（--fresh）1.5 min 成功、artifact 2,690,000 B、比上顆少
+  約 24 KB；OTA APPLY 16.14 s → board `fw=v0.1.0-85-gdd9f02fb-dirty`／
+  app `349f92cb`、`mode=app`、`ui.spec=1 src=fat page=home`、heap 19.1 KiB、
+  pixel=true、五 flags 全 true；畫面正常（用家確認）。
 - WebMaster pytest 602 passed／1 skipped／1 failed（舊 watchdog 期望）；A/B 舊
   映像有畫面；status_pages check／git diff --check OK。
