@@ -344,8 +344,10 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     `name` 2–64 字元 `[A-Za-z][A-Za-z0-9._-]*`；由同一塊板嘅 template（預設該板
     default project）copy 一份入 `catalog/ports/project/<chip>/<name>/`，
     `project.json` 改 `name`／`hardware`、`default:false`、套 fields；重複／錯名
-    400；**唔會寫主程式 `ports/`**。成功後 UI 會自動 build-info refresh、揀新
-    project、顯示細節。
+    400；**唔會寫主程式 `ports/`**。UI（2026-12-29 三）唔再送 `fields`：
+    新增表單只揀名稱＋模板，複製模板本身嘅 flags／data/config；建立後自動 build-info
+    refresh、揀新 project、收合新增面板、跳去 Step 2「功能開關」再改。API 的
+    `fields?` 保留畀工具／舊 caller；`fields` 唔再係 UI 第二組 flags。
   - **build 進行中**（`state.build_job.running`）所有 project 寫入 API → 409；
     診斷／讀取照得。
   - 改完 project 後 `sourceChanged`（copy hash vs source hash）會變 true amber；
@@ -398,6 +400,14 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     driver，其他檔排在後）；`/api/build/catalog/project` 回傳、save 寫回、create_project／
     create_board 都自動帶入。`seed` 由 `PROJECT_EDIT_KEYS` 移除，直接 patch `seed` → 400；
     其餘 flags／display／檔案 API 不變。
+  - Step 2 與新增 project 的 UX 分工（2026-12-29 三）：Step 2 功能開關係**唯一**
+    改 flags 的地方，只改「目前揀選的 project」；`#newProjectCard` 移除重複的
+    `newProjTft`／`newProjLvgl`／`newProjPlayer`／`newProjPixel`／`newProjWifi`
+    五個 checkbox，只保留名稱＋模板（預設目前 project）＋建立掣。建立成功後
+    `createProject()` 自動揀新 project、`setProjTab("features")`、收合 panel；
+    copy 明示「建立後自動揀選，再到 Step 2 改功能開關」「要保留原本另開新變體，
+    先用 Step 1『＋ 新增 project』」。`projCatalogHint`／`projSaveHint` 都改為
+    「所選 project（WebMaster 副本）」，避免用戶以為改 flag 就要新增 project。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。

@@ -1706,19 +1706,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="chip">選填</span>
               </div>
               <div class="card-b">
-                <div class="small muted">用 Step 1 揀咗嘅板型，由同一塊板嘅模板 copy 一份入 WebMaster 副本（唔改主程式 ports/）。</div>
+                <div class="small muted">由同一塊板嘅模板複製一份新 project（連功能開關 flags 同 data/config）；唔會改原本 project 或主程式 ports/。建立後會自動揀選，再到 Step 2 改功能開關。</div>
                 <div class="grid2">
                   <div class="field"><label for="newProjName">新 project 名稱</label><input id="newProjName" placeholder="例如 My-Board-Demo"></div>
-                  <div class="field"><label for="newProjTemplate">模板（同一塊板）</label><select id="newProjTemplate" class="sel"></select></div>
-                </div>
-                <div class="field"><label>預設功能開關（project.json）</label>
-                  <div class="btn-row">
-                    <label class="chip"><input type="checkbox" id="newProjTft"> tft</label>
-                    <label class="chip"><input type="checkbox" id="newProjLvgl"> lvgl</label>
-                    <label class="chip"><input type="checkbox" id="newProjPlayer"> player</label>
-                    <label class="chip"><input type="checkbox" id="newProjPixel"> pixel</label>
-                    <label class="chip"><input type="checkbox" id="newProjWifi"> wifi</label>
-                  </div>
+                  <div class="field"><label for="newProjTemplate">模板（同一塊板；預設目前 project）</label><select id="newProjTemplate" class="sel"></select></div>
                 </div>
                 <div class="btn-row">
                   <button id="btnProjCreate" class="btn sm primary">＋ 新增 project</button>
@@ -1733,7 +1724,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                 <span class="chip" id="projCatalogState">—</span>
               </div>
               <div class="card-b">
-                <div class="small muted" id="projCatalogHint">先喺 Step 1 揀版型／Project；呢度只改 WebMaster ports 副本，唔會改主程式 ports/。改完再去 Step 3 Build。</div>
+                <div class="small muted" id="projCatalogHint">先喺 Step 1 揀版型／Project；呢度只改所選 project 的 WebMaster ports 副本，唔會改主程式 ports/。改完再去 Step 3 Build。</div>
                 <div id="projCatalogEditor" class="hidden">
                   <div class="proj-tabs" id="projTabs" role="tablist" aria-label="Project 設定分類">
 <button id="projTabBtnFeatures" class="proj-tab" data-proj-tab="features" role="tab" tabindex="0" aria-selected="true" aria-controls="projPaneFeatures">功能開關</button>
@@ -1744,7 +1735,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                     <div class="grid2">
                       <div class="field"><label for="projName">Project 名稱</label><input id="projName" readonly></div>
                       <div class="field"><label for="projBoard">板型（hardware）</label><input id="projBoard" readonly></div>
-                      <div class="field span2"><label>功能開關（project.json → build 的 project flags）</label>
+                      <div class="field span2"><label>功能開關（所選 project 的 build flags）</label>
                         <div class="btn-row">
                           <label class="chip"><input type="checkbox" id="projTft"> tft（面板／輸出）</label>
                           <label class="chip"><input type="checkbox" id="projLvgl"> lvgl（UI runtime）</label>
@@ -1758,7 +1749,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                     <div class="small muted" id="projSeedAutoHint" style="margin-top:10px">Runtime 設定層會按 project 的 data/config 自動帶入（hardware／system／network／tasks／resources／driver），毋須逐層填；WiFi／TFT 等能力由上面的 flags 控制。</div>
                     <div class="btn-row">
                       <button id="btnProjSave" class="btn sm primary">儲存 project.json</button>
-                      <span class="small muted" id="projSaveHint">改完要再按下面 Step 3 Build 才會影響 firmware。</span>
+                      <span class="small muted" id="projSaveHint">只儲存到所選 project（WebMaster 副本）；要保留原本另開新變體，先用 Step 1「＋ 新增 project」。再按 Step 3 Build 才會影響 firmware。</span>
                     </div>
                   </div>
                   <div id="projPaneStructured" class="proj-pane hidden" role="tabpanel" aria-labelledby="projTabBtnStructured">
@@ -2241,7 +2232,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
 <script src="/static/js/61-build.js?v=20261229a"></script>
-<script src="/static/js/62-catalog.js?v=20261229b"></script>
+<script src="/static/js/62-catalog.js?v=20261229c"></script>
 <script src="/static/js/62-config.js?v=20261229a"></script>
 <script src="/static/js/63-flow.js?v=20261229a"></script>
 <script src="/static/js/64-board.js?v=20261224a"></script>

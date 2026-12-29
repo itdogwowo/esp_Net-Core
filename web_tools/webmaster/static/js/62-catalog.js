@@ -115,7 +115,7 @@ const CatalogUI = (function () {
     $("#projPixel").checked = ef.pixel;
     $("#projWifi").checked = ef.wifi;
     setHint("#projCatalogHint",
-      "只改 WebMaster ports 副本（" + (d.projectDir || "") + "）；主程式 ports/ 唔會變。"
+      "只改所選 project 的 WebMaster ports 副本（" + (d.projectDir || "") + "）；主程式 ports/ 唔會變。"
       + "改完 project.json 後，要再按 Step 3 Build 才會反映。", "");
     setState(d.isDefault ? "已載入（default project）" : "已載入", "led");
 
@@ -151,11 +151,6 @@ const CatalogUI = (function () {
       tsel.appendChild(o);
     }
     if ((d.board.projects || []).some((p) => p.name === d.project)) tsel.value = d.project;
-    $("#newProjTft").checked = ef.tft;
-    $("#newProjLvgl").checked = ef.lvgl;
-    $("#newProjPlayer").checked = ef.player;
-    $("#newProjPixel").checked = ef.pixel;
-    $("#newProjWifi").checked = ef.wifi;
   }
 
   async function loadFile(silent) {
@@ -201,7 +196,7 @@ const CatalogUI = (function () {
       toast("已儲存 " + d.project + " 的 project.json（WebMaster 副本）", "ok", 5000);
       logLine("CATALOG project.json 已儲存：" + d.project + "（" + d.board.name + "）", "info");
       await BuildApi.loadInfo(true);
-      setHint("#projSaveHint", "已儲存到 WebMaster 副本；再按 Step 3 Build 才會影響 firmware。", "ok");
+      setHint("#projSaveHint", "已儲存到所選 project（WebMaster 副本）；再按 Step 3 Build 才會影響 firmware。", "ok");
     } catch (e) {
       setHint("#projSaveHint", "儲存失敗：" + e.message, "err");
       toast("儲存 project.json 失敗：" + e.message, "err", 9000);
@@ -247,27 +242,17 @@ const CatalogUI = (function () {
     const name = $("#newProjName").value.trim();
     if (!name) { setHint("#newProjHint", "要輸入新 project 名稱", "err"); return; }
     const template = $("#newProjTemplate").value || d.project;
-    const fields = {
-      tft: !!$("#newProjTft").checked,
-      lvgl: !!$("#newProjLvgl").checked,
-      player: !!$("#newProjPlayer").checked,
-      pixel: !!$("#newProjPixel").checked,
-      wifi: !!$("#newProjWifi").checked,
-    };
-    if ((fields.lvgl || fields.player) && !fields.tft) {
-      setHint("#newProjHint", "lvgl／player 要 tft=true（LVGL／播放器都要 TFT 輸出）", "err");
-      toast("lvgl／player 要 tft=true", "err", 7000);
-      return;
-    }
     if (!confirm("喺 WebMaster ports 副本新增 project「" + name + "」？\n\n"
       + "由 " + template + " 複製一份（同一塊板 " + d.board.name + "）；\n"
-      + "只寫 web_tools/webmaster/catalog/ports，唔會改主程式 ports/。")) return;
+      + "功能開關 flags（tft／lvgl／player／pixel／wifi）同 data/config 會一齊 copy；\n"
+      + "建立後自動揀選，可去 Step 2 改功能開關。\n"
+      + "只寫 web_tools/webmaster/catalog/ports，唔會改主程式 ports/ 或原本 project。")) return;
     setHint("#newProjHint", "建立中…", "");
     try {
       await api("/api/build/catalog/project/new", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ board: d.board.name, name, template, fields, confirm: true }),
+        body: JSON.stringify({ board: d.board.name, name, template, confirm: true }),
       });
       toast("已新增 project：" + name + "（WebMaster 副本）", "ok", 5000);
       logLine("CATALOG 新增 project：" + name + "（板 " + d.board.name + "）", "info");
@@ -279,7 +264,11 @@ const CatalogUI = (function () {
         ps.value = name;
         ps.dispatchEvent(new Event("change"));
       }
-      setHint("#newProjHint", "已新增 " + name + " 並揀選；可去 Step 2 改細節，或直接去 Step 3 Build。", "ok");
+      setProjTab("features");
+      setHint("#newProjHint", "已新增 " + name + " 並自動揀選；已帶到 Step 2「功能開關」，可再改 flags／設定。", "ok");
+      // 建立完收起管理面板，焦點返回 Step 2 的所選 project。
+      const toggle = $("#btnToggleNewProject");
+      if (toggle && toggle.getAttribute("aria-expanded") === "true") toggle.click();
     } catch (e) {
       setHint("#newProjHint", "新增失敗：" + e.message, "err");
       toast("新增 project 失敗：" + e.message, "err", 9000);

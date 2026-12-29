@@ -49,7 +49,6 @@ GUIDED_FLOW_IDS = [
     "structHw", "structHwSections", "structHwWarn", "structHwHint",
     "btnStructSave", "structHint",
     "projTft", "projLvgl", "projPlayer", "projPixel", "projWifi",
-    "newProjTft", "newProjLvgl", "newProjPlayer", "newProjPixel", "newProjWifi",
 ]
 FIRMWARE_LAYOUT_IDS = [
     "buildSteps", "buildRunCard", "newProjectCard",
@@ -263,15 +262,40 @@ def test_flash_page_shows_project_compile_flags():
 
 def test_project_flag_form_separates_tft_lvgl_player_and_legacy_display():
     page = html()
-    for ident in ("projTft", "projLvgl", "projPlayer", "projPixel", "projWifi",
-                  "newProjTft", "newProjLvgl", "newProjPlayer"):
+    for ident in ("projTft", "projLvgl", "projPlayer", "projPixel", "projWifi"):
         assert f'id="{ident}"' in page
+    # 新 project 唔再重複一組 flags：flags 只由 Step 2 改所選 project
+    for ident in ("newProjTft", "newProjLvgl", "newProjPlayer",
+                  "newProjPixel", "newProjWifi"):
+        assert f'id="{ident}"' not in page
     assert 'id="projDisplay"' not in page and 'id="newProjDisplay"' not in page
     cat = js("62-catalog.js")
     assert "effectiveFlags" in cat and 'pj.display' in cat
     assert "lvgl／player 要 tft=true" in cat
     flow = js("63-flow.js")
     assert 'pj.display' in flow and "flashFlagTft" in flow and "flashFlagPlayer" in flow
+
+
+def test_new_project_is_clone_only_and_hands_off_to_step2():
+    """UX：Step 2 係唯一改 flags 嘅地方；「新增 project」只負責命名＋揀模板複製，
+    建立後自動收起、跳去 Step 2 功能開關。"""
+    page = html()
+    card = page.split('id="newProjectCard"', 1)[1].split('id="projCatalogCard"', 1)[0]
+    for ident in ("newProjName", "newProjTemplate", "btnProjCreate", "newProjHint"):
+        assert f'id="{ident}"' in card
+    for ident in ("newProjTft", "newProjLvgl", "newProjPlayer",
+                  "newProjPixel", "newProjWifi"):
+        assert f'id="{ident}"' not in card
+    assert "建立後會自動揀選" in card and "Step 2" in card
+    cat = js("62-catalog.js")
+    body = cat[cat.index("async function createProject"):cat.index("function setProjTab")]
+    for token in ("newProjTft", "newProjLvgl", "newProjPlayer",
+                  "newProjPixel", "newProjWifi", "fields"):
+        assert token not in body, f"createProject 唔應該再讀／送 {token}"
+    assert "board: d.board.name, name, template, confirm: true" in body
+    assert 'setProjTab("features")' in body
+    assert "btnToggleNewProject" in body
+    assert "只改所選 project" in cat
 
 
 def test_build_success_auto_transfers_to_flash_and_preselects_artifact():

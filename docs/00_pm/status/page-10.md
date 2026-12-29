@@ -3579,3 +3579,60 @@ project flag（只靠 tasks.json level）。
   截圖 `artifacts/ui-after-seed-auto.png`（唔 commit）。
 - 全 WebMaster pytest：**590 passed／2 skipped／2 failed**（同一對舊
   `test_lvgl_studio`：renderdock cp950／watchdog 舊期望）；`node --check` 62-catalog OK。
+
+<a id="7-995"></a>
+
+### 7.995 2026-12-29 WebMaster：Step 2 與「新增 project」UX 重疊整理
+
+**用家**：`/ui-ux-pro-max`「呢度（Step 2 · Project 設定，功能開關／project 名稱／
+儲存）同『新增 project』係咪重疊？我在呢度設定咗，仲有必要新增？」——兩邊都有
+tft／lvgl／player／pixel／wifi 五個 flags checkbox，令人以為改 flag 等於要另開
+project，理解成本高。
+
+**UX 判斷**：兩者**語意上唔重疊，但介面重疊**——
+- Step 2 = 改「目前所選 project」嘅設定（只寫該 project 嘅 WebMaster 副本）。
+- 新增 project = 由同一塊板嘅模板 copy 一個新 project（保留原本）；係「想做另一個
+  變體」先用，唔係改 flag 嘅必要步驟。
+- 問題根源：新增表單重複一組 flags、兩處都冇講清楚 scope／handoff，所以睇落好似
+  同一件事做兩次。
+
+**① 實作**
+- `#newProjectCard`：移除重複 flags checkbox（`#newProjTft`／`#newProjLvgl`／
+  `#newProjPlayer`／`#newProjPixel`／`#newProjWifi`），只留 `#newProjName`＋
+  `#newProjTemplate`（預設目前 project）＋`#btnProjCreate`。copy 改「由同一塊板
+  模板複製一份新 project（連功能開關 flags 同 data/config）；唔改原本 project 或
+  主程式；建立後自動揀選，再到 Step 2 改功能開關」。
+- `62-catalog.js`：`renderDetails()` 唔再同步 `newProj*` flags；`createProject()`
+  唔再讀／送 `fields`，POST body 只有 `{board,name,template,confirm:true}`。
+  建立成功後：`BuildApi.loadInfo(true)` → 設 `#buildProject` 為新名 → dispatch
+  change → `setProjTab("features")` → 按 `#btnToggleNewProject`（aria-expanded=true）
+  收合 panel；成功 hint「已新增 … 並自動揀選；已帶到 Step 2『功能開關』」。
+  新增 confirm 文案亦講明 flags、data/config 一齊 copy，原本 project／主程式唔改。
+- Step 2 scope 文案：`projCatalogHint`「只改所選 project 的 WebMaster ports 副本…」；
+  `projSaveHint`「只儲存到所選 project（WebMaster 副本）；要保留原本另開新變體，
+  先用 Step 1『＋ 新增 project』」。功能開關 label 改「所選 project 的 build flags」。
+  唯一改 flags 嘅地方＝Step 2；「新增 project」＝命名＋複製模板。
+- Server API 不變：`/api/build/catalog/project/new` 仍接受 optional `fields`
+  （工具／舊 caller 兼容）；UI 唔再送。cache-bust `62-catalog.js?v=20261229c`。
+
+**② 測試**
+- `test_frontend_build.py`：`GUIDED_FLOW_IDS` 移除 5 個 `newProj*` id；
+  `test_project_flag_form_separates_tft_lvgl_player_and_legacy_display` 改為 Step 2
+  有五個 flags、新增表單冇任何 flag 輸入；新
+  `test_new_project_is_clone_only_and_hands_off_to_step2`（panel 只有名稱／模板／
+  建立掣、copy 提 Step 2、`createProject()` 唔提 `newProj*`／`fields`、有
+  `setProjTab("features")`＋自動收合）。`test_frontend_build.py`＋`test_frontend.py`：
+  **132 passed**。
+- 真瀏覽器 reload：Step 2 features 正常、五個 flags；開「＋ 新增 project」只見名稱
+  ＋模板（default 目前 project）＋建立掣、零 flags；填 `UiDemo-Copy` 建立 → 自動
+  `#buildProject=UiDemo-Copy`、panel hidden／aria-expanded=false、active tab
+  「功能開關」、pane features 可見、flags 跟模板（pixel=true 其餘 false）、
+  hint 顯示。之後已刪除測試 project 目錄＋`git restore catalog/meta.json`，
+  `sourceChanged=false`、14 projects。截圖
+  `artifacts/ui-after-newproject-simplified.png`、`ui-after-newproject-handoff.png`
+  （唔 commit）。
+- 全 WebMaster pytest：**586 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio`：renderdock cp950／watchdog 舊期望；比上次 590 少 4 個係
+  GUIDED_FLOW_IDS 移除 5 個 parametrized id＋新增 1 個 frontend test）。
+
+**③ 未做**：冇改 server API／firmware／CMake；冇 OTA／flash；未 push。
