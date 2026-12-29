@@ -6,9 +6,18 @@
   "tft": true,
   "lvgl": true,
   "player": true,
-  "pixel": false,
+  "pixel": true,
   "wifi": true,
-  "seed": ["hardware","system","network","tasks","resources","driver"],
+  "seed": [
+    "hardware",
+    "system",
+    "network",
+    "tasks",
+    "resources",
+    "driver"
+  ],
   "default": true,
-  "aliases": ["ESP32-S3-Control_Panel_F"]
+  "aliases": [
+    "ESP32-S3-Control_Panel_F"
+  ]
 }

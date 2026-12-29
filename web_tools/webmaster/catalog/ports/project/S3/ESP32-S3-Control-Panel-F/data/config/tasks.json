@@ -13,37 +13,114 @@
   ],
   "tasks": [
     {
-      "name": "render_task","level": 4,"affinity": [0,1],"prio": 6,"watchdog": false
+      "name": "render_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 6,
+      "watchdog": false
     },
     {
-      "name": "pixel_encode_task","level": -2,"affinity": [0,1],"prio": 6,"watchdog": false
+      "name": "pixel_encode_task",
+      "level": -1,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 6,
+      "watchdog": false
     },
     {
-      "name": "pixel_paint_task","level": -2,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "pixel_paint_task",
+      "level": -1,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "pixel_effect_task","level": -2,"affinity": [1,0],"prio": 5,"watchdog": false
+      "name": "pixel_effect_task",
+      "level": -1,
+      "affinity": [
+        1,
+        0
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "lvgl_task","level": 4,"affinity": [1,0],"prio": 5,"watchdog": false
+      "name": "lvgl_task",
+      "level": 4,
+      "affinity": [
+        1,
+        0
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "trigger_task","level": 2,"affinity": [1,0],"prio": 6,"watchdog": false
+      "name": "trigger_task",
+      "level": 2,
+      "affinity": [
+        1,
+        0
+      ],
+      "prio": 6,
+      "watchdog": false
     },
     {
-      "name": "schedule_task","level": -2,"affinity": [0,0],"prio": 6,"watchdog": false
+      "name": "schedule_task",
+      "level": -1,
+      "affinity": [
+        0,
+        0
+      ],
+      "prio": 6,
+      "watchdog": false
     },
     {
-      "name": "player_task","level": 4,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "player_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "player_read_task","level": 4,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "player_read_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "player_decode_task","level": 4,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "player_decode_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5,
+      "watchdog": false
     },
     {
-      "name": "player_mix_task","level": 4,"affinity": [0,1],"prio": 5,"watchdog": false
+      "name": "player_mix_task",
+      "level": 4,
+      "affinity": [
+        0,
+        1
+      ],
+      "prio": 5,
+      "watchdog": false
     }
   ]
 }

@@ -3,7 +3,8 @@
   "kind": "webmaster-ports-copy",
   "source": "ports/",
   "capturedAt": "2026-12-28T15:33:45+0800",
-  "treeHash": "5bc932d00e18dcf75a7cf8cbdd88735a770ccbbb3ef370aa490797f3ae7cbfdd",
+  "treeHash": "a52cecba813ee1cb9e8788402530919180cdefa05248d4c98a3b50ad00e83c1f",
   "files": 224,
-  "note": "WebMaster 中央工具自己的 ports 副本；build 用 NC_PORTS_ROOT 指住呢度，正常操作唔會讀主程式 ports；只有用家按『匯入 ports』才重新快照。"
+  "note": "WebMaster 中央工具自己的 ports 副本；build 用 NC_PORTS_ROOT 指住呢度，正常操作唔會讀主程式 ports；只有用家按『匯入 ports』才重新快照。",
+  "editedAt": "2026-12-29T11:12:58+0800"
 }
