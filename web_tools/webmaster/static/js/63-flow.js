@@ -15,11 +15,11 @@ const FlowUI = (function () {
   const MODE_META = {
     flash: {
       label: "燒錄",
-      hint: "而家係「燒錄」。下面只顯示燒錄需要嘅步驟；想改／建立 firmware 就揀「建立固件」。",
+      hint: "而家係「燒錄」：1 揀來源 → 2 揀方法 → 開始燒錄。想改／建立 firmware 就揀「建立固件」。",
     },
     build: {
       label: "建立固件",
-      hint: "而家係「建立固件」：揀版型 → 改 project 設定 → Build。建置完可以返去「燒錄」。",
+      hint: "而家係「建立固件」：Step 1 揀版型／Project → Step 2 改設定 → Step 3 Build；建置完成會自動帶去「燒錄」並預選新映像。",
     },
   };
   const METHOD_META = {

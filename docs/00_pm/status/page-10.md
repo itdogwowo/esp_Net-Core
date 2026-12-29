@@ -3471,3 +3471,65 @@ project flag（只靠 tasks.json level）。
   `-Werror=format-truncation`（同今次改動無關）；`portgen_test` 初次因新
   project.json 未 canonical fail，json_fmt 後 PASS。
 - `node --check` 改動 JS OK；`git diff --check` OK。**冇 OTA／flash**。
+
+<a id="7-993"></a>
+
+### 7.993 2026-12-29 WebMaster 固件建立頁 UI 重整（Step 1／2／3＋管理面板＋分頁）
+
+**用家**：`/ui-ux-pro-max`「繼續重整 #flash 固件頁；有些區塊邏輯不好，UI／UX 混亂、
+不夠流暢；例如剛才選的『新增版型』位置和其他地方可能重疊，功能有但理解成本太高。」
+
+**① 資訊架構**
+- `#flowBuild` 頂部新增 `#buildSteps` 三步驟 pill（1 版型／Project → 2 Project 設定 →
+  3 Build 與結果）；原本 Build 卡拆成：
+  - **Step 1 `#buildCard`**：版型／project 選擇、建置選項、環境、backend、catalog 來源、
+    「＋ 新增版型」／「＋ 新增 project」管理列。
+  - **Step 2 `#projCatalogCard`**：Project 設定三分頁（見下）。
+  - **Step 3 `#buildRunCard`**：`#buildState`、`#btnBuild`／`#btnBuildOta`、
+    `buildProgress`／`buildLog`／`buildArtifact` 全部搬入呢張卡。
+- 「新增版型」`#newBoardCard` 同「新增 project」`#newProjectCard` 由原本常駐多張卡／
+  堆疊表單，改成 Step 1 管理列下面的 `.manage-card`，**預設 `.hidden`**；按
+  `#btnToggleNewBoard`／`#btnToggleNewProject` 展開，`aria-expanded` 同步，
+  `61-build.js` 的 `toggleManage(panelSel, btn)` 係 accordion（開一個自動收另一個，
+  另一粒掣同時 `aria-expanded=false` 取消 active）、開完 scrollIntoView
+  （跟 `prefers-reduced-motion`）。舊表單 id／建立 API／catalog refresh 全部保留，
+  只係位置搬出 Project 設定卡，唔再同分頁內容重疊。
+- Step 2 改 `#projTabs`（`role=tablist`）：`#projTabBtnFeatures`（功能開關，預設）／
+  `#projTabBtnStructured`（結構化設定）／`#projTabBtnRaw`（原始檔案），對應
+  `#projPaneFeatures`／`#projPaneStructured`／`#projPaneRaw`；`62-catalog.js` 新
+  `setProjTab()` toggle `.hidden`／`.active`／`aria-selected`／`tabindex`，左右方向鍵
+  可切換。舊分頁／卡內所有欄位、儲存 API、`62-config.js` 行為不變。
+- CSS：加 `.flow-steps`／`.fs-item`／`.manage-row`／`.manage-card`／`.proj-tabs`／
+  `.proj-tab`／`.proj-pane`／`.form-hint`；`.grid2 > *`／`.grid3 > *` `min-width:0`；
+  `.field select`／`input` 100% 寬、`.field .sel` 取消 240px 上限（板名唔再被截）。
+- copy 全部對齊新步驟（`Step 1 揀版型／Project`、`再按 Step 3 Build`、
+  `『原始檔案』分頁`、`Step 2『功能開關』`）；`63-flow.js` 的 build／flash hint 改
+  流程式描述（build 完成自動帶去燒錄並預選新映像）。
+- Step 3 產物 chip：初始由無標籤「—」改「產物：未建置」；build 完成後顯示
+  `產物：<artifact> · <size>`，加 `.chip.build-artifact` ellipsis 避免長路徑撐爆
+  button row。Build 卡「重新讀取」按鈕加文字。
+- 保留既有 DOM id／API／`make.py build` 文案／`#buildCard` 入面 flash section
+  的測試契約；script cache-bust `20261229a`。
+
+**② 測試**
+- `tests/test_frontend_build.py`：`FIRMWARE_LAYOUT_IDS` 加入新 ids 並驗唯一；
+  新 test `test_build_flow_has_clear_steps_and_contextual_manage_panels`
+  （三步標題／manage hidden／Build 動作住 Step 3／artifact chip／`toggleManage`＋
+  reduced-motion＋accordion）、
+  `test_project_settings_use_tabs_and_move_new_project_out`（tablist／panes／
+  `newProjName` 已搬離 Project 設定／`setProjTab`）。`test_frontend_build.py`＋
+  `test_frontend.py`：**135 passed**。
+- 真瀏覽器 reload（`20261229a`）：預設 build mode 見三步驟 pill；Step 1／2／3 順序
+  `top≈368／804／1241`；兩個 manage card 預設 hidden、`aria-expanded=false`；
+  展開新版型→ aria-expanded=true、收起→ false；展開新增 project→ 另一張已收、
+  模板 default flags 同步（accordion）；再開新版型→ project 自動收起；
+  分頁 features（預設）→ structured（tasks 讀到、`structHint`
+  ok）→ raw（`data/config/system.json` 1,686 chars）→ 左右鍵切換 active focus；
+  最後還原 features＋兩個面板收起。截圖存 `artifacts/ui-after-*.png`（唔 commit）。
+- WebMaster full pytest：**589 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio`：renderdock cp950 讀檔／CP-F watchdog true 期望）；相比上次
+  575 passed 多 14 個新 frontend assertions／params。
+- 靜態：`node --check` 61-build／62-catalog／62-config／63-flow／64-board 全 OK；
+  flash section 154 個 id 無重複、div 150/150 平衡。
+
+**③ 未做**：冇改任何 server API／firmware；冇 OTA／flash；未 push。

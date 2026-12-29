@@ -370,13 +370,25 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 - 100% 前端控制：新增 `static/js/63-flow.js`（`FlowUI`）同 HTML 外層 wrapper，
   **保留所有既有 id／按鈕行為**（Build、project 設定、OTA/esptool/browser flash 不變）。
   - Step 0 `#flashModeCard`：`#btnFlowModeFlash`（預設 active）／`#btnFlowModeBuild`；
-    `#flowFlash` 預設顯示、`#flowBuild` 初始 `hidden`（包住 `buildCard`＋
-    `projCatalogCard`）。`#flowModeState`／`#flowModeHint` 會跟 mode 更新。
+    `#flowFlash` 預設顯示、`#flowBuild` 初始 `hidden`。`#flowModeState`／
+    `#flowModeHint` 會跟 mode 更新。
   - 燒錄流程：`#flashSourceCard`（Step 1 來源）→ `#fwUploadCard`（自己上傳 .bin）→
     `#flashMethodCard`（Step 2 方法 tabs：`#btnMethodOta` 預設、`#btnMethodEsp`、
     `#btnMethodBrowser`）→ 對應 panel `.flash-method[data-flash-method]`
     （OTA `#flashOtaPanel`；ESPTOOL `#espCard`；Web Serial `#browserFlashCard`）。
-  - 建立固件流程：`#flowBuild` 內原本 buildCard + projCatalogCard（新增 project 照舊）。
+  - 建立固件流程（2026-12-29 重整）：`#flowBuild` 開頭 `#buildSteps` 三步驟提示；
+    Step 1 `#buildCard`（版型／project 揀選＋建置選項）、Step 2
+    `#projCatalogCard`（Project 設定的三個分頁）、Step 3 `#buildRunCard`
+    （Build／OTA／progress／log）。「新增版型」`#newBoardCard` 同「新增 project」
+    `#newProjectCard` 收去 Step 1 下面的管理面板，預設 hidden，按
+    `#btnToggleNewBoard`／`#btnToggleNewProject` 先展開（`aria-expanded`／
+    `toggleManage()`；一次只展開一個，兩個都會自動收起）。原有 id／API／
+    `#btnBuild` 行為不變。
+  - Step 2 分頁 `#projTabs`（`role=tablist`）：`#projTabBtnFeatures`
+    （功能開關，預設）／`#projTabBtnStructured`（結構化設定）／`#projTabBtnRaw`
+    （原始檔案）；對應 `#projPaneFeatures`／`#projPaneStructured`／`#projPaneRaw`，
+    一次只顯示一個 pane（`setProjTab()`，支援左右鍵）。舊「新增 project」表單已
+    搬離 Project 設定卡，去 Step 1 的管理面板。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。

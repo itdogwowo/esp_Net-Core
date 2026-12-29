@@ -267,6 +267,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .card-b { padding: 14px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.grid2 > *, .grid3 > * { min-width: 0; }
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field label { font: 600 9px/1.6 var(--font-display); letter-spacing: .07em; text-transform: uppercase; color: var(--bench-400); }
 .field input, .field select {
@@ -276,6 +277,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 }
 .field input:focus, .field select:focus { border-color: var(--solder); }
 .field.span2 { grid-column: span 2; }
+.field select, .field input { width: 100%; }
+.field .sel { max-width: none; }
 .sel {
   height: 30px; padding: 0 8px; border: 1px solid var(--bench-700); border-radius: 6px;
   background: var(--bench-850); color: var(--bench-100);
@@ -303,6 +306,56 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 .flow-mode-btn b { font-size: 13px; }
 .flow-mode-btn.active { border-color: var(--led); color: var(--led); background: rgb(47 224 168 / .10); }
 .flow-mode-btn[data-flow-mode="build"].active { border-color: var(--solder); color: var(--solder); background: rgb(88 196 220 / .10); }
+
+/* 固件建立流程：步驟提示、管理面板、Project 分頁 */
+.flow-steps { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin: 0 0 12px; }
+.flow-steps .fs-item {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border: 1px solid var(--bench-700); border-radius: 99px;
+  background: var(--bench-900); color: var(--bench-200);
+  font: 500 11px/1.3 var(--font-ui);
+}
+.flow-steps .fs-item b { color: var(--led); font: 600 11px/1 var(--font-mono); }
+.flow-steps .fs-arrow { color: var(--bench-600); font: 400 12px/1 var(--font-mono); }
+.step-card { border-color: var(--bench-700); }
+.step-card > .card-h { background: rgb(255 255 255 / .015); }
+.manage-row {
+  display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 10px 14px; margin-top: 14px; padding-top: 12px;
+  border-top: 1px dashed var(--bench-700);
+}
+.manage-row .manage-title { font: 500 11.5px/1.4 var(--font-ui); color: var(--bench-200); }
+.manage-card { background: var(--bench-850); border-color: var(--bench-600); }
+.manage-card > .card-h { background: rgb(88 196 220 / .05); }
+.manage-card > .card-b { display: flex; flex-direction: column; gap: 10px; }
+.manage-card .form-hint { margin-top: 0; }
+.chip.build-artifact {
+  display: inline-block; max-width: 100%; overflow: hidden;
+  text-overflow: ellipsis; vertical-align: middle;
+}
+.toggle-btn[aria-expanded="true"] { border-color: rgb(88 196 220 / .55); color: var(--solder); background: rgb(88 196 220 / .08); }
+.catalog-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--bench-700);
+}
+.catalog-bar #buildCatalogInfo { flex: 1 1 280px; line-height: 1.55; }
+.form-hint { display: block; margin-top: 8px; line-height: 1.55; }
+.proj-tabs {
+  display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px;
+  padding-bottom: 10px; border-bottom: 1px solid var(--bench-700);
+}
+.proj-tab {
+  height: 28px; padding: 0 12px; border-radius: 6px;
+  border: 1px solid var(--bench-700); background: var(--bench-850);
+  color: var(--bench-400); font: 500 11px/1 var(--font-ui);
+  transition: color 120ms, border-color 120ms, background 120ms;
+}
+.proj-tab:hover { color: var(--bench-100); background: var(--bench-800); }
+.proj-tab[aria-selected="true"] {
+  color: var(--led); border-color: rgb(47 224 168 / .55); background: rgb(47 224 168 / .10);
+}
+.proj-pane { margin-top: 12px; }
+.proj-pane .btn-row { margin-top: 12px; }
 
 /* Project 結構化設定（tasks／WiFi／GPIO mapping） */
 .struct-task-row {
@@ -1554,7 +1607,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
         <section class="view" data-view="flash">
           <div class="pad wiz">
             <h1>固件</h1>
-            <p class="sub">Step 0 先揀「燒錄」或「建立固件」，下面只顯示相關步驟。NC4 OTA（0x22xx）：唔需要 download mode、唔需要按鍵。燒錄期間唔好拔線。</p>
+            <p class="sub">先揀要做咩：燒錄現成 firmware，定係建立／設定新 firmware。下面只顯示相關步驟，唔會一次過見到晒所有工具。NC4 OTA（0x22xx）唔需要 download mode、唔需要按鍵；燒錄期間唔好拔線。</p>
             <div class="card" id="flashModeCard">
               <div class="card-h">
                 <span class="label">Step 0 · 你想做咩？</span>
@@ -1574,20 +1627,28 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
               </div>
             </div>
             <div id="flowBuild" class="flow-group hidden">
-            <div class="card" id="buildCard">
+            <div class="flow-steps" id="buildSteps" aria-label="建立固件流程">
+              <span class="fs-item"><b>1</b> 版型／Project</span>
+              <span class="fs-arrow">→</span>
+              <span class="fs-item"><b>2</b> Project 設定</span>
+              <span class="fs-arrow">→</span>
+              <span class="fs-item"><b>3</b> Build 與結果</span>
+            </div>
+            <div class="card step-card" id="buildCard">
               <div class="card-h">
-                <span class="label">0 · 建置 firmware（repo 根 make.py build）</span>
+                <span class="label">Step 1 · 版型與 Project</span>
                 <span class="grow"></span>
-                <span id="buildState" class="chip">未載入</span>
-                <button id="btnBuildReload" class="btn sm ghost" title="重新讀 GET /api/build/info">⟳</button>
+                <button id="btnBuildReload" class="btn sm ghost" title="重新讀 GET /api/build/info">⟳ 重新讀取</button>
               </div>
               <div class="card-b">
                 <div class="grid2">
-                  <div class="field"><label>板（ports/hardware）</label>
+                  <div class="field"><label for="buildBoard">版型（board；WebMaster ports 副本）</label>
                     <select id="buildBoard" class="sel"></select></div>
-                  <div class="field"><label>project（空 = default）</label>
+                  <div class="field"><label for="buildProject">Project（「default」＝跟版型預設）</label>
                     <select id="buildProject" class="sel"></select></div>
-                  <div class="field"><label>選項</label>
+                </div>
+                <div class="grid2" style="margin-top:12px">
+                  <div class="field"><label>建置選項</label>
                     <div class="btn-row">
                       <label class="chip"><input type="checkbox" id="buildTests"> --tests（NC_ENABLE_TESTS）</label>
                       <label class="chip"><input type="checkbox" id="buildFresh"> --fresh（清 build＋sdkconfig）</label>
@@ -1596,150 +1657,191 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                   <div class="field"><label>環境</label>
                     <div class="btn-row"><span id="buildIdf" class="chip">IDF —</span></div>
                   </div>
-                  <div class="field span2"><label>建置方式（自動查找：本機 IDF／WSL）</label>
-                    <select id="buildBackend" class="sel"></select>
-                    <div class="small muted" id="buildBackendHint" style="margin-top:4px"></div>
-                  </div>
                 </div>
-                <div class="btn-row" style="margin-top:8px;align-items:center">
+                <div class="field" style="margin-top:12px"><label for="buildBackend">建置方式（自動查找：本機 IDF／WSL）</label>
+                  <select id="buildBackend" class="sel"></select>
+                  <div class="small muted form-hint" id="buildBackendHint"></div>
+                </div>
+                <div class="catalog-bar">
                   <span id="buildCatalogInfo" class="small muted">選項來源：—</span>
                   <button id="btnBuildCatalogSync" class="btn sm ghost"
                           title="由主程式 ports/ 快照一份入 WebMaster 自己的 ports 副本（唔會改主程式 ports/）">⟳ 匯入 ports</button>
                 </div>
-                <div class="btn-row" style="margin-top:12px">
-                  <button id="btnBuild" class="btn primary">Build</button>
-                  <button id="btnBuildOta" class="btn" disabled
-                          title="把剛建好的 .bin 用 NC4 OTA 燒到目前連線的裝置（GET /api/build/artifact → POST /api/firmware）">OTA 剛建好的 image</button>
-                  <span id="buildArtifact" class="chip">—</span>
+                <div class="manage-row">
+                  <div>
+                    <div class="manage-title">搵唔到合適嘅版型／Project？</div>
+                    <div class="small muted">由 WebMaster ports 副本新增；唔會改主程式 ports/。建立後會自動幫你揀選。</div>
+                  </div>
+                  <div class="btn-row">
+                    <button id="btnToggleNewBoard" class="btn sm toggle-btn" aria-expanded="false" aria-controls="newBoardCard">＋ 新增版型</button>
+                    <button id="btnToggleNewProject" class="btn sm toggle-btn" aria-expanded="false" aria-controls="newProjectCard">＋ 新增 project</button>
+                  </div>
                 </div>
-                <div class="bar hidden" id="buildProgressWrap" style="margin-top:10px"><i id="buildProgress"></i></div>
-                <div class="small muted" id="buildProgressText" style="margin-top:4px"></div>
-                <pre id="buildLog" class="result build-log">未建置。按 Build 開始（最長 600 秒）。</pre>
               </div>
             </div>
-            <div class="card" id="newBoardCard">
+            <div class="card manage-card hidden" id="newBoardCard">
               <div class="card-h">
-                <span class="label">＋ 新增版型（WebMaster ports 副本）</span>
+                <span class="label">新增版型 · 由同 chip 模板複製</span>
                 <span class="grow"></span>
-                <span class="chip" id="newBoardState">—</span>
+                <span class="chip" id="newBoardState">選填</span>
               </div>
               <div class="card-b">
-                <div class="small muted" style="margin-top:0">由同一 chip 嘅版型 copy 一份入網頁副本（board.json／driver／wiring／sdkconfig＋預設 project）；唔會改主程式 ports/。改完再返上面揀新版型。</div>
-                <div class="grid2" style="margin-top:10px">
+                <div class="small muted">由同一 chip 嘅版型 copy 一份入 WebMaster 副本（board.json／driver／wiring／sdkconfig＋預設 project）；唔會改主程式 ports/。</div>
+                <div class="grid2">
                   <div class="field"><label for="newBoardTemplate">模板版型（同 chip）</label>
                     <select id="newBoardTemplate" class="sel"></select></div>
                   <div class="field"><label for="newBoardName">新版型名稱（要跟 chip 前綴）</label>
                     <input id="newBoardName" placeholder="例如 ESP32-S3-MyBoard"></div>
                 </div>
-                <div class="btn-row" style="margin-top:10px">
+                <div class="btn-row">
                   <button id="btnBoardCreate" class="btn sm primary">＋ 新增版型（副本）</button>
-                  <span class="small muted" id="newBoardHint"></span>
                 </div>
+                <div class="small muted form-hint" id="newBoardHint"></div>
               </div>
             </div>
-            <div class="card" id="projCatalogCard">
+            <div class="card manage-card hidden" id="newProjectCard">
               <div class="card-h">
-                <span class="label">0b · Project 細節設定（WebMaster ports 副本）</span>
+                <span class="label">新增 Project · 由同板模板複製</span>
                 <span class="grow"></span>
-                <span class="chip" id="projCatalogState">—</span>
+                <span class="chip">選填</span>
               </div>
               <div class="card-b">
-                <div class="small muted" id="projCatalogHint">先喺上面揀 board／project；呢度只改 WebMaster 自己嗰份副本，唔會改主程式 ports/。</div>
-                <div id="projCatalogEditor" class="hidden">
-                  <div class="grid2" style="margin-top:10px">
-                    <div class="field"><label>Project 名稱</label><input id="projName" readonly></div>
-                    <div class="field"><label>板型（hardware）</label><input id="projBoard" readonly></div>
-                    <div class="field span2"><label>功能開關（project.json → build 的 project flags）</label>
-                      <div class="btn-row">
-                        <label class="chip"><input type="checkbox" id="projTft"> tft（面板／輸出）</label>
-                        <label class="chip"><input type="checkbox" id="projLvgl"> lvgl（UI runtime）</label>
-                        <label class="chip"><input type="checkbox" id="projPlayer"> player（播放器）</label>
-                        <label class="chip"><input type="checkbox" id="projPixel"> pixel</label>
-                        <label class="chip"><input type="checkbox" id="projWifi"> wifi</label>
-                      </div>
-                      <div class="small muted">tft＝TFT 面板／輸出層；lvgl＝LVGL UI（要 tft）；player＝播放器（要 tft，唔要 LVGL 都得）。舊 display 欄位會 migrate 成 tft+lvgl。</div>
-                    </div>
-                    <div class="field span2"><label>seed（逗號分隔；runtime config layer）</label><input id="projSeed" placeholder="hardware, system, network, tasks, resources"></div>
-                  </div>
-                  <div class="btn-row" style="margin-top:10px">
-                    <button id="btnProjSave" class="btn sm primary">儲存 project.json</button>
-                    <span class="small muted" id="projSaveHint">改完要再按上面 Build 才會影響 firmware。</span>
-                  </div>
-                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
-                  <div class="small muted">結構化設定 — tasks.json（任務開關）／WiFi（network.json）／GPIO mapping（hardware.json）。改完同樣只寫 WebMaster 副本；儲存前 server 會驗證，唔合法會拒絕。</div>
-                  <div class="grid2" style="margin-top:8px">
-                    <div class="field"><label for="structKind">設定類型</label>
-                      <select id="structKind" class="sel">
-                        <option value="tasks">tasks.json — 任務開關／核／優先級</option>
-                        <option value="wifi">network.json — WiFi（enable／SSID／mode）</option>
-                        <option value="hardware">hardware.json — GPIO mapping</option>
-                      </select>
-                    </div>
-                    <div class="field"><label>狀態</label>
-                      <div class="btn-row"><span class="chip" id="structState">—</span></div>
-                    </div>
-                  </div>
-                  <div id="structTasks" style="margin-top:10px">
-                    <div class="struct-task-row head"><span>任務（name）</span><span>level</span><span>affinity</span><span>prio</span><span>watchdog</span></div>
-                    <div id="structTaskRows"></div>
-                    <div class="small muted" id="structTasksHint" style="margin-top:6px">level=-2：project build gate（唔編入）；-1：已編入但 runtime 唔啟動；>=0：runtime 按 level／affinity 跑。affinity 只可以 core0 或 core1（唔可以兩個一齊）。</div>
-                  </div>
-                  <div id="structWifi" class="hidden" style="margin-top:10px">
-                    <div class="grid2">
-                      <div class="field"><label>wifi.enable（runtime 開關）</label>
-                        <label class="chip"><input type="checkbox" id="structWifiEnable"> enable（寫 1／0；仍要 project.json wifi=true 先編入）</label>
-                      </div>
-                      <div class="field"><label for="structWifiMode">mode</label>
-                        <select id="structWifiMode" class="sel"><option value="sta">sta（連 AP）</option><option value="ap">ap（自身熱點）</option></select>
-                      </div>
-                      <div class="field"><label for="structWifiSsid">ssid（sta ≤32／ap ≤31 bytes；ap 留空＝esp-netcore）</label>
-                        <input id="structWifiSsid" maxlength="32" spellcheck="false" autocomplete="off"></div>
-                      <div class="field"><label for="structWifiPw">ssid_pw（sta ≤64／ap ≤63 bytes；ap 0 或 &lt;8 bytes＝開放）</label>
-                        <input id="structWifiPw" maxlength="64" spellcheck="false" autocomplete="off"></div>
-                      <div class="field"><label for="structWifiTimeout">timeout_s（1–600；schema 用，connect 目前未讀）</label>
-                        <input id="structWifiTimeout" type="number" min="1" max="600" step="1"></div>
-                    </div>
-                    <div class="small muted" id="structWifiHint" style="margin-top:6px">WiFi 有兩層閘：build-time 睇 project.json 的 wifi flag；runtime 睇 wifi.enable＋SSID。enable 會寫數字 1／0；AP 密碼 1–7 bytes 會變開放熱點。credentials[]／其他 network 欄位保留原狀，要改請用下面 raw 檔案編輯。</div>
-                  </div>
-                  <div id="structHw" class="hidden" style="margin-top:10px">
-                    <div class="small muted" id="structHwHint">只改各段 enable 同 GPIO 腳位；頻率／bus index／其他欄位保留原狀（用下面 raw 檔案編輯）。<code>null</code>＝未接、<code>-1</code>＝未設定，兩種寫法唔可以混用；改完要 Build 才會變 firmware 預設（runtime 可經 device /data 覆蓋）。</div>
-                    <div id="structHwWarn" class="small" style="margin-top:6px"></div>
-                    <div id="structHwSections"></div>
-                  </div>
-                  <div class="btn-row" style="margin-top:10px">
-                    <button id="btnStructSave" class="btn sm primary">儲存結構化設定</button>
-                    <span class="small muted" id="structHint">揀類型後會自動讀取目前 project 的檔案。</span>
-                  </div>
-                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
-                  <div class="grid2">
-                    <div class="field"><label>細節設定檔（data/config/*.json、sdkconfig.defaults…）</label>
-                      <select id="projFileSelect" class="sel"></select>
-                    </div>
-                    <div class="field"><label>檔案操作</label>
-                      <div class="btn-row">
-                        <button id="btnProjFileLoad" class="btn sm">讀取</button>
-                        <button id="btnProjFileSave" class="btn sm primary">儲存檔案</button>
-                        <span class="small muted" id="projFileHint"></span>
-                      </div>
-                    </div>
-                  </div>
-                  <textarea id="projFileContent" class="editor" style="width:100%;min-height:180px;margin-top:8px" spellcheck="false" placeholder="揀檔案後按『讀取』；JSON 會先驗證才寫入 WebMaster 副本"></textarea>
-                  <hr style="border-color: var(--bench-700); margin:14px 0 10px">
-                  <div class="small muted">新增 project — 用上方揀咗嘅板型；由同一塊板嘅模板 copy 一份入 WebMaster 副本（唔改主程式 ports/）。</div>
-                  <div class="grid2" style="margin-top:8px">
-                    <div class="field"><label>新 project 名稱</label><input id="newProjName" placeholder="例如 My-Board-Demo"></div>
-                    <div class="field"><label>模板（同一塊板）</label><select id="newProjTemplate" class="sel"></select></div>
-                  </div>
-                  <div class="btn-row" style="margin-top:8px">
+                <div class="small muted">用 Step 1 揀咗嘅板型，由同一塊板嘅模板 copy 一份入 WebMaster 副本（唔改主程式 ports/）。</div>
+                <div class="grid2">
+                  <div class="field"><label for="newProjName">新 project 名稱</label><input id="newProjName" placeholder="例如 My-Board-Demo"></div>
+                  <div class="field"><label for="newProjTemplate">模板（同一塊板）</label><select id="newProjTemplate" class="sel"></select></div>
+                </div>
+                <div class="field"><label>預設功能開關（project.json）</label>
+                  <div class="btn-row">
                     <label class="chip"><input type="checkbox" id="newProjTft"> tft</label>
                     <label class="chip"><input type="checkbox" id="newProjLvgl"> lvgl</label>
                     <label class="chip"><input type="checkbox" id="newProjPlayer"> player</label>
                     <label class="chip"><input type="checkbox" id="newProjPixel"> pixel</label>
                     <label class="chip"><input type="checkbox" id="newProjWifi"> wifi</label>
-                    <button id="btnProjCreate" class="btn sm primary">＋ 新增 project</button>
-                    <span class="small muted" id="newProjHint"></span>
                   </div>
                 </div>
+                <div class="btn-row">
+                  <button id="btnProjCreate" class="btn sm primary">＋ 新增 project</button>
+                </div>
+                <div class="small muted form-hint" id="newProjHint"></div>
+              </div>
+            </div>
+            <div class="card step-card" id="projCatalogCard">
+              <div class="card-h">
+                <span class="label">Step 2 · Project 設定</span>
+                <span class="grow"></span>
+                <span class="chip" id="projCatalogState">—</span>
+              </div>
+              <div class="card-b">
+                <div class="small muted" id="projCatalogHint">先喺 Step 1 揀版型／Project；呢度只改 WebMaster ports 副本，唔會改主程式 ports/。改完再去 Step 3 Build。</div>
+                <div id="projCatalogEditor" class="hidden">
+                  <div class="proj-tabs" id="projTabs" role="tablist" aria-label="Project 設定分類">
+<button id="projTabBtnFeatures" class="proj-tab" data-proj-tab="features" role="tab" tabindex="0" aria-selected="true" aria-controls="projPaneFeatures">功能開關</button>
+<button id="projTabBtnStructured" class="proj-tab" data-proj-tab="structured" role="tab" tabindex="-1" aria-selected="false" aria-controls="projPaneStructured">結構化設定</button>
+<button id="projTabBtnRaw" class="proj-tab" data-proj-tab="raw" role="tab" tabindex="-1" aria-selected="false" aria-controls="projPaneRaw">原始檔案</button>
+                  </div>
+                  <div id="projPaneFeatures" class="proj-pane" role="tabpanel" aria-labelledby="projTabBtnFeatures">
+                    <div class="grid2">
+                      <div class="field"><label for="projName">Project 名稱</label><input id="projName" readonly></div>
+                      <div class="field"><label for="projBoard">板型（hardware）</label><input id="projBoard" readonly></div>
+                      <div class="field span2"><label>功能開關（project.json → build 的 project flags）</label>
+                        <div class="btn-row">
+                          <label class="chip"><input type="checkbox" id="projTft"> tft（面板／輸出）</label>
+                          <label class="chip"><input type="checkbox" id="projLvgl"> lvgl（UI runtime）</label>
+                          <label class="chip"><input type="checkbox" id="projPlayer"> player（播放器）</label>
+                          <label class="chip"><input type="checkbox" id="projPixel"> pixel</label>
+                          <label class="chip"><input type="checkbox" id="projWifi"> wifi</label>
+                        </div>
+                        <div class="small muted form-hint">tft＝TFT 面板／輸出層；lvgl＝LVGL UI（要 tft）；player＝播放器（要 tft，唔要 LVGL 都得）。舊 display 欄位會 migrate 成 tft+lvgl。</div>
+                      </div>
+                      <div class="field span2"><label for="projSeed">seed（逗號分隔；runtime config layer）</label><input id="projSeed" placeholder="hardware, system, network, tasks, resources"></div>
+                    </div>
+                    <div class="btn-row">
+                      <button id="btnProjSave" class="btn sm primary">儲存 project.json</button>
+                      <span class="small muted" id="projSaveHint">改完要再按下面 Step 3 Build 才會影響 firmware。</span>
+                    </div>
+                  </div>
+                  <div id="projPaneStructured" class="proj-pane hidden" role="tabpanel" aria-labelledby="projTabBtnStructured">
+                    <div class="small muted">結構化設定 — tasks.json（任務開關）／WiFi（network.json）／GPIO mapping（hardware.json）。只寫 WebMaster 副本；儲存前 server 會驗證，唔合法會拒絕。</div>
+                    <div class="grid2" style="margin-top:10px">
+                      <div class="field"><label for="structKind">設定類型</label>
+                        <select id="structKind" class="sel">
+                          <option value="tasks">tasks.json — 任務開關／核／優先級</option>
+                          <option value="wifi">network.json — WiFi（enable／SSID／mode）</option>
+                          <option value="hardware">hardware.json — GPIO mapping</option>
+                        </select>
+                      </div>
+                      <div class="field"><label>狀態</label>
+                        <div class="btn-row"><span class="chip" id="structState">—</span></div>
+                      </div>
+                    </div>
+                    <div id="structTasks" style="margin-top:10px">
+                      <div class="struct-task-row head"><span>任務（name）</span><span>level</span><span>affinity</span><span>prio</span><span>watchdog</span></div>
+                      <div id="structTaskRows"></div>
+                      <div class="small muted form-hint" id="structTasksHint">level=-2：project build gate（唔編入）；-1：已編入但 runtime 唔啟動；>=0：runtime 按 level／affinity 跑。affinity 只可以 core0 或 core1（唔可以兩個一齊）。</div>
+                    </div>
+                    <div id="structWifi" class="hidden" style="margin-top:10px">
+                      <div class="grid2">
+                        <div class="field"><label>wifi.enable（runtime 開關）</label>
+                          <label class="chip"><input type="checkbox" id="structWifiEnable"> enable（寫 1／0；仍要 project.json wifi=true 先編入）</label>
+                        </div>
+                        <div class="field"><label for="structWifiMode">mode</label>
+                          <select id="structWifiMode" class="sel"><option value="sta">sta（連 AP）</option><option value="ap">ap（自身熱點）</option></select>
+                        </div>
+                        <div class="field"><label for="structWifiSsid">ssid（sta ≤32／ap ≤31 bytes；ap 留空＝esp-netcore）</label>
+                          <input id="structWifiSsid" maxlength="32" spellcheck="false" autocomplete="off"></div>
+                        <div class="field"><label for="structWifiPw">ssid_pw（sta ≤64／ap ≤63 bytes；ap 0 或 &lt;8 bytes＝開放）</label>
+                          <input id="structWifiPw" maxlength="64" spellcheck="false" autocomplete="off"></div>
+                        <div class="field"><label for="structWifiTimeout">timeout_s（1–600；schema 用，connect 目前未讀）</label>
+                          <input id="structWifiTimeout" type="number" min="1" max="600" step="1"></div>
+                      </div>
+                      <div class="small muted form-hint" id="structWifiHint">WiFi 有兩層閘：build-time 睇 project.json 的 wifi flag；runtime 睇 wifi.enable＋SSID。enable 會寫數字 1／0；AP 密碼 1–7 bytes 會變開放熱點。credentials[]／其他 network 欄位保留原狀，要改請去『原始檔案』分頁。</div>
+                    </div>
+                    <div id="structHw" class="hidden" style="margin-top:10px">
+                      <div class="small muted" id="structHwHint">只改各段 enable 同 GPIO 腳位；頻率／bus index／其他欄位保留原狀（去『原始檔案』分頁改）。<code>null</code>＝未接、<code>-1</code>＝未設定，兩種寫法唔可以混用；改完要 Build 才會變 firmware 預設（runtime 可經 device /data 覆蓋）。</div>
+                      <div id="structHwWarn" class="small form-hint"></div>
+                      <div id="structHwSections"></div>
+                    </div>
+                    <div class="btn-row">
+                      <button id="btnStructSave" class="btn sm primary">儲存結構化設定</button>
+                      <span class="small muted" id="structHint">揀類型後會自動讀取目前 project 的檔案。</span>
+                    </div>
+                  </div>
+                  <div id="projPaneRaw" class="proj-pane hidden" role="tabpanel" aria-labelledby="projTabBtnRaw">
+                    <div class="grid2">
+                      <div class="field"><label for="projFileSelect">細節設定檔（data/config/*.json、sdkconfig.defaults…）</label>
+                        <select id="projFileSelect" class="sel"></select>
+                      </div>
+                      <div class="field"><label>檔案操作</label>
+                        <div class="btn-row">
+                          <button id="btnProjFileLoad" class="btn sm">讀取</button>
+                          <button id="btnProjFileSave" class="btn sm primary">儲存檔案</button>
+                          <span class="small muted" id="projFileHint"></span>
+                        </div>
+                      </div>
+                    </div>
+                    <textarea id="projFileContent" class="editor" style="width:100%;min-height:180px;margin-top:10px" spellcheck="false" placeholder="揀檔案後按『讀取』；JSON 會先驗證才寫入 WebMaster 副本"></textarea>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card step-card" id="buildRunCard">
+              <div class="card-h">
+                <span class="label">Step 3 · Build 與結果</span>
+                <span class="grow"></span>
+                <span id="buildState" class="chip">未載入</span>
+              </div>
+              <div class="card-b">
+                <div class="small muted" style="margin-top:0">用 Step 1 揀好嘅版型／Project，執行 repo 根 <code>make.py build</code>；建置完成會自動帶到「燒錄」並預選新映像。最長 600 秒。</div>
+                <div class="btn-row" style="margin-top:12px">
+                  <button id="btnBuild" class="btn primary">Build</button>
+                  <button id="btnBuildOta" class="btn" disabled
+                          title="把剛建好的 .bin 用 NC4 OTA 燒到目前連線的裝置（GET /api/build/artifact → POST /api/firmware）">OTA 剛建好的 image</button>
+                  <span id="buildArtifact" class="chip build-artifact">產物：未建置</span>
+                </div>
+                <div class="bar hidden" id="buildProgressWrap" style="margin-top:10px"><i id="buildProgress"></i></div>
+                <div class="small muted" id="buildProgressText" style="margin-top:4px"></div>
+                <pre id="buildLog" class="result build-log">未建置。按 Build 開始（最長 600 秒）。</pre>
               </div>
             </div>
             </div>
@@ -2138,10 +2240,10 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
   <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
-<script src="/static/js/61-build.js?v=20261228a"></script>
-<script src="/static/js/62-catalog.js?v=20261228b"></script>
-<script src="/static/js/62-config.js?v=20261228a"></script>
-<script src="/static/js/63-flow.js?v=20261228b"></script>
+<script src="/static/js/61-build.js?v=20261229a"></script>
+<script src="/static/js/62-catalog.js?v=20261229a"></script>
+<script src="/static/js/62-config.js?v=20261229a"></script>
+<script src="/static/js/63-flow.js?v=20261229a"></script>
 <script src="/static/js/64-board.js?v=20261224a"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>

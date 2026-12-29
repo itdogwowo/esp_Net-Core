@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-28（WebMaster 續整理；AGENTS 只講現況＋規則）
+> **最後更新**：2026-12-29（WebMaster 固件建立頁三步驟重整；AGENTS 只講現況＋規則）
 > （2026-12-22 AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
 > 歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git；AGENTS 只講**現況＋規則**）。
 > **2026-12-23（dve）**：USB MSC 加 media-ready 閘門——FAT 經 `/ro` 驗證可讀前唔報 ready；
@@ -197,6 +197,12 @@
 > 1,085,440 B；temp CP-F-NoLvgl（tft+player、lvgl=false）ok 94 s／1,660,864 B。
 > pytest 575 passed／2 skipped／2 failed（同一對舊 lvgl_studio）；host 48/49（media_test
 > 既有 nc_media.c warning）。詳情 status §7.992。
+> **2026-12-29 WebMaster 固件建立頁 UI 重整**：`#flowBuild` 改三步驟（Step 1 版型／
+> Project → Step 2 Project 設定 → Step 3 Build 與結果）；「新增版型」／「新增 project」
+> 由原本堆喺卡片入面的表單，改為 Step 1 管理列的兩個展開面板（`btnToggleNewBoard`／
+> `btnToggleNewProject`，預設收起，`aria-expanded`＋`toggleManage()`）；Project 設定
+> 改三分頁（功能開關／結構化設定／原始檔案，`projTabs`、`setProjTab()`、支援左右鍵）。
+> 保留全部舊 id／API／Build 行為；新增前端測試。詳情 status §7.993。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

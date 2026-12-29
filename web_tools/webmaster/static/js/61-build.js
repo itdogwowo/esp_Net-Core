@@ -274,7 +274,9 @@ const BuildApi = (function () {
     renderLog(r.lines || []);
     const art = $("#buildArtifact");
     if (art) {
-      art.textContent = r.artifact ? (r.artifact + " · " + fmtBytes(r.size)) : "冇產物";
+      art.textContent = r.artifact
+        ? ("產物：" + r.artifact + " · " + fmtBytes(r.size))
+        : "產物：冇";
       art.title = r.artifact || "";
     }
     setChip("#buildState",
@@ -534,12 +536,47 @@ const BuildApi = (function () {
     return up;
   }
 
+  /* 版型／Project 管理面板：Step 1 只露出兩個掣，按需要先展開，
+   * 避免新增表單同 build／project 設定撈埋一齊。 */
+  function toggleManage(panelSel, btn) {
+    const panel = $(panelSel);
+    if (!panel) return;
+    const open = panel.classList.contains("hidden");
+    // 兩個管理面板係 accordion：開一個就收另一個，避免兩張表單同時佔版面。
+    if (open) {
+      const pair = panelSel === "#newBoardCard"
+        ? ["#newProjectCard", "#btnToggleNewProject"]
+        : ["#newBoardCard", "#btnToggleNewBoard"];
+      const other = $(pair[0]);
+      const otherBtn = $(pair[1]);
+      if (other) other.classList.add("hidden");
+      if (otherBtn) {
+        otherBtn.setAttribute("aria-expanded", "false");
+        otherBtn.classList.remove("active");
+      }
+    }
+    panel.classList.toggle("hidden", !open);
+    if (btn) {
+      btn.setAttribute("aria-expanded", open ? "true" : "false");
+      btn.classList.toggle("active", open);
+    }
+    if (open) {
+      const reduce = window.matchMedia
+        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      panel.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+    }
+  }
+
   // ── 綁定 ────────────────────────────────────────────
   function bind() {
     const reload = $("#btnBuildReload");
     if (reload) reload.onclick = () => { loadInfo(); };
     const catBtn = $("#btnBuildCatalogSync");
     if (catBtn) catBtn.onclick = () => { syncCatalog(); };
+    const nb = $("#btnToggleNewBoard");
+    if (nb) nb.onclick = () => toggleManage("#newBoardCard", nb);
+    const np = $("#btnToggleNewProject");
+    if (np) np.onclick = () => toggleManage("#newProjectCard", np);
     const buildBtn = $("#btnBuild");
     if (buildBtn) buildBtn.onclick = () => { build().catch(() => {}); };
     const otaBtn = $("#btnBuildOta");

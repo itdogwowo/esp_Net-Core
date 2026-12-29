@@ -206,7 +206,7 @@ const ProjectConfigUI = (function () {
     $("#structHwSections").innerHTML = "";
     $("#structHwWarn").textContent = "";
     setState("未選擇", "amber");
-    setHint("#structHint", msg || "先喺上面揀 board／project。", "");
+    setHint("#structHint", msg || "先喺 Step 1 揀版型／Project。", "");
   }
 
   async function refreshProjectJson() {
@@ -311,7 +311,7 @@ const ProjectConfigUI = (function () {
     if (!tasks.length) {
       const d = document.createElement("div");
       d.className = "small muted";
-      d.textContent = "tasks.json 冇 tasks[] 條目 — 可以用 raw 檔案編輯加入，或直接儲存空表。";
+      d.textContent = "tasks.json 冇 tasks[] 條目 — 可以用『原始檔案』分頁編輯加入，或直接儲存空表。";
       rows.appendChild(d);
     }
     tasks.forEach((t, idx) => {
@@ -444,10 +444,10 @@ const ProjectConfigUI = (function () {
     let text = "WiFi 有兩層閘：build-time 睇 project.json 的 wifi flag；runtime 睇 wifi.enable＋SSID。"
       + "enable 會寫數字 1／0（firmware UI 只讀 number）；AP ssid ≤31 bytes、密碼 1–7 bytes 會變開放熱點；"
       + "timeout_s 目前 firmware connect 未讀（硬編碼 15 s）。"
-      + "credentials[]／其他 network 欄位保留原狀，要改請用下面 raw 檔案編輯。";
+      + "credentials[]／其他 network 欄位保留原狀，要改請去『原始檔案』分頁。";
     if (buildOff) {
       text += " ⚠ 現時 project.json wifi=false：WiFi 未編入 firmware；就算 enable=1 都只會 off_compile。"
-        + "要返上面開 wifi flag 再 Build。";
+        + "要返 Step 2『功能開關』開 wifi flag 再 Build。";
     }
     el.textContent = text;
     el.style.color = buildOff ? "var(--amber)" : "";
@@ -566,7 +566,7 @@ const ProjectConfigUI = (function () {
     if (!any) {
       const d = document.createElement("div");
       d.className = "small muted";
-      d.textContent = "hardware.json 未有可結構化編輯的段 — 用下面 raw 檔案編輯。";
+      d.textContent = "hardware.json 未有可結構化編輯的段 — 去『原始檔案』分頁編輯。";
       wrap.appendChild(d);
     }
     updateHwWarn();
@@ -734,7 +734,7 @@ const ProjectConfigUI = (function () {
         setHint("#structHint", "已儲存 " + rel + "；提醒：" + warns.join("；"), "warn");
       } else {
         setState("已儲存", "led");
-        setHint("#structHint", "已儲存 " + rel + "；再按 Build 才會入 firmware。", "ok");
+        setHint("#structHint", "已儲存 " + rel + "；再按 Step 3 Build 才會入 firmware。", "ok");
       }
     } catch (e) {
       setState("儲存失敗", "err");

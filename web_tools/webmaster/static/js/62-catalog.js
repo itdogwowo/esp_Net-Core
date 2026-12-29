@@ -78,11 +78,11 @@ const CatalogUI = (function () {
     S.board = bsel ? bsel.value : "";
     S.project = resolvedProject();
     if (!S.info || !S.board) {
-      showEmpty("先喺上面揀 board／project；呢度只改 WebMaster 自己嗰份副本。");
+      showEmpty("先喺 Step 1 揀版型／Project；呢度只改 WebMaster ports 副本。");
       return;
     }
     if (!S.project) {
-      showEmpty("呢塊板未有 project；可以用下面「新增 project」建立一個副本。");
+      showEmpty("呢塊板未有 project；可以用 Step 1 下面「＋ 新增 project」建立一個副本。");
       return;
     }
     const seq = ++S.seq;
@@ -117,7 +117,7 @@ const CatalogUI = (function () {
     $("#projSeed").value = (d.seed || []).join(", ");
     setHint("#projCatalogHint",
       "只改 WebMaster ports 副本（" + (d.projectDir || "") + "）；主程式 ports/ 唔會變。"
-      + "改完 project.json 後，要再按上面 Build 才會反映。", "");
+      + "改完 project.json 後，要再按 Step 3 Build 才會反映。", "");
     setState(d.isDefault ? "已載入（default project）" : "已載入", "led");
 
     // 細節檔案清單
@@ -203,7 +203,7 @@ const CatalogUI = (function () {
       toast("已儲存 " + d.project + " 的 project.json（WebMaster 副本）", "ok", 5000);
       logLine("CATALOG project.json 已儲存：" + d.project + "（" + d.board.name + "）", "info");
       await BuildApi.loadInfo(true);
-      setHint("#projSaveHint", "已儲存到 WebMaster 副本；再按 Build 才會影響 firmware。", "ok");
+      setHint("#projSaveHint", "已儲存到 WebMaster 副本；再按 Step 3 Build 才會影響 firmware。", "ok");
     } catch (e) {
       setHint("#projSaveHint", "儲存失敗：" + e.message, "err");
       toast("儲存 project.json 失敗：" + e.message, "err", 9000);
@@ -281,10 +281,26 @@ const CatalogUI = (function () {
         ps.value = name;
         ps.dispatchEvent(new Event("change"));
       }
-      setHint("#newProjHint", "已新增 " + name + " 並揀選；可再改細節或直接 Build。", "ok");
+      setHint("#newProjHint", "已新增 " + name + " 並揀選；可去 Step 2 改細節，或直接去 Step 3 Build。", "ok");
     } catch (e) {
       setHint("#newProjHint", "新增失敗：" + e.message, "err");
       toast("新增 project 失敗：" + e.message, "err", 9000);
+    }
+  }
+
+  /* Project 設定分頁：功能開關／結構化設定／原始檔案，一次只展開一個 pane。 */
+  function setProjTab(name) {
+    const want = ["features", "structured", "raw"].includes(name) ? name : "features";
+    $$("#projTabs .proj-tab").forEach((btn) => {
+      const on = btn.dataset.projTab === want;
+      btn.classList.toggle("active", on);
+      btn.setAttribute("aria-selected", on ? "true" : "false");
+      btn.setAttribute("tabindex", on ? "0" : "-1");
+    });
+    for (const [k, id] of [["features", "#projPaneFeatures"],
+      ["structured", "#projPaneStructured"], ["raw", "#projPaneRaw"]]) {
+      const el = $(id);
+      if (el) el.classList.toggle("hidden", k !== want);
     }
   }
 
@@ -292,6 +308,20 @@ const CatalogUI = (function () {
     if (!$("#projCatalogCard")) return;
     document.addEventListener("espwm:build-info", () => { refresh(); });
     document.addEventListener("espwm:build-selection", () => { refresh(); });
+    $$("#projTabs .proj-tab").forEach((btn) => {
+      btn.onclick = () => setProjTab(btn.dataset.projTab);
+      btn.onkeydown = (e) => {
+        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const tabs = $$("#projTabs .proj-tab");
+        const i = tabs.indexOf(btn);
+        const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+        if (!next) return;
+        e.preventDefault();
+        setProjTab(next.dataset.projTab);
+        next.focus();
+      };
+    });
+    setProjTab("features");
     const save = $("#btnProjSave");
     if (save) save.onclick = () => { saveProject(); };
     const load = $("#btnProjFileLoad");

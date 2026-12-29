@@ -51,6 +51,12 @@ GUIDED_FLOW_IDS = [
     "projTft", "projLvgl", "projPlayer", "projPixel", "projWifi",
     "newProjTft", "newProjLvgl", "newProjPlayer", "newProjPixel", "newProjWifi",
 ]
+FIRMWARE_LAYOUT_IDS = [
+    "buildSteps", "buildRunCard", "newProjectCard",
+    "btnToggleNewBoard", "btnToggleNewProject",
+    "projTabs", "projTabBtnFeatures", "projTabBtnStructured", "projTabBtnRaw",
+    "projPaneFeatures", "projPaneStructured", "projPaneRaw",
+]
 
 
 def html() -> str:
@@ -67,14 +73,15 @@ def script_srcs() -> list[str]:
 
 # ── id 存在 ────────────────────────────────────────────
 
-@pytest.mark.parametrize("ident", BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS)
+@pytest.mark.parametrize("ident", BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS
+                         + FIRMWARE_LAYOUT_IDS)
 def test_new_card_ids_exist_in_index(ident):
     assert re.search(rf'\bid="{ident}"', html()), f"index.html 缺 #{ident}"
 
 
 def test_id_list_has_no_duplicates():
     page = html()
-    for ident in BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS:
+    for ident in BUILD_IDS + MATRIX_IDS + FLOW_IDS + GUIDED_FLOW_IDS + FIRMWARE_LAYOUT_IDS:
         assert page.count(f'id="{ident}"') == 1, f"#{ident} 重複"
 
 
@@ -274,6 +281,48 @@ def test_build_success_auto_transfers_to_flash_and_preselects_artifact():
     assert 'addEventListener("espwm:build-done"' in flow
     assert "onBuildDone" in flow and "useFlashArtifact" in flow
     assert 'setMode("flash")' in flow
+
+
+def test_build_flow_has_clear_steps_and_contextual_manage_panels():
+    """固件建立頁分 Step 1／2／3；新增版型／project 收入 Step 1 的展開面板，
+    唔再同 Build／Project 設定互相重疊。"""
+    page = html()
+    flash = page.split('<section class="view" data-view="flash">', 1)[1].split("</section>", 1)[0]
+    for word in ("Step 1 · 版型與 Project", "Step 2 · Project 設定", "Step 3 · Build 與結果"):
+        assert word in flash, f"缺步驟標題 {word}"
+    assert 'class="flow-steps"' in flash
+    assert 'id="newBoardCard"' in flash and 'class="card manage-card hidden" id="newBoardCard"' in flash
+    assert 'class="card manage-card hidden" id="newProjectCard"' in flash
+    assert 'id="btnToggleNewBoard"' in flash and 'id="btnToggleNewProject"' in flash
+    # Build 動作喺 Step 3 卡入面；Step 1 卡唔再塞 Build log
+    run = flash.split('id="buildRunCard"', 1)[1]
+    for ident in ("btnBuild", "btnBuildOta", "buildState", "buildLog"):
+        assert f'id="{ident}"' in run, f"Step 3 卡缺 #{ident}"
+    build = flash.split('id="buildCard"', 1)[1].split('id="newBoardCard"', 1)[0]
+    assert 'id="btnBuild"' not in build and 'id="buildLog"' not in build
+    # 產物 chip 要寫明「產物」而唔係一個無標籤嘅「—」；太長用 ellipsis
+    assert 'class="chip build-artifact"' in run and '產物：未建置' in run
+    assert '.chip.build-artifact' in page
+    jsb = js("61-build.js")
+    assert "toggleManage" in jsb and 'aria-expanded' in jsb
+    assert "prefers-reduced-motion" in jsb
+    assert "accordion" in jsb
+
+
+def test_project_settings_use_tabs_and_move_new_project_out():
+    page = html()
+    card = page.split('id="projCatalogCard"', 1)[1].split('id="buildRunCard"', 1)[0]
+    for ident in ("projTabs", "projTabBtnFeatures", "projTabBtnStructured",
+                  "projTabBtnRaw", "projPaneFeatures", "projPaneStructured",
+                  "projPaneRaw"):
+        assert f'id="{ident}"' in card
+    assert 'role="tablist"' in card and 'role="tabpanel"' in card
+    # 新增 project 已經搬去 Step 1 後面的管理面板，唔再塞喺 Project 設定底下
+    assert 'id="newProjName"' not in card
+    assert 'id="newProjName"' in page.split('id="newProjectCard"', 1)[1]
+    cat = js("62-catalog.js")
+    assert "setProjTab" in cat and 'aria-selected' in cat
+    assert 'data-proj-tab' in card and 'dataset.projTab' in cat
 
 
 def test_catalog_raw_save_notifies_structured_editor_and_sync_event():
