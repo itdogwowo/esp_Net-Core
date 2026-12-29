@@ -878,6 +878,7 @@ def _list_build_artifacts(board_query: str, project_name: str | None = None) -> 
             "chip": meta.get("chip") or meta.get("target") or owner.get("chip") or "",
             "sha256": meta.get("sha256"), "git": meta.get("git"),
             "latest": bp.name == f"{owner['outputName']}.bin",
+            "full": (bp.with_suffix("") / "flash_args").is_file(),
         })
     items.sort(key=lambda x: (x.get("mtime") or 0, x.get("latest") or False),
                reverse=True)
@@ -1838,13 +1839,25 @@ def create_app(sim_root: str | Path | None = None,
         def progress(done: int, all_: int):
             state.broadcast({"type": "progress", "op": "ota", "done": done, "total": all_})
 
+        def note(text: str):
+            state.broadcast({"type": "line", "text": text})
+
         try:
             with state.lock:
-                res = ota.ota_update(link, body, apply=bool(apply), progress=progress)
+                res = ota.ota_update(link, body, apply=bool(apply),
+                                     progress=progress, on_note=note)
         except ota.OtaError as e:
             raise HTTPException(status_code=400, detail={"names": e.names, **e.detail})
         except LinkError as e:
             raise HTTPException(status_code=504, detail=str(e))
+        if apply and res.get("applied"):
+            # 板子而家會重開：即刻放低 link，等前端／/api/connect 自動重連。
+            # 唔主動關嘅話 /api/info 可能短暫仍然報 connected=true，UI 會誤以為
+            # 已重連成功，之後就冇人再試。
+            try:
+                link.close()
+            except Exception:
+                pass
         return {"ok": True, "data": res}
 
     # ── 建置（repo 根 make.py；完整流程的第一站）────────────────────
@@ -2554,6 +2567,77 @@ def create_app(sim_root: str | Path | None = None,
                     os.unlink(tmp)
                 except Exception:
                     pass
+
+    # ── 完整更新（esptool 全片：bootloader＋分割表＋ota_data＋app）──
+    @app.post("/api/flash/full")
+    def api_flash_full(path: str = Query(""), baud: int = Query(460800),
+                       chip: str = Query(""), before: str = Query("usb_reset"),
+                       x_actor: str = Header("")):
+        """用 WebMaster build 收集好嘅 flash folder 做 esptool 完整更新。
+
+        OTA 只寫 app 分區；bootloader／分割表／ota_data 只可以經 esptool 寫。
+        S3 TinyUSB CDC 要先入 download mode（BOOT 或 DFU）並揀 ROM port，
+        server 會放開 NC4 link、燒完自動連返。
+        """
+        if state.is_sim or not state.port:
+            raise HTTPException(status_code=409,
+                                detail="模擬模式／未連線：唔可以完整更新")
+        d = state.dev
+        if d is None:
+            raise HTTPException(status_code=409, detail="未連線")
+        art = _safe_artifact_path(path)
+        try:
+            art.resolve().relative_to(_web_builds_dir().resolve())
+        except ValueError:
+            raise HTTPException(
+                status_code=400,
+                detail="完整更新只支援 WebMaster build 嘅映像（web_tools/webmaster/builds/...）")
+        folder = art.with_suffix("")
+        try:
+            cmd = flash.build_full_cmd(d.port, folder, baud=baud,
+                                       chip=chip, before=before)
+        except flash.FlashError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        port = d.port
+        try:
+            state.activity(x_actor or "ui", "FLASH full", port=port,
+                           artifact=str(art))
+            with d.lock:
+                if d.link is not None:
+                    try:
+                        d.link.close()
+                    except Exception:
+                        pass
+                    d.link = None
+            size = 0
+            for f in folder.iterdir():
+                if f.is_file() and f.suffix.lower() == ".bin":
+                    size += f.stat().st_size
+            state.broadcast({"type": "flash", "phase": "start", "port": port,
+                             "bytes": size, "full": True})
+            rc = flash.run_flash(
+                cmd,
+                on_line=lambda line: state.broadcast(
+                    {"type": "line", "text": line, "flash": True, "flash_full": True}),
+                on_progress=lambda pct: state.broadcast(
+                    {"type": "progress", "op": "full", "done": pct, "total": 100}),
+            )
+            state.broadcast({"type": "flash", "phase": "done", "rc": rc, "full": True})
+            # 硬重置後同一個 port 通常會返嚟；失敗就交由 UI 手動重連。
+            try:
+                _connect(state, {"port": port})
+            except Exception as e:
+                state.broadcast({"type": "disconnected",
+                                 "reason": f"完整更新後重連失敗：{e}"})
+            if rc != 0:
+                raise HTTPException(status_code=500, detail=f"esptool exit {rc}")
+            return {"ok": True, "rc": rc, "artifact": str(art)}
+        except flash.FlashError as e:
+            try:
+                _connect(state, {"port": port})
+            except Exception:
+                pass
+            raise HTTPException(status_code=504, detail=str(e))
 
     # ── 其他 ──
     @app.post("/api/reboot")

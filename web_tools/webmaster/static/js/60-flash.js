@@ -10,6 +10,10 @@
 async function pickFirmware(file) {
   if (!file) return;
   state.fwFile = file;
+  // 自己上傳嘅單一 .bin 冇 bootloader／分割表，唔可以當完整更新用。
+  // FlowUI.useFlashArtifact() 載入 WebMaster build 時會再補返 artifactPath。
+  state.artifactPath = "";
+  state.artifactFull = false;
   const info = $("#fwInfo");
   info.classList.remove("hidden");
   info.textContent = `${file.name}\n${fmtBytes(file.size)}\n計算 SHA-256…`;
@@ -21,6 +25,28 @@ async function pickFirmware(file) {
     info.textContent = `${file.name}\n${fmtBytes(file.size)} · sha256 ${hex}`;
   } catch (_) {
     info.textContent = `${file.name}\n${fmtBytes(file.size)}`;
+  }
+  syncFullUpdateButton();
+}
+
+/* 完整更新掣：只有「WebMaster build 嘅映像」＋已連線（非模擬）先可用。 */
+function syncFullUpdateButton() {
+  const btn = $("#btnFullFlash");
+  if (!btn) return;
+  const hasFull = !!(state.fwFile && state.artifactPath && state.artifactFull);
+  btn.disabled = !(hasFull && state.connected && !state.sim);
+  const hint = $("#fullUpdateHint");
+  if (!hint) return;
+  if (!hasFull) {
+    hint.textContent = state.fwFile
+      ? "完整更新需要「WebMaster build」收集好嘅 bootloader／分割表／app；自己上傳嘅單一 .bin 只可以用 OTA／ESPTOOL。"
+      : "先喺上面揀 WebMaster build 出嘅映像；完整更新會用佢收集好嘅 bootloader＋分割表＋ota_data_initial＋app。";
+  } else if (!state.connected) {
+    hint.textContent = "已備妥完整 flash 檔；連線到要燒錄嘅板（download mode／ROM port）之後再按。";
+  } else if (state.sim) {
+    hint.textContent = "模擬模式唔可以做完整更新。";
+  } else {
+    hint.textContent = "完整更新（esptool）：bootloader＋分割表＋ota_data_initial＋app；要用 download mode／ROM port，會換分割表同 OTA 分區。";
   }
 }
 
@@ -34,6 +60,7 @@ function chipFromName(name) {
 
 async function startOta() {
   if (!state.fwFile) return;
+  const otaPort = state.port;
 
   // 安全鎖：S3/P4 都係 303A:4003；先對 sys.chip，唔啱就唔好推。
   const expected = chipFromName(state.fwFile.name);
@@ -78,9 +105,27 @@ async function startOta() {
       if (apply) {
         setConnected(false);
         logLine("板子重啟中，CDC 會短暫消失；完成後重新連線。", "warn");
+        if (otaPort && otaPort !== "sim") {
+          waitForReconnect(otaPort, { tries: 45, firstDelayMs: 1500 })
+            .then((ok) => {
+              if (ok) {
+                toast("板子已重啟，已自動重連", "ok", 5000);
+                logLine(`OTA 完成，已自動重連 ${otaPort}`, "ok");
+              } else {
+                toast("板子未回來：請按『連線／新增』", "err", 9000);
+              }
+            });
+        }
       }
     } else {
-      const msg = JSON.stringify(xhr.response?.detail ?? xhr.statusText);
+      const detail = xhr.response?.detail;
+      let msg = JSON.stringify(detail ?? xhr.statusText);
+      if (detail && Array.isArray(detail.names)) {
+        msg = detail.names.join(", ");
+        if (detail.names.includes("err_begin_partition_conflict")) {
+          msg += "（上次 OTA 中斷殘留；自動 ABORT 清唔到，請重新連線／重開板再試）";
+        }
+      }
       $("#otaResult").textContent = `失敗：${msg}`;
       toast(`OTA 失敗：${msg}`, "err", 8000);
       logLine(`OTA 失敗：${msg}`, "err");
@@ -92,6 +137,73 @@ async function startOta() {
     toast("OTA 網絡錯誤", "err");
   };
   xhr.send(state.fwFile);
+}
+
+/* 完整更新（esptool 全片）：用同一份 WebMaster build 收集出嘅 flash 檔。 */
+function startFullFlash() {
+  if (!state.fwFile || !state.artifactPath || !state.artifactFull) {
+    toast("先揀一個 WebMaster build 出嘅映像（要有完整 flash 檔）", "warn", 6000);
+    return;
+  }
+  if (!state.connected || state.sim) {
+    toast("要先連線到要燒錄嘅真板（完整更新要 download mode／ROM port）", "warn", 6000);
+    return;
+  }
+  const port = state.port;
+  const chip = $("#espChip") ? $("#espChip").value.trim() : "";
+  const baud = $("#espBaud") ? $("#espBaud").value.trim() : "460800";
+  const before = $("#espBefore") ? $("#espBefore").value : "usb_reset";
+  if (!confirm("完整更新（esptool）？\n\n"
+    + state.artifactPath + "\n"
+    + "會寫 bootloader＋分割表＋ota_data_initial＋app（同一般 app-only OTA 唔同）。\n"
+    + "會經目前連線嘅 port：" + port + "\n"
+    + "S3 TinyUSB CDC 要先入 download mode（BOOT 或 DFU）並揀 ROM port；\n"
+    + "燒錄期間唔好拔線。繼續？")) return;
+  const q = new URLSearchParams({
+    path: state.artifactPath, baud: baud || "460800",
+    chip, before: before || "usb_reset",
+  });
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", `/api/flash/full?${q.toString()}`);
+  xhr.setRequestHeader("X-Actor", "ui");
+  xhr.responseType = "json";
+  $("#btnFullFlash").disabled = true;
+  $("#fullResult").classList.remove("hidden");
+  $("#fullResult").textContent = "完整更新中…（bootloader＋分割表＋ota_data＋app）\n";
+  xhr.onload = async () => {
+    if (xhr.status >= 200 && xhr.status < 300) {
+      const d = xhr.response || {};
+      $("#fullResult").textContent += "\n" + fmtJson(d);
+      toast("完整更新完成", "ok", 5000);
+      logLine(`完整更新完成：${state.artifactPath}`, "ok");
+    } else {
+      const detail = xhr.response?.detail;
+      const msg = typeof detail === "string" ? detail : JSON.stringify(detail ?? xhr.statusText);
+      $("#fullResult").textContent += `\n失敗：${msg}`;
+      toast(`完整更新失敗：${msg}`, "err", 9000);
+      logLine(`完整更新失敗：${msg}`, "err");
+    }
+    setTimeout(() => $("#fullProgressWrap").classList.add("hidden"), 900);
+    // esptool 完成後 server 已經嘗試連返；如果未返，再等佢重啟（同 port 情況）。
+    try {
+      let info = await api("/api/info");
+      if (info.connected) {
+        setConnected(true, info.port, info.sim);
+        openWS();
+        try { await refreshStatus(); } catch (_) { /* 舊 firmware 可能未起好 */ }
+      } else if (port && port !== "sim" && xhr.status >= 200 && xhr.status < 300) {
+        const ok = await waitForReconnect(port, { tries: 30 });
+        if (!ok) toast("完整更新完成但板未回來：請按『連線／新增』", "warn", 9000);
+      }
+    } catch (_) { /* 手動重連 */ }
+    syncFullUpdateButton();
+  };
+  xhr.onerror = () => {
+    $("#fullResult").textContent += "\n失敗：網絡錯誤";
+    toast("完整更新網絡錯誤", "err");
+    syncFullUpdateButton();
+  };
+  xhr.send();
 }
 
 

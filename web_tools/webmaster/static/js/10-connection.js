@@ -11,6 +11,7 @@ function setConnected(ok, port = null, sim = false) {
   state.connected = ok;
   state.port = port;
   state.sim = sim;
+  if (ok && port && port !== "sim") state.lastPort = port;
   $("#led").dataset.state = ok ? "idle" : "error";
   $("#ticket").dataset.active = ok ? "true" : "false";
   $("#ticketName").textContent = ok ? (sim ? "模擬裝置" : "ESP") : "未連線";
@@ -44,6 +45,9 @@ function setConnected(ok, port = null, sim = false) {
   if (state.view === "cache" && typeof CachePage !== "undefined" && CachePage.onConn) {
     try { CachePage.onConn(ok); } catch (_) { /* 快取頁未載入時忽略 */ }
   }
+  if (typeof syncFullUpdateButton === "function") {
+    try { syncFullUpdateButton(); } catch (_) { /* 固件卡未載入時忽略 */ }
+  }
 }
 
 async function refreshPorts() {
@@ -72,11 +76,57 @@ async function refreshPorts() {
       if (p.board) o.dataset.board = "true";
       sel.appendChild(o);
     }
-    if (keep) sel.value = keep;
-    else if (j.suggested) sel.value = j.suggested;  // 預設揀板，唔好揀到 AMT／藍牙
+    // OTA／重啟期間板嘅 port 會短暫消失。以前 keep 會變咗第一項
+    // （可能係 debug-console），之後板返嚟都唔會再揀返佢。記住最後成功連線嘅
+    // port，佢一返嚟就自動揀返；未返嚟先行舊邏輯。
+    const prefer = [state.port, state.lastPort].find(
+      (v) => v && v !== "sim" && ports.some((p) => p.device === v));
+    if (prefer) sel.value = prefer;
+    else if (keep && ports.some((p) => p.device === keep)) sel.value = keep;
+    else if (j.suggested && ports.some((p) => p.device === j.suggested)) {
+      sel.value = j.suggested;
+    }
   } catch (e) {
     console.warn("ports:", e);
   }
+}
+
+/* 板子重開（reboot／OTA APPLY／完整更新）之後等佢返嚟並自動重連。
+ * 用最後成功嘅 port；期間 /api/connect 失敗係正常（板未起好），每秒再試。
+ * 回 true 已經恢復連線並 refresh 好 status。 */
+async function waitForReconnect(port, { tries = 40, delayMs = 1000,
+                                        firstDelayMs = null } = {}) {
+  if (!port || port === "sim") return false;
+  for (let i = 0; i < tries; i++) {
+    const wait = (i === 0 && firstDelayMs != null) ? firstDelayMs : delayMs;
+    await new Promise((r) => setTimeout(r, wait));
+    try {
+      let info = await api("/api/info");
+      if (!info.connected) {
+        try {
+          await api("/api/connect", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ port }),
+          });
+          info = await api("/api/info");
+        } catch (_) { /* 板子未起好，下一秒再試 */ }
+      }
+      if (info.connected && (!info.port || info.port === port)) {
+        // port 開返唔等於 app 起好：要 STATUS_GET 有回應先算真正可操作。
+        try {
+          await api("/api/status?keys=sys");
+        } catch (_) { continue; }
+        state.device = info.device || state.device || port;
+        setConnected(true, info.port || port, !!info.sim);
+        openWS();
+        try { await refreshStatus(); } catch (_) { /* 舊 firmware 可能未起好 */ }
+        try { await loadManifest({ quiet: true }); } catch (_) { /* 同上 */ }
+        try { await refreshDevices(); } catch (_) { /* 同上 */ }
+        return true;
+      }
+    } catch (_) { /* 板子／server 短暫唔得，繼續試 */ }
+  }
+  return false;
 }
 
 async function connect(port) {
@@ -289,7 +339,7 @@ function handleEvent(ev) {
     case "line":
       logLine(ev.text);
       if (ev.flash) {
-        const box = $("#espResult");
+        const box = ev.flash_full ? $("#fullResult") : $("#espResult");
         if (box) {
           box.classList.remove("hidden");
           box.textContent = (box.textContent === "esptool 啟動中…" ? "" : box.textContent)
@@ -345,14 +395,23 @@ function handleEvent(ev) {
       if (ev.op === "esptool") {
         setProgress("#espProgress", "#espProgressWrap", ev.done, ev.total);
       }
+      if (ev.op === "full") {
+        setProgress("#fullProgress", "#fullProgressWrap", ev.done, ev.total);
+        if (ev.total > 0 && ev.done >= ev.total) {
+          setTimeout(() => $("#fullProgressWrap").classList.add("hidden"), 800);
+        }
+      }
       break;
     case "flash":
       if (ev.phase === "start") {
-        logLine(`ESPTOOL 開始（${ev.bytes || 0} B，port ${ev.port || "?"}）`, "warn");
-        toast("ESPTOOL 燒錄中…", "warn", 5000);
+        const what = ev.full ? "完整更新" : "ESPTOOL";
+        logLine(`${what} 開始（${ev.bytes || 0} B，port ${ev.port || "?"}）`, "warn");
+        toast(`${what}燒錄中…`, "warn", 5000);
       } else if (ev.phase === "done") {
-        logLine(`ESPTOOL 完成（rc ${ev.rc}）`, ev.rc === 0 ? "ok" : "err");
-        setTimeout(() => $("#espProgressWrap").classList.add("hidden"), 1200);
+        const what = ev.full ? "完整更新" : "ESPTOOL";
+        logLine(`${what} 完成（rc ${ev.rc}）`, ev.rc === 0 ? "ok" : "err");
+        setTimeout(() => $(ev.full ? "#fullProgressWrap" : "#espProgressWrap")
+          .classList.add("hidden"), 1200);
       }
       break;
     case "disconnected":

@@ -281,6 +281,9 @@ const FlowUI = (function () {
       const file = new File([blob], it.name, { type: "application/octet-stream" });
       pickFirmware(file);
       pickEspFile(file);
+      state.artifactPath = it.path || "";
+      state.artifactFull = !!it.full;
+      syncFullUpdateButton();
       setChip("#flashSourceState", "已揀映像", "led");
       setSourceHint("已載入 " + it.name + "（" + fmtBytes(it.size || blob.size) + "）— 再揀方法同開始燒錄。", "ok");
       toast("已載入映像：" + it.name, "ok", 4000);

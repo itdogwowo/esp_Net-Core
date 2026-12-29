@@ -37,3 +37,22 @@ def test_ota_sha_mismatch(sim):
     assert cmd == 0x221C
     err = ota._parse_error(rsp)
     assert "err_end_validate_fail" in err.names
+
+
+def test_ota_auto_aborts_interrupted_session(sim, workdir):
+    """上次 OTA 寫到一半（冇 END／APPLY）→ 再 OTA 要先自動 ABORT 再 BEGIN。"""
+    dev, link = sim
+    data = bytes(range(256)) * 8
+    sha = hashlib.sha256(data).digest()
+    # 留低一個 writing session（只 BEGIN，未 WRITE／END）
+    cmd, _ = link.request(0x2201, struct.pack("<IH", len(data), 1024)
+                          + sha + nc4.str_u16("stale"), expect={0x2204}, timeout=2)
+    assert cmd == 0x2204
+    assert ota.query_state(link)["writing"] is True
+
+    notes = []
+    res = ota.ota_update(link, data, chunk_size=1024, apply=True,
+                         on_note=notes.append)
+    assert res["ok"] and res["applied"]
+    assert (workdir / "fs" / "firmware.bin").read_bytes() == data
+    assert any("ABORT" in n for n in notes)

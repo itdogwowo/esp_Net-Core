@@ -41,6 +41,8 @@ GUIDED_FLOW_IDS = [
     "flashFlagsHint",
     "flashMethodCard", "btnMethodOta", "btnMethodEsp", "btnMethodBrowser",
     "flashMethodState", "flashMethodHint", "flashOtaPanel", "espCard",
+    "btnFullFlash", "fullUpdateHint", "otaRetryHint",
+    "fullProgressWrap", "fullProgress", "fullResult",
     "newBoardCard", "newBoardState", "newBoardTemplate", "newBoardName",
     "btnBoardCreate", "newBoardHint",
     "structKind", "structState", "structTasks", "structTaskRows", "structTasksHint",
@@ -105,6 +107,20 @@ def test_method_toggle_moves_primary_highlight():
     text = js("63-flow.js")
     assert 'btn.classList.toggle("active", on)' in text
     assert 'btn.classList.toggle("primary", on)' in text
+
+
+def test_ota_retry_and_full_update_are_wired():
+    """OTA 中斷自動 ABORT／APPLY 後自動重連，以及完整更新掣要有 JS 接線。"""
+    conn = js("10-connection.js")
+    flash_js = js("60-flash.js")
+    shell = js("75-shell.js")
+    assert "state.lastPort" in conn
+    assert "waitForReconnect" in conn
+    assert "OTA_ABORT" in (BASE / "ota.py").read_text(encoding="utf-8")
+    assert 'btnFullFlash' in flash_js
+    assert "/api/flash/full?" in flash_js
+    assert 'fullBtn.onclick = startFullFlash' in shell
+    assert "waitForReconnect(otaPort" in flash_js
 
 
 def test_build_card_is_in_flash_view():

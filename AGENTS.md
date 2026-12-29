@@ -218,6 +218,15 @@
 > render_task→tft OR pixel；關 flag→-2，開 flag（原本 -2）→4，原本 -1／>=0 保留；
 > affinity／prio／watchdog 不動；tasks.json 缺失／壞不改；只在 flag 改變時觸發。
 > save API 回 `taskSync[]`；UI hint 顯示聯動結果並通知結構化分頁 reload。詳情 status §7.996。
+> **2026-12-29 WebMaster OTA 中斷自動清理／APPLY 自動重連／完整更新掣**：
+> OTA BEGIN 前查 0x221A STATE，殘留 writing／verified session 自動送 0x2205
+> OTA_ABORT 清走；BEGIN 回 partition conflict 會清一次再試。APPLY 後 server
+> 即刻放低 link，UI 用最後成功 port 自動 `/api/connect` + STATUS_GET 確認才重連；
+> `state.lastPort` 防止 port 暫時消失時選單跳去 debug-console。`#flashOtaPanel`
+> 加「完整更新」掣：`POST /api/flash/full?path=<WebMaster build .bin>` 用同一
+> build folder 的 `flash_args`，一次過 esptool 寫 bootloader＋分割表＋
+> ota_data_initial＋app（要 download mode／ROM port；未在真機 ROM 模式實燒）。
+> 真板 CP-F 已驗證自動 ABORT、OTA APPLY 後自動重連；詳情 status §7.997。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

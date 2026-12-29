@@ -10,9 +10,19 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from pathlib import Path
 from typing import Callable
 
 PCT_RE = re.compile(r"\((\d+)\s*%\)")
+_FLASH_ARG_OPTIONS = {
+    "--flash-mode": "--flash_mode",
+    "--flash-freq": "--flash_freq",
+    "--flash-size": "--flash_size",
+    # 部分舊／新 IDF 版本會寫底線
+    "--flash_mode": "--flash_mode",
+    "--flash_freq": "--flash_freq",
+    "--flash_size": "--flash_size",
+}
 
 
 class FlashError(RuntimeError):
@@ -54,6 +64,83 @@ def build_info_cmd(port: str, *, chip: str = "", before: str = "usb_reset") -> l
     if chip:
         cmd += ["--chip", chip]
     cmd += ["--before", before, "--after", _after_for(before), "--no-stub", "flash_id"]
+    return cmd
+
+
+def parse_flash_args(folder: Path | str) -> tuple[list[str], list[tuple[int, Path]]]:
+    """讀 WebMaster build 收集出嚟嘅 flash_args（bootloader／partition／app）。
+
+    collect_flash_bins() 會把檔案攤平放喺同一個 folder，但 flash_args 仍然
+    保留 bootloader/bootloader.bin 呢種相對路徑；所以兩種都搵。任何缺檔／
+    未支援選項／path traversal 都大聲報錯，唔會靜默漏燒其中一格。
+    """
+    folder = Path(folder)
+    args_path = folder / "flash_args"
+    try:
+        lines = [ln.strip() for ln in args_path.read_text(encoding="utf-8").splitlines()
+                 if ln.strip() and not ln.lstrip().startswith("#")]
+    except OSError as e:
+        raise FlashError(f"讀唔到完整更新清單 {args_path}：{e}") from e
+    if not lines:
+        raise FlashError("flash_args 係空")
+
+    opts: list[str] = []
+    tokens = lines[0].split()
+    i = 0
+    while i < len(tokens):
+        tok = tokens[i]
+        if tok not in _FLASH_ARG_OPTIONS:
+            raise FlashError(f"flash_args 有未支援選項：{tok}")
+        if i + 1 >= len(tokens):
+            raise FlashError(f"flash_args 選項 {tok} 缺值")
+        opts += [_FLASH_ARG_OPTIONS[tok], tokens[i + 1]]
+        i += 2
+
+    root = folder.resolve()
+    images: list[tuple[int, Path]] = []
+    for line in lines[1:]:
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        try:
+            off = int(parts[0], 0)
+        except ValueError as e:
+            raise FlashError(f"flash_args 位址唔啱：{line!r}") from e
+        rel = Path(parts[1])
+        if rel.is_absolute() or ".." in rel.parts:
+            raise FlashError(f"flash_args 路徑唔准跳出 build 目錄：{parts[1]!r}")
+        candidates = [folder / rel]
+        if rel.parent != Path("."):
+            candidates.append(folder / rel.name)  # 收集後已攤平
+        found = None
+        for cand in candidates:
+            try:
+                resolved = cand.resolve()
+                resolved.relative_to(root)
+            except (OSError, ValueError):
+                continue
+            if resolved.is_file():
+                found = resolved
+                break
+        if found is None:
+            raise FlashError(f"完整更新缺檔：{parts[1]}")
+        images.append((off, found))
+    if not images:
+        raise FlashError("flash_args 冇任何可燒映像")
+    return opts, images
+
+
+def build_full_cmd(port: str, folder: Path | str, *, baud: int = 460800,
+                   chip: str = "", before: str = "usb_reset") -> list[str]:
+    """完整更新：用 esptool 一次過寫 bootloader＋分割表＋ota_data＋app。"""
+    opts, images = parse_flash_args(folder)
+    cmd = [sys.executable, "-m", "esptool", "--port", port, "--baud", str(baud)]
+    if chip:
+        cmd += ["--chip", chip]
+    cmd += ["--before", before, "--after", _after_for(before), "--no-stub",
+            "write_flash", *opts]
+    for off, path in images:
+        cmd += [hex(off), str(path)]
     return cmd
 
 

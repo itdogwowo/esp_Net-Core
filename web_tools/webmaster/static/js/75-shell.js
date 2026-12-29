@@ -67,28 +67,14 @@ async function rebootDevice() {
     return;
   }
   if (!port || port === "sim") return;
-  // 板子重開要幾秒：/api/info 期間會回 connected=false，就每隔 1 s 試一次 connect。
-  for (let i = 0; i < 40; i++) {
-    await new Promise((r) => setTimeout(r, 1000));
-    try {
-      const j = await api("/api/info");
-      if (j.connected) {
-        openWS();
-        try { await refreshStatus(); } catch (_) { /* 舊固件可能未起好 */ }
-        try { await loadManifest({ quiet: true }); } catch (_) { /* 同上 */ }
-        toast("板子已重啟，重新連線", "ok");
-        logLine(`重啟完成，已重連 ${j.port || port}`, "ok");
-        return;
-      }
-      try {
-        await api("/api/connect", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ port }),
-        });
-      } catch (_) { /* 板子未起好，下一秒再試 */ }
-    } catch (_) { /* 一樣 */ }
+  // 板子重開要幾秒：共用 waitForReconnect（/api/info → /api/connect，每秒試）。
+  const ok = await waitForReconnect(port, { tries: 40 });
+  if (ok) {
+    toast("板子已重啟，重新連線", "ok");
+    logLine(`重啟完成，已重連 ${port}`, "ok");
+  } else {
+    toast("板子未回來：請按『連線／新增』", "err", 9000);
   }
-  toast("板子未回來：請按『連線／新增』", "err", 9000);
 }
 
 function bindUI() {  $$(".rail .nav[data-view]").forEach((b) => b.onclick = () => switchView(b.dataset.view));
@@ -199,6 +185,8 @@ function bindUI() {  $$(".rail .nav[data-view]").forEach((b) => b.onclick = () =
   $("#btnEspPick").onclick = () => $("#espPicker").click();
   $("#espPicker").onchange = (e) => pickEspFile(e.target.files[0]);
   $("#btnEspFlash").onclick = startEsptool;
+  const fullBtn = $("#btnFullFlash");
+  if (fullBtn) fullBtn.onclick = startFullFlash;
   $("#btnEspInfo").onclick = async () => {
     if (state.sim) { toast("模擬模式唔可以探測", "warn"); return; }
     $("#btnEspInfo").disabled = true;

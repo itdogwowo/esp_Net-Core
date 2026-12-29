@@ -422,6 +422,29 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
       「tasks.json 已聯動：… → level 4／-2」，並 dispatch `espwm:project-file-saved`
       （path `data/config/tasks.json`）令 62-config 若正顯示 tasks 會即時 reload。
       `#projFlagSyncHint` 預先講明 mapping／level 規則；cache-bust 62-catalog `20261229d`。
+  - **OTA 中斷自動清理＋APPLY 自動重連＋完整更新（2026-12-29 五）**：
+    - WebMaster OTA client（`ota.py`）開始前會查 OTA STATE（0x221A）；上次 OTA
+      被中斷留下 writing／verified session 就自動送 OTA_ABORT（0x2205）清走，
+      再 BEGIN；BEGIN 仍回 `err_begin_partition_conflict` 會清一次再重試，
+      terminal 會顯示「自動 ABORT 清理」。Simulator 亦支援 STATE／ABORT，未
+      ABORT 的 BEGIN 會回 conflict，方便測試。
+    - OTA APPLY 後 server 即刻放低 link；前端 `waitForReconnect()` 每秒
+      `/api/info` → `/api/connect`，要 STATUS_GET 有回應才算好，然後自動開返
+      WS／refresh。`state.lastPort` 記住最後連線 port，板重開期間 port 清單
+      短暫消失唔會再被跳去 debug-console。
+    - `#flashOtaPanel` 新增 `#btnFullFlash`「完整更新（bootloader＋分割表＋
+      app）」；OTA 掣字眼改「開始 OTA（只更新 app）」。完整更新 API
+      `POST /api/flash/full?path=<artifact .bin>` 解析 WebMaster build folder
+      的 `flash_args`（收集後攤平），一次過用 esptool 寫 bootloader／分割表／
+      ota_data_initial／app；只准 WebMaster builds，缺檔／traversal 明示 400。
+      掣只對有 `full` 的 WebMaster build 啟用；自己上傳的單一 .bin 只可用 OTA／
+      ESPTOOL。**要 download mode／ROM port**（S3 要 BOOT 或 DFU），會換分割表
+      同 OTA 分區。
+    - 驗證：真板 CP-F 經 UI 留一個 writing session → OTA 自動 ABORT 後成功；
+      OTA APPLY 15.78 s 後畫面自動重連、port 保持正確、板上 firmware 已換；
+      targeted pytest 147 passed；全套 602 passed／1 skipped／1 failed（同一舊
+      `test_lvgl_studio` watchdog 期望）。完整更新的 esptool 全片 command／API／
+      UI 有 unit 測試，未在真機 download mode 實燒。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
@@ -792,6 +815,8 @@ curl -s 'http://127.0.0.1:8011/api/ai'
   - `POST /api/firmware?apply=1&expect_chip=esp32s3`（body＝app .bin）；
   - `POST /api/flash/esptool?offset=0x0&baud=460800&chip=esp32s3&before=usb_reset`
     （body＝.bin）。
+  - `POST /api/flash/full?path=<WebMaster build .bin>&baud=460800&before=usb_reset`
+    （安裝完整 bootloader＋分割表＋ota_data＋app；要 ROM／download mode 的 port）。
   - **Web Serial 頁面燒錄係 Chrome／Edge 瀏覽器限定，AI 用唔到**；AI 用上面 OTA／esptool。
 - **Catalog／板／project**：`GET /api/build/catalog`、`POST /api/build/catalog/sync
   {confirm:true}`、`GET/POST /api/build/catalog/project/*`、`POST

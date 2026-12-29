@@ -49,8 +49,10 @@ CMD_OTA_BEGIN = 0x2201
 CMD_OTA_WRITE = 0x2202
 CMD_OTA_END = 0x2203
 CMD_OTA_ACK = 0x2204
+CMD_OTA_ABORT = 0x2205
 CMD_OTA_CAPS_QUERY = 0x2210
 CMD_OTA_CAPS_RSP = 0x2211
+CMD_OTA_STATE_QUERY = 0x221A
 CMD_OTA_STATE_RSP = 0x221B
 CMD_OTA_ERROR_RSP = 0x221C
 CMD_OTA_APPLY = 0x2220
@@ -288,6 +290,12 @@ class SimDevice:
                                 struct.pack("<HBBBB", 4096, 0, 0, 0, 0))]
         if cmd == CMD_OTA_BEGIN:
             return self._ota_begin(payload)
+        if cmd == CMD_OTA_STATE_QUERY:
+            writing = self._ota is not None
+            return [self._ota_state_rsp(idle=not writing, writing=writing)]
+        if cmd == CMD_OTA_ABORT:
+            self._ota = None
+            return [self._ota_state_rsp(idle=True)]
         if cmd == CMD_OTA_WRITE:
             return self._ota_write(payload)
         if cmd == CMD_OTA_END:
@@ -572,6 +580,9 @@ class SimDevice:
     def _ota_begin(self, payload: bytes) -> list[tuple]:
         if len(payload) < 38:
             return [self._frame(CMD_OTA_ERROR_RSP, _ota_err(5))]
+        if self._ota is not None:
+            # 同真板一樣：上次 OTA 未 ABORT／未完成，BEGIN 要報 conflict。
+            return [self._frame(CMD_OTA_ERROR_RSP, _ota_err(0))]
         size, chunk = struct.unpack_from("<IH", payload, 0)
         sha = payload[6:38]
         self._ota = {"size": size, "chunk": chunk, "sha": sha,
@@ -598,6 +609,13 @@ class SimDevice:
         self._ota = None
         return [self._frame(CMD_OTA_STATE_RSP,
                             bytes([0, 0, 1, 0]) + _str16("sim"))]
+
+    def _ota_state_rsp(self, *, idle: bool = False, writing: bool = False,
+                       verified: bool = False) -> tuple:
+        return self._frame(
+            CMD_OTA_STATE_RSP,
+            bytes([1 if idle else 0, 1 if writing else 0,
+                   1 if verified else 0, 0]) + _str16("sim"))
 
 
 def _str16(s: str) -> bytes:

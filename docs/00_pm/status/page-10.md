@@ -3700,3 +3700,59 @@ project，理解成本高。
 - `node --check` 62-catalog、status_pages check、`git diff --check` OK。
 
 **③ 未做**：冇改 firmware／CMake；冇 OTA／flash；未 push。
+
+<a id="7-997"></a>
+
+### 7.997 2026-12-29 WebMaster OTA 中斷自動清理、APPLY 自動重連、完整更新掣
+
+**用家**：另一個地點／另一塊板上次 OTA 可能被中斷，之後按 OTA 好像冇更新；
+而且現在只有「開始 OTA」一個掣，有時可能要完整更新（bootloader＋分割表＋app）。
+
+**① 實作**
+- `web_tools/webmaster/ota.py`：
+  - 新 `query_state()`（0x221A）／`abort_session()`（0x2205）／`reset_session()`；
+    OTA BEGIN 之前先查 STATE，見到上次殘留 writing／verified session 自動送
+    OTA_ABORT 清走；BEGIN 若仍回 `err_begin_partition_conflict` 會清一次再重試。
+  - BEGIN timeout 跟影像大小估算（`max(30, 10 + size/100000)`）；ACK 遲到但
+    STATE 已 writing／verified 當作已開始；回傳 notes（UI terminal 顯示自動清理）。
+- `web_tools/webmaster/sim.py`：SimLink 支援 0x221A／0x2205；未 ABORT 的
+  BEGIN 會回 `err_begin_partition_conflict`，令中斷情境可自動化測試。
+- `web_tools/webmaster/server.py`：
+  - `POST /api/firmware` 成功 APPLY 後即刻放低 link，令 UI 確實知道要重連；
+    OTA 自動清理訊息經 activity/terminal 廣播。
+  - 新 `POST /api/flash/full?path=<artifact .bin>`：解析 WebMaster build folder
+    的 `flash_args`，一次過用 esptool 寫 bootloader／分割表／ota_data_initial／
+    app；只准 `web_tools/webmaster/builds/` 的 WebMaster build，缺檔／path
+    traversal 明示 400，不靜默漏燒。完成後放開序列埠再嘗試連返。
+  - `/api/build/artifacts` item 加 `full`（有完整 flash 檔）。
+- `web_tools/webmaster/flash.py`：`parse_flash_args()`／`build_full_cmd()`；
+  支援 IDF 收集後攤平的檔案、--flash_mode/freq/size 選項；沿用 usb_reset 後
+  watchdog_reset。
+- 前端：
+  - OTA APPLY 後用 `waitForReconnect()`（每秒查 `/api/info` → `/api/connect`，
+    要 STATUS_GET 有回應才算好）自動重連；`state.lastPort` 記住最後連線 port，
+    OTA／重啟期間板 port 短暫消失都唔會被下拉選單跳去 debug-console。
+  - `#flashOtaPanel` 加第二個掣 `#btnFullFlash`「完整更新（bootloader＋分割表＋
+    app）」＋ `#fullUpdateHint`／`#fullProgress*`／`#fullResult`；只對有完整
+    flash 檔的 WebMaster build 啟用；自己上傳的單一 .bin 會清 artifact 標記。
+    OTA 掣改字「開始 OTA（只更新 app）」＋加入自動清理提示。
+  - 快取 bust 00-core／10-connection／60-flash／63-flow／75-shell = 20261229e。
+
+**② 測試**
+- pytest 針對 `test_ota.py`＋`test_flash.py`＋`test_frontend_build.py`：
+  **147 passed**（新 test：Sim 中斷 session 自動 ABORT、完整更新 command／缺檔／
+  traversal／sim 409、前端接線）。全套 WebMaster pytest：**602 passed／1 skipped／
+  1 failed**（同 baseline 的舊 `test_lvgl_studio` watchdog 期望，非本次改動）。
+- 真板（CP-F，經 WebMaster UI）：
+  - 先以 quick command 留一個 4 KB 未完成 OTA session（state=writing），再在畫面
+    按 OTA；terminal 顯示「偵測到上次殘留 session → 自動 ABORT 清理」，之後
+    2712960 B OTA 15.47 s 成功（apply=false）。
+  - OTA APPLY：15.78 s、applied=true；畫面自動重新連線、port 保持正確、板上
+    firmware `v0.1.0-79-g7e3d88c8`；冇手動按「連線」。
+  - 新映像（CP-F catalog：pixel=true、pixel_* tasks=-1）可 build（2,712,960 B、
+    1.9 min）並 OTA 上板；status tasks 顯示 pixel_* 已編入但 level -1（預期）。
+- `node --check` 五個改動 JS、`py_compile`、`git diff --check` OK。
+
+**③ 未做**：完整更新掣只完成 command／API／UI 測試，未在真機 download mode
+實燒（板在 app CDC 模式；要 BOOT／DFU 入 ROM 再揀 ROM port）；未改 firmware／
+CMake；未 push（等用家同意）。

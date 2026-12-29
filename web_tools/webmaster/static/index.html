@@ -1895,7 +1895,14 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
             <div class="card"><div class="card-h"><span class="label">NC4 OTA 設定</span></div><div class="card-b">
 
               <label class="chip"><input type="checkbox" id="fwApply" checked> 完成後 APPLY（切換分區）</label>
-              <div class="btn-row" style="margin-top:12px"><button id="btnOta" class="btn primary" disabled>開始 OTA</button></div>
+              <div class="btn-row" style="margin-top:12px; flex-wrap:wrap">
+                <button id="btnOta" class="btn primary" disabled>開始 OTA（只更新 app）</button>
+                <button id="btnFullFlash" class="btn" disabled>完整更新（bootloader＋分割表＋app）</button>
+              </div>
+              <div class="small muted" id="fullUpdateHint" style="margin-top:8px">完整更新用 esptool 寫 bootloader＋分割表＋ota_data_initial＋app；需要 USB download mode／ROM port。</div>
+              <div class="small muted" id="otaRetryHint" style="margin-top:6px">上次 OTA 被中斷？再按「開始 OTA」時 WebMaster 會先查 STATE，自動送 OTA_ABORT 清走殘留 session 再重試。</div>
+              <div class="bar hidden" id="fullProgressWrap" style="margin-top:10px"><i id="fullProgress"></i></div>
+              <pre id="fullResult" class="result hidden"></pre>
               <div class="bar hidden" id="otaProgressWrap" style="margin-top:14px"><i id="otaProgress"></i></div>
               <pre id="otaResult" class="result hidden"></pre>
             </div></div>
@@ -2223,25 +2230,25 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/vendor/codemirror/addon/edit/closebrackets.min.js?v=20261120b"></script>
 <script src="/static/vendor/codemirror/addon/edit/matchbrackets.min.js?v=20261120b"></script>
 <script type="module" src="/static/vendor/esptool-js/loader.js?v=20261120b"></script>
-<script src="/static/js/00-core.js?v=20261208q"></script>
-<script src="/static/js/10-connection.js?v=20261206a"></script>
+<script src="/static/js/00-core.js?v=20261229e"></script>
+<script src="/static/js/10-connection.js?v=20261229e"></script>
 <script src="/static/js/20-terminal.js?v=20261129a"></script>
   <script src="/static/js/30-status.js?v=20261208q"></script>
   <script src="/static/js/40-files.js?v=20261223c"></script>
   <script src="/static/js/41-fontbin.js?v=20261223c"></script>
   <script src="/static/js/45-cache.js?v=20261215a"></script>
 <script src="/static/js/50-drive.js?v=20261120b"></script>
-<script src="/static/js/60-flash.js?v=20261208q"></script>
+<script src="/static/js/60-flash.js?v=20261229e"></script>
 <script src="/static/js/61-build.js?v=20261229a"></script>
 <script src="/static/js/62-catalog.js?v=20261229d"></script>
 <script src="/static/js/62-config.js?v=20261229a"></script>
-<script src="/static/js/63-flow.js?v=20261229a"></script>
+<script src="/static/js/63-flow.js?v=20261229e"></script>
 <script src="/static/js/64-board.js?v=20261224a"></script>
 <script src="/static/js/65-browser-flash.js?v=20261120b"></script>
 <script src="/static/js/66-flash-request.js?v=20261120b"></script>
 <script src="/static/js/70-console.js?v=20261208q"></script>
 <script src="/static/js/71-mode-manual.js?v=20261213a"></script>
-<script src="/static/js/75-shell.js?v=20261210a"></script>
+<script src="/static/js/75-shell.js?v=20261229e"></script>
 <script src="/static/js/78-lvfont.js?v=20261209b"></script>
 <script src="/static/js/79-lvgl.js?v=20261220m"></script>
   <script src="/static/js/80-ide.js?v=20261223c"></script>
