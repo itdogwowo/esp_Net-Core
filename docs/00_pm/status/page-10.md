@@ -912,6 +912,27 @@
   （略過舊 ncr）＋tasks 自動補項容忍，全部 verify OK。**未用新 wrapper 在實體板跑 end-to-end**
   （當時板離線；底層同一組 tool 已在 2026-12-28 真板手動驗過 §7.930／§7.931）。未 push。
 
+<a id="7-933"></a>
+
+### 7.933 2026-12-29（CP-F UART1 GPIO17/18 方向實測：TX=18／RX=17 才收到）
+
+- **用家要求**：板而家用一線方法接 UART1（IO17／IO18），懷疑接線反轉，要求兩個 TX/RX 方向都測。
+- **方法**：暫改 `/config/system.json` 的 `usb0` route 加 `uart0` 輸出；由 USB 送一條
+  `0x1002` 測試幀（broadcast），再對比 `status net` 的 `bus uart0 frames`／`reads`；
+  （`links.uart0.frames` 係 TX 成功交出的幀數，bus frames 係 UART RX 解到的幀）。
+- **結果**：
+  - **TX=GPIO17／RX=GPIO18**（原設定）：`links.uart0.frames` 1→3、TX 成功，但
+    `bus uart0 frames`／`reads` 一直 **0／0** → RX 收唔到。
+  - **TX=GPIO18／RX=GPIO17**（對調）：baseline RX 1 frame；送 probe 後 `bus uart0 frames` **1→29**、
+    `reads` **2→58**、`crc_err=0`、`max_ok=200` → RX 收到有效 NC4 幀。
+  - 結論：呢條一線連接只喺 **TX=GPIO18／RX=GPIO17** 方向通。
+- **板上最終狀態**：已將 `/data/config/hardware.json` UART1（enable=1、115200、id=1）GPIO 改為
+  `tx=18`、`rx=17`；`/config/system.json` 還原原本 route（`usb0→decode0`，冇測試用
+  `uart0` 轉發）；reboot 後 readback 確認上述設定，`page=pixel_controller`、`ui.errors=0`。
+- **備註**：repo `wiring.json` ／舊備份 `config/hardware.json` 仍然係 `TX=17/RX=18`（未改），
+  如果由舊備份還原會重現反向問題；如確認係一線半雙工，`uart0` link 可以考慮加 `"echo":1`
+  （今次未加，因為用家講明接線方式唔重要）。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
