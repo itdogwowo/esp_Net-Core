@@ -325,6 +325,18 @@ def test_project_settings_use_tabs_and_move_new_project_out():
     assert 'data-proj-tab' in card and 'dataset.projTab' in cat
 
 
+def test_seed_is_automatic_and_not_user_input():
+    """seed manifest 由 data/config 自動推導；唔再叫用家逐層填。"""
+    page = html()
+    card = page.split('id="projCatalogCard"', 1)[1].split('id="buildRunCard"', 1)[0]
+    assert 'id="projSeed"' not in page
+    assert "seed（逗號" not in page
+    assert 'id="projSeedAutoHint"' in card and "自動帶入" in card
+    cat = js("62-catalog.js")
+    assert "projSeed" not in cat
+    assert "seed:" not in cat
+
+
 def test_catalog_raw_save_notifies_structured_editor_and_sync_event():
     cat = js("62-catalog.js")
     flow = js("61-build.js")

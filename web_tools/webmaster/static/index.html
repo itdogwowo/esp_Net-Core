@@ -1754,8 +1754,8 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
                         </div>
                         <div class="small muted form-hint">tft＝TFT 面板／輸出層；lvgl＝LVGL UI（要 tft）；player＝播放器（要 tft，唔要 LVGL 都得）。舊 display 欄位會 migrate 成 tft+lvgl。</div>
                       </div>
-                      <div class="field span2"><label for="projSeed">seed（逗號分隔；runtime config layer）</label><input id="projSeed" placeholder="hardware, system, network, tasks, resources"></div>
                     </div>
+                    <div class="small muted" id="projSeedAutoHint" style="margin-top:10px">Runtime 設定層會按 project 的 data/config 自動帶入（hardware／system／network／tasks／resources／driver），毋須逐層填；WiFi／TFT 等能力由上面的 flags 控制。</div>
                     <div class="btn-row">
                       <button id="btnProjSave" class="btn sm primary">儲存 project.json</button>
                       <span class="small muted" id="projSaveHint">改完要再按下面 Step 3 Build 才會影響 firmware。</span>
@@ -2241,7 +2241,7 @@ code { font-family: var(--font-mono); color: var(--bench-100); font-size: 11.5px
 <script src="/static/js/50-drive.js?v=20261120b"></script>
 <script src="/static/js/60-flash.js?v=20261208q"></script>
 <script src="/static/js/61-build.js?v=20261229a"></script>
-<script src="/static/js/62-catalog.js?v=20261229a"></script>
+<script src="/static/js/62-catalog.js?v=20261229b"></script>
 <script src="/static/js/62-config.js?v=20261229a"></script>
 <script src="/static/js/63-flow.js?v=20261229a"></script>
 <script src="/static/js/64-board.js?v=20261224a"></script>

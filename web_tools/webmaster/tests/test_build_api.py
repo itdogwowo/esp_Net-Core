@@ -168,17 +168,21 @@ def test_catalog_project_edit_create_and_file_isolation(client, fake_repo):
     assert "data/config/system.json" in d["editableFiles"]
     assert "project.json" not in d["editableFiles"]
 
-    # 改 project.json：tft／lvgl／player／pixel／wifi／seed
+    # 改 project.json flags：tft／lvgl／player／pixel／wifi；seed 自動跟 data/config
     save = client.post("/api/build/catalog/project/save", json={
         "board": BOARD, "project": BOARD,
         "patch": {"tft": True, "lvgl": True, "player": True,
-                  "pixel": True, "wifi": False,
-                  "seed": ["hardware", "system", "network", "tasks", "resources", "driver"]}})
+                  "pixel": True, "wifi": False}})
     assert save.status_code == 200, save.text
     pj = save.json()["data"]["projectJson"]
     assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
             and pj["pixel"] is True and pj["wifi"] is False and "display" not in pj)
-    assert pj["seed"] == ["hardware", "system", "network", "tasks", "resources", "driver"]
+    # 前端唔再送 seed；server 由實際 data/config 推導（fake project 只有 system.json）
+    assert pj["seed"] == ["system"]
+    seed_bad = client.post("/api/build/catalog/project/save", json={
+        "board": BOARD, "project": BOARD,
+        "patch": {"seed": ["hardware", "system"]}})
+    assert seed_bad.status_code == 400, seed_bad.text
     # lvgl／player 要 tft；單獨開 lvgl 而 tft=false → 400（唔准靜默 build 唔到）
     dep_bad = client.post("/api/build/catalog/project/save", json={
         "board": BOARD, "project": BOARD,

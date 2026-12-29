@@ -97,15 +97,16 @@ def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
     assert d["project"] == "Board-A" and d["isDefault"] is True
     assert "data/config/system.json" in d["editableFiles"]
     assert "project.json" not in d["editableFiles"]
+    # seed 由實際檔案推導，唔理 project.json 舊 manifest
+    assert d["seed"] == ["system"]
 
     out = web_catalog.save_project("Board-A", "Board-A", {
         "tft": True, "lvgl": True, "player": True,
-        "pixel": True, "wifi": False,
-        "seed": ["hardware", "system", "network"]})
+        "pixel": True, "wifi": False})
     pj = out["projectJson"]
     assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
             and pj["pixel"] is True and pj["wifi"] is False and "display" not in pj)
-    assert pj["seed"] == ["hardware", "system", "network"]
+    assert pj["seed"] == ["system"]          # 自動由 data/config 推導
     # 只寫網頁副本
     mp = json.loads((src / "project/S3/Board-A/project.json").read_text(encoding="utf-8"))
     assert (mp["tft"] is False and mp["lvgl"] is False and mp["player"] is False
@@ -114,7 +115,7 @@ def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
     assert web_catalog.source_status(src, meta)["changed"] is True
     # 唔准經 patch 改 name／hardware
     for bad in ({"name": "x"}, {"tft": "yes"}, {"lvgl": "yes"}, {"player": 1},
-                {"seed": "hardware"}):
+                {"seed": "hardware"}, {"seed": ["hardware", "system"]}):
         try:
             web_catalog.save_project("Board-A", "Board-A", bad)
             raise AssertionError(f"應該拒絕 {bad}")
@@ -177,6 +178,7 @@ def test_create_project_copies_template_into_web_copy_only(workdir, monkeypatch)
     assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
             and pj["pixel"] is False and pj["wifi"] is True and "display" not in pj)
     assert "data/config/system.json" in out["files"]
+    assert pj["seed"] == ["system"]
     assert (dest / "project/S3/My-Demo/data/config/system.json").is_file()
     assert not (src / "project/S3/My-Demo").exists()
     assert web_catalog.source_status(src, meta)["changed"] is True

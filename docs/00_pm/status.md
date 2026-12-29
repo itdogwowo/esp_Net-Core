@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.986 2026-12-27 搬 stage 鏈出 render_task：producer `page_send` 做，render 只 validate＋push](status/page-10.md#7-986)
 - [7.987 2026-12-27 驗收關：render_task 單一 lcd_out loop＋LVGL stack 保底＋accept_player_flow.py PASS](status/page-10.md#7-987)
 - [7.988 2026-12-27 清 stage fork：pixel 同 display-only 共用一份 `nc_disp_stage_chain`](status/page-10.md#7-988)
 - [7.989 2026-12-27 修動態選單焦點：home 顯示 8 行但 nav[] 只 7 → 旋鈕去唔到「媒體播放」](status/page-10.md#7-989)
@@ -21,6 +20,7 @@
 - [7.991 2026-12-28 WebMaster 續整理：catalog 同步、#flash project flags、結構化 config、build→燒錄](status/page-10.md#7-991)
 - [7.992 2026-12-28 project flags 拆 tft／lvgl／player（新播放器入 project 開關）](status/page-10.md#7-992)
 - [7.993 2026-12-29 WebMaster 固件建立頁 UI 重整（Step 1／2／3＋管理面板＋分頁）](status/page-10.md#7-993)
+- [7.994 2026-12-29 WebMaster：移除 seed 欄位，runtime 設定層自動推導](status/page-10.md#7-994)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.993 | 2026-12-22 – 2026-12-29 | 93 | 250 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.994 | 2026-12-22 – 2026-12-29 | 94 | 253 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.993**
+**page-10.md · §7.901–§7.994**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1052,6 +1052,7 @@
 - [7.991 2026-12-28 WebMaster 續整理：catalog 同步、#flash project flags、結構化 config、build→燒錄](status/page-10.md#7-991)
 - [7.992 2026-12-28 project flags 拆 tft／lvgl／player（新播放器入 project 開關）](status/page-10.md#7-992)
 - [7.993 2026-12-29 WebMaster 固件建立頁 UI 重整（Step 1／2／3＋管理面板＋分頁）](status/page-10.md#7-993)
+- [7.994 2026-12-29 WebMaster：移除 seed 欄位，runtime 設定層自動推導](status/page-10.md#7-994)
 
 ---
 

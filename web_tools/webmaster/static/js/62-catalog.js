@@ -1,7 +1,7 @@
 /* ESP WebMaster — 中央工具 Project 細節設定（只改 web_tools/webmaster/catalog/ports 副本）
  *
  * 為什麼要呢個：WebMaster 有自己嘅 ports 副本（web_catalog.py）之後，可以喺網頁入面
- * 改 project.json（display/pixel/wifi/seed）、data/config/*.json 細節、同由一個
+ * 改 project.json flags（tft/lvgl/player/pixel/wifi）、data/config/*.json 細節、同由一個
  * 模板 copy 新 project；全部只寫副本，唔會改主程式 ports/。
  *
  * 同 61-build.js 的介面：佢 loadInfo 完 dispatch `espwm:build-info`（detail=info），
@@ -114,7 +114,6 @@ const CatalogUI = (function () {
     $("#projPlayer").checked = ef.player;
     $("#projPixel").checked = ef.pixel;
     $("#projWifi").checked = ef.wifi;
-    $("#projSeed").value = (d.seed || []).join(", ");
     setHint("#projCatalogHint",
       "只改 WebMaster ports 副本（" + (d.projectDir || "") + "）；主程式 ports/ 唔會變。"
       + "改完 project.json 後，要再按 Step 3 Build 才會反映。", "");
@@ -185,7 +184,6 @@ const CatalogUI = (function () {
       player: !!$("#projPlayer").checked,
       pixel: !!$("#projPixel").checked,
       wifi: !!$("#projWifi").checked,
-      seed: $("#projSeed").value.split(",").map((s) => s.trim()).filter(Boolean),
     };
     if ((patch.lvgl || patch.player) && !patch.tft) {
       setHint("#projSaveHint", "lvgl／player 要 tft=true（LVGL／播放器都要 TFT 輸出）", "err");

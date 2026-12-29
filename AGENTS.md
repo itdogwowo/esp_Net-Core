@@ -203,6 +203,11 @@
 > `btnToggleNewProject`，預設收起，`aria-expanded`＋`toggleManage()`）；Project 設定
 > 改三分頁（功能開關／結構化設定／原始檔案，`projTabs`、`setProjTab()`、支援左右鍵）。
 > 保留全部舊 id／API／Build 行為；新增前端測試。詳情 status §7.993。
+> **2026-12-29 WebMaster seed 欄位移除（自動推導）**：`seed` 只係 manifest，實際
+> build 用 `data/config/*.json`；UI 功能開關分頁唔再顯示 `#projSeed` 輸入（只留
+> `#projSeedAutoHint` 唯讀提示）。`web_catalog.project_seed_names()` 由實際 config
+> 檔案推導 seed，GET／save／新 project／新版型自動寫回；save API 唔再收 `seed`
+> patch（400）。flags 不變。詳情 status §7.994。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

@@ -3533,3 +3533,49 @@ project flag（只靠 tasks.json level）。
   flash section 154 個 id 無重複、div 150/150 平衡。
 
 **③ 未做**：冇改任何 server API／firmware；冇 OTA／flash；未 push。
+
+<a id="7-994"></a>
+
+### 7.994 2026-12-29 WebMaster：移除 seed 欄位，runtime 設定層自動推導
+
+**用家**：問完 `seed`（`hardware, system, network, tasks, resources, driver`）後
+定案——呢啲能力大部分係系統本身必定有（除 WiFi；而 WiFi 已在上面 flags 揀咗），
+所以 `seed` 唔應該要用户逐層記錄／填，應該預設有、唔好干擾用户。
+
+**① 實作**
+- `web_tools/webmaster/web_catalog.py`：
+  - 新增 `SEED_ORDER`＋`project_seed_names(pdir)`：由 `data/config/*.json` 實際
+    檔案推導 layer 清單（hardware／system／network／tasks／resources／driver 次序，
+    其他 `.json` 排在後）。seed manifest 仍然寫入 project.json 作相容 metadata，
+    但唔再由人填、亦唔會影響 build（firmware CMake 照舊逐個嵌入實際檔案）。
+  - `scan_ports()`／`get_project()` 回傳推導的 seed；`save_project()` 每次寫入
+    project.json 前重算 seed；`create_project()`（WebMaster 新增 project）同
+    `create_board()`（新版型附帶 default project）同樣自動帶入。
+  - `PROJECT_EDIT_KEYS` 移除 `seed`：save API patch 帶 `seed` → 400；其他 flags／
+    `display` legacy map／project file API 不變。
+- UI：Step 2「功能開關」分頁移除 `#projSeed`（文字輸入），加唯讀提示
+  `#projSeedAutoHint`：「Runtime 設定層會按 project 的 data/config 自動帶入…毋須
+  逐層填；WiFi／TFT 等能力由上面的 flags 控制」。`62-catalog.js` 唔再讀／送 seed，
+  cache-bust `62-catalog.js?v=20261229b`；功能開關只剩 tft／lvgl／player／pixel／wifi
+  五個 checkbox。
+- 冇改 firmware／CMake／其餘 API；`tools/board.py` 對主程式 project.json seed
+  的驗證不變（主程式 14 個 project.json 本身已一致，未改）。
+
+**② 驗證**
+- 前端＋catalog/api pytest：`tests/test_build_api.py`＋`tests/test_web_catalog.py`＋
+  `tests/test_frontend_build.py` **169 passed**。更新：
+  `test_build_api` 儲存 flags 後 assert `pj["seed"] == ["system"]`（fake project
+  實際只有 system.json），patch seed → 400；`test_web_catalog` get 回推導 seed、
+  save 唔再送 seed 且 project.json 自動寫回 `["system"]`、source 保持舊 `["hardware"]`、
+  新增 project seed 自動、patch seed 被拒；新 frontend test
+  `test_seed_is_automatic_and_not_user_input`（冇 `#projSeed`／`projSeed` JS 引用、
+  有 `#projSeedAutoHint`）。`test_build_api`＋`test_web_catalog`＋`test_frontend_build`
+  合計 **169 passed**。
+- 真瀏覽器 reload（server restart 後）：build mode Step 2 功能開關見五個 flag、
+  冇 seed 輸入、`#projSeedAutoHint` 顯示；`62-catalog.js?v=20261229b`；按
+  「儲存 project.json」成功 hint「已儲存到 WebMaster 副本；再按 Step 3 Build…」。
+  測試儲存令副本 formatting 唔同（seed array 展開）→ `sourceChanged=true`；已
+  `git restore` 還原 `catalog/meta.json`＋該 project.json，API 回 `sourceChanged=false`。
+  截圖 `artifacts/ui-after-seed-auto.png`（唔 commit）。
+- 全 WebMaster pytest：**590 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio`：renderdock cp950／watchdog 舊期望）；`node --check` 62-catalog OK。

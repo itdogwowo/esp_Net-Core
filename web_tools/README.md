@@ -327,12 +327,14 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
 
 - Build 卡下面新增 `#projCatalogCard`（`static/js/62-catalog.js`）：
   - 跟住上面揀嘅 board／project 讀 `GET /api/build/catalog/project?board=…&project=…`
-    → 顯示 `projName`／`projBoard`、`project.json` 的 `tft`／`lvgl`／`player`／`pixel`／`wifi`／
-    `seed`（表單）＋可編輯細節檔清單（`data/config/*.json`、`sdkconfig.defaults`…）。
+    → 顯示 `projName`／`projBoard`、`project.json` 的 `tft`／`lvgl`／`player`／`pixel`／`wifi`
+    ＋可編輯細節檔清單（`data/config/*.json`、`sdkconfig.defaults`…）。`seed` manifest
+    由 `data/config/*.json` 自動推導，唔再係 UI 欄位。
   - 「儲存 project.json」→ `POST /api/build/catalog/project/save`
-    body `{board, project, patch:{tft?, lvgl?, player?, pixel?, wifi?, seed?}}`；只准呢啲
-    key，bool／string list 要正確；`lvgl`／`player` 要 `tft=true`；舊 `display` 仍收
-    （map 去 tft+lvgl）；改完會 rehash meta。`name`／`hardware` 唯讀。
+    body `{board, project, patch:{tft?, lvgl?, player?, pixel?, wifi?}}`；只准呢啲
+    key，bool 要正確；`lvgl`／`player` 要 `tft=true`；舊 `display` 仍收
+    （map 去 tft+lvgl）；`seed` 唔可經 patch 改（會自動推導）；改完會 rehash meta。
+    `name`／`hardware` 唯讀。
   - 細節檔：`GET /api/build/catalog/project/file?board=…&project=…&path=…` 讀、
     `POST /api/build/catalog/project/file` body `{board, project, path, content}` 寫。
     只准 project 目錄內 `.json`／`.defaults`，唔准 `project.json`、`..`、absolute、
@@ -351,7 +353,7 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     會覆蓋副本；主程式不受影響）。
 - 實機 UI 測試（之後已還原）：
   - `#projCatalogCard` 顯示 `ESP32-S3-Matrix` default：`tft:false`、`lvgl:false`、
-    `player:false`、`pixel:true`、`wifi:false`、seed 6 層、6 個 data/config 檔；`data/config/system.json` 自動
+    `player:false`、`pixel:true`、`wifi:false`、seed 自動 6 層、6 個 data/config 檔；`data/config/system.json` 自動
     讀入。
   - 按「儲存 project.json」→ hint「已儲存到 WebMaster 副本；再按 Build 才會影響
     firmware。」（只有副本改，主程式 project.json 不變）。
@@ -389,6 +391,13 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     （原始檔案）；對應 `#projPaneFeatures`／`#projPaneStructured`／`#projPaneRaw`，
     一次只顯示一個 pane（`setProjTab()`，支援左右鍵）。舊「新增 project」表單已
     搬離 Project 設定卡，去 Step 1 的管理面板。
+  - Project 設定（2026-12-29 二）：**移除 `#projSeed` 欄位**——`seed` 只係 project
+    manifest，唔影響 build（CMake 逐個嵌入實際 `data/config/*.json`）；UI 只留唯讀提示
+    `#projSeedAutoHint`，唔再叫用家逐層填。`web_catalog.project_seed_names()` 由實際
+    `data/config/*.json` 推導 seed（次序 hardware／system／network／tasks／resources／
+    driver，其他檔排在後）；`/api/build/catalog/project` 回傳、save 寫回、create_project／
+    create_board 都自動帶入。`seed` 由 `PROJECT_EDIT_KEYS` 移除，直接 patch `seed` → 400；
+    其餘 flags／display／檔案 API 不變。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
@@ -578,8 +587,8 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `GET /api/build/job?since=N` | 背景 build 進度：`{data:{running,lines[],total,elapsed,result,…}}`；`since`＝已讀行數 |
 | `GET /api/build/catalog` | WebMaster ports 副本：完整 boards／projects／meta＋`sourceChanged` |
 | `POST /api/build/catalog/sync` | body `{confirm:true}`；由主程式 `ports/` 快照覆蓋 WebMaster 副本（唔改主程式） |
-| `GET /api/build/catalog/project?board=…&project=…` | project.json、seed、可編輯檔案清單（空 project＝default） |
-| `POST /api/build/catalog/project/save` | body `{board, project, patch:{tft?,lvgl?,player?,pixel?,wifi?,seed?}}`；lvgl／player 要 tft=true；舊 display map；只改副本 |
+| `GET /api/build/catalog/project?board=…&project=…` | project.json、自動推導的 seed、可編輯檔案清單（空 project＝default） |
+| `POST /api/build/catalog/project/save` | body `{board, project, patch:{tft?,lvgl?,player?,pixel?,wifi?}}`；lvgl／player 要 tft=true；舊 display map；seed 自動推導、唔可 patch；只改副本 |
 | `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本；tasks／network／hardware 另做 firmware-aligned validation，成功回 `data.warnings[]` |

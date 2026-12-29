@@ -30,7 +30,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCHEMA = 1
 PROJECT_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9._-]{1,63}$")
 PROJECT_FIELDS = ("tft", "lvgl", "player", "pixel", "wifi")
-PROJECT_EDIT_KEYS = {"tft", "lvgl", "player", "pixel", "wifi", "seed", "display"}
+# seed 唔再由人維護：一律由 project 的 data/config/*.json 自動推導（見 project_seed_names）。
+PROJECT_EDIT_KEYS = {"tft", "lvgl", "player", "pixel", "wifi", "display"}
+SEED_ORDER = ("hardware", "system", "network", "tasks", "resources", "driver")
 BOARD_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$")
 CHIP_NAME_PREFIX = {
     "esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3",
@@ -45,6 +47,20 @@ def _read_json(path: Path) -> dict:
     except (OSError, ValueError):
         return {}
     return data if isinstance(data, dict) else {}
+
+
+def project_seed_names(pdir: Path | str) -> list[str]:
+    """project runtime config layers＝實際存在於 data/config 的 *.json。
+
+    seed list 只係 project.json 的相容 manifest，唔影響 build（CMake 逐個嵌入
+    實際檔案）；所以永遠由檔案推導，唔好靠人記住／手改。
+    """
+    cfg = Path(pdir) / "data" / "config"
+    try:
+        names = {p.stem for p in cfg.glob("*.json") if p.is_file()}
+    except OSError:
+        names = set()
+    return [n for n in SEED_ORDER if n in names] + sorted(names - set(SEED_ORDER))
 
 
 def looks_like_ports(root: Path | str | None) -> bool:
@@ -106,7 +122,7 @@ def scan_ports(ports_root: Path | str | None = None) -> dict:
                 continue
             default = bool(meta.get("default")) or board["name"] == name
             board["projects"].append({"name": name, "default": default,
-                                      "seed": meta.get("seed") or []})
+                                      "seed": project_seed_names(pdir)})
     for board in boards:
         board["projects"].sort(key=lambda p: (not p["default"], p["name"]))
     return {"boards": boards, "projects": sorted(projects)}
@@ -332,14 +348,17 @@ def get_project(board_query: str, project_name: str | None = None) -> dict:
         "isDefault": bool(rec.get("default")),
         "projectDir": f"{str(board['dir']).split('/')[0]}/{rec['name']}",
         "projectJson": pj,
-        "seed": pj.get("seed") or rec.get("seed") or [],
+        "seed": project_seed_names(pdir),
         "files": files,
         "editableFiles": editable,
     }
 
 
 def save_project(board_query: str, project_name: str, patch: dict) -> dict:
-    """改 project.json 的 display／pixel／wifi／seed（只限網頁副本）。"""
+    """改 project.json 的 flags（tft／lvgl／player／pixel／wifi／舊 display；只限網頁副本）。
+
+    seed 唔可經 patch 改；每次儲存都會由 data/config 實際檔案重新推導寫回。
+    """
     if not isinstance(patch, dict):
         raise ValueError("patch 要係 JSON object")
     cat = load_catalog()
@@ -356,12 +375,7 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
         if key not in PROJECT_EDIT_KEYS:
             raise ValueError(f"project.json 唔可以經呢度改 {key!r}"
                              f"（可改：{sorted(PROJECT_EDIT_KEYS)}）")
-        if key == "seed":
-            if not isinstance(value, list) or not all(
-                    isinstance(x, str) and x.strip() for x in value):
-                raise ValueError("seed 要係非空字串陣列")
-            pj["seed"] = [x.strip() for x in value]
-        elif key == "display":
+        if key == "display":
             # 舊單一開關（TFT＋LVGL）；map 去新兩個 flag，唔再寫 display。
             if not isinstance(value, bool):
                 raise ValueError("display 要係 true／false")
@@ -373,6 +387,7 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
             pj[key] = value
     _migrate_legacy_flags(pj)
     validate_project_flag_deps(project_flags(pj))
+    pj["seed"] = project_seed_names(pdir)
     _write_json_atomic(pdir / "project.json", pj)
     _refresh_catalog_meta()
     return get_project(board["name"], rec["name"])
@@ -434,6 +449,7 @@ def create_project(board_query: str, name: str, template: str | None = None,
             pj[key] = value
         _migrate_legacy_flags(pj)
         validate_project_flag_deps(project_flags(pj))
+        pj["seed"] = project_seed_names(dest)
         _write_json_atomic(dest / "project.json", pj)
     except Exception:
         if dest.exists():
@@ -583,6 +599,7 @@ def create_board(template: str, name: str) -> dict:
                 pj["default"] = True
                 _migrate_legacy_flags(pj)
                 validate_project_flag_deps(project_flags(pj))
+                pj["seed"] = project_seed_names(dest_project)
                 _write_json_atomic(dest_project / "project.json", pj)
                 cloned_project = name
     except Exception:
