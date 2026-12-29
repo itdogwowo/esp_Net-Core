@@ -3798,8 +3798,9 @@ flags 全部 true；`node --check`、`git diff --check`、status_pages check OK�
   data 線 → 面板資料被搶，TFT 只收到全黑/無效畫面。舊映像 pixel=false 所以正常。
 - 修正：CP-F driver.json 明確宣告 `LED_WS2812: {enable:0, list:[]}`（present=1、
   enable=0 → render 只留 mock lane，唔讀 Kconfig 亂開 i80）；已寫入 WebMaster
-  catalog 與主程式 `ports/project/.../driver.json`。pixel=true 仍可 build，
-  pixel_* tasks 保持 -1（已編入、runtime 關）。
+  catalog、主程式 project `driver.json`，以及 hardware `driver.json`
+  （build-time fallback 都安全）。pixel=true 仍可 build，pixel_* tasks 保持 -1
+  （已編入、runtime 關）。
 - 經 WebMaster UI Build 38.6 s、OTA APPLY 15.92 s：board `mode=app`、
   `ui.spec=1 src=fat page=home`、heap 18.7 KiB、`ui` 畫面正常（用家確認）。
   WebMaster catalog 五個 flags 全部 true。

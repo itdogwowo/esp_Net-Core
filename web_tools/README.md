@@ -454,7 +454,7 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
   - **CP-F 全黑真因（2026-12-29 七）**：CP-F `driver.json` 冇 LED 宣告，
     `pixel=true` 時 render 用 Kconfig 預設 i80 lane（GPIO14）搶咗 TFT SPI
     data → 有背光全黑；舊映像 pixel=false 正常。CP-F catalog／主程式
-    driver.json 加 `LED_WS2812:{enable:0,list:[]}`，只留 mock lane；之後
+    project＋hardware 層 driver.json 加 `LED_WS2812:{enable:0,list:[]}`，只留 mock lane；之後
     Build 38.6 s／OTA 15.92 s，pixel=true＋五 flags 全 true 有正常 UI。
     pixel_* runtime tasks 仍 -1。詳情 status §7.999。
 - **燒錄來源「板＋project 的已 build 映像」**：
