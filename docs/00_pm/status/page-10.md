@@ -3756,3 +3756,29 @@ project，理解成本高。
 **③ 未做**：完整更新掣只完成 command／API／UI 測試，未在真機 download mode
 實燒（板在 app CDC 模式；要 BOOT／DFU 入 ROM 再揀 ROM port）；未改 firmware／
 CMake；未 push（等用家同意）。
+
+<a id="7-998"></a>
+
+### 7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0
+
+**現象**：新 CP-F 映像 OTA 後屏幕黑；`status display` = en1／draws 20／fps 0，
+但 `ui.spec=0, src=none, page="-", widgets=0`；`status storage` mode=usb。
+五個 build flags（tft／lvgl／player／pixel／wifi）在 catalog 全部 true，唔係
+選擇冇生效。
+
+**根因／處理**
+- CP-F catalog `data/config/system.json` 的 `usb0 msc=1`：開機時 USB host 先
+  拿到 FAT，`/data/ui` 未載入，LVGL JSON spec 起唔到（返回 0 → 冇畫面）。
+- 透過 WebMaster 接管 FAT（`file_mode=1`）後 UI 仍唔重試；reboot 又因 msc=1
+  返 usb。改用 `msc=0` + reboot：mode=app、`ui.spec=1 / src=fat / page=home /
+  draws=21`，屏幕正常。
+- 已把 WebMaster catalog CP-F `system.json` `usb0 msc` 1→0（經 WebMaster
+  project file API，格式跟 server 重寫），Build 38.3 s、OTA APPLY 16.69 s；
+  板上 `fw=v0.1.0-80-g18587fea-dirty`、app `14e2407b`、mode app、ui 正常。
+  USB 磁碟仍可 runtime 用 WebMaster「交還 FAT」交返 host；只係唔再開機自動交。
+- `pixel_*` 三個 runtime task 保持 -1（已編入、runtime 關）：實驗設 level 4
+  + reboot（msc=0）會令 `ui.spec` 再次變 0／黑屏；已 revert。所以「全部 flag
+  true」≠「pixel tasks 4」；要 pixel 真正跑住仲要處理記憶體／初始化衝突。
+
+**驗證**：device status（sys/storage/display）＋0x1005 tasks；catalog project
+flags 全部 true；`node --check`、`git diff --check`、status_pages check OK。

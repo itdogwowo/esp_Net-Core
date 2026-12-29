@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.990 2026-12-27 再收：首頁 nav 完全自動（nav[] 清空；任何 on_press widget 自動可選）](status/page-10.md#7-990)
 - [7.991 2026-12-28 WebMaster 續整理：catalog 同步、#flash project flags、結構化 config、build→燒錄](status/page-10.md#7-991)
 - [7.992 2026-12-28 project flags 拆 tft／lvgl／player（新播放器入 project 開關）](status/page-10.md#7-992)
 - [7.993 2026-12-29 WebMaster 固件建立頁 UI 重整（Step 1／2／3＋管理面板＋分頁）](status/page-10.md#7-993)
@@ -21,6 +20,7 @@
 - [7.995 2026-12-29 WebMaster：Step 2 與「新增 project」UX 重疊整理](status/page-10.md#7-995)
 - [7.996 2026-12-29 WebMaster：project flags → tasks.json level 聯動](status/page-10.md#7-996)
 - [7.997 2026-12-29 WebMaster OTA 中斷自動清理、APPLY 自動重連、完整更新掣](status/page-10.md#7-997)
+- [7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0](status/page-10.md#7-998)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.997 | 2026-12-22 – 2026-12-29 | 97 | 265 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.998 | 2026-12-22 – 2026-12-29 | 98 | 267 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.997**
+**page-10.md · §7.901–§7.998**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -1056,6 +1056,7 @@
 - [7.995 2026-12-29 WebMaster：Step 2 與「新增 project」UX 重疊整理](status/page-10.md#7-995)
 - [7.996 2026-12-29 WebMaster：project flags → tasks.json level 聯動](status/page-10.md#7-996)
 - [7.997 2026-12-29 WebMaster OTA 中斷自動清理、APPLY 自動重連、完整更新掣](status/page-10.md#7-997)
+- [7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0](status/page-10.md#7-998)
 
 ---
 

@@ -227,6 +227,10 @@
 > build folder 的 `flash_args`，一次過 esptool 寫 bootloader＋分割表＋
 > ota_data_initial＋app（要 download mode／ROM port；未在真機 ROM 模式實燒）。
 > 真板 CP-F 已驗證自動 ABORT、OTA APPLY 後自動重連；詳情 status §7.997。
+> **2026-12-29 CP-F 黑屏**：catalog CP-F `system.json` `usb0 msc=1` 會在開機
+> 交 FAT 給 host，LVGL UI 未載完 → `ui.spec=0` 黑屏；catalog 改 `msc=0` 後
+> OTA／reboot 係 mode=app、`ui.spec=1 src=fat page=home`。五個 flags 全部
+> true；`pixel_*` tasks 仍 -1（試 level 4 會再次黑屏，待處理）；詳情 §7.998。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

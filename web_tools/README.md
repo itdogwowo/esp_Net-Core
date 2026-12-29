@@ -445,6 +445,12 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
       targeted pytest 147 passed；全套 602 passed／1 skipped／1 failed（同一舊
       `test_lvgl_studio` watchdog 期望）。完整更新的 esptool 全片 command／API／
       UI 有 unit 測試，未在真機 download mode 實燒。
+  - **CP-F 黑屏修正（2026-12-29 六）**：catalog CP-F `system.json` 的
+    `usb0 msc=1` 開機會先把 FAT 交 USB host，LVGL 未載入 `/data/ui` 就
+    `ui.spec=0` 黑屏；catalog 經 WebMaster 改成 `msc=0`（USB 磁碟仍可用
+    「交還 FAT」runtime 開）。Build 38.3 s＋OTA 16.69 s 後板上 mode=app、
+    `ui.spec=1 src=fat page=home`。五個 project flags 全部 true；`pixel_*`
+    runtime tasks 仍 -1（實測改 level 4 會再次黑屏，待處理）。詳情 status §7.998。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
