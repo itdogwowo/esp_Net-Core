@@ -5,8 +5,9 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-22（AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
-> 歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git；AGENTS 只講**現況＋規則**）。
+> **最後更新**：2026-12-29（加 USB 板「先備份 `/data` → 建置 → OTA → 還原」標準工序：
+> `tools/board_update.py`；指南 [`docs/02_guides/usb-backup-update-restore.md`](docs/02_guides/usb-backup-update-restore.md)。
+> 舊「最新更新」堆疊、~900 行歷史表已刪；歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git）。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
@@ -710,6 +711,11 @@ IDF_PATH=$HOME/esp/esp-idf python3 make.py build <board> --fresh
 ## 8. 燒錄、OTA、回復（最重要的一節）
 
 ### 8.1 日常：NC4 OTA
+
+> **先備份／更新／還原上傳的標準工序**：`python3 tools/board_update.py --port /dev/cu.usbmodemXXXX update --yes`
+> （自動 `0x100D` 找 CID、`/data` 檔案備份＋SHA、`make.py build --fresh`、OTA、factory reset 後還原、
+> `ui.json` 舊 `control_panel`→`pixel_controller` 遷移、略過舊 `ui_registry.ncr`、reboot 後逐檔驗 SHA）。
+> 操作步驟＋可直接複製的 AI 提示詞：[`docs/02_guides/usb-backup-update-restore.md`](docs/02_guides/usb-backup-update-restore.md)。
 
 ```bash
 python3 tools/ota.py --port /dev/cu.usbmodemXXXX \

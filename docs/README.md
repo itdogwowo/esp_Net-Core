@@ -24,7 +24,7 @@
 |---|---|---|---|
 | **00_pm** 項目管理 | 想知道「做到哪、接下來做什麼」的人 | 現況、路線圖、決策與待辦 | 36 |
 | **01_protocol** 協議層 | 對接方 / 寫 transport / 寫 PC 工具的人 | NC4 在哪些通道上跑、每個通道要自己做什麼 | 4 |
-| **02_guides** 使用教學 | 要 build / 燒錄 / 跑測試 / 選連線 / 改設定 / 改 UI 的人 | 工具怎麼用、測試怎麼跑、**每台機的測試環境怎樣識別**、連線怎麼選、**設定放哪怎樣生效**、**可以設定什麼**、**UI 設計怎樣迭代**、數字怎麼判讀 | 13 |
+| **02_guides** 使用教學 | 要 build / 燒錄 / 跑測試 / 選連線 / 改設定 / 改 UI 的人 | 工具怎麼用、測試怎麼跑、**每台機的測試環境怎樣識別**、連線怎麼選、**設定放哪怎樣生效**、**可以設定什麼**、**UI 設計怎樣迭代**、數字怎麼判讀 | 14 |
 | **03_notes** 設計筆記 | 維護者 / 想了解設計脈絡的人 | 架構、分層、路由、任務模型、記憶體、研究、上板紀錄 | 132 |
 | **04_evolution** 進化日誌 | 想知道「為什麼變快、試過什麼、失敗過什麼」的人 | 時間線、每步數字、負結果、量測點 | 4 |
 
@@ -72,6 +72,7 @@
 | 文件 | 內容 |
 |---|---|
 | [build_and_flash.md](02_guides/build_and_flash.md) | **建置與燒錄**：IDF **v6.1.1** 安裝、macOS 26 的兩個地雷（libexpat / pip truststore）、`app-flash` vs `flash`、**OTA＝factory reset（換版抹 `/data`）**、疑難排解 |
+| [usb-backup-update-restore.md](02_guides/usb-backup-update-restore.md) | **USB 板標準工序**：`tools/board_update.py update --yes`＝先備份 `/data` 檔案、建置、NC4 OTA、factory reset 後還原、`ui.json` 遷移、逐檔 SHA 驗證；附可複製的 AI 提示詞 |
 | [configuration.md](02_guides/configuration.md) | **配置實務**：一個設定放哪（build 層 vs runtime 層）、**WiFi 的兩道閘**、**LED 的 Kconfig／runtime 分工**、開機 B01–B11 邊一步讀它、改完怎樣驗證 |
 | [config-schema.md](02_guides/config-schema.md) | **可以設定什麼、在哪裡設（schema registry）**：`schema/state-keys.json` 生成的 key 一覽（type／範圍／config 路徑）、三種「有冇入 schema」狀態、三種設定路徑、驗證清單；配 [設定流轉圖](00_pm/config-layers.svg)／[schema registry 圖](00_pm/schema-registry.svg) |
 | [driver-config.md](02_guides/driver-config.md) | **`driver.json` 微調指南**：三個位置同權威、LED 10 個 key（含實際 parser 範圍 vs schema 差異）、1 lane／2 lane／SPI／mock 完整範例、**TFT 面板（§2.5：FAT 來源＋cache 流程、`TFT.profile`＝檔名、`ports/TFT/`、project seed、`panel_use.py` 切換、`src=cache`、微調 copy、schema v2 上限）**、驗證步驟、常見陷阱；實際值以 project `data/config/` 為準（`ports/presets/` 已移除）；coverage 見 [`schema-coverage.md`](03_notes/schema-coverage.md)（`tools/schema_coverage.py` 生成） |

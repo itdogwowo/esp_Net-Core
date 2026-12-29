@@ -889,6 +889,29 @@
   `start=pixel_controller`）已還原；`/ui/fonts` 無 FAT `.bin` override（全用內嵌）。
 - **未做／界線**：未重跑 72 分鐘 UI soak；本地 commit，未 push。
 
+<a id="7-932"></a>
+
+### 7.932 2026-12-29（標準化工序：`tools/board_update.py` 一鍵備份→build→OTA→還原；指南＋AI 提示詞）
+
+- **用家要求**：把今次「先備份 `/data` → 更新 firmware → 還原上傳」整合成標準工序，下次唔好再反覆試錯。
+- **工具 `tools/board_update.py`**（subcommands `update`／`backup`／`restore`／`selftest`）：
+  - 自動搵唯一 USB port／`0x100D` NC4 CID；預設 board＝`ESP32-S3-Control-Panel-F`。
+  - 備份：`FILE_SCAN`→拉 `NCMANIF` manifest（逐筆 CRC）→逐檔下載→size＋SHA-256 校驗；
+    寫 `.partial` 成功先 rename；輸出 `artifacts/backup/<board>_<mac>_<ts>/`（`data/`、`meta.json`、`SHA256SUMS`）。
+  - Build：`make.py build <board> --fresh`（可 `--incremental`／`--image`）；讀 app descriptor 的
+    version＋ELF SHA 作驗收。
+  - OTA：`tools/ota.py --addr <CID>`；poll `status sys` 要 `fw` 同 `app` hash 都對上新 image。
+  - 還原：`ui.json` 遷移（`control_panel`→`pixel_controller`、categories 跟新 default）＋略過舊
+    `cache/ui_registry.ncr`；逐檔 put／confirm→reboot→`FILE_SCAN`→逐檔 readback 對 SHA；
+    `config/tasks.json` 容忍新 firmware 自動補 task 條目、舊條目（level／affinity／prio）要保留；
+    `display.ui.page ==` 遷移後 start、`errors=0`。`--dry-run`、`--yes` 安全閘。
+- **文件**：新增 [`docs/02_guides/usb-backup-update-restore.md`](../../02_guides/usb-backup-update-restore.md)
+  （用法、流程、遷移表、邊界、可直接複製 AI 提示詞）；AGENTS §8.1 同 docs/README 加咗入口。
+- **驗證**：`python3 tools/board_update.py selftest` PASS（NCMANIF SET/FLAG/DEL+CRC、ui.json 遷移、
+  app descriptor version/ELF hash）；用真備份資料做離線 mirror 測試：backup 17 檔／restore 16 檔
+  （略過舊 ncr）＋tasks 自動補項容忍，全部 verify OK。**未用新 wrapper 在實體板跑 end-to-end**
+  （當時板離線；底層同一組 tool 已在 2026-12-28 真板手動驗過 §7.930／§7.931）。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
