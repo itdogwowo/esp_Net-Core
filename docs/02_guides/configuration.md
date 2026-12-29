@@ -189,6 +189,41 @@ effective 值。
 
 AO3400 版只多加 `"invert_tx": 1`（lab 現成檔：`hardware-uart-i80-48-mosfet.json`）。
 
+### 3.5.1 實機案例：fastLED NC4 單線（UART1 TX=43／RX=44）
+
+2026-12-29 用 CP-F（ESP32-S3）接一塊新 ESP32-S3（ESP32-S3FH4R2，4 MB flash＋2 MB
+PSRAM）實測，對端 firmware 係 fastLED 專案的 NC4 單線分支：
+
+- 對端**固定通訊口**：`UART1`、`TX=GPIO43`、`RX=GPIO44`、`115200 8N1`
+  （fastLED `firmware/shared/include/config/configSlaveTransport.h` 有
+  `static_assert(SLAVE_UART_PORT == 1 && TX == 43 && RX == 44)`；
+  `touch_lcd_controller/include/app_config.h` 亦係 `MASTER_UART_RX_PIN 44`／
+  `MASTER_UART_TX_PIN 43`，`HardwareSerial MasterUart(1)`）。
+- 對端用 **AO3400 單線**：TX 接 MOSFET gate，UART TX 要**反相**（fastLED
+  `nc4_one_wire_phy.h` 用 `uart_set_line_inverse(... UART_SIGNAL_TXD_INV)`；
+  master 亦設 `NC4_ONE_WIRE_MASTER_TX_INVERT=1`），RX 正常。
+- 對端亦會見到自己送出的回音；於 fastLED 用 `Nc4OneWireEcho` 過濾，於
+  esp_Net-Core 用 `system.json` 的 `links[].echo: 1`。
+
+**CP-F ↔ 新 S3 實測結果**：
+
+| 板 | UART1 腳位 | `invert_tx` | `invert_rx` | 其他 |
+|---|---|---|---|---|
+| CP-F | TX=GPIO17／RX=GPIO18 | **1** | 0 | `uart0` link `echo:1` |
+| 新 S3 | TX=GPIO43／RX=GPIO44 | **1** | 0 | `uart0` link `echo:1`、`rx.region=4096` |
+
+- 兩邊正常極性（`invert_tx=0`）時，新 S3／CP-F 的 TX/RX 四種對調都只收到自己回音，
+  收唔到對方；**改成兩邊 `invert_tx=1` 後即通**（CP-F 收到 `0x1101 STATUS_GET`，
+  `status sys` 經 S3 回傳成功）。
+- 新 S3 的 `uart0.rx.region` 由預設 1024 加到 **4096**（`chunk:512`、`slots:4`、
+  `slot_size:1024`）之後，`status display`／`status net` 的大回覆（>1024 B）才收得落；
+  否則會見 `nc4: [uart0] 幀過大（>1024 B）`。
+- 新 S3 開機時 hwcheck 仍會印 `claim pin 43/44 → 保留腳位，拒絕`（43/44 在
+  `nc_hw_reserved()` 被當成 UART0 console 保留）；但 UART1 driver 仍會安裝，
+  內部 loopback 實測收到 35 幀、`crc_err=0`，唔影響收發。
+- 注意：舊備份／repo 的 `hardware.json` 係 TX=17／RX=18 但**冇** `invert_tx`；
+  在呢條一線接法下要保留 `invert_tx:1`，還原舊備份會重現「完全收唔到」。
+
 boot 時見到的警告：
 
 - `冇寫 baudrate → 用預設 115200…`：如果你要 921600，補 `baudrate`。

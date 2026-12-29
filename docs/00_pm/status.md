@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.926 2026-12-22（風格倉庫展示頁＋同類開源深挖：4 family × 70 來源）](status/page-10.md#7-926)
 - [7.927 2026-12-22（用家：展示頁要真 LVGL 模擬，唔要 HTML 風格；16 個風格 target 落 wasm）](status/page-10.md#7-927)
 - [7.928 2026-12-23（WebMaster LVGL 頂部導航「風格倉庫 ↗」＋ static mirror）](status/page-10.md#7-928)
 - [7.929 2026-12-23（展示頁改真 LVGL wasm 即場模擬；收納原本 4 個 target → 20 風格）](status/page-10.md#7-929)
@@ -21,6 +20,7 @@
 - [7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）](status/page-10.md#7-931)
 - [7.932 2026-12-29（標準化工序：`tools/board_update.py` 一鍵備份→build→OTA→還原；指南＋AI 提示詞）](status/page-10.md#7-932)
 - [7.933 2026-12-29（CP-F UART1 GPIO17/18 方向實測：TX=18／RX=17 才收到）](status/page-10.md#7-933)
+- [7.934 2026-12-29（CP-F ↔ 新 ESP32-S3：fastLED NC4 單線固定 UART1 43/44；AO3400 要 `invert_tx=1`）](status/page-10.md#7-934)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.933 | 2026-12-22 – 2026-12-29 | 33 | 71 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.934 | 2026-12-22 – 2026-12-29 | 34 | 74 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.933**
+**page-10.md · §7.901–§7.934**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -992,6 +992,7 @@
 - [7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）](status/page-10.md#7-931)
 - [7.932 2026-12-29（標準化工序：`tools/board_update.py` 一鍵備份→build→OTA→還原；指南＋AI 提示詞）](status/page-10.md#7-932)
 - [7.933 2026-12-29（CP-F UART1 GPIO17/18 方向實測：TX=18／RX=17 才收到）](status/page-10.md#7-933)
+- [7.934 2026-12-29（CP-F ↔ 新 ESP32-S3：fastLED NC4 單線固定 UART1 43/44；AO3400 要 `invert_tx=1`）](status/page-10.md#7-934)
 
 ---
 

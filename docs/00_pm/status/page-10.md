@@ -933,6 +933,44 @@
   如果由舊備份還原會重現反向問題；如確認係一線半雙工，`uart0` link 可以考慮加 `"echo":1`
   （今次未加，因為用家講明接線方式唔重要）。未 push。
 
+<a id="7-934"></a>
+
+### 7.934 2026-12-29（CP-F ↔ 新 ESP32-S3：fastLED NC4 單線固定 UART1 43/44；AO3400 要 `invert_tx=1`）
+
+- **用家要求**：查 fastLED 對端點樣實作通訊口；用新連接嘅 ESP32-S3（原廠 TX／RX＝GPIO43／GPIO44）測 CP-F UART；之後要透過 S3 送模式指令令 CP-F 模式跳轉，並記錄 `invert_tx=1`／AO3400 設定。
+- **新裝置**：USB 序號 `B8:F8:62:D8:15:60`（ESP32-S3FH4R2：4 MB flash＋2 MB PSRAM、USB-Serial-JTAG）
+  → `/dev/cu.usbmodem11201`；燒 `ESP32-S3-SuperMini` 韌體（`fw=v0.1.0-10-g65c58f59`、
+  `app=bdd418ff`、CID `0x1560`），UART1 設 TX=GPIO43／RX=GPIO44、115200，做 USB↔UART 橋。
+- **fastLED 對端方法**：NC4 單線**固定 UART1、TX=GPIO43、RX=GPIO44、115200**
+  （`firmware/shared/include/config/configSlaveTransport.h` static_assert 固定；
+  `nc4_one_wire_phy.h` 用 `uart_set_line_inverse(... UART_SIGNAL_TXD_INV)` 反相 TX；
+  `platformio_local.ini` master 設 `NC4_ONE_WIRE_MASTER_TX_INVERT=1`，slave 預設
+  `NC4_ONE_WIRE_TX_INVERT=1`；回音由 `Nc4OneWireEcho` 過濾）。`touch_lcd_controller`
+  亦用 `HardwareSerial(1)`（RX44／TX43）。→ **兩邊都要 `invert_tx=1`、RX normal**。
+- **測試過程**：正常極性（`invert_tx=0`）時試新 S3／CP-F 兩邊 TX/RX 對調四種配對，
+  全部只收到自己回音、收唔到對方；改成兩邊 `invert_tx=1` 後即通。最終板上設定：
+  - **CP-F**：UART1 `id=1`、TX=GPIO17／RX=GPIO18、115200、`invert_tx=1`、`invert_rx=0`；
+    `system.json` 的 `uart0` link 加 `echo:1`；route 暫留 `uart0→[decode0, usb0]` 作監看。
+  - **新 S3**：UART1 `id=1`、TX=GPIO43／RX=GPIO44、115200、`invert_tx=1`、`invert_rx=0`；
+    `uart0` link `echo:1`、`rx:{region:4096, chunk:512, budget:8, slots:4, slot_size:1024}`；
+    routes `usb0→[decode0,uart0]`、`uart0→[decode0,usb0]`（bridge）。
+  - 舊備份／repo 的 `hardware.json` 係 TX=17／RX=18 但冇 `invert_tx`；還原舊備份會重現
+    「完全收唔到」；新 S3 的 hwcheck 仍會印 `claim pin 43/44 → 保留腳位，拒絕`
+    （`nc_hw_reserved()` 把 43/44 當 UART0 console 保留），但 UART1 照跑，loopback 實測 35 幀／`crc_err=0`。
+- **驗證**：經新 S3 查 CP-F `status sys` 成功（`fw=v0.1.0-7-g00655bbf-dirty`、`app=de2664b9`）；
+  CP-F USB listener 實見 UART 收到 `0x1101 STATUS_GET`（display／net）；加大 S3 RX region 後
+  `status display`／`status net` 經橋成功；`echo_drop` 有數。
+- **模式測試／界線**：CP-F 係 **display-only** build（`CONFIG_NETCORE_PIXEL is not set`，
+  任務表冇 pixel/content，`0x3105 MODE_SET` 冇 handler）。經 S3 送 `0x3105`（例如
+  `01 02 00 00 ff`）CP-F UART 有收到 frame，但唔會執行／跳 mode。改用 CP-F 內建
+  `/data/ui/action`（dev 自動化）：經 S3 寫入 `ui.confirm` → `ui.rotate 1` → `ui.confirm`，
+  CP-F log 見 `CP 選 mode 258：本機冇 pixel 管線…只顯示`、`計時（預覽）：mode 0x0102、36000 ms`；
+  UI 由 **0x0101 維修模式**跳到 **0x0102 亮點模式1**（NCSTORE 記住 last_mode）。要真正由
+  `0x3105` 驅動 CP-F UI／內容，需重建 CP-F 開 `CONFIG_NETCORE_PIXEL`（或加 display-only handler）。
+- **文件**：[`docs/02_guides/configuration.md`](../../02_guides/configuration.md) §3.5.1 加咗
+  fastLED 固定腳位、`invert_tx=1`、`echo` 同 RX buffer 注意；本機狀態：CP-F hardware 已改，
+  system 暫有 mirror；新 S3 設定同上；`/ui/action` 測試檔會清。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

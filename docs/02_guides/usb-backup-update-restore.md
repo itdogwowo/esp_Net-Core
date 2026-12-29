@@ -73,6 +73,7 @@ python3 tools/board_update.py --port /dev/cu.usbmodemXXXX restore \
 | `/config/tasks.json` | 照上傳；新 firmware 會自動補新 task（例如 `trigger_task`）；驗證容忍新增、要求舊條目保留 |
 | 字型 | 新 firmware 內嵌 `zh_hant_16`／`zh_hant_12`；`zh_hant_12` 已補齊 UI 可見字（cmap 446，見 status §7.931）。舊 FAT `*.bin` 有備份就照還原；正常 `/ui/fonts` 只有 README |
 | 亮度 | 新 firmware 內定燈效亮度 31/31，唔使上傳 |
+| UART 一線接法 | 若板上 UART 接咗 AO3400 單線，`/config/hardware.json` 必須有 `invert_tx:1`（RX normal）＋ `system.json` 的 `uart0` link 加 `echo:1`；舊備份通常冇 `invert_tx`，照還原會變「完全收唔到」。詳見 [`configuration.md`](configuration.md) §3.5.1 同 status §7.934 |
 | 分割表／bootloader／NVS | **唔會備份／還原**；本工序只做 app OTA 同 `/data` 檔案 |
 
 ### 唔好做
