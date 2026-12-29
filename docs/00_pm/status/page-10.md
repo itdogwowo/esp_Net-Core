@@ -980,7 +980,25 @@
 - **修正**：重建 cmap 為 ASCII FORMAT0_TINY ＋ 其餘一個 SPARSE_FULL（`unicode_list`＋`glyph_id_ofs_list` 明確指去 gid）；`zh_hant_16.bin` 139,136→**141,360 B**、cmap 1216 唔變、glyph bitmap／metrics 逐個相同、sha256 `79c5a4aaa87708c5…409fd0`；firmware 同 web_tools 兩份字型＋兩邊 baseline 更新。`tools/ui_font_extend.py` 亦改為合併 SPARSE_FULL（防止新字再被舊 range 遮蔽），roundtrip 對新字型 bit-exact。
 - **驗證**：Python 模擬 LVGL lookup：修正前 U+7526／89BA／6230 → **0**，修正後 → **1215／1216／1214**；`ui_spec check` PASS（8 頁、fonts zh 1216／zh_s 446）。
 - **板上 E2E**：`tools/board_update.py --port /dev/cu.usbmodem11301 update --yes`：備份 22 檔 → fresh build（2,387,904 B）→ OTA → **fw=v0.1.0-11-gc97d2384-dirty、app=6d750409** → 還原 22 檔 → reboot。首次驗證見 `/cache/ui_registry.ncst` SHA 唔同（新 firmware 自己重建 cache）；已加 `DERIVED_CACHE_PATHS` 容忍（ui_registry.ncst／cfg.ncst／tft.ncst），strict SHA 21/22、UI `page=pixel_controller`、`errors=0`、`font=embed/embed`。UART 設定（TX=17／RX=18、`invert_tx=1`）同 system echo／mirror route 已保留；UI log 見 `計時（預覽）：mode 0x0103、80000 ms`。
-- **未做／界線**：0x3105 仍未由 CP-F 執行（display-only）；模式跳轉仍靠 `/data/ui/action`；要真正由 0x3105 控制 UI 要開 `CONFIG_NETCORE_PIXEL`／加 handler。未 push。
+- **未做／界線**：0x3105 仍未由 CP-F 執行（display-only）；模式跳轉仍靠 `/data/ui/action`；要真正由 0x3105 控制 UI 要開 `CONFIG_NETCORE_PIXEL`／加 handler。未 push。（**2026-12-29 §7.936 已加 display-only 0x3105 handler，呢個界線已解除**。）
+
+<a id="7-936"></a>
+
+### 7.936 2026-12-29（CP-F display-only 加 NC4 `0x3105 MODE_SET` handler：S3 一條指令直接跳模式，唔再模擬 edit／rotate）
+
+- **用家要求**：直接經 S3 發「設置模式指令」，唔要用 `/data/ui/action` 做 `ui.confirm` → `ui.rotate` → `ui.confirm` 嘅編輯／下一格模擬；見到橙色 edit 框唔啱。
+- **根因**：`0x3105 MODE_SET` 嘅 handler 住喺 `render_task/nc_px_content_action.c`，整個檔由 `#if CONFIG_NETCORE_CONTENT` 包住。CP-F 係 **display-only**（`CONFIG_NETCORE_CONTENT`／`CONFIG_NETCORE_PIXEL` 都未開）→ render_task 嘅 content action 冇編入 → CP-F 收到 0x3105 frame 但完全冇 handler，所以之前「送到但唔跳」。
+- **修正（display-only layer）**：
+  - 新增 `firmware/components/tasks/lvgl_task/nc_ui_mode_cmd.c`：`#if !CONFIG_NETCORE_CONTENT` 時登記 NC4 `0x3105` action（連 broadcast `EXEC_SILENT`；唔會同 content build 重複登記）。payload 同 content 版本一致：`[type u8 (1=LED／0=全部), mode_id u8, start_delay_ms u16 LE, brightness u8 (255=不變)]`；`mode_id` 係目錄 id 低 byte（例：`0x03` → `0x0103` 甦醒模式）。handler 只 parse＋交 request，唔直接碰 LVGL。
+  - `nc_ui_spec.c`：新增 `nc_ui_mode_request()`（seqlock 交 pending request 畀 LVGL loop）＋ `ui_ext_mode_poll()`（每 tick 收 request）。`cp_apply_external_mode()` 同 UI confirm 一樣更新 `s_cp_active_idx`／記 NCSTORE `last_mode`／重設 preview 倒數／畫輪盤，但**清 edit、唔郁游標、直接套用**（保持綠框），並支援 `start_delay_ms` 排程；`brightness≠255` 同 content 版一樣 warn 並維持原亮度。若當時唔喺 `pixel_controller`，照樣記 last mode，入返頁面會還原。
+  - CMake 加 `nc_ui_mode_cmd.c`；`nc_ui_spec.h` 加 `nc_ui_mode_request()` 宣告。
+- **驗證（真板）**：
+  - build 成功（21 s）；`tools/hosttest/run_all.sh` 全通過；`tools/ui_spec.py check` PASS（8 頁）。
+  - `tools/board_update.py --port /dev/cu.usbmodem11301 update --yes`：備份 23 檔 → fresh build → OTA → **`fw=v0.1.0-12-g3ac5800e-dirty`、`app=37898331`** → 還原 23 檔 → reboot；strict SHA 22/23（1 個 `ui_registry.ncst` firmware 重建 cache 容忍）、`page=pixel_controller`、`errors=0`、`font=embed/embed`。
+  - **S3 直接指令實測**：只經 `/dev/cu.usbmodem11201` 向 `0x912C` 送一條 `0x3105` frame（`raw 0x3105 01030000ff`；冇任何 `/ui/action` 寫入）。用 S3 讀回 CP-F `/cache/store.ncst`（key `0x4D4F4445`）：**`last_mode` 261 (0x0105 亮點模式2) → 259 (0x0103 甦醒模式)**；`status display` 經 S3 見 `page=pixel_controller`、`errors=0`、`draws=466`、`fail=0`。證明 display-only 0x3105 handler 真正執行，UI 直接跳模式。
+  - 舊 `/ui/action` 測試檔已經 S3 刪除（`exists 0`）。
+- **用法**：`python3 tools/nc4.py --port /dev/cu.usbmodem11201 --addr 0x912C raw 0x3105 01030000ff`；例：`01 04 00 00 ff` → 0x0104 覺醒模式；`01 05 b8 0b ff` → 3 秒後 0x0105 亮點模式2。詳見 [`configuration.md`](../../02_guides/configuration.md) §3.5.1。
+- **界線**：今次只補 `0x3105 MODE_SET`；`0x3103 MODE_GET`／`0x3106 MODE_STOP`／`0xF06D`／`0xF06F`／`0xF087` 仍只喺 content build 有；brightness≠255 未支援（warn、不變）；0x3105 協議本身冇 ACK。未 push。
 
 ---
 

@@ -230,6 +230,26 @@ boot 時見到的警告：
 - `冇寫 invert_tx/invert_rx → 預設 0…`：硬體有 MOSFET 就要補 `invert_tx:1`。
 - `單線半雙工（tx==rx）但 open_drain=0…`：確認線上有 pull-up（idle 量 3.3V）。
 
+**直接設定 CP-F 模式（S3 bridge → NC4 `0x3105 MODE_SET`）**
+
+CP-F 係 display-only build（`CONFIG_NETCORE_CONTENT` 未開）；2026-12-29 起 `lvgl_task`
+內建 display-only `0x3105` handler，經 S3 一條指令直接跳模式，唔使再寫 `/data/ui/action`
+模擬「入 edit → 轉下一格 → confirm」：
+
+```bash
+python3 tools/nc4.py --port /dev/cu.usbmodem11201 --addr 0x912C raw 0x3105 01030000ff
+```
+
+- payload：`[type u8（1=LED、0=全部）, mode_id u8, start_delay_ms u16 LE, brightness u8（255=不變）]`
+- `mode_id` 係目錄 id 低 byte：`0x0101`→`01`、`0x0103 甦醒`→`03`、`0x0104 覺醒`→`04`、
+  `0x0105 亮點模式2`→`05`、`0x0109 戰爭`→`09`、`0x0113 脈動`→`13`
+- 例：`01 03 00 00 ff` = 即時設 `0x0103 甦醒模式`；`01 04 b8 0b ff` = `3000 ms` 後設
+  `0x0104 覺醒模式`。
+- 協議本身冇 ACK；`status display` 可睇 `ui.errors`；last mode 寫入
+  `/cache/store.ncst`（NCSTORE key `0x4D4F4445`）。
+- 界線：display-only 只補咗 `0x3105`；`0x3103`／`0x3106`／`0xF06D`／`0xF06F`／`0xF087`
+  仍只喺 `CONFIG_NETCORE_CONTENT` build 有；`brightness≠255` 會 warn 並維持原亮度。
+
 ---
 
 ## 4. 「我想改 X」對照表

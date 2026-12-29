@@ -125,6 +125,10 @@ void nc_ui_confirm(void);
 bool nc_ui_exit(void);
 void nc_ui_adjust(int delta);
 bool nc_ui_editing(void);
+// 外部模式設定（display-only build 的 NC4 0x3105 handler 用）：可由其他任務呼叫；
+// 實際套用喺下一個 nc_ui_tick()（LVGL 只可以由 lvgl_task 操作）。delay_ms 後生效；
+// brightness=255 表示不變。mode_id 係目錄 id（例如 0x0103）。
+void nc_ui_mode_request(uint16_t mode_id, uint16_t delay_ms, uint8_t brightness);
 // 診斷：目前 focus 所在 scroll container 的 y 偏移（-1 = 冇 container）。
 int  nc_ui_scroll_y(void);
 

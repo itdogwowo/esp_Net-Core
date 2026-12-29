@@ -18,6 +18,7 @@
 #include "nc_mode_catalog.h"
 #include "nc_mode_state.h"
 #include "nc_state_db.h"
+#include <stdatomic.h>
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -119,6 +120,7 @@ static void cp_confirm(void);
 static bool cp_back(void);
 static void nc_cp_reset(void);
 static void cp_update_timer(void);
+static void ui_ext_mode_poll(uint32_t now_ms);
 
 // 計時卡（pixel_controller 底部）：步數 → 實際時間（步 × frame_interval_ms）。
 static lv_obj_t *s_cp_timer_val, *s_cp_timer_chip, *s_cp_timer_bar;
@@ -141,6 +143,20 @@ static uint16_t s_cp_preview_id;
 static uint32_t s_cp_preview_start_ms;
 // 圈尾行為（loop／next／stop）：跟 ui.json 的 `on_end`（nc_ui_registry 解析）。
 static bool     s_cp_preview_stopped;    // on_end=stop：凍結 00:00，直到轉模式
+
+// ── 外部模式設定請求（display-only NC4 0x3105 → LVGL loop）────────────────
+// NC4 handler 喺 decode 任務呼叫 nc_ui_mode_request()；LVGL 唔 thread-safe，所以用
+// seqlock 交一個 pending request 畀 nc_ui_tick()，由 lvgl_task 真正套用（同 UI confirm
+// 一樣更新輪盤／NCSTORE last mode／倒數），但唔入 edit 模式、唔會郁游標。
+static _Atomic uint32_t s_ext_mode_seq;
+static uint16_t s_ext_mode_req_id;
+static uint16_t s_ext_mode_req_delay;
+static uint8_t  s_ext_mode_req_bright;
+static uint32_t s_ext_mode_seen_seq;
+static bool     s_ext_mode_pending;
+static uint16_t s_ext_mode_pending_id;
+static uint8_t  s_ext_mode_pending_bright;
+static uint32_t s_ext_mode_apply_at;
 
 // firmware 內嵌設計（lvgl_task/CMakeLists.txt 的 target_add_binary_data）
 extern const uint8_t _binary_ui_theme_json_start[];
@@ -2990,6 +3006,7 @@ void nc_ui_tick(uint32_t now_ms)
         return;
     }
     ui_mode_mirror_tick();
+    ui_ext_mode_poll(now_ms);
     nc_ui_registry_tick(now_ms);
     page_timers_poll();
     static uint32_t s_reg_gen_seen;
@@ -4465,6 +4482,109 @@ static bool cp_back(void)
     cp_draw_wheel();
     cp_place_frame(s_cp_section == 0 ? s_cp_mode_card : s_cp_bright_card, true, false);
     return true;
+}
+
+// ── display-only：外部 0x3105 MODE_SET 直接套用 UI mode ─────────────────────
+// 同 UI confirm 一樣會更新 active mode／記 NCSTORE last mode／重設倒數；
+// 但唔入 edit 模式、唔郁游標，所以螢幕直接跳到指定模式（保持綠框）。
+static int cp_mode_index_by_id(uint16_t mode_id)
+{
+    for (uint32_t i = 0; i < nc_mode_catalog_count(); i++) {
+        const nc_mode_ent_t *e = nc_mode_catalog_at(i);
+        if (e != NULL && e->id == mode_id) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+static bool cp_apply_external_mode(uint16_t mode_id, uint8_t brightness)
+{
+    int idx = cp_mode_index_by_id(mode_id);
+    if (idx < 0) {
+        // 容忍 raw 8-bit mode id（0x01xx 低 byte）。
+        const uint16_t alt = (uint16_t)(0x0100u | (mode_id & 0xFFu));
+        idx = cp_mode_index_by_id(alt);
+    }
+    if (idx < 0) {
+        ESP_LOGW(TAG, "外部 MODE_SET：mode 0x%04X 唔喺目錄（%u 個）",
+                 (unsigned)mode_id, (unsigned)nc_mode_catalog_count());
+        return false;
+    }
+    const nc_mode_ent_t *e = nc_mode_catalog_at((uint32_t)idx);
+    const uint32_t id = (e != NULL) ? e->id : mode_id;
+    if (brightness != 255) {
+        ESP_LOGW(TAG, "外部 MODE_SET：brightness=%u 未支援（唔係螢幕背光；維持原亮度）",
+                 (unsigned)brightness);
+    }
+    if (!s_cp_active) {
+        // 唔喺 pixel_controller：記低 last mode，入返頁面時 nc_cp_on_page_loaded 會還原。
+        (void)nc_db_put_u32(NC_MODE_DB_KEY_LAST, id);
+        if (nc_db_flush() != ESP_OK) {
+            ESP_LOGW(TAG, "外部 MODE_SET：記住 mode %u 落盤失敗", (unsigned)id);
+        }
+        ESP_LOGI(TAG, "外部 MODE_SET：mode 0x%04X 已記錄（pixel_controller 未開）",
+                 (unsigned)id);
+        return true;
+    }
+    s_cp_section = 0;
+    s_cp_edit = 0;
+    s_cp_cursor = idx;
+    s_cp_active_idx = idx;
+    s_cp_preview_id = 0;
+    s_cp_preview_start_ms = 0;
+    s_cp_preview_stopped = false;
+    if (nc_db_put_u32(NC_MODE_DB_KEY_LAST, id) == ESP_OK && nc_db_flush() != ESP_OK) {
+        ESP_LOGW(TAG, "外部 MODE_SET：記住 mode %u 落盤失敗", (unsigned)id);
+    }
+    cp_draw_wheel();
+    if (s_cp_mode_card != NULL && !s_cp_pending_init) {
+        cp_place_frame(s_cp_mode_card, false, false);
+    }
+    ESP_LOGI(TAG, "外部 MODE_SET：mode 0x%04X（%s）→ UI 直接套用（idx %d）",
+             (unsigned)id, (e != NULL) ? e->name : "-", idx);
+    return true;
+}
+
+// 由 nc_ui_tick() 每個 LVGL loop 呼叫：收 NC4 任務交嚟嘅請求；delay 到就套用。
+static void ui_ext_mode_poll(uint32_t now_ms)
+{
+    const uint32_t s1 = atomic_load_explicit(&s_ext_mode_seq, memory_order_acquire);
+    if ((s1 & 1u) == 0u && s1 != s_ext_mode_seen_seq) {
+        const uint16_t id = s_ext_mode_req_id;
+        const uint16_t delay = s_ext_mode_req_delay;
+        const uint8_t bright = s_ext_mode_req_bright;
+        atomic_thread_fence(memory_order_acquire);
+        const uint32_t s2 = atomic_load_explicit(&s_ext_mode_seq, memory_order_acquire);
+        if (s1 == s2) {
+            s_ext_mode_seen_seq = s1;
+            ESP_LOGI(TAG, "外部 MODE_SET 請求：mode=0x%04X、delay=%u ms、brightness=%u",
+                     (unsigned)id, (unsigned)delay, (unsigned)bright);
+            s_ext_mode_pending = true;
+            s_ext_mode_pending_id = id;
+            s_ext_mode_pending_bright = bright;
+            s_ext_mode_apply_at = now_ms + (uint32_t)delay;
+            if (delay == 0u) {
+                s_ext_mode_pending = false;
+                (void)cp_apply_external_mode(id, bright);
+            }
+        }
+    }
+    if (s_ext_mode_pending && (int32_t)(now_ms - s_ext_mode_apply_at) >= 0) {
+        s_ext_mode_pending = false;
+        (void)cp_apply_external_mode(s_ext_mode_pending_id, s_ext_mode_pending_bright);
+    }
+}
+
+void nc_ui_mode_request(uint16_t mode_id, uint16_t delay_ms, uint8_t brightness)
+{
+    const uint32_t seq = atomic_load_explicit(&s_ext_mode_seq, memory_order_relaxed);
+    atomic_store_explicit(&s_ext_mode_seq, seq + 1u, memory_order_relaxed);
+    atomic_thread_fence(memory_order_release);
+    s_ext_mode_req_id = mode_id;
+    s_ext_mode_req_delay = delay_ms;
+    s_ext_mode_req_bright = brightness;
+    atomic_store_explicit(&s_ext_mode_seq, seq + 2u, memory_order_release);
 }
 
 void nc_ui_adjust(int delta)
