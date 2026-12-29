@@ -13,6 +13,9 @@
        - cache/ui_registry.ncr 係舊 cache 檔名，新 firmware 用 ui_registry.ncst；略過唔上傳
        - config/tasks.json 新 firmware 可能自動補新 task 條目（舊條目保留即可）
   6. 逐檔 confirm、reboot；FILE_SCAN 後逐檔對 SHA-256，並檢查 display.ui.page。
+     ⚠ firmware 自己重建嘅 cache（/cache/ui_registry.ncst、/cache/cfg.ncst、/cache/tft.ncst）
+     唔會同備份 SHA 一樣（例如新字型／新 UI hash 會令 ui_registry 重建）；視為容忍，
+     唔當還原失敗。
 
 用法（喺 repo root 跑）：
   python3 tools/board_update.py --port /dev/cu.usbmodemXXXX update --yes
@@ -454,6 +457,14 @@ def expected_after_migration(path: str, local: Path):
     return None, hashlib.sha256(raw).hexdigest(), "unchanged"
 
 
+# Firmware reboot 後自己重建嘅 cache：備份只作種子，SHA 同舊備份唔同係正常。
+DERIVED_CACHE_PATHS = {
+    "/cache/ui_registry.ncst",
+    "/cache/cfg.ncst",
+    "/cache/tft.ncst",
+}
+
+
 def confirm_or_fail(yes: bool, prompt: str):
     if yes:
         return
@@ -544,6 +555,7 @@ def restore_backup(port: str, cid: int, backup_dir: Path, *, board: str,
         entries, _records = fetch_manifest(port, cid, manifest)
         log(f"[verify] manifest：{len(entries)} 個檔案")
         ok = 0
+        tolerated = []
         mismatches = []
         for item in plan:
             path = item["path"]
@@ -558,6 +570,10 @@ def restore_backup(port: str, cid: int, backup_dir: Path, *, board: str,
             a_sha = hashlib.sha256(actual).hexdigest()
             if a_sha == item["expected_sha"]:
                 ok += 1
+                continue
+            if path in DERIVED_CACHE_PATHS:
+                tolerated.append(path)
+                log(f"[verify] {path}：firmware 重建 cache（容忍；舊 {item['expected_sha'][:12]}… → 新 {a_sha[:12]}…）")
                 continue
             if path == "/config/tasks.json":
                 try:
@@ -591,7 +607,9 @@ def restore_backup(port: str, cid: int, backup_dir: Path, *, board: str,
                     f"errors={errs}、font={ui.get('font')!r}")
                 if not ui_ok:
                     mismatches.append(f"display.ui：page={page!r} errors={errs}（期望 {expected_start!r}/0）")
-        log(f"[verify] 檔案 {ok}/{len(plan)} 對 SHA-256" + ("；UI OK" if ui_ok else ""))
+        log(f"[verify] 檔案 {ok}/{len(plan)} 對 SHA-256" +
+            (f"；{len(tolerated)} 個 firmware 重建 cache 容忍" if tolerated else "") +
+            ("；UI OK" if ui_ok else ""))
         if mismatches:
             raise UpdateError("還原後驗證失敗：\n  " + "\n  ".join(mismatches))
     return {"uploaded": len(plan), "verified": ok, "expected_start": expected_start}

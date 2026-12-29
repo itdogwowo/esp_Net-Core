@@ -971,6 +971,17 @@
   fastLED 固定腳位、`invert_tx=1`、`echo` 同 RX buffer 注意；本機狀態：CP-F hardware 已改，
   system 暫有 mirror；新 S3 設定同上；`/ui/action` 測試檔會清。未 push。
 
+<a id="7-935"></a>
+
+### 7.935 2026-12-29（「甦」方格根因：zh_hant_16 cmap range 遮蔽；SPARSE_FULL 合併修正；CP-F 新 firmware＋board_update 真板 E2E）
+
+- **用家回報**：模式跳到 0x0103 甦醒模式後，「甦」顯示方格；另外見到焦點框由綠轉橙（因用 `/data/ui/action` 模擬轉盤，`ui.confirm` 第一次入 edit 模式 → `cp_place_frame` 用橙框 `0xF5A83C`；唔係 NC4 `0x3105`）。
+- **根因（cmap 遮蔽）**：`zh_hant_16.bin` 原 table1（SPARSE_TINY，range 0xA7–0xFF5E、1118 字）嘅 range 已覆蓋 U+6230 戰／U+7526 甦／U+89BA 覺，但呢 3 個字只放喺 table2。LVGL 9.6 `get_glyph_dsc_id()` 一搵到覆蓋 range 嘅表就 `return glyph_id`（bsearch 唔到 → 0），唔會再試 table2 → 真機方格。之前只修 table2 `range_length` 唔夠，被 table1 遮蔽。
+- **修正**：重建 cmap 為 ASCII FORMAT0_TINY ＋ 其餘一個 SPARSE_FULL（`unicode_list`＋`glyph_id_ofs_list` 明確指去 gid）；`zh_hant_16.bin` 139,136→**141,360 B**、cmap 1216 唔變、glyph bitmap／metrics 逐個相同、sha256 `79c5a4aaa87708c5…409fd0`；firmware 同 web_tools 兩份字型＋兩邊 baseline 更新。`tools/ui_font_extend.py` 亦改為合併 SPARSE_FULL（防止新字再被舊 range 遮蔽），roundtrip 對新字型 bit-exact。
+- **驗證**：Python 模擬 LVGL lookup：修正前 U+7526／89BA／6230 → **0**，修正後 → **1215／1216／1214**；`ui_spec check` PASS（8 頁、fonts zh 1216／zh_s 446）。
+- **板上 E2E**：`tools/board_update.py --port /dev/cu.usbmodem11301 update --yes`：備份 22 檔 → fresh build（2,387,904 B）→ OTA → **fw=v0.1.0-11-gc97d2384-dirty、app=6d750409** → 還原 22 檔 → reboot。首次驗證見 `/cache/ui_registry.ncst` SHA 唔同（新 firmware 自己重建 cache）；已加 `DERIVED_CACHE_PATHS` 容忍（ui_registry.ncst／cfg.ncst／tft.ncst），strict SHA 21/22、UI `page=pixel_controller`、`errors=0`、`font=embed/embed`。UART 設定（TX=17／RX=18、`invert_tx=1`）同 system echo／mirror route 已保留；UI log 見 `計時（預覽）：mode 0x0103、80000 ms`。
+- **未做／界線**：0x3105 仍未由 CP-F 執行（display-only）；模式跳轉仍靠 `/data/ui/action`；要真正由 0x3105 控制 UI 要開 `CONFIG_NETCORE_PIXEL`／加 handler。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

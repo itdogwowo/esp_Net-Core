@@ -2,8 +2,9 @@
 
 > **範圍**：ESP32-S3-Control-Panel-F（USB-Serial-JTAG、ST7789、LVGL UI）。
 > 已用**同一組底層指令**在本機真板手動跑完整個流程（兩次 OTA＋還原）；2026-12-29 起整合成
-> `tools/board_update.py`。工具本身有 selftest 與離線模擬，新 wrapper 未在實體板再跑一次
-> end-to-end（當時板離線）；下一塊板接上先跑一次，有問題先修工具，唔好再手動試錯。
+> `tools/board_update.py`；同日已在 CP-F 真板用新 wrapper 跑過一次 end-to-end（備份 22 檔 →
+> fresh build → OTA → factory reset → 還原 → reboot → 驗證）。過程中發現 `ui_registry.ncst`
+> 係 firmware 自己重建嘅 cache，SHA 同備份唔同係正常，工具已改為容忍（見下表）。
 
 ## 一句話
 
@@ -74,6 +75,7 @@ python3 tools/board_update.py --port /dev/cu.usbmodemXXXX restore \
 | 字型 | 新 firmware 內嵌 `zh_hant_16`／`zh_hant_12`；`zh_hant_12` 已補齊 UI 可見字（cmap 446，見 status §7.931）。舊 FAT `*.bin` 有備份就照還原；正常 `/ui/fonts` 只有 README |
 | 亮度 | 新 firmware 內定燈效亮度 31/31，唔使上傳 |
 | UART 一線接法 | 若板上 UART 接咗 AO3400 單線，`/config/hardware.json` 必須有 `invert_tx:1`（RX normal）＋ `system.json` 的 `uart0` link 加 `echo:1`；舊備份通常冇 `invert_tx`，照還原會變「完全收唔到」。詳見 [`configuration.md`](configuration.md) §3.5.1 同 status §7.934 |
+| firmware 重建 cache | `/cache/ui_registry.ncst`、`/cache/cfg.ncst`、`/cache/tft.ncst` 係 firmware 開機／reboot 自己重建（例如新字型→UI hash 變→ui_registry 重建）；SHA 唔同屬正常，唔計還原失敗（工具 `DERIVED_CACHE_PATHS` 容忍） |
 | 分割表／bootloader／NVS | **唔會備份／還原**；本工序只做 app OTA 同 `/data` 檔案 |
 
 ### 唔好做

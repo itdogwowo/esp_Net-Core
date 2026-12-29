@@ -7,7 +7,11 @@
 做法：
   1. 先用 `roundtrip` 證明 re-encode 係 bit-exact（1213 glyph 全部 byte-identical）；
   2. 再用 `extend` 由 TTC／TTF（Pillow 讀）render 缺失字，append 新 glyph
-     （gid 跟 codepoint 排序）＋新增 cmap subtable（SPARSE_TINY）。
+     （gid 跟 codepoint 排序）＋重建 cmap（ASCII FORMAT0_TINY；其餘用一個
+     SPARSE_FULL 表，glyph_id_ofs_list 明確指去 gid）。
+     ⚠ 唔可以將新字另開一個 SPARSE_TINY 表放喺後面：舊大表的 range 已經覆蓋
+     新字碼點，LVGL `get_glyph_dsc_id()` 喺第一個覆蓋到嘅表搵唔到就即刻 return 0，
+     唔會再試下一個表 → 新字永遠係方格（甦／覺／戰 就係咁中招）。
   ⚠ LVGL binfont loader 用「table size 直接串住」搵下一個 table（冇 align4）；
     所以每個 table size 一定要 4-byte 對齊（包括 padding），否則真機 load 失敗
     → UI 會 fallback demo 測試頁。呢個 script 已經照呢個規矩寫。
@@ -156,31 +160,34 @@ def build(f, glyphs_new, codes_new, out):
     while len(glyf)%4: glyf+=b'\x00'
     assert len(starts)==total_gids, (len(starts), total_gids)
     loca_payload=struct.pack('<I',total_gids)+b''.join(struct.pack('<I',o) for o in starts)
-    # 2) cmap: copy原表 payload, header data_off +16, append new subtable
-    cmap_off=f.cmap_off; cmap_size=f.u32(cmap_off)
-    n=f.cmap_count
-    if not glyphs_new:
-        cmap_payload=bytes(b[cmap_off+8:cmap_off+cmap_size])
-        head=bytes(b[:f.head_size])
-        out_bytes=head+table(TAG_CMAP,cmap_payload)+table(TAG_LOCA,loca_payload)+table(TAG_GLYF,bytes(glyf))
-        open(out,'wb').write(out_bytes)
-        return out_bytes
-    data_region=cmap_off+12+n*16
-    orig_data_len=cmap_size-8-4-n*16
-    hdrs=[]
-    for (doff,start,rlen,gid0,total,fmt) in f.cmap_headers:
-        hdrs.append(struct.pack('<IIHHHBB',doff+16,start,rlen,gid0,total,fmt,0))
-    codes=sorted(codes_new)
-    rs=min(codes)
-    new_data=b''.join(struct.pack('<H',c-rs) for c in codes)
-    new_doff=12+16*n+16+orig_data_len
-    # sparse cmap 的 range_length 一定要係 span（LVGL 用 rcp<range_length 先入 lookup）
-    span=codes[-1]-rs+1
-    hdrs.append(struct.pack('<IIHHHBB',new_doff,rs,span,f.glyph_count,len(codes),3,0))
-    cmap_payload=struct.pack('<I',n+1)+b''.join(hdrs)+bytes(b[data_region:data_region+orig_data_len])+new_data
+    # 2) cmap：ASCII FORMAT0_TINY ＋ 其餘一個 SPARSE_FULL（明確 glyph_id_ofs）。
+    # 唔可以將新字另開 sparse 表：舊大表 range 覆蓋到新碼點但 list 冇佢，
+    # LVGL 喺第一張覆蓋到嘅表搵唔到就 return 0，唔會再試後面嘅表（方格根因）。
+    code2gid=dict(f.code2gid)
+    if glyphs_new:
+        order=sorted(range(len(glyphs_new)), key=lambda i: codes_new[i])
+        for rank,i in enumerate(order):
+            code2gid[codes_new[i]]=f.glyph_count+rank
+    ascii_codes=sorted(c for c in code2gid if 0x20<=c<=0x7E)
+    if not (len(ascii_codes)==95 and all(code2gid[c]==1+i for i,c in enumerate(ascii_codes))):
+        raise SystemExit('ASCII cmap 唔係 0x20..0x7E → gid 1..95；唔可以自動重建')
+    rest=sorted(c for c in code2gid if c>0x7E)
+    if not rest:
+        raise SystemExit('冇非 ASCII 字，唔支援')
+    rs=rest[0]; maxc=rest[-1]; rlen=maxc-rs+1
+    if rlen>0xFFFF or max(code2gid[c] for c in rest)-min(code2gid[c] for c in rest)>0xFFFF:
+        raise SystemExit('non-ASCII cmap span 超過 u16，要手動分表')
+    gid0=min(code2gid[c] for c in rest)
+    data=b''.join(struct.pack('<H',c-rs) for c in rest)
+    data+=b''.join(struct.pack('<H',code2gid[c]-gid0) for c in rest)
+    hdr0=struct.pack('<IIHHHBB',44,0x20,95,1,95,2,0)
+    hdr1=struct.pack('<IIHHHBB',44,rs,rlen,gid0,len(rest),1,0)  # SPARSE_FULL
+    payload=struct.pack('<I',2)+hdr0+hdr1+data
+    size=8+len(payload); pad=(-size)%4
+    cmap_tbl=struct.pack('<I',size+pad)+b'cmap'+payload+b'\x00'*pad
     # 3) assemble
     head=bytes(b[:f.head_size])
-    out_bytes=head+table(TAG_CMAP,cmap_payload)+table(TAG_LOCA,loca_payload)+table(TAG_GLYF,bytes(glyf))
+    out_bytes=head+cmap_tbl+table(TAG_LOCA,loca_payload)+table(TAG_GLYF,bytes(glyf))
     open(out,'wb').write(out_bytes)
     return out_bytes
 
