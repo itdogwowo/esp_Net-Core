@@ -3784,3 +3784,24 @@ CMake；未 push（等用家同意）。
 
 **驗證**：device status（sys/storage/display）＋0x1005 tasks；catalog project
 flags 全部 true；`node --check`、`git diff --check`、status_pages check OK。
+
+<a id="7-999"></a>
+
+### 7.999 2026-12-29 CP-F 黑屏真因：pixel=true 嘅預設 I80 lane 搶 TFT SPI GPIO14
+
+- 用家確認「黑屏（有背光、無內容）」係最初想跟進的問題；A/B 對照：舊映像
+  `fw=v0.1.0-71-g34ffb71b-dirty`／`app=85cb2ce1` 有畫面；新 firmware 即使
+  `msc=0`、`ui.spec=1`、`pages_done`／`draws` 有增加，仍全黑（背光有亮）。
+- 真因：CP-F `driver.json` 冇 `LED_WS2812` 宣告；`pixel=true` 令 render_task
+  用 Kconfig 預設 lanes（i80＋mock），安裝 pixel I80 lane 並用
+  `CONFIG_NETCORE_PIXEL_I80_PINS`（含 GPIO14）。GPIO14 同時係 CP-F TFT SPI 的
+  data 線 → 面板資料被搶，TFT 只收到全黑/無效畫面。舊映像 pixel=false 所以正常。
+- 修正：CP-F driver.json 明確宣告 `LED_WS2812: {enable:0, list:[]}`（present=1、
+  enable=0 → render 只留 mock lane，唔讀 Kconfig 亂開 i80）；已寫入 WebMaster
+  catalog 與主程式 `ports/project/.../driver.json`。pixel=true 仍可 build，
+  pixel_* tasks 保持 -1（已編入、runtime 關）。
+- 經 WebMaster UI Build 38.6 s、OTA APPLY 15.92 s：board `mode=app`、
+  `ui.spec=1 src=fat page=home`、heap 18.7 KiB、`ui` 畫面正常（用家確認）。
+  WebMaster catalog 五個 flags 全部 true。
+- WebMaster pytest 602 passed／1 skipped／1 failed（舊 watchdog 期望）；A/B 舊
+  映像有畫面；status_pages check／git diff --check OK。

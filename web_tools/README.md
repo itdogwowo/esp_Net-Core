@@ -451,6 +451,12 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     「交還 FAT」runtime 開）。Build 38.3 s＋OTA 16.69 s 後板上 mode=app、
     `ui.spec=1 src=fat page=home`。五個 project flags 全部 true；`pixel_*`
     runtime tasks 仍 -1（實測改 level 4 會再次黑屏，待處理）。詳情 status §7.998。
+  - **CP-F 全黑真因（2026-12-29 七）**：CP-F `driver.json` 冇 LED 宣告，
+    `pixel=true` 時 render 用 Kconfig 預設 i80 lane（GPIO14）搶咗 TFT SPI
+    data → 有背光全黑；舊映像 pixel=false 正常。CP-F catalog／主程式
+    driver.json 加 `LED_WS2812:{enable:0,list:[]}`，只留 mock lane；之後
+    Build 38.6 s／OTA 15.92 s，pixel=true＋五 flags 全 true 有正常 UI。
+    pixel_* runtime tasks 仍 -1。詳情 status §7.999。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。

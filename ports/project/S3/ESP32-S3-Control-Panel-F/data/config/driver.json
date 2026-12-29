@@ -20,6 +20,10 @@
     "invert": 0,
     "init_variant": 0
   },
+  "LED_WS2812": {
+    "enable": 0,
+    "list": []
+  },
   "APA102": {
     "enable": 0,
     "list": [
