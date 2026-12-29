@@ -33,6 +33,14 @@ PROJECT_FIELDS = ("tft", "lvgl", "player", "pixel", "wifi")
 # seed 唔再由人維護：一律由 project 的 data/config/*.json 自動推導（見 project_seed_names）。
 PROJECT_EDIT_KEYS = {"tft", "lvgl", "player", "pixel", "wifi", "display"}
 SEED_ORDER = ("hardware", "system", "network", "tasks", "resources", "driver")
+TASK_SYNC_ON_LEVEL = 4
+TASK_SYNC_OFF_LEVEL = -2
+TASK_SYNC_GROUPS = {
+    "pixel": ("pixel_encode_task", "pixel_paint_task", "pixel_effect_task"),
+    "lvgl": ("lvgl_task",),
+    "player": ("player_task", "player_read_task",
+               "player_decode_task", "player_mix_task"),
+}
 BOARD_NAME_RE = re.compile(r"^[A-Z][A-Za-z0-9]*(?:-[A-Za-z0-9]+)*$")
 CHIP_NAME_PREFIX = {
     "esp32": "ESP32", "esp32s2": "ESP32-S2", "esp32s3": "ESP32-S3",
@@ -218,6 +226,58 @@ def _migrate_legacy_flags(pj: dict) -> None:
         pj.setdefault("lvgl", legacy)
 
 
+def sync_tasks_with_project_flags(pdir: Path | str, before: dict,
+                                  after: dict) -> list[dict]:
+    """project flags 改變時，順便聯動 tasks.json 對應 task 的 level。
+
+    - pixel／lvgl／player 各自對應 pixel_*／lvgl_task／player_*；
+    - render_task 跟 tft OR pixel（pixel 輸出唔一定要 TFT）；
+    - 關 flag：對應 task level → -2（唔編入 build）；
+    - 開 flag：原本 level == -2 才 → 4（正常運行）；原本 -1／>=0 保留。
+    其他 task、affinity／prio／watchdog 全部不變；tasks.json 唔存在／壞就唔改。
+    回傳實際改動 [{"name", "from", "to"}]。
+    """
+    tasks_path = Path(pdir) / "data" / "config" / "tasks.json"
+    data = _read_json(tasks_path)
+    tasks = data.get("tasks")
+    if not isinstance(tasks, list):
+        return []
+    want_on: dict[str, bool] = {}
+    for flag, names in TASK_SYNC_GROUPS.items():
+        was, now = bool(before.get(flag)), bool(after.get(flag))
+        if was == now:
+            continue
+        for name in names:
+            want_on[name] = now
+    render_was = bool(before.get("tft")) or bool(before.get("pixel"))
+    render_now = bool(after.get("tft")) or bool(after.get("pixel"))
+    if render_was != render_now:
+        want_on["render_task"] = render_now
+    if not want_on:
+        return []
+    changes: list[dict] = []
+    for t in tasks:
+        if not isinstance(t, dict):
+            continue
+        name = t.get("name")
+        if name not in want_on:
+            continue
+        old = t.get("level")
+        if want_on[name]:
+            if old != TASK_SYNC_OFF_LEVEL:
+                continue
+            new = TASK_SYNC_ON_LEVEL
+        else:
+            if old == TASK_SYNC_OFF_LEVEL:
+                continue
+            new = TASK_SYNC_OFF_LEVEL
+        t["level"] = new
+        changes.append({"name": name, "from": old, "to": new})
+    if changes:
+        _write_json_atomic(tasks_path, data)
+    return changes
+
+
 def sync_from_ports(source_ports: Path | str | None = None,
                     dest_ports: Path | str | None = None,
                     meta_path: Path | str | None = None) -> dict:
@@ -371,6 +431,7 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
     if not pj:
         raise ValueError(f"{rec['name']} 的 project.json 唔存在或壞咗")
     _migrate_legacy_flags(pj)
+    before = {k: bool(pj.get(k, False)) for k in PROJECT_FIELDS}
     for key, value in patch.items():
         if key not in PROJECT_EDIT_KEYS:
             raise ValueError(f"project.json 唔可以經呢度改 {key!r}"
@@ -389,8 +450,12 @@ def save_project(board_query: str, project_name: str, patch: dict) -> dict:
     validate_project_flag_deps(project_flags(pj))
     pj["seed"] = project_seed_names(pdir)
     _write_json_atomic(pdir / "project.json", pj)
+    after = {k: bool(pj.get(k, False)) for k in PROJECT_FIELDS}
+    task_sync = sync_tasks_with_project_flags(pdir, before, after)
     _refresh_catalog_meta()
-    return get_project(board["name"], rec["name"])
+    out = get_project(board["name"], rec["name"])
+    out["taskSync"] = task_sync
+    return out
 
 
 def create_project(board_query: str, name: str, template: str | None = None,

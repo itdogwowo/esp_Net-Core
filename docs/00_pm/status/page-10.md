@@ -3636,3 +3636,67 @@ project，理解成本高。
   GUIDED_FLOW_IDS 移除 5 個 parametrized id＋新增 1 個 frontend test）。
 
 **③ 未做**：冇改 server API／firmware／CMake；冇 OTA／flash；未 push。
+
+<a id="7-996"></a>
+
+### 7.996 2026-12-29 WebMaster：project flags → tasks.json level 聯動
+
+**用家**：「做少少聯動——例如 pixel 預設關閉時你幫我結構化設定都關閉；但當我
+選取咗之後，順便幫我把它們轉為 -1 或者正常 level。」
+
+**UX 決定**
+- Step 2 功能開關唔再只改 project.json、要另外去結構化設定改 tasks：儲存 flags
+  時 server 順便更新同一個 project 的 `data/config/tasks.json` level。
+- Mapping：
+  - `pixel` ↔ `pixel_encode_task`／`pixel_paint_task`／`pixel_effect_task`
+  - `lvgl` ↔ `lvgl_task`
+  - `player` ↔ `player_task`／`player_read_task`／`player_decode_task`／`player_mix_task`
+  - `render_task` ↔ `tft OR pixel`（pixel 輸出唔一定要 TFT；Matrix pixel=true、tft=false
+    有 render_task=4；tft 開 pixel 關都保持 render_task=4）
+- 規則：flag 關 → 對應 task level=-2（唔編入）；flag 開 → 原本 -2 才轉 4（正常
+  運行；已手動設 -1／>=0 保留，不覆蓋）；只喺 flag 真正改變時觸發（只改 wifi
+  唔碰 tasks）；其他 task、affinity／prio／watchdog 不變；tasks.json 唔存在／壞
+  就唔改。WiFi flag 只 gate build，network.json 的 enable／SSID 仍由用戶自己設。
+
+**① 實作**
+- `web_catalog.py`：
+  - 新 `TASK_SYNC_ON_LEVEL=4`／`TASK_SYNC_OFF_LEVEL=-2`／`TASK_SYNC_GROUPS`；
+  - 新 `sync_tasks_with_project_flags(pdir, before, after) -> [{name,from,to}]`，
+    讀 tasks.json、逐個 flag group 比較 before／after、改 level、寫回；
+  - `save_project()`：migrate 後記低 before flags；validate 後寫 project.json；
+    after flags → sync；save response 加 `taskSync` 陣列（無 tasks 檔＝[]）。
+- UI：
+  - `#projFlagSyncHint`（features pane）寫明 mapping／-2↔4／-1 保留。
+  - `62-catalog.js` saveProject 讀 `r.data.taskSync`：toast／log 寫聯動；
+    `#projSaveHint` 顯示「已儲存所選 project；tasks.json 已聯動：render_task、
+    pixel_* → level 4／-2。再按 Step 3 Build…」；dispatch
+    `espwm:project-file-saved`（detail.path=`data/config/tasks.json`），令
+    62-config 若正在看 tasks 會 reload 最新 level。cache-bust `62-catalog.js?v=20261229d`。
+- API 兼容：其他 fields／display／file API 不變；`taskSync` 係新增 response 欄位。
+
+**② 測試**
+- `tests/test_web_catalog.py` 新
+  `test_save_project_syncs_task_levels_with_flag_changes`：pixel 關→開（pixel_*＋
+  render -2→4，affinity／prio 保留、trigger／lvgl 不受影響）；pixel 關但 tft 開
+  （pixel_*→-2、render 保持 4）；tft 關（render→-2）；原本 -1 開 flag 時保留；
+  -1→關→-2、再開→4；只改 wifi → taskSync=[]。舊 `test_get_and_save...` 加
+  `taskSync == []`（冇 tasks.json）。
+- `tests/test_frontend_build.py` 新
+  `test_flag_save_syncs_tasks_ui_and_reloads_structured_tab`；`FIRMWARE_LAYOUT_IDS`
+  加 `projFlagSyncHint`。frontend 兩檔：**134 passed**。
+- 全 WebMaster pytest：**589 passed／2 skipped／2 failed**（同一對舊
+  `test_lvgl_studio`：renderdock cp950／watchdog 舊期望；比上次 586 多 3 個：
+  web_catalog 新 test、frontend 新 test、新 layout id param）。
+- 真瀏覽器（Matrix，default project，pixel 預設 true／tasks 4）：
+  1) pixel 取消＋儲存 → hint「tasks.json 已聯動：render_task、pixel_encode_task、
+     pixel_paint_task、pixel_effect_task → level -2」；開結構化設定 → 四個 task
+     真係 -2；
+  2) pixel 再勾＋儲存 → hint「… → level 4」；結構化設定四個 task 係 4。
+     Matrix catalog project.json／tasks.json 測試後已 `git restore`；meta 用
+     `_refresh_catalog_meta()` 重算。
+- 期間使用者正用 CP-F 做 pixel=true＋pixel tasks=-1 的 build（job b-1798513096641，
+  492 s ok）；等 build 完成先 restart server，**冇覆蓋使用者 CP-F catalog 修改**
+  （CP-F project.json／tasks.json 保持其修改；sourceChanged=true）。
+- `node --check` 62-catalog、status_pages check、`git diff --check` OK。
+
+**③ 未做**：冇改 firmware／CMake；冇 OTA／flash；未 push。

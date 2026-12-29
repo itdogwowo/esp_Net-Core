@@ -408,6 +408,20 @@ PATH（bundled cmake／ninja／gcc、`IDF_COMPONENT_CACHE_PATH`、`ESP_ROM_ELF_D
     copy 明示「建立後自動揀選，再到 Step 2 改功能開關」「要保留原本另開新變體，
     先用 Step 1『＋ 新增 project』」。`projCatalogHint`／`projSaveHint` 都改為
     「所選 project（WebMaster 副本）」，避免用戶以為改 flag 就要新增 project。
+  - Flag → tasks 聯動（2026-12-29 四）：儲存 Step 2 flags 時，server
+    `sync_tasks_with_project_flags()` 順便改該 project 的 `data/config/tasks.json`
+    level，唔使去結構化設定再改一次：
+    - `pixel` ↔ `pixel_encode_task`／`pixel_paint_task`／`pixel_effect_task`
+    - `lvgl` ↔ `lvgl_task`
+    - `player` ↔ `player_task`／`player_read_task`／`player_decode_task`／`player_mix_task`
+    - `render_task` ↔ `tft OR pixel`（pixel 輸出唔一定需要 TFT）
+    - flag 關 → 對應 task level=-2；flag 開 → 原本 -2 才變 4（正常運行），
+      原本 -1／>=0 保留；其他 task、`affinity`／`prio`／`watchdog` 不變；
+      tasks.json 唔存在／壞就唔改。只在 flag 真正改變時觸發（只改 wifi 唔碰 tasks）。
+    - save response 加 `taskSync: [{name,from,to}]`；UI `#projSaveHint` 顯示
+      「tasks.json 已聯動：… → level 4／-2」，並 dispatch `espwm:project-file-saved`
+      （path `data/config/tasks.json`）令 62-config 若正顯示 tasks 會即時 reload。
+      `#projFlagSyncHint` 預先講明 mapping／level 規則；cache-bust 62-catalog `20261229d`。
 - **燒錄來源「板＋project 的已 build 映像」**：
   - 新 API `GET /api/build/artifacts?board=<name>&project=<name or empty>` →
     `{board,project,outputName,items:[{path,name,size,builtAt,mtime,chip,sha256,git,latest}]}`。
@@ -598,7 +612,7 @@ Build 按鈕 busy 變「建置中…」disabled；**reload 頁面會自動黐返
 | `GET /api/build/catalog` | WebMaster ports 副本：完整 boards／projects／meta＋`sourceChanged` |
 | `POST /api/build/catalog/sync` | body `{confirm:true}`；由主程式 `ports/` 快照覆蓋 WebMaster 副本（唔改主程式） |
 | `GET /api/build/catalog/project?board=…&project=…` | project.json、自動推導的 seed、可編輯檔案清單（空 project＝default） |
-| `POST /api/build/catalog/project/save` | body `{board, project, patch:{tft?,lvgl?,player?,pixel?,wifi?}}`；lvgl／player 要 tft=true；舊 display map；seed 自動推導、唔可 patch；只改副本 |
+| `POST /api/build/catalog/project/save` | body `{board, project, patch:{tft?,lvgl?,player?,pixel?,wifi?}}`；lvgl／player 要 tft=true；舊 display map；seed 自動推導、唔可 patch；flag 改變會聯動 tasks.json 並回 `taskSync[]`；只改副本 |
 | `POST /api/build/catalog/project/new` | body `{board, name, template?, fields?, confirm:true}`；copy 新 project 入副本 |
 | `GET /api/build/catalog/project/file?board=…&project=…&path=…` | 讀 project 內 `.json`／`.defaults` 文字檔 |
 | `POST /api/build/catalog/project/file` | body `{board, project, path, content}`；validate JSON 後寫副本；tasks／network／hardware 另做 firmware-aligned validation，成功回 `data.warnings[]` |

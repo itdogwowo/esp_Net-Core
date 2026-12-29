@@ -55,6 +55,7 @@ FIRMWARE_LAYOUT_IDS = [
     "btnToggleNewBoard", "btnToggleNewProject",
     "projTabs", "projTabBtnFeatures", "projTabBtnStructured", "projTabBtnRaw",
     "projPaneFeatures", "projPaneStructured", "projPaneRaw",
+    "projFlagSyncHint",
 ]
 
 
@@ -296,6 +297,17 @@ def test_new_project_is_clone_only_and_hands_off_to_step2():
     assert 'setProjTab("features")' in body
     assert "btnToggleNewProject" in body
     assert "只改所選 project" in cat
+
+
+def test_flag_save_syncs_tasks_ui_and_reloads_structured_tab():
+    """儲存 flags 後 UI 收到 taskSync；hint 講聯動結果，並通知結構化分頁 reload tasks。"""
+    page = html()
+    assert 'id="projFlagSyncHint"' in page
+    assert "render_task 跟 tft 或 pixel" in page
+    cat = js("62-catalog.js")
+    assert "taskSync" in cat
+    assert 'detail: { path: "data/config/tasks.json", changes: sync }' in cat
+    assert "tasks.json 已聯動" in cat
 
 
 def test_build_success_auto_transfers_to_flash_and_preselects_artifact():

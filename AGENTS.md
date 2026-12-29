@@ -213,6 +213,11 @@
 > 表單移除重複 flag checkbox，只做名稱＋模板複製（模板預設目前 project），建立後
 > 自動揀新 project、收合面板、切 Step 2「功能開關」。API `/project/new` 仍接受
 > optional `fields`（工具兼容），UI 唔再送。詳情 status §7.995。
+> **2026-12-29 WebMaster flag→tasks 聯動**：儲存 Step 2 flags 時自動更新
+> `data/config/tasks.json` level——pixel→pixel_*、lvgl→lvgl_task、player→player_*、
+> render_task→tft OR pixel；關 flag→-2，開 flag（原本 -2）→4，原本 -1／>=0 保留；
+> affinity／prio／watchdog 不動；tasks.json 缺失／壞不改；只在 flag 改變時觸發。
+> save API 回 `taskSync[]`；UI hint 顯示聯動結果並通知結構化分頁 reload。詳情 status §7.996。
 >
 > **2026-12-22 現況快照**（詳細數字見 status 最後一頁 §7.9xx）
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；

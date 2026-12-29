@@ -187,16 +187,37 @@ const CatalogUI = (function () {
     }
     setHint("#projSaveHint", "儲存中…", "");
     try {
-      await api("/api/build/catalog/project/save", {
+      const r = await api("/api/build/catalog/project/save", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ board: d.board.name, project: d.project, patch }),
       });
+      const sync = (r.data && r.data.taskSync) || [];
       S.wantFile = $("#projFileSelect").value;
-      toast("已儲存 " + d.project + " 的 project.json（WebMaster 副本）", "ok", 5000);
-      logLine("CATALOG project.json 已儲存：" + d.project + "（" + d.board.name + "）", "info");
+      const onNames = sync.filter((c) => c.to !== -2).map((c) => c.name);
+      const offNames = sync.filter((c) => c.to === -2).map((c) => c.name);
+      const syncParts = [];
+      if (onNames.length) syncParts.push(onNames.join("、") + " → level 4");
+      if (offNames.length) syncParts.push(offNames.join("、") + " → level -2");
+      toast(sync.length
+        ? ("已儲存 " + d.project + "；tasks.json 已聯動更新")
+        : ("已儲存 " + d.project + " 的 project.json（WebMaster 副本）"),
+        "ok", 6000);
+      logLine("CATALOG project.json 已儲存：" + d.project + "（" + d.board.name + "）"
+        + (sync.length ? "；聯動 " + sync.map((c) => c.name + " " + c.from + "→" + c.to).join("、") : ""),
+        "info");
       await BuildApi.loadInfo(true);
-      setHint("#projSaveHint", "已儲存到所選 project（WebMaster 副本）；再按 Step 3 Build 才會影響 firmware。", "ok");
+      if (sync.length) {
+        document.dispatchEvent(new CustomEvent("espwm:project-file-saved", {
+          detail: { path: "data/config/tasks.json", changes: sync },
+        }));
+        setHint("#projSaveHint",
+          "已儲存所選 project；tasks.json 已聯動：" + syncParts.join("；")
+          + "。再按 Step 3 Build 才會影響 firmware。", "ok");
+      } else {
+        setHint("#projSaveHint",
+          "已儲存到所選 project（WebMaster 副本）；再按 Step 3 Build 才會影響 firmware。", "ok");
+      }
     } catch (e) {
       setHint("#projSaveHint", "儲存失敗：" + e.message, "err");
       toast("儲存 project.json 失敗：" + e.message, "err", 9000);

@@ -107,6 +107,7 @@ def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
     assert (pj["tft"] is True and pj["lvgl"] is True and pj["player"] is True
             and pj["pixel"] is True and pj["wifi"] is False and "display" not in pj)
     assert pj["seed"] == ["system"]          # 自動由 data/config 推導
+    assert out["taskSync"] == []              # 冇 tasks.json → 唔聯動
     # 只寫網頁副本
     mp = json.loads((src / "project/S3/Board-A/project.json").read_text(encoding="utf-8"))
     assert (mp["tft"] is False and mp["lvgl"] is False and mp["player"] is False
@@ -133,6 +134,74 @@ def test_get_and_save_project_fields_only_web_copy(workdir, monkeypatch):
     legacy = web_catalog.save_project("Board-A", "Board-A", {"display": True})
     lp = legacy["projectJson"]
     assert lp["tft"] is True and lp["lvgl"] is True and "display" not in lp
+
+
+def test_save_project_syncs_task_levels_with_flag_changes(workdir, monkeypatch):
+    """pixel／lvgl／player／render task 跟 flags 聯動；只改 level，其他欄位保留。"""
+    src, dest, meta = _mini_catalog(workdir, monkeypatch)
+    tp = dest / "project/S3/Board-A/data/config/tasks.json"
+    tasks = [
+        {"name": "render_task", "level": -2, "affinity": [1, 0], "prio": 6},
+        {"name": "pixel_encode_task", "level": -2, "affinity": [0, 1], "prio": 6},
+        {"name": "pixel_paint_task", "level": -2, "affinity": [0, 1], "prio": 5},
+        {"name": "pixel_effect_task", "level": -2, "affinity": [1, 0], "prio": 5},
+        {"name": "lvgl_task", "level": -2, "affinity": [1, 0], "prio": 5},
+        {"name": "trigger_task", "level": 2, "affinity": [1, 0], "prio": 6},
+        {"name": "player_task", "level": -2},
+        {"name": "player_read_task", "level": -2},
+        {"name": "player_decode_task", "level": -2},
+        {"name": "player_mix_task", "level": -2},
+    ]
+    tp.write_text(json.dumps({"version": 1, "tasks": tasks}, indent=2) + "\n", encoding="utf-8")
+
+    def snapshot():
+        return {t["name"]: t for t in json.loads(tp.read_text(encoding="utf-8"))["tasks"]}
+
+    # pixel 開啟：pixel_* 由 -2 → 4，render_task 跟 pixel 一齊開
+    out = web_catalog.save_project("Board-A", "Board-A", {"pixel": True})
+    assert {c["name"] for c in out["taskSync"]} == {
+        "render_task", "pixel_encode_task", "pixel_paint_task", "pixel_effect_task"}
+    assert all(c["from"] == -2 and c["to"] == 4 for c in out["taskSync"])
+    snap = snapshot()
+    assert snap["pixel_paint_task"]["level"] == 4
+    assert snap["pixel_paint_task"]["affinity"] == [0, 1]
+    assert snap["pixel_paint_task"]["prio"] == 5
+    assert snap["lvgl_task"]["level"] == -2 and snap["trigger_task"]["level"] == 2
+
+    # pixel 關、tft 開：pixel_* 回 -2；render_task 仍由 tft 支撐 → 保持 4
+    out = web_catalog.save_project("Board-A", "Board-A", {"pixel": False, "tft": True})
+    assert {c["name"] for c in out["taskSync"]} == {
+        "pixel_encode_task", "pixel_paint_task", "pixel_effect_task"}
+    assert all(c["to"] == -2 for c in out["taskSync"])
+    assert snapshot()["render_task"]["level"] == 4
+
+    # tft 關：render_task 回 -2
+    out = web_catalog.save_project("Board-A", "Board-A", {"tft": False})
+    assert out["taskSync"] == [{"name": "render_task", "from": 4, "to": -2}]
+    assert snapshot()["render_task"]["level"] == -2
+
+    # 原本已手動設 -1：開 flag 時保留 -1；render／player group 仍由 -2 → 4
+    data = json.loads(tp.read_text(encoding="utf-8"))
+    for t in data["tasks"]:
+        if t["name"] == "lvgl_task":
+            t["level"] = -1
+    tp.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    out = web_catalog.save_project("Board-A", "Board-A", {
+        "tft": True, "lvgl": True, "player": True})
+    names = {c["name"] for c in out["taskSync"]}
+    assert names == {"render_task", "player_task", "player_read_task",
+                     "player_decode_task", "player_mix_task"}
+    assert snapshot()["lvgl_task"]["level"] == -1
+
+    # 關 lvgl：-1 → -2；再開：-2 → 4（正常 level）
+    out = web_catalog.save_project("Board-A", "Board-A", {"lvgl": False})
+    assert out["taskSync"] == [{"name": "lvgl_task", "from": -1, "to": -2}]
+    out = web_catalog.save_project("Board-A", "Board-A", {"lvgl": True})
+    assert out["taskSync"] == [{"name": "lvgl_task", "from": -2, "to": 4}]
+
+    # 只改 wifi：唔碰 tasks
+    out = web_catalog.save_project("Board-A", "Board-A", {"wifi": True})
+    assert out["taskSync"] == []
 
 
 def test_project_file_read_write_validation(workdir, monkeypatch):
