@@ -299,6 +299,29 @@ static int plan_lanes(void)
         (void)snprintf(s_cfg.lane[0].ring, sizeof(s_cfg.lane[0].ring), "%s.prd", be);
 #endif
     }
+    // driver 冇 LED 宣告時都要跟 hardware config：
+    //   · hardware 有任何 enabled I80 → 保留預設 i80 lane（下面的 i80_src 用
+    //     hardware 腳位，唔再讀 Kconfig 字串）；
+    //   · 完全冇 enabled I80（包括 CP-F 寫住 I80.enable=false，parser 會令
+    //     n_i80=0）→ 明確冇 I80，預設只留 mock lane，唔可以靠 Kconfig 硬編碼
+    //     腳位自行安裝 pixel I80 lane。Kconfig 腳位只做最後 legacy fallback。
+    const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+    if (!json_applied && !s_cfg_explicit && decl == NULL) {
+        bool any_i80 = false;
+        for (uint8_t i = 0; hw != NULL && i < hw->n_i80; i++) {
+            if (hw->i80[i].enable) {
+                any_i80 = true;
+                break;
+            }
+        }
+        if (!any_i80) {
+            json_applied = true;
+            memset(s_cfg.lane, 0, sizeof(s_cfg.lane));
+            s_cfg.nlane = 1;
+            (void)snprintf(s_cfg.lane[0].be, sizeof(s_cfg.lane[0].be), "%s", "mock");
+            (void)snprintf(s_cfg.lane[0].ring, sizeof(s_cfg.lane[0].ring), "%s", "mock.prd");
+        }
+    }
     for (int i = 0; i < s_cfg.nlane && i < NC_PX_MAX_LANES; i++) {
         const uint32_t px = stage_px(s_cfg.lane[i].be);
         if (px == 0) {
@@ -445,6 +468,40 @@ static bool i80_src(int out[18], int *width_out, int *lanes_out, int *cs_out)
         *lanes_out = lanes;
         *cs_out = (int)b->cs;          // -1 = 冇登記（面板才有）
         return true;
+    }
+    // 有 hardware I80 段就用它的腳位（config 係真相）；冇任何 enabled I80
+    // 就停用，唔再讀 Kconfig 硬編碼 pin string。
+    const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+    if (hw != NULL && hw->n_i80 > 0) {
+        for (uint8_t i = 0; i < hw->n_i80; i++) {
+            const nc_i80_cfg_t *b = &hw->i80[i];
+            if (!b->enable) {
+                continue;
+            }
+            const int w = (b->bus_width == 16) ? 16 : 8;
+            const int n_used = (b->n_used > 0) ? (int)b->n_used : (int)b->n_data;
+            if (n_used < 1 || n_used > w) {
+                ESP_LOGW(TAG, "I80[%u] 有效 lane 數 %d 不合理 → 跳過", (unsigned)i, n_used);
+                continue;
+            }
+            for (int k = 0; k < n_used; k++) {
+                out[k] = b->data[k];
+            }
+            out[w] = b->wr;
+            out[w + 1] = b->dc;
+            int lanes = CONFIG_NETCORE_PIXEL_I80_LANES;
+            if (lanes < 1) {
+                lanes = 1;
+            }
+            if (lanes > n_used) {
+                lanes = n_used;
+            }
+            *width_out = w;
+            *lanes_out = lanes;
+            *cs_out = (int)b->cs;
+            return true;
+        }
+        return false;
     }
     const int w = (CONFIG_NETCORE_PIXEL_I80_BUS_WIDTH == 16) ? 16 : 8;
     if (!parse_i80_pins(out, w)) {

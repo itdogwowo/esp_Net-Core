@@ -91,10 +91,5 @@
         "profile": "UART_MOTOR"
       }
     ]
-  },
-  "LED_WS2812": {
-    "_comment": "CP-F 冇 LED 燈鏈；明確 enable=0，pixel=true 時 render 只留 mock lane，唔可以用 Kconfig 預設 i80 lane（會搶 TFT SPI 的 GPIO14）",
-    "enable": 0,
-    "list": []
   }
 }

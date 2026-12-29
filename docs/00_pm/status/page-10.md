@@ -3796,13 +3796,17 @@ flags 全部 true；`node --check`、`git diff --check`、status_pages check OK�
   用 Kconfig 預設 lanes（i80＋mock），安裝 pixel I80 lane 並用
   `CONFIG_NETCORE_PIXEL_I80_PINS`（含 GPIO14）。GPIO14 同時係 CP-F TFT SPI 的
   data 線 → 面板資料被搶，TFT 只收到全黑/無效畫面。舊映像 pixel=false 所以正常。
-- 修正：CP-F driver.json 明確宣告 `LED_WS2812: {enable:0, list:[]}`（present=1、
-  enable=0 → render 只留 mock lane，唔讀 Kconfig 亂開 i80）；已寫入 WebMaster
-  catalog、主程式 project `driver.json`，以及 hardware `driver.json`
-  （build-time fallback 都安全）。pixel=true 仍可 build，pixel_* tasks 保持 -1
-  （已編入、runtime 關）。
-- 經 WebMaster UI Build 38.6 s、OTA APPLY 15.92 s：board `mode=app`、
-  `ui.spec=1 src=fat page=home`、heap 18.7 KiB、`ui` 畫面正常（用家確認）。
-  WebMaster catalog 五個 flags 全部 true。
+- 中間試過喺 CP-F driver.json 加 `LED_WS2812:{enable:0,list:[]}` 作 workaround，
+  螢幕確實正常；但用家指出腳位應跟 config，唔應該靠 Kconfig 預設硬開 i80，
+  所以最終移除該假宣告，改 firmware：
+  - `render_task` 的 `plan_lanes()`：driver 冇 LED 宣告時，如果 hardware 冇任何
+    enabled I80（CP-F `I80.enable=false` → parser n_i80=0），預設只留 mock lane，
+    唔再讀 Kconfig 的 `CONFIG_NETCORE_PIXEL_I80_PINS` 自行安裝 i80；
+  - `i80_src()`：hardware 有 I80 段就用 hardware 腳位；全部 disabled 就停用；
+    只有完全冇 hardware I80 段的 legacy 板才保留 Kconfig fallback。
+- 最終 driver.json 冇 LED_WS2812 宣告、pixel=true、五 flags 全 true；經
+  WebMaster UI Build 15.8 s、OTA APPLY 16.71 s：board `mode=app`、
+  `ui.spec=1 src=fat page=home`、app `fc0d7007`、畫面正常（用家確認）。
+  pixel_* tasks 保持 -1（已編入、runtime 關）。
 - WebMaster pytest 602 passed／1 skipped／1 failed（舊 watchdog 期望）；A/B 舊
   映像有畫面；status_pages check／git diff --check OK。
