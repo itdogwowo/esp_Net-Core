@@ -3774,7 +3774,9 @@ CMake；未 push（等用家同意）。
   draws=21`，屏幕正常。
 - 已把 WebMaster catalog CP-F `system.json` `usb0 msc` 1→0（經 WebMaster
   project file API，格式跟 server 重寫），Build 38.3 s、OTA APPLY 16.69 s；
-  板上 `fw=v0.1.0-80-g18587fea-dirty`、app `14e2407b`、mode app、ui 正常。
+  commit 後再用 app Build 36.9 s、OTA APPLY 16.73 s，板上
+  `fw=v0.1.0-81-g006d6b3a`、app `a9bf06d1`、mode app、`ui.spec=1 src=fat
+  page=home`（draws 21）。
   USB 磁碟仍可 runtime 用 WebMaster「交還 FAT」交返 host；只係唔再開機自動交。
 - `pixel_*` 三個 runtime task 保持 -1（已編入、runtime 關）：實驗設 level 4
   + reboot（msc=0）會令 `ui.spec` 再次變 0／黑屏；已 revert。所以「全部 flag
