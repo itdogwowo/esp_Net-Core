@@ -426,6 +426,8 @@ LVGL page buffer、stage 鏈；zero-copy 同 page slot 的 ownership 不變。�
 - paint 寫 ring／子幀／commit 計步：`firmware/components/tasks/pixel_paint_task/nc_px_paint_task.c`
 - 模式生命週期：`firmware/components/tasks/pixel_effect_task/nc_px_content.{c,h}`
 - 六條模式指令：`firmware/components/tasks/pixel_effect_task/nc_px_content_action.c`
+  （歷史；2026-12-16 搬 render_task，2026-12-30 0x31xx 產品指令再搬
+  `firmware/components/action/pixel_action/nc_pixel_action.c`）
 - effect loop 現時叫 `nc_content_tick()`：`firmware/components/tasks/pixel_effect_task/nc_px_effect_task.c`
 - render loops／beat／push：`firmware/components/tasks/render_task/nc_render_task.c`
 - LVGL 頁面／weak API：`firmware/components/tasks/lvgl_task/nc_lvgl_task.c`、

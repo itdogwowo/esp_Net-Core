@@ -2465,44 +2465,8 @@ static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *json)
     }
 }
 
-// 二進位回覆（mp schema 的欄位順序、little-endian）。同 reply_json 共用
-// decoder 的回覆幀，唔喺 decode stack 開大 buffer。
-static void reply_bin(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
-{
-    if (ctx == NULL || ctx->send == NULL || ctx->decoder == NULL || p == NULL) {
-        return;
-    }
-    uint8_t *fb = nc4_decoder_reply_buf(ctx->decoder);
-    if (fb == NULL) {
-        return;
-    }
-    if (n > NC4_REPLY_JSON_MAX) {
-        ESP_LOGW(TAG, "reply_bin 太大（%u B > %u）→ 唔送", (unsigned)n,
-                 (unsigned)NC4_REPLY_JSON_MAX);
-        return;
-    }
-    uint8_t *data = fb + NC4_HDR_LEN;
-    memcpy(data, p, n);
-    const int total = nc4_pack_into(fb, NC4_REPLY_FRAME_MAX, cmd,
-                                    nc4_reply_addr(ctx), data, n);
-    if (total > 0) {
-        ctx->send(ctx->send_arg, fb, (size_t)total);
-    }
-}
-
-// ── mp 既有指令（slave/schema/pixel.json；**唔另開新指令**）──────────────
-//   0x3101 MODE_LIST_QUERY → 0x3102（mode_type, count, entries u16 LE）
-//   0x3103 MODE_GET → 0x3104（mode_type, mode_id, elapsed_ms, total_ms, running）
-//   0x3105 MODE_SET（mode_type, mode_id, start_delay_ms u16, brightness u8）
-//   0x3106 MODE_STOP（action u8）
-// 我們只有 LED → mode_type 1；內部 id 保持 mode JSON 的 id（≤255 才可以單播）。
-#define NC4_CMD_MODE_LIST      0x3101
-#define NC4_CMD_MODE_LIST_RSP  0x3102
-#define NC4_CMD_MODE_GET       0x3103
-#define NC4_CMD_MODE_GET_RSP   0x3104
-#define NC4_CMD_MODE_SET       0x3105
-#define NC4_CMD_MODE_STOP      0x3106
-
+// ── 產品域 pixel 指令（0x31xx）已集中喺 components/action/pixel_action（2026-12-30）；
+//    本檔只留下面嘅 0xF0xx 量測指令。
 // 0xF087 PLAY_END_SET：手動選 mode 播完一圈之後——0=LOOP、1=NEXT、2=STOP。
 // payload 空＝查詢；1 byte＝設定。reply 0xF088 JSON（同 0xF06E 一樣係 str_u16）。
 #define NC4_CMD_PLAYEND     0xF087

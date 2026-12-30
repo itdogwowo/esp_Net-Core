@@ -78,6 +78,15 @@ if(NC_TASK_OFF)
     message(STATUS "tasks.json level=-2 → 唔編 task：${NC_TASK_OFF}")
 endif()
 
+# action/pixel_action 要唔要 include render_task 的 content handler（0x3103/05/06）？
+# component CMake 喺 component_get_requirements 的另一個 context 重新 include，
+# 睇唔到呢度的普通變數；env 一定繼承得到（同 NC_PORT／NC_PROJECT 一樣）。
+if("render_task" IN_LIST NC_TASK_OFF)
+    set(ENV{NC_RENDER_TASK_BUILT} "0")
+else()
+    set(ENV{NC_RENDER_TASK_BUILT} "1")
+endif()
+
 # 建置設定（SDKCONFIG_DEFAULTS）＝ 共通預設 → 硬體板覆蓋 → project 覆蓋（後者勝）。
 # project 主要是 runtime 設定（project.json ＋ data/config）；但同一塊硬體可以掛
 # 不同的外接組合（例如 SuperMini ＋ LED Textkit 佔 GPIO1–5），那組腳位是 build-time
@@ -150,6 +159,7 @@ set(_nc_extra_dirs
     "${CMAKE_CURRENT_LIST_DIR}/components/action/file_action"
     "${CMAKE_CURRENT_LIST_DIR}/components/action/hw_action"
     "${CMAKE_CURRENT_LIST_DIR}/components/action/ota_action"
+    "${CMAKE_CURRENT_LIST_DIR}/components/action/pixel_action"
     # ── 匯流排驅動器（對照舊專案 slave/driver/*_drv.py）──
     # 一個周邊一個組件：driver/drv_uart、driver/drv_usb、driver/drv_sd、driver/drv_eth
     "${CMAKE_CURRENT_LIST_DIR}/components/driver"
@@ -168,7 +178,7 @@ set(_nc_extra_dirs
     # 一個域一個 component：components/sw/effects/<域>_effects/。
     # 規則見 docs/03_notes/behavior-taxonomy.md §2.0（引擎 vs 實作）／§3。
     "${CMAKE_CURRENT_LIST_DIR}/components/sw/effects/pixel_effects"
-    # 模式目錄（NCMODES）：local 掃描同 remote 查詢都寫入同一本；0x3101／0x3107 由它答。
+    # 模式目錄（NCMODES）：local 掃描同 remote 查詢都寫入同一本；0x31xx 指令住 action/pixel_action。
     "${CMAKE_CURRENT_LIST_DIR}/components/sys/mode")
 
 # ── 任務（生產任務）：邊個 task component 加入，睇上面 NC_TASK_OFF（project tasks.json）──

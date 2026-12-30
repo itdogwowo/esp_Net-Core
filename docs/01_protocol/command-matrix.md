@@ -1,8 +1,12 @@
 # mp_Net-Core → esp_Net-Core 指令對照與遷移計劃（2026-12-05）
 
 > **2026-12-22 大掃除**：本文件引用嘅 `modules/lab/*` 一次性 lab 已移除（清單／方法見 [modules/lab/README.md](../../modules/lab/README.md)）；方法同結果保留喺本文件。
+> **2026-12-30 更新**：pixel `0x3101`–`0x3108` 已全部實作並集中到
+> `components/action/pixel_action/`；本文件下面的逐條表係 2026-12-05 快照，
+> **最新覆蓋率／缺口以 [`commands.md` §4](commands.md) 為準**。
 
 > mp_Net-Core（MicroPython）有 **113 條**協議指令；esp_Net-Core（C）release 註冊 **27 條**
+> （2026-12-05 快照；2026-12-30 已係 **49 條**，見 commands.md §4）；
 > （＋pixel build 的 0x31xx／0xF0xx）。四板 RS-485 測試台（Master 0x0001＋Slave 0011–0013）
 > 已經證明 status／file／ota／identify 這批可用；這份文件列出逐條對照、缺口同遷移次序。
 
@@ -61,7 +65,7 @@
 | `0x1101` | STATUS_GET | ✅ |  |
 | `0x1102` | STATUS_RSP | 🔁 |  |
 | `0x1103` | STATUS_SET | ✅ |  |
-| `0x1104` | STATUS_ACK | ❌ |  |
+| `0x1104` | STATUS_ACK | ✅ | 2026-12-30 核對：`file_action` `on_status_set` 發 |
 
 ### heartbeat
 
@@ -90,7 +94,7 @@
 | `0x1406` | SPEED_REVERT | ❌ | 同上 |
 | `0x1407` | SPEED_QUERY | ❌ | 同上 |
 | `0x1408` | SPEED_STATUS | ❌ | 同上 |
-| `0x1409` | HW_QUERY_RSP | ❌ |  |
+| `0x1409` | HW_QUERY_RSP | ✅ | `hw_action` 的 `on_hw_query` 發 |
 
 ### waiting_to_trash
 
@@ -103,10 +107,10 @@
 
 | cmd | name | esp | 備註 |
 |---|---|---|---|
-| `0x1811` | BENCH_READY | ❌ |  |
-| `0x1812` | BENCH_DATA | ❌ |  |
-| `0x1813` | BENCH_RESULT | ❌ |  |
-| `0x1814` | BENCH_REPORT | ❌ |  |
+| `0x1811` | BENCH_READY | 🟡 | 只在 `--tests`（`modules/lab/components/test_action`）；release 未註冊 |
+| `0x1812` | BENCH_DATA | 🟡 | 同上 |
+| `0x1813` | BENCH_RESULT | 🟡 | 同上 |
+| `0x1814` | BENCH_REPORT | 🟡 | 同上（由 `bench_report` 發回覆） |
 
 ### file
 
@@ -178,8 +182,8 @@
 | `0x3104` | MODE_GET_RSP | 🔁 |  |
 | `0x3105` | MODE_SET | ✅ |  |
 | `0x3106` | MODE_STOP | ✅ |  |
-| `0x3107` | MODE_DETAIL_QUERY | ❌ |  |
-| `0x3108` | MODE_DETAIL_RSP | ❌ |  |
+| `0x3107` | MODE_DETAIL_QUERY | ✅ | 2026-12-30 起 `action/pixel_action` |
+| `0x3108` | MODE_DETAIL_RSP | ✅ | 同上（兼作 remote feed 接收） |
 
 ### audio
 

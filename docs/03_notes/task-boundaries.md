@@ -223,7 +223,8 @@ if (nc_content_playing()) paint_prepare_next(nc_content_preview_next());
    上板驗證見 status §7.727（fw `4db44ed-dirty`／app `68986594`）。
    **P1b（✅ 2026-12-08）**：六條模式指令＋廣播規則搬去 effect 的 action table
    （`nc_px_content_action.c`，table=`content`）；paint 完全唔再識 0x3105 系列
-   （status §7.730）。
+   （status §7.730）。**2026-12-30 再收斂**：0x31xx 產品指令搬入
+   `components/action/pixel_action/`；content table 只留 0xF06D／0xF06F／0xF087 測試域指令。
 2. **P2（✅ 2026-12-08 完成）**：
    - P2a：LVGL FULL＋2×153,600 B PSRAM 全頁緩衝；flush 交整頁＋等回執（有緩衝才更新）；
      stage 鏈跑整頁；tile 環退役（status §7.728）。

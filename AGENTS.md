@@ -5,7 +5,11 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-29（WebMaster 固件建立頁三步驟重整；AGENTS 只講現況＋規則）
+> **最後更新**：2026-12-30（pixel.json 8 條集中到 `action/pixel_action`；AGENTS 只講現況＋規則）
+> **2026-12-30**：`0x31xx` pixel.json 8 條集中到 `components/action/pixel_action/`
+> （0x3101／0x3102／0x3107／0x3108 永遠編入；0x3103／0x3105／0x3106 要 render_task
+> ＋`CONFIG_NETCORE_CONTENT`）。`sys/mode` 只留 0xF085／0xF086，`render_task` 只留
+> 0xF06D／0xF06F／0xF087。action/ 各 schema 群組盤點見 `docs/01_protocol/commands.md` §4。
 > （2026-12-22 AGENTS 重整：舊「最新更新」堆疊、~900 行歷史表已刪——
 > 歷史睇 [`docs/00_pm/status.md`](docs/00_pm/status.md) 分頁索引同 git；AGENTS 只講**現況＋規則**）。
 > **2026-12-23（dve）**：USB MSC 加 media-ready 閘門——FAT 經 `/ro` 驗證可讀前唔報 ready；
@@ -725,7 +729,7 @@ esp_Net-Core/
 │  ├─ components/sys/ncm/    載入器政策（release 都有）
 │  ├─ components/sys/ncm_boot/  NCM 開機接線＋effect load hook（2026-12-22 由 lab 搬入）
 │  ├─ components/sys/mode/   NCMODES 目錄（0x3101／0x3107）；state／store／config／hw／nc_clock／nclog
-│  ├─ components/action/     file_action／hw_action／ota_action（測試指令唔喺呢度）
+│  ├─ components/action/     file_action／hw_action／ota_action／pixel_action（測試指令唔喺呢度）
 │  ├─ components/sw/pixel/   ★ 共用 codec base（format table／dither／lane order）、環、layout、engine
 │  ├─ components/sw/effects/ ★ 內建效果（pixel_effects）
 │  ├─ components/sw/plugin/  .nct／.nce 解碼＋WAMR（S3 release 都有；非 S3 stub）
@@ -873,9 +877,12 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 | 域 | 用途 | 權威 |
 |---|---|---|
 | `0x10xx` | system／reboot／status | `main.c`、`commands.md` |
-| `0x11xx` | STATUS_GET／SET／ACK | `main.c` |
+| `0x11xx` | STATUS_GET／SET／ACK／ROUTE | `main.c`（GET／ROUTE）＋`file_action`（SET／ACK） |
+| `0x14xx` | hw（HW_CTL／HW_QUERY） | `hw_action` |
+| `0x18xx` | bench（BENCH_READY／DATA／RESULT） | release 未註冊；`--tests` 時喺 `modules/lab/components/test_action` |
 | `0x20xx` | FILE（FAT 上傳／查詢） | `file_action` |
 | `0x22xx` | OTA（BEGIN／WRITE／END／APPLY／ABORT） | `ota_action` |
+| `0x31xx` | pixel 模式（MODE_LIST／GET／SET／STOP／DETAIL） | `pixel_action`（0x3103／0x3105／0x3106 要 render_task） |
 | `0xF0xx` | **測試／量測指令**（release 多數唔編） | `test_action`、各 bench |
 
 - **`0xFxxx` 區段係測試域**：唔好把 production 功能加進去；新指令先查舊 schema，

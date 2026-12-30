@@ -40,7 +40,7 @@ esp_Net-Core/
 │  │  ├─ sys/                   nc4、mem、task、config、cache、state、store、mode、ncm／ncm_boot、core、hw、nclog
 │  │  ├─ sw/                    pixel（codec／ring／layout）、effects、plugin（.nct／.nce＋WAMR）、tft
 │  │  ├─ tasks/                 pixel_effect、pixel_paint、pixel_encode、render、lvgl、schedule、trigger
-│  │  ├─ action/                *_action：file／hw／ota
+│  │  ├─ action/                *_action：file／hw／ota／pixel
 │  │  ├─ driver/                ESP 內建周邊：drv_i80／spi／rmt／uart／usb／sd／i2c／pwm
 │  │  ├─ exdriver/              外部硬件 driver：drv_ws2812／apa102／pca9685／enc
 │  │  ├─ bus/                   bus_core／bus_net／bus_uart

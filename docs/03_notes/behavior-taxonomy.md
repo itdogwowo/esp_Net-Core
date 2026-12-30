@@ -207,7 +207,7 @@ MP 只有一條路（全部 Python），C 要按「風險 × 成本」分三級�
 | **資產** | （MP 無此層：程式與資料混在一起） | CORE（讀取器）＋DATA | `sw/pixel/asset/`（`nc_px_asset_*`）；檔案在 `/data/pixel/` | 🟡 讀取器已實作（解析＋掃目錄，host 測試綠）；interpreter 已有（`nc_px_program.h`）；效果／任務接線未做 |
 | **計算** | `tasks/pixel_task.py` | CORE | `tasks/pixel_task/` | 🟡 有，但只係「算一格寫環」 |
 | **播送** | `tasks/render.py` | CORE | `tasks/render_task/` | ✅ |
-| **指令** | `action/pixel_actions.py` | CORE | `action/pixel_action/` | 🟡 只在 `test_action`（dev） |
+| **指令** | `action/pixel_actions.py` | CORE | `action/pixel_action/` | ✅ 2026-12-30 落地（8 條 0x31xx；0x3103／0x3105／0x3106 要 render_task＋`CONFIG_NETCORE_CONTENT`） |
 
 **資產的形狀（定案 2026-11-20）**：`effects/` 同時收三種載體 —— `effects.json`（一個檔多個
 效果，快速改波）、`*.json`（一檔一效果，複雜結構）、`*.nce`（外掛）。三者掃入同一張
@@ -385,7 +385,7 @@ DATA（/data/）
 | modes | `modes/*.json` | ❌ 冇 | 一次只可以一個全局效果 |
 | playlist | `registry.json` | ❌ 冇 | 冇自動播放／輪播 |
 | 計算／播送分離 | `pixel_task` / `render.py` | ✅ 已有 | — |
-| 指令 | `pixel_actions.py` | 🟡 只在 `test_action`（`NC_ENABLE_TESTS`） | release 映像改唔到效果 |
+| 指令 | `pixel_actions.py` | ✅ 2026-12-30 起 `action/pixel_action/`（release 可用；mode manager 要 render_task） | release 映像可以用 0x31xx 改模式 |
 | 檔案系統就是註冊表 | ✅ | 🟡 `/data/pixel/effects/` 有掃，但只載入唔使用 | 丟檔冇反應 |
 
 **一句話**：C 版有 MP 的「骨架」（環、渲染、任務），但缺 MP 的「內容層」（四層資料）同「框架／內容分離」。

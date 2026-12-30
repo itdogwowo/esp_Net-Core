@@ -3826,3 +3826,64 @@ flags 全部 true；`node --check`、`git diff --check`、status_pages check OK�
   pixel=true、五 flags 全 true；畫面正常（用家確認）。
 - WebMaster pytest 602 passed／1 skipped／1 failed（舊 watchdog 期望）；A/B 舊
   映像有畫面；status_pages check／git diff --check OK。
+
+<a id="7-1000"></a>
+
+### 7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）
+
+**為什麼**：用戶要求 `firmware/components/action` 支援 mp
+`slave/schema/pixel.json` 系列，並問 action 有冇缺漏。核對後：8 條其實都已
+實作，但散落 `sys/mode`（0x3101／0x3102／0x3107／0x3108）同 `render_task`
+（0x3103／0x3105／0x3106）；`components/action/` 只有 file／hw／ota。
+
+**改動**
+- 新 `components/action/pixel_action/`（`nc_pixel_action.c`＋header＋CMake，
+  table=`pixel`，`WHOLE_ARCHIVE`）：
+  - 永遠編入：`0x3101`／`0x3102`／`0x3107`／`0x3108`（模式目錄查詢＋remote feed；
+    冇 pixel 的控制面板都要答得到）；
+  - 條件編入：`0x3103`／`0x3105`／`0x3106`（mode manager；`0x3104` 由 3103 回覆）。
+    top-level CMake 按 tasks.json 設 `ENV{NC_RENDER_TASK_BUILT}`；
+    component CMake 有 render_task 才 `REQUIRES render_task`＋
+    `NC_PIXEL_ACTION_CONTENT=1`，再由 `#if CONFIG_NETCORE_CONTENT` 收窄；
+  - `0x3105`／`0x3106` 廣播規則（EXEC_SILENT）一齊搬入；
+  - `0x3102`／`0x3108` 仍兼作 remote feed 接收端，本地有 local 目錄就唔食。
+- `sys/mode/nc_mode_action.c` 只留 `0xF085`／`0xF086`（0xF0xx 測試域）；
+  self-fetch 仍經 decoder dispatch 表搵 pixel_action 的 3101／3107 handler。
+- `render_task/nc_px_content_action.c` 只留 `0xF06D`／`0xF06F`／`0xF087`；
+  `pixel_paint_task` 刪走 0x31xx defines 同已無用的 `reply_bin`。
+- 文件：`AGENTS.md`、`commands.md`（§1.1.3 實作位置、§2、**新增 §4 逐群組
+  覆蓋盤點**）、`command-matrix.md`（pixel／bench／hw／status 過時格校正）、
+  `file-placement.md`、`behavior-taxonomy.md`、`task-boundaries.md`、
+  `mode-frame-tag-consensus.md`、`README.md`、`firmware/README.md`。
+
+**驗證**（`idf=v6.1.1`，Windows 原生 `make.py`，`--fresh`）
+- `ESP32-S3-Matrix`（render 4＋content）：**ok 88 s**、image 0x109250
+  （1,086,032 B）；ELF 有 `on_mode_list/detail/feed`＋`on_mode_get/set/stop`。
+- `ESP32-S3-Mini-Nano`（tasks.json render=-2）：**ok 79 s**、image 0xe72a0
+  （946,848 B）；`NC_PIXEL_ACTION_CONTENT` 冇定義，ELF 只有 list/detail/feed，
+  冇 get/set/stop。
+- `ESP32-S3-Control-Panel-F`（render 4、pixel=false→CONTENT 未開）：**ok 147 s**、
+  image 0x275500（2,577,664 B）；`NC_PIXEL_ACTION_CONTENT=1` 但
+  `CONFIG_NETCORE_CONTENT` 未開，ELF 只有 list/detail/feed。
+- 清走 `nc_mode_action.c` unused TAG、paint unused `reply_bin` 之後增量 build
+  Matrix：**ok 16 s、0 warning**、image 0x109250 不變。
+- `ESP32-C3-DevKitM`：configure 階段失敗（`drv_usb` 要求
+  `espressif__esp_tinyusb` 解唔到），同本改動無關，該分支未驗證。
+- `bash tools/hosttest/run_all.sh`（WSL）：**48/49 OK**；唯一 FAIL 係
+  `media_test` 既有 `nc_media.c:430` format-truncation warning（本次冇改
+  player／media 檔）。
+- `git diff --check`、`status_pages.py check` OK。**未上真機**（今次只做
+  build／host 驗證）。
+
+**action 缺口（詳表 commands.md §4）**：mp 12 個 schema 共 113 條；esp release
+有 content 時 ID 級覆蓋 **49 條**（＋`--tests` bench 4 條＝53），完全缺 64。
+`components/action/` 現有 file／hw／ota／pixel；mp 12 個 action 模組中只有
+file／hw／pixel 有對應（ota 係 esp 有、mp 冇 action 模組），尚欠 sys／status／
+bench／net／audio／stream／now／heartbeat／waiting_to_trash 9 個 component。
+sys 6 handler＋1 回覆仍住 `main.c` core table（其中 `0x1002`／`0x100D`／
+`0x100E` 同 mp 有版本差、`0x1016` 只做 `master_cid`）；status 的 `0x1101`
+住 main.c、`0x1103`／`0x1104` 暫住 file_action；bench 4 條只在 `--tests`；
+audio 13／stream 8／now 3／heartbeat 2／WTT 2 完全未實作；file 缺
+`0x200D`／`0x200E`／`0x200F`／`0x2011`，ota 缺 `0x2212`–`0x2217`，
+`0x1403`–`0x1408` 係定案唔遷移。pixel 語義偏差（brightness 未支援、
+MODE_STOP 冇 ACK、list count 250、type=0 接受、DEV 未做）維持不變。

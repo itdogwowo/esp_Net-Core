@@ -20,7 +20,7 @@
 | **效果實作**（時間＋參數 → canonical 畫面） | **`components/sw/effects/pixel_effects/`** | `nc_effect_wave.c`、`nc_effect_solid.c`、`nc_effect_ramp.c` |
 | **渲染流程 owner**（環 → encode → lane → submit/reclaim、時間線、後端） | **`components/tasks/render_task/`** | `nc_render_task.c`、`nc_pixel_backend_pca.c`、`nc_i80_out.c` |
 | 其他任務 loop（獨立 task、stack、priority） | **`components/tasks/<name>_task/`** | `pixel_effect_task/`、`pixel_paint_task/`、`trigger_task/` |
-| NC4 指令／政策 handler | **`components/action/<name>_action/`** | `hw_action/`、`file_action/`、`ota_action/` |
+| NC4 指令／政策 handler | **`components/action/<name>_action/`** | `hw_action/`、`file_action/`、`ota_action/`、`pixel_action/` |
 | 協議／config／state／記憶體／任務管理／store | **`components/sys/<name>/`** | `sys/nc4/`、`sys/config/`、`sys/state/`、`sys/task/` |
 | 多條線共用嘅線語義（NC4 over TCP／WS 等） | **`components/bus/`** | `bus_net/` |
 | 頁面／觸控 | **`components/ui/`** | `ui/lvgl/` |
@@ -155,7 +155,8 @@
 | `nc_pixel_backend_mock.c` | mock 後端（host 測試） |
 | `nc_display_backend.c`、`.h` | LCD／display backend 接線 |
 | `nc_render_clock.c`、`.h` | render 節拍／時間 |
-| `nc_px_content.c`、`nc_px_content_action.c`、`include/nc_px_content.h` | render 內 pixel content／mode 動作 |
+| `nc_px_content.c`、`include/nc_px_content.h` | render 內 pixel content／mode manager（生命週期＋狀態） |
+| `nc_px_content_action.c` | 0xF0xx 內容輔助指令（0xF06D SHOWMODE／0xF06F RELOAD／0xF087 PLAY_END_SET）；0x31xx 產品指令已搬 `action/pixel_action/`（2026-12-30） |
 | `CMakeLists.txt` | component `render_task`；`REQUIRES ... pixel ...`；`PRIV_REQUIRES ... drv_pca9685 drv_i2c drv_ws2812 drv_apa102 ...` |
 
 **唔好放喺 render_task：** PCA9685 register 編碼（→ `exdriver/drv_pca9685`）、I2C bus 實作

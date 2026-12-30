@@ -1,9 +1,8 @@
-// nc_px_content_action.c — 模式指令（render_task 的 mode manager；2026-12-16 搬入）。
+// nc_px_content_action.c — render_task 的內容輔助指令（0xF0xx 測試域）。
 //
-// `0x3103/0x3105/0x3106/0xF06D/0xF06F/0xF087` 係模式生命週期指令，跟 manager
-// 一齊住 render_task；paint／effect 唔再處理呢六條。
-//
-// 協議語義照抄（mp schema）：MODE_SET 冇 ACK、MODE_STOP 0=暫停／1=熄燈、
+// 2026-12-30：pixel.json 產品域 0x3103/0x3104/0x3105/0x3106 已搬去
+// components/action/pixel_action（連 MODE_SET／MODE_STOP 廣播規則）；本檔只留
+// render_task 專屬的 0xF06D SHOWMODE／0xF06F RELOAD／0xF087 PLAY_END_SET。
 // 0xF087 查詢／設定 on_end、0xF06F 只排隊（真正重掃由 paint 喺自己任務做）。
 #include "sdkconfig.h"
 
@@ -23,10 +22,6 @@
 
 static const char *TAG = "px_content";
 
-#define CMD_MODE_GET      0x3103
-#define CMD_MODE_GET_RSP  0x3104
-#define CMD_MODE_SET      0x3105
-#define CMD_MODE_STOP     0x3106
 #define CMD_SHOWMODE      0xF06D
 #define CMD_SHOWMODE_RSP  0xF06E
 #define CMD_RELOAD        0xF06F
@@ -59,86 +54,6 @@ static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *json)
     if (total > 0) {
         ctx->send(ctx->send_arg, fb, (size_t)total);
     }
-}
-
-static void reply_bin(nc4_ctx_t *ctx, uint16_t cmd, const uint8_t *p, size_t n)
-{
-    if (ctx == NULL || ctx->send == NULL || ctx->decoder == NULL || p == NULL) {
-        return;
-    }
-    uint8_t *fb = nc4_decoder_reply_buf(ctx->decoder);
-    if (fb == NULL) {
-        return;
-    }
-    const int total = nc4_pack_into(fb, NC4_REPLY_FRAME_MAX, cmd,
-                                    nc4_reply_addr(ctx), p, n);
-    if (total > 0) {
-        ctx->send(ctx->send_arg, fb, (size_t)total);
-    }
-}
-
-// 0x3103 → 0x3104：mode_type, mode_id, elapsed_ms, total_ms, running
-static void on_mode_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)f;
-    const uint16_t cur = nc_content_current_mode();
-    const bool has_mode = (cur != 0);
-    const bool playing = has_mode && (nc_content_play_state() == NC_CONTENT_PLAYING);
-    // 時間由步數推（唔用 wall clock）。
-    const uint32_t fms = nc_content_interval_ms();
-    uint64_t elapsed_ms = (uint64_t)nc_content_steps_played() * fms;
-    uint64_t total_ms = (uint64_t)nc_content_steps_total() * fms;
-    if (elapsed_ms > 0xFFFFFFFFu) elapsed_ms = 0xFFFFFFFFu;
-    if (total_ms > 0xFFFFFFFFu) total_ms = 0xFFFFFFFFu;
-    const uint32_t elapsed = has_mode ? (uint32_t)elapsed_ms : 0u;
-    const uint32_t total = has_mode ? (uint32_t)total_ms : 0u;
-    uint8_t p[11];
-    p[0] = 1;                                   // mode_type = LED
-    p[1] = (uint8_t)(cur & 0xFFu);
-    p[2] = (uint8_t)elapsed;
-    p[3] = (uint8_t)(elapsed >> 8);
-    p[4] = (uint8_t)(elapsed >> 16);
-    p[5] = (uint8_t)(elapsed >> 24);
-    p[6] = (uint8_t)total;
-    p[7] = (uint8_t)(total >> 8);
-    p[8] = (uint8_t)(total >> 16);
-    p[9] = (uint8_t)(total >> 24);
-    p[10] = playing ? 1 : 0;
-    reply_bin(ctx, CMD_MODE_GET_RSP, p, sizeof(p));
-}
-
-// 0x3105：moode_type, mode_id, start_delay_ms u16, brightness u8（255=不改）。
-static void on_mode_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)ctx;
-    const uint8_t type = (f->len >= 1) ? f->data[0] : 0;
-    const uint8_t id = (f->len >= 2) ? f->data[1] : 0;
-    const uint16_t delay = (f->len >= 4) ? (uint16_t)(f->data[2] | (f->data[3] << 8)) : 0;
-    const uint8_t bri = (f->len >= 5) ? f->data[4] : 255;
-    if (type != 0 && type != 1) {
-        ESP_LOGW(TAG, "MODE_SET：mode_type=%u 未支援（只有 LED=1／全部=0）", type);
-        return;
-    }
-    if (bri != 255) {
-        ESP_LOGW(TAG, "MODE_SET：brightness=%u 未支援（show 12-bit 零拷貝）→ 維持原亮度",
-                 bri);
-    }
-    const esp_err_t e = nc_content_request_mode(id, delay);
-    if (e != ESP_OK) {
-        ESP_LOGW(TAG, "MODE_SET：mode id=%u 唔存在（先 0x3101 MODE_LIST_QUERY）", id);
-        return;
-    }
-    ESP_LOGI(TAG, "MODE_SET：id=%u delay=%u ms", id, delay);
-}
-
-// 0x3106：action 0=暫停（保持最後一格）、1=熄燈。
-static void on_mode_stop(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)ctx;
-    const uint8_t action = (f->len >= 1) ? f->data[0] : 0;
-    nc_content_stop(action);
-    ESP_LOGI(TAG, "MODE_STOP：action=%u（%s）", action,
-             (action == 1) ? "熄燈" : "暫停／保持最後一格");
 }
 
 // 0xF06D：payload [mode_id:u8]（或 2-byte 新協議）→ 排隊切 mode。
@@ -208,21 +123,11 @@ static void on_reload(nc4_ctx_t *ctx, const nc4_frame_t *f)
 }
 
 static const nc_action_t s_actions[] = {
-    { CMD_MODE_GET, on_mode_get, "content" },
-    { CMD_MODE_SET, on_mode_set, "content" },
-    { CMD_MODE_STOP, on_mode_stop, "content" },
     { CMD_SHOWMODE, on_showmode, "content" },
     { CMD_RELOAD, on_reload, "content" },
     { CMD_PLAYEND, on_playend, "content" },
 };
 
 NC_ACTION_TABLE_DEF(nc_content_action_table, "content", s_actions);
-
-// 廣播政策：MODE_SET／MODE_STOP 係單向命令（所有節點執行、唔回覆）。
-static const nc_bcast_rule_t s_content_bcast_rules[] = {
-    { CMD_MODE_SET, NC_ACT_BCAST_EXEC_SILENT },
-    { CMD_MODE_STOP, NC_ACT_BCAST_EXEC_SILENT },
-};
-NC_ACTION_BCAST_DEF(s_content_bcast_rules);
 
 #endif  // CONFIG_NETCORE_CONTENT
