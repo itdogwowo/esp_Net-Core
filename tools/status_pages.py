@@ -14,11 +14,11 @@
   python3 tools/status_pages.py split      # 一次性：由舊嘅大 status.md 切頁（已切就唔好再跑）
 
 新增一節：
-  1. 加去最後一頁（`status/page-10.md`）尾；heading 寫 `### 7.9xx ...`，前面加
-     `<a id="7-9xx"></a>`（格式照舊節）。
+  1. 加去最後一頁（現時 `status/page-11.md`）尾；heading 寫 `### 7.1xxx ...`，前面加
+     `<a id="7-1xxx"></a>`（格式照舊節）。
   2. 跑 `python3 tools/status_pages.py index` 重建索引。
   3. 跑 `python3 tools/status_pages.py check`。
-  若 § 過 1000 → 開 `page-11.md`（頁界 = 每 100 個 §：7.1001–7.1100）並加齊 nav。
+  若 § 過 1100 → 開 `page-12.md`（頁界 = 每 100 個 §：7.1101–7.1200）並加齊 nav。
 """
 from __future__ import annotations
 
@@ -125,7 +125,7 @@ def build_index_text(pages) -> str:
     L.append("> - 搵 `§7.xxx` → 下面「頁碼表」／「全 § 目錄」，或 `python3 tools/status_pages.py find 780`。")
     L.append("> - 舊頂部「1. 這是什麼 … 9. 文件索引」→ [`status/overview.md`](status/overview.md)（原封保留）。")
     L.append("> - 新一節：加去最後一頁尾（heading `### 7.N ...` ＋ `<a id=\"7-N\"></a>`）→")
-    L.append(">   `python3 tools/status_pages.py index` → `check`。§7.1000 後開 page-11。")
+    L.append(">   `python3 tools/status_pages.py index` → `check`。現時最後一頁 page-11（§7.1001–§7.1100），過 §7.1100 開 page-12。")
     L.append("")
     L.append("## 最新一節")
     L.append("")

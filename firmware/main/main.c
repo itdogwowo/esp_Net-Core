@@ -163,6 +163,8 @@ static uint8_t (*const s_usb_kind_lookup)(uint8_t) = nc_port_usb_kind;
 #include "nc_state_schema.h"
 #include "nc4_diag.h"
 #include "nc_file_action.h"
+#include "nc_sys_action.h"
+#include "nc_status_action.h"
 #include "nc_status.h"
 // .nce 值流信箱係 pixel effect 任務嘅一部分（writer=ncm 模組任務、
 // reader=effect 任務；單 writer／單 reader 雙緩衝）。pixel 關就完全唔 link。
@@ -244,49 +246,13 @@ static volatile uint32_t s_rx_frames;        // 成功收到的幀數
 #define UART_TEST_TX_BUF   1024      // TX 只由測試指令用（UART 的 send 未接）；1 KB 已足夠
 #define UART_TEST_DEF_BAUD 921600
 
-// ── 專屬測試域 0xFxxx（不屬於任何產品功能，可隨時刪）──
-// 0xF001 DEV_BENCH  size(u16) iters(u16) mode(u8) → 0xF002 DEV_RSP (str_u16len JSON)
-//   mode 0 = decode、1 = pack（純 CPU，不碰 flash／網路）
-//   （mode 2/3/4 擦寫 OTA 分區，已移除：任何通道打一幀就能擦 OTA slot）
-#define NC4_CMD_DEV_BENCH  0xF001
-#define NC4_CMD_DEV_RSP    0xF002
-// 0xF003 HUB_BENCH  iters(u32) → 0xF004 HUB_RSP (str JSON)
-//   雙核交換：writer 固定 core 1、reader 固定 core 0
-#define NC4_CMD_HUB_BENCH  0xF003
-#define NC4_CMD_HUB_RSP    0xF004
-// 0xF00A NET_TUNE  split(u8) core(u8) → 寫 NVS，下次開機生效
-#define NC4_CMD_NET_TUNE   0xF00A
-// 0xF008 BUS_STATS  [reset:u8] → 0xF009 {"bus":[...],"resync":N}
-//   每條 bus 的 frames / mb / copied / parse_ms / us_per_frame（copied=0 就是零複製）
-#define NC4_CMD_BUS_STATS  0xF008
-#define NC4_CMD_BUS_RSP    0xF009
-// 0xF00D CDC_TX_BENCH  bytes(u32) chunk(u16) mode(u8) → 0xF002 DEV_RSP
-//   量「裝置 → 主機」CDC 吞吐；log 管道要幾大個 ring 由這支決定。
-//   mode 0 = 連續寫、最後 flush 一次（理想吞吐）
-//   mode 1 = 每個 chunk flush 一次（模擬「一行 flush 一次」的成本）
-#define NC4_CMD_CDC_TX_BENCH 0xF00D
-
-// bench 域（對齊 slave/schema/bench.json）
-#define NC4_CMD_BENCH_READY   0x1811
-#define NC4_CMD_BENCH_DATA    0x1812
-#define NC4_CMD_BENCH_RESULT  0x1813
-#define NC4_CMD_BENCH_REPORT  0x1814
-
-// sys 域（sys.json）
-#define NC4_CMD_SET_MASTER 0x1016
-#define NC4_CMD_SYS_TASK_QUERY 0x1005
-// 節點發現（搜尋掃描）——吸收 mp_Net-Core 2026-10 真機定案
-#define NC4_CMD_SLAVE_ANNOUNCE 0x1002
-#define NC4_CMD_IDENTIFY_REQ   0x100D
-#define NC4_CMD_IDENTIFY_RSP   0x100E
-
-#define NC4_DISC_RETRY_K      1       // 節點回覆重試次數（舊項目預設 1：漏的靠主控再掃）
-#define NC4_DISC_FF_KEEP      4
-#define NC4_CMD_SYS_TASK_RSP   0x1006
-
-// status 域：0x1101–0x1104 已用（GET / RSP / SET / ACK），路由器由 0x1105 開始
-#define NC4_CMD_ROUTE_GET 0x1105
-#define NC4_CMD_ROUTE_RSP 0x1106
+// ── 測試域（0xFxxx）──────────────────────────────────────────────
+// test_action 等測試 component 刻意唔入主固件：test_* 住 modules/lab/components，
+// 只喺 --tests（effect_bench 就 EffectPerf）才編。不過 production component 仍有
+// 15 條歷史 0xF0xx（mode／content／pair，見 commands.md §3），release 有 content
+// 就會註冊 —— 唔係「全部 0xF0xx 都只喺測試」。
+// main 只剩下 PXBENCH（0xF062）同佢嘅回覆骨架，兩者用同一個 gate 包住（見下面）；
+// 舊 0xF001–0xF00D／0x181x defines 已冇 handler，2026-12-30 清走。
 
 // project/data/config/*.json 由 EMBED_FILES 嵌進 firmware（一個層一個檔）
 // hardware.json 不是手寫檔案：它由 tools/ncportgen.py 從 hardware/wiring.json 產生，
@@ -1360,6 +1326,22 @@ static int usb_jtag_link_write(void *arg, const uint8_t *frame, size_t len)
 }
 #endif  // SOC_USB_SERIAL_JTAG_SUPPORTED
 
+// ── 回覆骨架 + 0xF062 PXBENCH（同一個 gate）────────────────────────
+//
+// 2026-12-30：STATUS_GET／ROUTE_GET／SYS_TASK_QUERY 搬去 action components 之後，
+// 呢副 reply_open／reply_send／reply_json 骨架只剩 PXBENCH（0xF062）用。
+// 所以佢同 PXBENCH 用同一個 gate；release（PXBENCH=n 且非測試映像）連 code
+// 都唔編，唔會再有「定義但未使用」嘅死碼。
+//
+// 測試映像一定要有 PXBENCH（以前的測試實作已刪，改由這裡提供；NC_TEST_ALLOW_0
+// 係 CMake 喺 NC_ENABLE_TESTS=ON 時一定定義的宏）。
+// ★ 一定要再 gate CONFIG_NETCORE_PIXEL：pixel 管線關掉的 project（例如 N16R8）唔會
+//   編 nc_px_bench_json()，只有 NC_ENABLE_TESTS 的話 tests 映像會 link 失敗
+//   （release 冇事，所以之前一直冇人撞到）。2026-11-30 搬 SD bench 時實測。
+#if CONFIG_NETCORE_PIXEL && (CONFIG_NETCORE_PXBENCH || defined(NC_TEST_ALLOW_0))
+// 0xF004 HUB_RSP 係 PXBENCH 回覆用的編號（舊 HUB_BENCH 已刪）。
+#define NC4_CMD_HUB_RSP    0xF004
+
 // str_u16len 編碼（與 schema 的 str_u16len 一致：2B 長度前綴 + UTF-8）
 //
 // 回覆直接砌入 TX 幀：DATA = [len u16][json]，中間冇獨立工作區。
@@ -1421,45 +1403,6 @@ static void reply_send(nc4_reply_t *r, size_t len)
     }
 }
 
-// 跟 schema 的 STATUS_RSP：payload = [len:u16][json][more:u8][timeout_ms:u16 LE]
-// len 只包 JSON；尾段喺字串之外（mp_Net-Core/slave/schema/status.json）。
-static esp_err_t reply_send_tail(nc4_reply_t *r, size_t json_len, uint8_t more, uint16_t timeout_ms)
-{
-    if (r->ctx == NULL || r->ctx->send == NULL || r->frame == NULL) {
-        return ESP_ERR_INVALID_STATE;
-    }
-    // 用實際字串長度覆核：任何 jappend／snprintf 截斷都會令「回報長度」≠「實際長度」，
-    // 主機就會讀多幾 byte（JSON extra data）。以 strlen 為準，唔一致就 log。
-    {
-        const char *jb = (const char *)r->frame + NC4_HDR_LEN + 2;
-        const size_t real = strnlen(jb, NC4_REPLY_JSON_MAX);
-        if (real < json_len) {
-            ESP_LOGW(TAG, "status：頁長度校正 %u → %u", (unsigned)json_len, (unsigned)real);
-            json_len = real;          // 只准縮：尾段本身會令 strnlen 多 2，唔可以跟佢脹
-        }
-    }
-    if (json_len + 3 > NC4_REPLY_JSON_MAX) {
-        reply_send(r, json_len);              // 超限：交返舊路徑（會回錯誤物件）
-        return ESP_ERR_INVALID_SIZE;
-    }
-    uint8_t *data = r->frame + NC4_HDR_LEN;
-    data[0] = (uint8_t)json_len;
-    data[1] = (uint8_t)(json_len >> 8);
-    uint8_t *tail = data + 2 + json_len;
-    memset(tail, 0, 4);               // 舊尾段殘留會令下一頁 strnlen 量錯
-    tail[0] = more;
-    tail[1] = (uint8_t)timeout_ms;
-    tail[2] = (uint8_t)(timeout_ms >> 8);
-    const int total = nc4_pack_into(r->frame, NC4_REPLY_FRAME_MAX, r->cmd,
-                                    nc4_reply_addr(r->ctx), data, 2 + json_len + 3);
-    if (total <= 0) {
-        return ESP_ERR_INVALID_SIZE;
-    }
-    // ★ 一定要檢查：link TX 滿了會回錯誤（nc4_link_send 會 drops++）。
-    //   以前丟棄回傳值 → 頁面靜靜消失，主機只收到前面幾頁。
-    return r->ctx->send(r->ctx->send_arg, r->frame, (size_t)total);
-}
-
 // 舊介面：已經有現成字串的（多數 handler）走這條
 static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *json)
 {
@@ -1482,30 +1425,6 @@ static void reply_json(nc4_ctx_t *ctx, uint16_t cmd, const char *json)
     reply_send(&r, n);
 }
 
-static void on_reboot(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    uint32_t delay_ms = 0;
-    if (f->len >= 4) {
-        delay_ms = (uint32_t)f->data[0] | ((uint32_t)f->data[1] << 8) |
-                   ((uint32_t)f->data[2] << 16) | ((uint32_t)f->data[3] << 24);
-    }
-    ESP_LOGW(TAG, "[%s] NC4 REBOOT (0x100F) delay=%ums", ctx->source, (unsigned)delay_ms);
-    // S3：reboot 前把「今次改過」的 state 落盤（冇 dirty 就唔寫，避免無謂 WL 寫盤）。
-    if (nc_state_dirty_count() > 0 || nc_state_persist_pending()) {
-        const esp_err_t se = nc_state_persist();
-        ESP_LOGW(TAG, "state commit：%s（dirty=%u）",
-                 esp_err_to_name(se), (unsigned)nc_state_dirty_count());
-    }
-    vTaskDelay(pdMS_TO_TICKS(delay_ms + 50));
-    esp_restart();
-}
-
-// 測試映像一定要有 PXBENCH（以前的測試實作已刪，改由這裡提供；NC_TEST_ALLOW_0
-// 係 CMake 喺 NC_ENABLE_TESTS=ON 時一定定義的宏）。
-// ★ 一定要再 gate CONFIG_NETCORE_PIXEL：pixel 管線關掉的 project（例如 N16R8）唔會
-//   編 nc_px_bench_json()，只有 NC_ENABLE_TESTS 的話 tests 映像會 link 失敗
-//   （release 冇事，所以之前一直冇人撞到）。2026-11-30 搬 SD bench 時實測。
-#if CONFIG_NETCORE_PIXEL && (CONFIG_NETCORE_PXBENCH || defined(NC_TEST_ALLOW_0))
 // 0xF062 PXBENCH：像素編碼吞吐量測（release 映像也可用；見 nc_pixel_bench.c）。
 // payload [lanes:u8][px:u16 LE][frames:u8] → {"…","sram":1/0,…}
 #define NC4_CMD_PXBENCH 0xF062
@@ -1531,128 +1450,6 @@ static const nc_action_t s_pxbench_actions[] = {
 NC_ACTION_TABLE_DEF(s_pxbench_table, "bench", s_pxbench_actions);
 #endif
 
-// ── 0x1101 STATUS_GET → 0x1102 STATUS_RSP ──
-// keys 語義照 mp 版：空 = 全部、"? "= 目錄、其餘逗號分隔
-
-// ── 有界 JSON append ──
-// snprintf 回的是「本來想寫多少」，off 可能超過 cap；直接拿 cap - off 下去會 size_t 下溢。
-// 所有 status 區塊都走這裡。
-static void jappend(char *buf, size_t cap, size_t *off, const char *fmt, ...)
-{
-    if (*off >= cap) {
-        return;
-    }
-    va_list ap;
-    va_start(ap, fmt);
-    const int n = vsnprintf(buf + *off, cap - *off, fmt, ap);
-    va_end(ap);
-    if (n > 0) {
-        *off += (size_t)n;
-        if (*off >= cap) {
-            *off = cap - 1;      // 截斷：保住 NUL，不要再往後寫
-        }
-    }
-}
-
-// 把子系統的 JSON 直接接到 buf + *off。
-// 這些函式（nc_plan_json / nc_task_json / nc_mod_status_json …）都回傳「實際寫了幾多」，
-// 所以**不需要中間緩衝**——這正是以前那些 static char plan[700] 存在的原因。
-typedef size_t (*nc_json_fn)(char *buf, size_t cap);
-
-static void jchain(char *buf, size_t cap, size_t *off, nc_json_fn fn)
-{
-    if (*off >= cap) {
-        return;
-    }
-    *off += fn(buf + *off, cap - *off);
-    if (*off >= cap) {
-        *off = cap - 1;
-    }
-}
-
-// 把一個 status 區塊接上去（自動補逗號）。以前是「砌入 part[] 再 jappend("%s")」，
-// 現在直接接在同一個緩衝，少一次複製、少一塊 static。
-static void status_add(char *buf, size_t cap, size_t *off, bool *first, nc_json_fn fn)
-{
-    if (*off >= cap) {
-        return;
-    }
-    if (!*first) {
-        jappend(buf, cap, off, ",");
-    }
-    jchain(buf, cap, off, fn);
-    *first = false;
-}
-
-// ── status 的各區塊 ──
-// 全部改成「寫入呼叫者給的緩衝並回傳長度」：沒有 static，所以兩個 decoder 同時
-// 問 STATUS_GET 也不會互相踩（以前那 ~10 KB static 正是「開第二個 decoder」的硬阻塞）。
-
-// log 管道（兩個核的 ESP_LOG → 每核 ring → 單一 consumer → CDC 出口）
-static size_t status_put_log(char *buf, size_t cap)
-{
-    size_t off = 0;
-    char lj[256];
-    nc_log_json(lj, sizeof(lj));
-    jappend(buf, cap, &off, "\"log\":%s", lj);
-    return off;
-}
-
-// 執行期任務表（名稱 / 核 / 優先序 / stack 剩餘）。需要 CONFIG_FREERTOS_USE_TRACE_FACILITY。
-// 用途：判斷每個 task 的 stack 到底用幾多，唔好靠估。
-// CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS=y 時多兩個欄位：
-//   · `rt_us`：兩核累計執行時間（µs，esp_timer 1 MHz）——主機取兩次樣本差額做分母；
-//   · 每任務 `run`：累計執行時間（µs）。兩個都係累計值，唔係百分比。
-#if CONFIG_FREERTOS_USE_TRACE_FACILITY
-static size_t status_put_rt(char *buf, size_t cap)
-{
-    // 2026-12-26：新增 player_mix_loop 後系統 task 去到 25 個；原本 24 唔夠 →
-    // uxTaskGetSystemState 回 0（status rt 空）。加到 40。
-    static TaskStatus_t st[40];
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-    configRUN_TIME_COUNTER_TYPE total = 0;
-    const UBaseType_t n = uxTaskGetSystemState(st, 40, &total);
-#else
-    const UBaseType_t n = uxTaskGetSystemState(st, 40, NULL);
-#endif
-    size_t off = 0;
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-    jappend(buf, cap, &off, "\"rt_us\":%lu,\"rt\":[", (unsigned long)total);
-#else
-    jappend(buf, cap, &off, "\"rt\":[");
-#endif
-    for (UBaseType_t i = 0; i < n && off < cap; i++) {
-        // xCoreID = affinity（tskNO_AFFINITY = 可遷移；0/1 = 固定）。
-        // 需要 CONFIG_FREERTOS_VTASKLIST_INCLUDE_COREID=y（本板已開）。
-        // 顯示時把 tskNO_AFFINITY（0x7FFFFFFF）收成 -1，主機／文件統一講 -1。
-#if (configTASKLIST_INCLUDE_COREID == 1)
-        int core = (int)st[i].xCoreID;
-        if (core == (int)tskNO_AFFINITY) {
-            core = -1;
-        }
-        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"core\":%d,\"hwm\":%u",
-                (i != 0) ? "," : "", st[i].pcTaskName,
-                (unsigned)st[i].uxCurrentPriority,
-                core,
-                (unsigned)st[i].usStackHighWaterMark);
-#else
-        jappend(buf, cap, &off, "%s{\"n\":\"%s\",\"prio\":%u,\"hwm\":%u",
-                (i != 0) ? "," : "", st[i].pcTaskName,
-                (unsigned)st[i].uxCurrentPriority,
-                (unsigned)st[i].usStackHighWaterMark);
-#endif
-#if CONFIG_FREERTOS_GENERATE_RUN_TIME_STATS
-        jappend(buf, cap, &off, ",\"run\":%lu}",
-                (unsigned long)st[i].ulRunTimeCounter);
-#else
-        jappend(buf, cap, &off, "}");
-#endif
-    }
-    jappend(buf, cap, &off, "]");
-    return off;
-}
-#endif
-
 // ── config 探測結果（宣告階段填一次，STATUS 回報）──
 // -1 = 未探測；app_ready = 探測當刻 FAT 有冇掛上；errno = fopen 失敗原因。
 static int s_cfg_app_ready = -1;
@@ -1662,116 +1459,6 @@ static uint32_t s_cfg_hdr;           // 檔案頭 4 bytes（偵測 BOM／亂碼�
 // USB parser 的 rx 參數在「宣告階段」套用了幾多項（0 = 全部用預設）。
 // 兩種 transport（cdc／usb_jtag）共用同一個計數：同一時間只會有一條。
 static int s_usb_cfg_src = -9;
-
-// 設定檔宣稱的腳位對照（照 hardware.json，不是實測值）：
-//   "CLK7 CMD6 D0=15 D1=16 D2=4 D3=5"
-// 用途：一眼看出 config 與手冊/原理圖是否同一個次序（data[0..3] = D0..D3）。
-static const char *sd_pins_txt(void)
-{
-    static char t[64];
-    const nc_sdio_cfg_t *e = sd_hw();
-    if (e == NULL) {
-        return "-";
-    }
-    if (e->width == 4) {
-        snprintf(t, sizeof(t), "CLK%d CMD%d D0=%d D1=%d D2=%d D3=%d", (int)e->clk, (int)e->cmd,
-                 (int)e->d[0], (int)e->d[1], (int)e->d[2], (int)e->d[3]);
-    } else {
-        snprintf(t, sizeof(t), "CLK%d CMD%d D0=%d（1-bit，只用 data[0]）", (int)e->clk, (int)e->cmd,
-                 (int)e->d[0]);
-    }
-    return t;
-}
-
-// SD 卡現在的 FAT 卷標（主機看到的名字）；讀不到就 "-"
-static const char *sd_label_now(void)
-{
-    static char lbl[16];
-    snprintf(lbl, sizeof(lbl), "-");
-    if (s_sd_vfs_mounted) {
-        if (f_getlabel(s_sd_drive, lbl, NULL) != FR_OK) {
-            snprintf(lbl, sizeof(lbl), "?");
-        }
-    }
-    return lbl;
-}
-
-// 每一個 FatFS 邏輯磁碟的實況：FRESULT + 容量。
-// 這係「/sd 到底掛到邊個磁碟」唯一講得清的地方 —— 價格很便宜。
-static const char *sd_drives_json(void)
-{
-    static char js[192];
-    size_t off = 0;
-    js[off++] = '[';
-    for (int d = 0; d < 3; d++) {
-        char drv[4];
-        snprintf(drv, sizeof(drv), "%d:", d);
-        FATFS *fs = NULL;
-        DWORD nclst = 0;
-        const FRESULT fr = f_getfree(drv, &nclst, &fs);
-        uint64_t mb = 0;
-        if (fr == FR_OK && fs != NULL) {
-            mb = (uint64_t)nclst * fs->csize * fs->ssize / (1024ull * 1024ull);
-        }
-        off += (size_t)snprintf(js + off, sizeof(js) - off, "%s{\"d\":%d,\"fr\":%d,\"mb\":%llu}",
-                                (d == 0) ? "" : ",", d, (int)fr, (unsigned long long)mb);
-        if (off >= sizeof(js) - 48) {
-            break;
-        }
-    }
-    if (off < sizeof(js) - 2) {
-        js[off++] = ']';
-        js[off] = '\0';
-    }
-    return js;
-}
-
-static size_t status_put_storage(char *buf, size_t cap)
-{
-    size_t off = 0;
-    char boot[96];
-    nc_boot_json(boot, sizeof(boot));   // {"prov":1,"fmtq":0,"degr":0,"fw_new":0}
-
-    // UI 要一個「Free / Total」meter。f_getfree 回 free clusters；
-    // total = (n_fatent - 2) × cluster size（FatFS 的保留區）。單位 = bytes（同 UI 一致）。
-    uint32_t free_b = 0;
-    uint32_t total_b = 0;
-    const char *drv = nc_store_fs_drive();
-    if (drv != NULL) {
-        FATFS *fs = NULL;
-        DWORD nclst = 0;
-        if (f_getfree(drv, &nclst, &fs) == FR_OK && fs != NULL) {
-            const uint64_t csize = (uint64_t)fs->csize * fs->ssize;
-            free_b = (uint32_t)((uint64_t)nclst * csize);
-            total_b = (uint32_t)((uint64_t)(fs->n_fatent > 2 ? fs->n_fatent - 2 : 0) * csize);
-        }
-    }
-
-    // FAT 現在在誰手上、裝置能不能直接讀；app_decl / cfg_errno = 宣告階段的探測結果。
-    // boot = state manager 的開機狀態（provisioned / format_pending / degraded / fw_new）
-    jappend(buf, cap, &off,
-            "\"storage\":{\"mode\":\"%s\",\"app_ready\":%d,\"boot\":%s,"
-            "\"free\":%u,\"total\":%u,"
-            "\"app_decl\":%d,\"cfg_errno\":%d,\"cfg_open\":%d,"
-            "\"cfg_hdr\":\"%02X%02X%02X%02X\",\"fmt\":%d,\"reconn_hwm\":%u,"
-            "\"sd\":{\"en\":%d,\"mnt\":\"%s\",\"mb\":%llu,\"vfs_mb\":%llu,"
-            "\"pins\":\"%s\",\"lbl\":\"%s\",\"host\":%d,\"drv\":\"%s\",\"fr\":%d,\"probe\":%d,"
-            "\"sv_err\":%d,\"err\":%d,"
-            "\"drives\":%s}}",
-            nc_store_mode_name(), nc_store_app_ready() ? 1 : 0, boot,
-            (unsigned)free_b, (unsigned)total_b,
-            s_cfg_app_ready, s_cfg_errno, s_cfg_open_ok,
-            (unsigned)(s_cfg_hdr & 0xFF), (unsigned)((s_cfg_hdr >> 8) & 0xFF),
-            (unsigned)((s_cfg_hdr >> 16) & 0xFF), (unsigned)((s_cfg_hdr >> 24) & 0xFF),
-            s_fmt_err, (unsigned)nc_store_reconn_hwm(),
-            sd_hw() != NULL ? 1 : 0,
-            SD_MOUNT_POINT,
-            (unsigned long long)s_sd_mb, (unsigned long long)s_sd_vfs_mb,
-            sd_pins_txt(), sd_label_now(), nc_store_sd_on_usb() ? 1 : 0,
-            s_sd_drive, s_sd_fr, s_sd_probe_errno, s_sd_statvfs_errno, s_sd_err,
-            sd_drives_json());
-    return off;
-}
 
 // config 的載入結果（哪一層用咗預設、有冇壞檔、有幾多不合法）——呢啲數字
 // 以前只係「睇 code 推」；現在每次開機都答得出來。
@@ -1783,136 +1470,6 @@ static uint32_t s_cfg_parse_us;    // nc_cfg_boot()：讀 JSON + cJSON + 型別�
 static uint32_t s_state_sync_us;   // nc_state_boot_sync()：hash + 讀寫 state.ncst
 static uint32_t s_cred_boot_us;    // nc_cred_boot()：讀 store.ncst（權威 DB）
 static uint32_t s_state_apply_n;   // nc_state_apply_to_cfg()：套用幾多筆 override
-
-static size_t status_put_cfg(char *buf, size_t cap)
-{
-    size_t off = 0;
-    char cj[512];
-    nc_cfg_json(cj, sizeof(cj));
-    jappend(buf, cap, &off, "\"cfg\":%s", cj);
-    {
-        // act：build-time 表只作對照；**run**=今次開機真正生效（由 typed cfg 計）。
-        size_t act_n = 0;
-        const nc_port_act_t *act = nc_port_activation(&act_n);
-        size_t build_en = 0;
-        for (size_t i = 0; act != NULL && i < act_n; i++) {
-            if (act[i].enabled) {
-                build_en++;
-            }
-        }
-        const nc_hardware_cfg_t *hw = nc_cfg_hardware();
-        const nc_devices_cfg_t *dev = nc_cfg_devices();
-        bool rt_eth = false, rt_spi = false, rt_uart = false, rt_led = false;
-        bool rt_i2c = false;
-        bool rt_tft = false;
-        size_t rt_pin = 0, rt_sdio = 0, rt_pwm = 0, rt_i80 = 0;
-        if (hw != NULL) {
-            rt_eth = hw->eth.enable;
-            rt_pin = hw->n_pin;
-            rt_sdio = hw->n_sdio;
-            rt_pwm = hw->n_pwm;
-            rt_i80 = hw->n_i80;
-            for (uint8_t i = 0; i < hw->n_spi; i++) rt_spi = rt_spi || hw->spi[i].enable;
-            for (uint8_t i = 0; i < hw->n_i2c; i++) rt_i2c = rt_i2c || hw->i2c[i].enable;
-            for (uint8_t i = 0; i < hw->n_uart; i++) rt_uart = rt_uart || hw->uart[i].enable;
-        }
-        if (dev != NULL && dev->present && dev->led_decl) {
-            rt_led = dev->led.enable;
-        }
-        if (dev != NULL && hw != NULL) {
-            rt_tft = hw->tft.enable && dev->tft.present && dev->tft.enable;
-        }
-        char run_units[80] = {0};
-        size_t rl = 0, run_en = 0;
-#define RT_UNIT(on, name)                                                       \
-        do {                                                                    \
-            if (on) {                                                           \
-                run_en++;                                                       \
-                const int w_ = snprintf(run_units + rl, sizeof(run_units) - rl,  \
-                                        "%s%s", (rl > 0) ? "," : "", name);     \
-                if (w_ > 0 && (size_t)w_ < sizeof(run_units) - rl) {            \
-                    rl += (size_t)w_;                                           \
-                }                                                               \
-            }                                                                   \
-        } while (0)
-        RT_UNIT(rt_pin > 0, "pin");
-        RT_UNIT(rt_sdio > 0, "sdio");
-        RT_UNIT(rt_eth, "eth");
-        RT_UNIT(rt_spi, "spi");
-        RT_UNIT(rt_i2c, "i2c");
-        RT_UNIT(rt_uart, "uart");
-        RT_UNIT(rt_pwm > 0, "pwm");
-        RT_UNIT(rt_i80 > 0, "i80");
-        RT_UNIT(rt_led, "led");
-        RT_UNIT(rt_tft, "tft");
-        RT_UNIT(true, "usb");
-#undef RT_UNIT
-        jappend(buf, cap, &off,
-                ",\"act\":{\"src\":%u,\"n\":%u,\"build_en\":%u,"
-                "\"run_en\":%u,\"run\":\"%s\",\"fat\":%u,\"match\":%d}",
-                (unsigned)nc_port_activation_src_hash(), (unsigned)act_n,
-                (unsigned)build_en, (unsigned)run_en, run_units,
-                (unsigned)s_cfg_fat_hash, s_cfg_fat_match);
-    }
-    jappend(buf, cap, &off,
-            ",\"t\":{\"cfg_us\":%u,\"state_us\":%u,\"store_us\":%u}",
-            (unsigned)s_cfg_parse_us, (unsigned)s_state_sync_us,
-            (unsigned)s_cred_boot_us);
-    if (nc_cfg_system() != NULL) {
-        uint32_t fmv = 0;
-        const bool fm_ok = nc_state_get_u32(NC_KEY_SYS_FRAME_MS, &fmv);
-        jappend(buf, cap, &off, ",\"fm\":%d,\"dirty\":%u",
-                fm_ok ? (int)fmv : -1, (unsigned)nc_state_dirty_count());
-        jappend(buf, cap, &off,
-                ",\"sys\":{\"frame_ms\":%u,\"px\":%u,\"log\":%u,\"cid\":\"%s\"}",
-                (unsigned)nc_cfg_system()->frame_interval_ms,
-                (unsigned)nc_cfg_system()->num_pixels,
-                (unsigned)nc_cfg_system()->log_debug_mode,
-                nc_cfg_system()->cid);
-    }
-    const nc_state_boot_result_t *st = nc_state_boot_last();
-    if (st != NULL) {
-        jappend(buf, cap, &off,
-                ",\"state\":{\"hit\":%u,\"cmp_ok\":%u,\"rebuilt\":%u,\"fast\":%u,"
-                "\"fp\":%u,\"nfiles\":%u,"
-                "\"src\":%u,\"n\":%u,\"bytes\":%u,\"mism\":%u,\"first\":%u,"
-                "\"store\":%u,\"cap\":%u,\"apply\":%u,\"inactive\":%u}",
-                st->hit ? 1u : 0u, st->cmp_ok ? 1u : 0u, st->rebuilt ? 1u : 0u,
-                st->fast_path ? 1u : 0u,
-                (unsigned)nc_state_boot_file_fp(), (unsigned)nc_state_boot_n_files(),
-                (unsigned)st->src_hash, (unsigned)st->n_records,
-                (unsigned)st->bytes, (unsigned)st->n_mismatch,
-                (unsigned)st->first_diff,
-                (unsigned)((nc_state_boot_store() != NULL)
-                               ? nc_state_boot_store()->n : 0u),
-                (unsigned)nc_state_store_cap(nc_state_boot_store()),
-                (unsigned)s_state_apply_n,
-                (unsigned)((st != NULL) ? st->n_inactive : 0u));
-    }
-    // 權威 DB（NCSTORE）：n／gen／dirty。
-    //   gen 每次成功 flush +1；同值寫入唔算 dirty，所以「重開機 gen 不變」
-    //   就證明冇白白重寫 FAT（憑證 mark_good 那條路）。
-    jappend(buf, cap, &off,
-            ",\"db\":{\"n\":%u,\"gen\":%u,\"dirty\":%u}",
-            (unsigned)(nc_db_ready() ? nc_db_count() : 0u),
-            (unsigned)(nc_db_ready() ? nc_db_generation() : 0u),
-            nc_db_dirty() ? 1u : 0u);
-    // 模式目錄（NCMODES）：source（0 無／1 local／2 remote）＋筆數。
-    jappend(buf, cap, &off, ",\"modes\":{\"src\":%u,\"n\":%u}",
-            (unsigned)nc_mode_catalog_source(),
-            (unsigned)nc_mode_catalog_count());
-    // schema registry：一份宣告（schema/state-keys.json）→ 生成的表。
-    //   ver／crc 同 build 對數；bad = 由 cfg 造的 record 同 schema 唔一致（要修）；
-    //   dirty = 今次開機經 nc_state_set_* 改過幾個 key（只改 RAM，reboot 會重算）。
-    jappend(buf, cap, &off,
-            ",\"schema\":{\"ver\":%u,\"crc\":%u,\"keys\":%u,\"units\":%u,"
-            "\"bad\":%u,\"dirty\":%u}",
-            (unsigned)nc_state_schema_version(), (unsigned)nc_state_schema_crc(),
-            (unsigned)nc_state_key_count(), (unsigned)nc_state_unit_count(),
-            (unsigned)((st != NULL) ? st->n_schema_bad : 0u),
-            (unsigned)nc_state_dirty_count());
-    return off;
-}
 
 // **每個核心一個 decoder**：接收（parser 的鎖、位址過濾、回覆幀）與發送（回覆緩衝）
 // 都是每個核自己的，所以兩個 decode 任務的 handler 可以**同時**執行。
@@ -2000,441 +1557,108 @@ static void decoders_set_master(uint16_t master)
     }
 }
 
-// 已註冊指令清單：{"c":0x1101,"o":"core"}。
-// 用途：主機可以逐條打一次，令 HWM 覆蓋**全部** handler ——
-// 間接呼叫（函數指標）令靜態呼叫圖看不到這一段，唯一可靠的方法就是把表列出來跑一遍。
-static size_t status_put_cmds(char *buf, size_t cap)
+// sys_action 的 0x1016 SET_MASTER 經弱 hook 叫返呢度（s_decoder[] 住 main）。
+void nc_sys_action_apply_master(uint16_t master)
 {
-    size_t off = 0;
-    jappend(buf, cap, &off, "\"cmds\":[");
-    // 順便做完整性檢查：排序 + 每條都查得回自己（= dispatch 找得到）。
-    // 呢個係「加咗一條指令但靜靜咁冇人叫到」最便宜的防護。
-    unsigned n = 0, unsorted = 0, lookup_bad = 0, null_fn = 0;
-    uint16_t prev = 0;
-    nc4_decoder_t *d0 = decoder_for_core(0);
-    for (size_t i = 0; d0 != NULL && i < nc4_decoder_count(d0); i++) {
-        uint16_t cmd = 0;
-        const char *owner = NULL;
-        nc4_handler_t h = NULL;
-        if (!nc4_decoder_at(d0, i, &cmd, &owner, &h)) {
-            continue;
-        }
-        if (h == NULL) {
-            null_fn++;
-        }
-        if (nc_action_find(cmd) != h) {
-            lookup_bad++;
-        }
-        if (n > 0 && cmd < prev) {
-            unsorted++;
-        }
-        prev = cmd;
-        n++;
-        jappend(buf, cap, &off, "%s{\"c\":%u,\"o\":\"%s\"}",
-                (n > 1) ? "," : "", (unsigned)cmd, owner ? owner : "-");
+    decoders_set_master(master);
+}
+
+// status_action 的 STATUS_GET 經弱 hook（nc_status_info_get）叫返呢度：
+// 把 main 持有的 probe globals 快照交出。每次查詢都重新計 —— SD 交 USB／收回、
+// fmt 結果等都會即時反映（唔係開機 snapshot）。
+bool nc_status_info_get(nc_status_info_t *out)
+{
+    if (out == NULL) {
+        return false;
     }
-    jappend(buf, cap, &off,
-            "],\"verify\":{\"n\":%u,\"unsorted\":%u,\"lookup_bad\":%u,\"null_fn\":%u,\"bytes\":%u}",
-            n, unsorted, lookup_bad, null_fn, (unsigned)nc_action_bytes());
-    return off;
-}
+    out->cfg_app_ready = s_cfg_app_ready;
+    out->cfg_errno = s_cfg_errno;
+    out->cfg_open_ok = s_cfg_open_ok;
+    out->cfg_hdr = s_cfg_hdr;
+    out->fmt_err = s_fmt_err;
+    out->sd_err = s_sd_err;
+    out->sd_mb = s_sd_mb;
+    out->sd_vfs_mb = s_sd_vfs_mb;
+    out->sd_probe_errno = s_sd_probe_errno;
+    out->sd_statvfs_errno = s_sd_statvfs_errno;
+    out->sd_fr = s_sd_fr;
+    out->sd_vfs_mounted = s_sd_vfs_mounted ? 1 : 0;
+    snprintf(out->sd_drive, sizeof(out->sd_drive), "%s", s_sd_drive);
+    out->cfg_fat_hash = s_cfg_fat_hash;
+    out->cfg_fat_match = s_cfg_fat_match;
+    out->cfg_parse_us = s_cfg_parse_us;
+    out->state_sync_us = s_state_sync_us;
+    out->cred_boot_us = s_cred_boot_us;
+    out->state_apply_n = s_state_apply_n;
+    out->cid = s_cid;
+    out->ndec = s_ndec;
+    out->rep_ps = (s_decoder[0] != NULL && nc4_decoder_reply_buf(s_decoder[0]) != NULL &&
+                   esp_ptr_external_ram(nc4_decoder_reply_buf(s_decoder[0]))) ? 1 : 0;
 
-
-static size_t status_put_sys(char *buf, size_t cap)
-{
-    size_t off = 0;
-    // 版本只有一個來源：app descriptor 的 PROJECT_VER（build 時由 git describe 注入）。
-    // 唔好再硬編 "0.1.2"——否則 status／OTA／image 三方版本會唔一致。
-    const esp_app_desc_t *app = esp_app_get_description();
-    const char *fw_ver = (app != NULL && app->version[0] != '\0') ? app->version : "?";
-    jappend(buf, cap, &off,
-            "\"sys\":{\"chip\":\"%s\",\"fw\":\"%s\",\"app\":\"%02x%02x%02x%02x\",\"heap\":%u,\"up_s\":%lld,"
-            "\"idf\":\"%s\",\"cid\":%u,\"ndec\":%d,"
-            // 三種 heap 分開報：內部 / DMA 用 / PSRAM。冇呢三個數字，
-            // 「搬去 PSRAM 到底有冇用」只能靠估。
-            "\"h_int\":%u,\"h_dma\":%u,\"h_ps\":%u,\"rep_ps\":%d,\"rst\":%d}",
-            CONFIG_IDF_TARGET,
-            fw_ver,
-            (unsigned)esp_app_get_description()->app_elf_sha256[0],
-            (unsigned)esp_app_get_description()->app_elf_sha256[1],
-            (unsigned)esp_app_get_description()->app_elf_sha256[2],
-            (unsigned)esp_app_get_description()->app_elf_sha256[3],
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
-            (long long)(esp_timer_get_time() / 1000000),
-            esp_get_idf_version(), (unsigned)s_cid, s_ndec,
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_DMA),
-            (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-            (s_decoder[0] != NULL && nc4_decoder_reply_buf(s_decoder[0]) != NULL &&
-             esp_ptr_external_ram(nc4_decoder_reply_buf(s_decoder[0]))) ? 1 : 0,
-            (int)esp_reset_reason());
-    return off;
-}
-
-// 靜態／動態分開報（2026-11-27）：`.bss`＋`.data` 係**開機前就定死**的靜態量，
-// plan 的 carve 才係「按 cfg／掃描量度」申請的動態量。用 linker symbol 量，唔靠估算。
-extern char _bss_start, _bss_end, _data_start, _data_end;
-
-static size_t status_put_mem(char *buf, size_t cap)
-{
-    size_t off = 0;
-    const size_t bss = (size_t)(&_bss_end - &_bss_start);
-    const size_t data = (size_t)(&_data_end - &_data_start);
-    jappend(buf, cap, &off, "\"mem\":{\"static\":{\"bss\":%u,\"data\":%u,\"total\":%u},\"plan\":",
-            (unsigned)bss, (unsigned)data, (unsigned)(bss + data));
-    jchain(buf, cap, &off, nc_plan_json);
-    jappend(buf, cap, &off, ",\"hub\":");
-    jchain(buf, cap, &off, nc_hub_registry_json);
-    // 統一緩衝（nc_buf）：格數／位置／off·len／換手 gén／四方向 copy 帳。
-    // 設計見 docs/03_notes/buffers.md；用法模式見 buffer-patterns.md。
-    jappend(buf, cap, &off, ",\"buf\":");
-    jchain(buf, cap, &off, nc_buf_json);
-    jappend(buf, cap, &off, "}");
-    return off;
-}
-
-static size_t status_put_provides(char *buf, size_t cap)
-{
-    size_t off = 0;
-    jappend(buf, cap, &off, "\"provides\":");
-    jchain(buf, cap, &off, nc_provide_list_json);
-    return off;
-}
-
-// nc_wifi_json 只回物件本體（模組不認得 STATUS 的 key），外層要補 "wifi": 前綴。
-// 以前直接 status_add(nc_wifi_json) → 出咗 `...],{"compiled":0,...}` 呢個無 key 的成員，
-// 整份 STATUS 即刻變成非法 JSON。
-static size_t status_put_wifi(char *buf, size_t cap)
-{
-    size_t off = 0;
-    jappend(buf, cap, &off, "\"wifi\":");
-    jchain(buf, cap, &off, nc_wifi_json);
-    return off;
-}
-
-// bus 統計（S3／P4 都要；WS／UDP 只有 P4 有）
-static size_t status_put_net(char *buf, size_t cap)
-{
-    size_t off = 0;
-    jappend(buf, cap, &off, "\"net\":{\"bus\":");
-    jchain(buf, cap, &off, nc4_bus_stats_json);
-    // 出口（轉寄）統計：frames = 成功交出的幀、drops = 目的通道拒收／短送。
-    // 轉寄的資料來源 handler 返回後就失效，所以 drops 只可以記錄，唔可以重試。
-    jappend(buf, cap, &off, ",\"links\":");
-    jchain(buf, cap, &off, nc4_link_json);
-    jappend(buf, cap, &off, ",\"fwd\":");
-    jchain(buf, cap, &off, nc4_fwd_json);
-#if NC_HAS_ETH
-    jappend(buf, cap, &off, ",\"ws\":");
-    jchain(buf, cap, &off, nc4_ws_json);
-    jappend(buf, cap, &off, ",\"udp\":");
-    jchain(buf, cap, &off, nc4_udp_json);
-#endif
-    jappend(buf, cap, &off, "}");
-    return off;
-}
-
-// 任務表（含每個 loop 的核心、量測）。"task" / "modules" / "svc" 都是舊名，照樣接受。
-static size_t status_put_tasks(char *buf, size_t cap)
-{
-    size_t off = 0;
-    jappend(buf, cap, &off, "\"tasks\":");
-    jchain(buf, cap, &off, nc_task_json);
-    return off;
-}
-
-static bool keys_want(const char *keys, const char *name)
-{
-    if (keys == NULL || keys[0] == '\0' || strcmp(keys, "all") == 0) {
-        return true;
-    }
-    size_t n = strlen(name);
-    const char *p = keys;
-    while (*p) {
-        while (*p == ',' || *p == ' ') p++;
-        if (strncmp(p, name, n) == 0) {
-            return true;
-        }
-        while (*p && *p != ',') p++;
-    }
-    return false;
-}
-
-// ── 0x1101 STATUS_GET → 0x1102 STATUS_RSP ──
-// keys 語義照 mp 版：空 = 全部、"? "= 目錄、其餘逗號分隔
-static size_t status_put_ncm(char *buf, size_t cap);   // 定義喺下面（自註冊區塊）
-#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
-static size_t status_put_nce(char *buf, size_t cap);   // .nce 值流信箱（診斷）
-#endif
-
-// status 區塊的固定次序（＝分頁次序）。主機只靠 `more` 決定仲要唔要收下一幀，
-// 所以次序一定要穩定：唔可以跟容量或時間變。
-typedef struct {
-    const char *name;
-    size_t (*fn)(char *buf, size_t cap);
-    // 已知可能超過一頁的 block（實測上限）。大過 cap 就**唔叫 fn**，
-    // 直接回 block_too_big —— 唔係省時間，係防止 fn 寫爆 frame（會令後面的頁消失）。
-    uint16_t known_max;
-} status_block_t;
-
-// 放唔落一頁的 block：告訴主機要用哪條專用指令（唔好只講「太大」）。
-static const char *status_hint(const char *key)
-{
-    if (key == NULL) {
-        return NULL;
-    }
-    if (strcmp(key, "tasks") == 0) {
-        return "0x1005";
-    }
-    if (strcmp(key, "cmds") == 0) {
-        return "nc4.py raw 0x1101 可分批；或用專用指令";
-    }
-    return NULL;
-}
-
-// 顯示（TFT＋LVGL）：NC_TFT／NC_LVGL 建置才有；main.c 唔 include UI/driver 標頭，
-// 用 weak symbol 由 component 自己填 JSON（冇就回 en=0）。
-__attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
-__attribute__((weak)) size_t nc_display_pages_json(char *buf, size_t cap);
-__attribute__((weak)) size_t nc_clock_json(char *buf, size_t cap);
-
-static size_t status_put_clock(char *buf, size_t cap)
-{
-    if (nc_clock_json != NULL) {
-        return nc_clock_json(buf, cap);
-    }
-    const int n = snprintf(buf, cap, "\"clock\":{\"en\":0}");
-    return (n > 0) ? (size_t)n : 0;
-}
-
-static size_t status_put_pages(char *buf, size_t cap)
-{
-    if (nc_display_pages_json != NULL) {
-        return nc_display_pages_json(buf, cap);
-    }
-    const int n = snprintf(buf, cap, "\"pages\":{\"en\":0}");
-    return (n > 0) ? (size_t)n : 0;
-}
-
-static size_t status_put_display(char *buf, size_t cap)
-{
-    if (nc_display_status_json != NULL) {
-        return nc_display_status_json(buf, cap);
-    }
-    const int n = snprintf(buf, cap, "\"display\":{\"en\":0}");
-    return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
-}
-
-static size_t status_put_cache(char *buf, size_t cap)
-{
-    return nc_cache_tbl_status_json(buf, cap);
-}
-
-static const status_block_t k_status_blocks[] = {
-    { "sys", status_put_sys, 0 },
-    { "storage", status_put_storage, 0 },
-    { "cfg", status_put_cfg, 0 },
-    { "cache", status_put_cache, 0 },
-    { "log", status_put_log, 0 },
-#if CONFIG_FREERTOS_USE_TRACE_FACILITY
-    { "rt", status_put_rt, 0 },
-#endif
-    { "mem", status_put_mem, 1700 },
-    { "provides", status_put_provides, 0 },
-    { "tasks", status_put_tasks, 3200 },
-    { "wifi", status_put_wifi, 0 },
-    { "cmds", status_put_cmds, 5000 },
-    { "net", status_put_net, 0 },
-    { "display", status_put_display, 0 },
-    { "pages", status_put_pages, 0 },
-    { "clock", status_put_clock, 0 },
-#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
-    { "nce", status_put_nce, 0 },      // .nce 值流信箱：pub 次數＋bytes
-#endif
-    { "ncm", status_put_ncm, 0 },      // 自註冊區塊（test-only）排最後，頁界穩定
-};
-#define NC_STATUS_BLOCKS (sizeof(k_status_blocks) / sizeof(k_status_blocks[0]))
-
-// 元件自註冊的區塊（目前只有 ncm，test-only）。值由 nc_status 取，
-// main 唔需要識佢係邊個 —— 冇註冊就寫 {}（合法性優先）。
-#if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL
-// ⚠ 唯讀 32-bit 計數，**唔 copy payload**：nce 係「單 writer（ncm 模組任務）／
-// 單 reader（pixel effect 任務）」雙緩衝契約；status 喺 decode 任務讀，如果又
-// copy 一份就變第二個 reader（跨核競態）。要睇值用 pixel 自己嘅診斷。
-static size_t status_put_nce(char *buf, size_t cap)
-{
-    const int k = snprintf(buf, cap, "\"nce\":{\"pub\":%u,\"px\":%u}",
-                           (unsigned)nc_px_nce_seq(), (unsigned)nc_px_nce_bytes());
-    return (k > 0) ? (size_t)k : 0;
-}
-#endif
-
-static size_t status_put_ncm(char *buf, size_t cap)
-{
-    // ⚠ 契約：每個 status_put_* **自己寫 "key":**（jchain 只接字串，唔補 key）。
-    // 之前只回 "{}" → 整頁變成 {{}}（非法 JSON）。
-    const int k = snprintf(buf, cap, "\"ncm\":");
-    if (k < 0 || (size_t)k >= cap) {
-        return 0;
-    }
-    const size_t room = cap - (size_t)k;
-    const size_t n = nc_status_value("ncm", buf + k, room);
-    // 防禦：provider 回的長度一定要 < room（唔可以等於／超過），否則整頁會爆界、
-    // 之後的 jappend 會踩到 frame 外面 → 主機一頁都收唔到（真機 sys,ncm 就係咁）。
-    if (n > 0 && n < room) {
-        buf[k + n] = '\0';
-        return (size_t)k + n;
-    }
-    const int e = snprintf(buf + k, room, "{}");
-    return (e > 0 && (size_t)e < room) ? ((size_t)k + (size_t)e) : 0;
-}
-
-static bool status_block_wanted(const status_block_t *b, const char *keys)
-{
-    return keys_want(keys, b->name) ||
-           (strcmp(b->name, "tasks") == 0 && keys_want(keys, "task"));
-}
-
-static void on_status_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    // keys 是 str_u16len：2B 長度 + 內容
-    char keys[64] = {0};
-    if (f->len >= 2) {
-        uint16_t klen = (uint16_t)(f->data[0] | (f->data[1] << 8));
-        if (klen < sizeof(keys) && 2 + klen <= f->len) {
-            memcpy(keys, f->data + 2, klen);
+    // act：build-time 表只作對照；**run**=今次開機真正生效（由 typed cfg 計）。
+    // 以前住 status_put_cfg；nc_port_* 係 generated 檔（main 專用 include），所以留喺度計。
+    size_t act_n = 0;
+    const nc_port_act_t *act = nc_port_activation(&act_n);
+    size_t build_en = 0;
+    for (size_t i = 0; act != NULL && i < act_n; i++) {
+        if (act[i].enabled) {
+            build_en++;
         }
     }
-
-    if (strcmp(keys, "?") == 0) {
-        // 目錄由 k_status_blocks 即時砌（包 cache／display／pages／clock／nce 等
-        // 條件 block）——唔好再手抄一份：2026-12-14 加 cache 就係手抄漏咗。
-        char list[256] = {0};
-        size_t lo = 0;
-        bool first = true;
-        for (size_t i = 0; i < NC_STATUS_BLOCKS; i++) {
-            const int w = snprintf(list + lo, sizeof(list) - lo, "%s\"%s\"",
-                                   first ? "" : ",", k_status_blocks[i].name);
-            if (w <= 0 || (size_t)w >= sizeof(list) - lo) {
-                break;
-            }
-            lo += (size_t)w;
-            first = false;
-        }
-        char out[320];
-        const int n = snprintf(out, sizeof(out), "{\"keys\":[%s]}", list);
-        if (n > 0 && (size_t)n < sizeof(out)) {
-            reply_json(ctx, NC4_CMD_STATUS_RSP, out);
-        } else {
-            reply_json(ctx, NC4_CMD_STATUS_RSP, "{\"keys\":[]}");
-        }
-        return;
+    const nc_hardware_cfg_t *hw = nc_cfg_hardware();
+    const nc_devices_cfg_t *dev = nc_cfg_devices();
+    bool rt_eth = false, rt_spi = false, rt_uart = false, rt_led = false;
+    bool rt_i2c = false;
+    bool rt_tft = false;
+    size_t rt_pin = 0, rt_sdio = 0, rt_pwm = 0, rt_i80 = 0;
+    if (hw != NULL) {
+        rt_eth = hw->eth.enable;
+        rt_pin = hw->n_pin;
+        rt_sdio = hw->n_sdio;
+        rt_pwm = hw->n_pwm;
+        rt_i80 = hw->n_i80;
+        for (uint8_t i = 0; i < hw->n_spi; i++) rt_spi = rt_spi || hw->spi[i].enable;
+        for (uint8_t i = 0; i < hw->n_i2c; i++) rt_i2c = rt_i2c || hw->i2c[i].enable;
+        for (uint8_t i = 0; i < hw->n_uart; i++) rt_uart = rt_uart || hw->uart[i].enable;
     }
-
-    // 尾段 3 B：more(u8) ＋ timeout_ms(u16 LE)。JSON **永遠唔准食到佢**
-    // （協議見 docs/03_notes/reply-paging.md；schema 在 mp_Net-Core/slave/schema/status.json）。
-    const size_t cap = NC4_REPLY_JSON_MAX + 1 - 3;
-
-    // 由便宜排到貴：真係放唔落的時候，至少前面幾項係完整嘅。
-    // （全部 key 加埋大約 5.8 KB，一個 2.6 KB 的幀一定裝唔落 —— 所以「空 keys」係
-    //   「盡量裝」，唔係「保證全部」。要齊就分批問。）
-    // 分頁：一頁一個 key，逐幀送出（裝置推）。more=1 = 仲有下一幀，
-    // 主機唔使問、只係繼續收。timeout_ms 暫 0（burst：下一幀已經喺路上）。
-    size_t wanted = 0;
-    for (size_t i = 0; i < NC_STATUS_BLOCKS; i++) {
-        if (status_block_wanted(&k_status_blocks[i], keys)) {
-            wanted++;
-        }
+    if (dev != NULL && dev->present && dev->led_decl) {
+        rt_led = dev->led.enable;
     }
-    if (wanted == 0) {
-        reply_json(ctx, NC4_CMD_STATUS_RSP, "{}");
-        return;
+    if (dev != NULL && hw != NULL) {
+        rt_tft = hw->tft.enable && dev->tft.present && dev->tft.enable;
     }
-    size_t sent = 0;
-    for (size_t i = 0; i < NC_STATUS_BLOCKS; i++) {
-        if (!status_block_wanted(&k_status_blocks[i], keys)) {
-            continue;
-        }
-        sent++;
-        nc4_reply_t rr;
-        char *j = reply_open(&rr, ctx, NC4_CMD_STATUS_RSP);
-        if (j == NULL) {
-            return;
-        }
-        size_t o = 0;
-        bool f1 = true;
-        jappend(j, cap, &o, "{");
-        if (k_status_blocks[i].known_max != 0 && k_status_blocks[i].known_max > cap - 32) {
-            // 已知放唔落：唔叫 fn（佢可能寫爆 frame）；明示、但仍然繼續下一頁。
-            const char *hint = status_hint(k_status_blocks[i].name);
-            if (hint != NULL) {
-                jappend(j, cap, &o,
-                        "\"err\":\"block_too_big\",\"key\":\"%s\",\"hint\":\"%s\"",
-                        k_status_blocks[i].name, hint);
-            } else {
-                jappend(j, cap, &o, "\"err\":\"block_too_big\",\"key\":\"%s\"",
-                        k_status_blocks[i].name);
-            }
-            // 唔喺度收尾：下面統一的 else 會補 "}"（重複會變 extra data）。
-        } else {
-            status_add(j, cap, &o, &f1, k_status_blocks[i].fn);
-        }
-        if (o >= cap - 1) {
-            // 單一 block 自己就爆（例如 cmds 4.9 KB）：**唔可以 return**，
-            // 否則後面所有 key（net／ncm）永遠收唔到。回一個合法錯誤頁，
-            // 但仍然保留 more（仲有下一頁）。
-            o = 0;
-            const char *hint2 = status_hint(k_status_blocks[i].name);
-            if (hint2 != NULL) {
-                jappend(j, cap, &o,
-                        "{\"err\":\"block_too_big\",\"key\":\"%s\",\"hint\":\"%s\"}",
-                        k_status_blocks[i].name, hint2);
-            } else {
-                jappend(j, cap, &o, "{\"err\":\"block_too_big\",\"key\":\"%s\"}",
-                        k_status_blocks[i].name);
-            }
-        } else {
-            jappend(j, cap, &o, "}");
-        }
-        // 逐頁送；TX 滿就讓一讓（vTaskDelay(1)）再試。
-        // timeout_ms 報 10 ms：主機見到 more=1 就等呢個時間再收。
-        const uint8_t more = (sent < wanted) ? 1 : 0;
-        // 主機會一直等「下一頁」或者「冇了」。所以**唔用重試次數**（魔法數字）：
-        // 一直重試到 link 接受為止（本地 link，正常幾 ms 就排空），上限用**時間**
-        // 而唔係次數。真係送唔出 → 一定要補一頁 more=0 講清楚，唔可以無聲消失。
-        esp_err_t serr = reply_send_tail(&rr, o, more, 10);
-        const int64_t t_begin = esp_timer_get_time();
-        while (serr != ESP_OK && (esp_timer_get_time() - t_begin) < 2000000) {
-            vTaskDelay(1);
-            serr = reply_send_tail(&rr, o, more, 10);
-        }
-        if (serr != ESP_OK) {
-            ESP_LOGW(TAG, "status：第 %u 頁送唔出（%s）→ 補一頁 more=0 收尾",
-                     (unsigned)sent, esp_err_to_name(serr));
-            nc4_reply_t ra;
-            char *ja = reply_open(&ra, ctx, NC4_CMD_STATUS_RSP);
-            if (ja != NULL) {
-                size_t oa = 0;
-                jappend(ja, cap, &oa, "{\"err\":\"paging_abort\"}");
-                (void)reply_send_tail(&ra, oa, 0, 0);
-            }
-            return;
-        }
-    }
+    char run_units[80] = {0};
+    size_t rl = 0, run_en = 0;
+#define RT_UNIT(on, name)                                                       \
+    do {                                                                        \
+        if (on) {                                                               \
+            run_en++;                                                           \
+            const int w_ = snprintf(run_units + rl, sizeof(run_units) - rl,      \
+                                    "%s%s", (rl > 0) ? "," : "", name);         \
+            if (w_ > 0 && (size_t)w_ < sizeof(run_units) - rl) {                \
+                rl += (size_t)w_;                                               \
+            }                                                                   \
+        }                                                                       \
+    } while (0)
+    RT_UNIT(rt_pin > 0, "pin");
+    RT_UNIT(rt_sdio > 0, "sdio");
+    RT_UNIT(rt_eth, "eth");
+    RT_UNIT(rt_spi, "spi");
+    RT_UNIT(rt_i2c, "i2c");
+    RT_UNIT(rt_uart, "uart");
+    RT_UNIT(rt_pwm > 0, "pwm");
+    RT_UNIT(rt_i80 > 0, "i80");
+    RT_UNIT(rt_led, "led");
+    RT_UNIT(rt_tft, "tft");
+    RT_UNIT(true, "usb");
+#undef RT_UNIT
+    out->act_src = (unsigned)nc_port_activation_src_hash();
+    out->act_n = (unsigned)act_n;
+    out->act_build_en = (unsigned)build_en;
+    out->act_run_en = (unsigned)run_en;
+    snprintf(out->act_run, sizeof(out->act_run), "%s", run_units);
+    return true;
 }
-
-
-static void on_sys_task_query(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)f;
-    // 緊湊清單（name/level/affinity/started/loops），保證合法 JSON。
-    // 以前用 768 B 裝完整逐 loop JSON → 一定截斷成無效 JSON。
-    char json[1024];
-    nc_task_list_json(json, sizeof(json));
-    reply_json(ctx, NC4_CMD_SYS_TASK_RSP, json);
-}
-
-// 0x1105 MEM_QUERY → 0x1106 MEM_RSP（plan + buf 一起回）
 
 // ── 身份：cid（自己的 2B 協議位址）+ master_cid（上級）──
 
@@ -2510,30 +1734,13 @@ static void node_identity_init(void)
 
     s_cid = cid;
     s_master_cid = master;
+    nc_sys_action_set_cid(cid);   // sys_action 的 discovery 公告／IDENTIFY_RSP 要用
     // decoder 喺 B06 才建立 → 這裡只記住身份；套用喺 ph_declare（建立之後）。
     // 以前喺這裡呼叫 decoders_set_identity()：s_decoder[] 全部係 NULL，
     // 等於冇做 —— decoder 一生都用 0xFFFF，單播到本機 cid 的幀會被丟。
     ESP_LOGI(TAG, "cid=0x%04X（config） master_cid=0x%04X（NVS，B06 套到 decoder）",
              cid, master);
 }
-
-static void on_set_master(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    if (f->len < 2) {
-        return;
-    }
-    const uint16_t master = (uint16_t)(f->data[0] | (f->data[1] << 8));
-
-    nvs_handle_t h = 0;
-    if (nvs_open("node", NVS_READWRITE, &h) == ESP_OK) {
-        nvs_set_u16(h, "master_cid", master);
-        nvs_commit(h);
-        nvs_close(h);
-    }
-    decoders_set_master(master);     // 兩個核的回覆位址必須一致
-    ESP_LOGW(TAG, "[%s] SET_MASTER → 0x%04X（之後回覆都填它）", ctx->source, master);
-}
-
 
 // nc4_link 的出口簽名帶 arg；driver 那支唔需要 → 薄轉接
 static int nc_uart_link_adapter(void *arg, const uint8_t *frame, size_t len)
@@ -3211,250 +2418,8 @@ NC_TASK_AUTO_REG(net, &s_task_net);
 //
 // 指令是 decoder 的表；開機時註冊一次，之後 decode task 只負責收發與分派。
 // 任務不擁有指令 —— 任務只是把「已經存在的執行能力」恆常化、排程化。
-static void on_route_get(nc4_ctx_t *ctx, const nc4_frame_t *f);   // 定義喺下面
-
-// ── 節點發現（搜尋掃描）：0x1002／0x100D／0x100E ──────────────────────
-//
-// 用家定案（2026-12-01）：FF（廣播）絕大多數情況**唔回應**，暫時只有 0x100D
-// 會令節點回覆；而且回覆係「抖動後單播去 reply_cid」，唔會用 FF 回，
-// 否則 N 台同一瞬間回 → 撞線／撞 air。
-//
-// 舊項目（mp_Net-Core）踩過嘅坑，呢度直接繼承：
-//   · 身分（你是誰）≠ 方向（我聽誰）：回覆位址只作用於「這一封」，
-//     **唔准為咗回 0x100E 而改 master_cid**（否則掃描 = 認主）。
-//   · 非阻塞：handler 只排程（nc4_defer），由解碼迴圈到期送出。
-//   · 抖動要用真隨機（esp_random）；用開機時鐘做隨機源會令同時上電的板聚集。
-
-static uint32_t disc_fnv1a32(const void *data, size_t len)
-{
-    const uint8_t *p = (const uint8_t *)data;
-    uint32_t h = 2166136261u;
-    for (size_t i = 0; i < len; i++) {
-        h ^= p[i];
-        h *= 16777619u;
-    }
-    return h;
-}
-
-static void disc_fill_node(nc4_disc_node_t *n)
-{
-    memset(n, 0, sizeof(*n));
-    n->cid = s_cid;
-    // 角色：沿用本專案慣例（master.json = cid 0x0001）；其餘當 slave。
-    n->role = (s_cid == 0x0001) ? NC4_DISC_ROLE_MASTER : NC4_DISC_ROLE_SLAVE;
-    if (esp_read_mac(n->mac, ESP_MAC_WIFI_STA) != ESP_OK) {
-        memset(n->mac, 0, sizeof(n->mac));
-    }
-    const esp_app_desc_t *app = esp_app_get_description();
-    if (app != NULL) {
-        n->fw_hash = disc_fnv1a32(app->version, strnlen(app->version, sizeof(app->version)));
-        // app hash = ELF sha256 頭 4 bytes（big-endian）→ 同 status 的 app 欄位
-        // 顯示順序一致（例：status app=5e1d93c4 ⇔ 呢度 0x5e1d93c4）。
-        n->app_hash = ((uint32_t)app->app_elf_sha256[0] << 24) |
-                      ((uint32_t)app->app_elf_sha256[1] << 16) |
-                      ((uint32_t)app->app_elf_sha256[2] << 8) |
-                      ((uint32_t)app->app_elf_sha256[3]);
-    }
-    n->up_s = (uint32_t)(esp_timer_get_time() / 1000000);
-    const char *names[NC4_LINK_MAX];
-    const size_t nn = nc4_link_names(names, NC4_LINK_MAX);
-    for (size_t i = 0; i < nn; i++) {
-        if (names[i] == NULL) {
-            continue;
-        }
-        if (strncmp(names[i], "uart", 4) == 0) {
-            n->caps |= 1u << 0;
-        } else if (strcmp(names[i], "ESPNOW") == 0) {
-            n->caps |= 1u << 1;
-        }
-    }
-}
-
-// FF 廣播回覆節流 —— 照舊項目（mp_Net-Core）：
-//   · 鍵 = **問者 MAC**（唔係 bool；否則第二台遲開機嘅主控永遠收唔到）
-//   · 只記最近 4 個問者；**冇時間窗**（本次開機內有效）
-//   · `force=1` → 清除該問者記錄，重新自我介紹
-// core 見唔到 MAC 時（UART／USB）fallback 用來源 link 名。
-typedef struct {
-    char key[20];
-} disc_ff_t;
-static disc_ff_t s_disc_ff[NC4_DISC_FF_KEEP];
-static uint8_t s_disc_ff_next;
-
-static void disc_ff_key(const nc4_ctx_t *ctx, char *out, size_t cap)
-{
-    uint8_t mac[6];
-    if (nc4_rx_source_mac(mac)) {
-        snprintf(out, cap, "%02X%02X%02X%02X%02X%02X",
-                 mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-        return;
-    }
-    snprintf(out, cap, "link:%s", (ctx != NULL && ctx->source != NULL) ? ctx->source : "?");
-}
-
-static bool disc_ff_recent(const char *key)
-{
-    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
-        if (s_disc_ff[i].key[0] != '\0' && strcmp(s_disc_ff[i].key, key) == 0) {
-            return true;
-        }
-    }
-    return false;
-}
-
-static void disc_ff_del(const char *key)
-{
-    for (size_t i = 0; i < NC4_DISC_FF_KEEP; i++) {
-        if (s_disc_ff[i].key[0] != '\0' && strcmp(s_disc_ff[i].key, key) == 0) {
-            s_disc_ff[i].key[0] = '\0';
-        }
-    }
-}
-
-static void disc_ff_mark(const char *key)
-{
-    if (disc_ff_recent(key)) {
-        return;
-    }
-    snprintf(s_disc_ff[s_disc_ff_next % NC4_DISC_FF_KEEP].key,
-             sizeof(s_disc_ff[0].key), "%s", key);
-    s_disc_ff_next++;
-}
-
-// 0x1002：節點開機公告（單向、不回）
-static void on_slave_announce(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    nc4_disc_node_t n;
-    if (!nc4_disc_parse_announce(f->data, f->len, &n)) {
-        return;
-    }
-    ESP_LOGI(TAG, "📣 announce @%s：cid=0x%04X role=%u fw=%08" PRIx32 " app=%08" PRIx32
-             "（單向公告，唔回覆）",
-             (ctx != NULL && ctx->source != NULL) ? ctx->source : "?", (unsigned)n.cid,
-             (unsigned)n.role, n.fw_hash, n.app_hash);
-}
-
-// 0x100D：廣播點名。節點只在抖動窗內用 reply_cid 單播回 0x100E。
-static void on_identify_req(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    nc4_disc_req_t req;
-    if (!nc4_disc_parse_req(f->data, f->len, &req)) {
-        return;                    // 版本唔對 → 唔回（唔好亂應）
-    }
-    const bool ff = (req.reply_cid == NC4_ADDR_BROADCAST) || (req.reply_cid == 0);
-    char ff_key[20] = "";
-    if (ff) {
-        disc_ff_key(ctx, ff_key, sizeof(ff_key));
-        if (req.force) {
-            disc_ff_del(ff_key);       // 強制：清記錄再回
-        } else if (disc_ff_recent(ff_key)) {
-            return;                    // 同一個問者已經回過（舊項目預設：唔重複）
-        }
-        disc_ff_mark(ff_key);
-    }
-
-    nc4_disc_node_t n;
-    disc_fill_node(&n);
-    uint8_t payload[NC4_DISC_RSP_LEN];
-    const size_t plen = nc4_disc_encode_rsp(payload, sizeof(payload), &n);
-    if (plen == 0) {
-        return;
-    }
-    uint8_t frame[NC4_HDR_LEN + NC4_DISC_RSP_LEN + NC4_CRC_LEN];
-    const int total = nc4_pack_into(frame, sizeof(frame), NC4_CMD_IDENTIFY_RSP,
-                                    ff ? NC4_ADDR_BROADCAST : req.reply_cid, payload, plen);
-    if (total <= 0) {
-        return;
-    }
-    if (ctx->send == NULL) {
-        return;
-    }
-    if (req.timeout_ms == 0) {
-        // 舊客戶端：唔抖動、立即回
-        (void)ctx->send(ctx->send_arg, frame, (size_t)total);
-        return;
-    }
-    // 抖動＋重試：k 個獨立隨機時刻，全部喺同一個 timeout_ms 窗內完成。
-    uint16_t delays[8];
-    const size_t k = nc4_disc_random_delays(req.timeout_ms, NC4_DISC_RETRY_K,
-                                            nc4_defer_rand, delays);
-    for (size_t i = 0; i < k; i++) {
-        (void)nc4_defer_enqueue(ctx->send, ctx->send_arg, frame, (size_t)total, delays[i]);
-    }
-}
-
-// 開機公告：links 都起好之後，向所有非 USB 出口廣播一次 0x1002。
-// （USB 出口係 PC 工具，唔需要收到公告；只會製造雜訊。）
-static void nc4_discovery_announce(void)
-{
-    nc4_disc_node_t n;
-    disc_fill_node(&n);
-    uint8_t payload[NC4_DISC_ANN_LEN];
-    const size_t plen = nc4_disc_encode_announce(payload, sizeof(payload), &n);
-    if (plen == 0) {
-        return;
-    }
-    uint8_t frame[NC4_HDR_LEN + NC4_DISC_ANN_LEN + NC4_CRC_LEN];
-    const int total = nc4_pack_into(frame, sizeof(frame), NC4_CMD_SLAVE_ANNOUNCE,
-                                    NC4_ADDR_BROADCAST, payload, plen);
-    if (total <= 0) {
-        return;
-    }
-    const char *names[NC4_LINK_MAX];
-    const size_t nn = nc4_link_names(names, NC4_LINK_MAX);
-    int sent = 0;
-    for (size_t i = 0; i < nn; i++) {
-        if (names[i] == NULL || strncmp(names[i], "usb", 3) == 0) {
-            continue;
-        }
-        if (nc4_link_send(names[i], frame, (size_t)total) == ESP_OK) {
-            sent++;
-        }
-    }
-    ESP_LOGI(TAG, "📣 開機公告：cid=0x%04X → %d 條 link（唔等回覆）", (unsigned)s_cid, sent);
-}
-
-// 0x100E IDENTIFY_RSP（主控側）：記 cid＋MAC，畀 remote UI scan 之後有節點清單。
-static void on_identify_rsp(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)ctx;
-    nc4_disc_node_t n;
-    if (!nc4_disc_parse_rsp(f->data, f->len, &n)) return;
-    nc4_espnow_note_identify_rsp(&n, NULL);
-    ESP_LOGI(TAG, "IDENTIFY_RSP：cid=0x%04X role=%u mac=%02X:%02X:%02X:%02X:%02X:%02X",
-             (unsigned)n.cid, (unsigned)n.role,
-             n.mac[0], n.mac[1], n.mac[2], n.mac[3], n.mac[4], n.mac[5]);
-}
-
-typedef struct {
-    uint16_t cmd;
-    nc4_handler_t fn;
-} core_action_t;
-
-static const nc_action_t s_core_actions[] = {
-    { NC4_CMD_REBOOT,            on_reboot,            "core" },
-    { NC4_CMD_STATUS_GET,        on_status_get,        "core" },
-    { NC4_CMD_ROUTE_GET,         on_route_get,         "core" },
-    { NC4_CMD_SET_MASTER,        on_set_master,        "core" },
-    { NC4_CMD_SYS_TASK_QUERY,    on_sys_task_query,    "core" },
-    { NC4_CMD_SLAVE_ANNOUNCE,    on_slave_announce,    "core" },
-    { NC4_CMD_IDENTIFY_REQ,      on_identify_req,      "core" },
-    { NC4_CMD_IDENTIFY_RSP,      on_identify_rsp,      "core" },
-};
-
-// 廣播政策例外（預設 DROP）：只有呢兩條可以喺 FF 下做嘢；
-// 其中 0x100D 係唯一會產生回覆嘅（handler 用 reply_cid 單播回）。
-static const nc_bcast_rule_t s_core_bcast_rules[] = {
-    { NC4_CMD_SLAVE_ANNOUNCE, NC_ACT_BCAST_EXEC_SILENT },
-    { NC4_CMD_IDENTIFY_REQ,   NC_ACT_BCAST_REPLY },
-    { NC4_CMD_IDENTIFY_RSP,   NC_ACT_BCAST_EXEC_SILENT },
-};
-NC_ACTION_BCAST_DEF(s_core_bcast_rules);
-
-NC_ACTION_TABLE_DEF(s_core_action_table, "core", s_core_actions);
-
-// 開機把三組 action 註冊進 decoder：core（上面這張）、ota（0x22xx）、file（0x2005/0x1103）。
-// 沒有任務參與 —— 這就是「指令是核心、任務是表面」的實際長相。
+// 指令表由各 action component（NC_ACTION_TABLE_DEF constructor）自己登記；
+// main 只喺 actions_init() 叫一次 nc_action_init_all()。
 
 // 測試指令要讀的 RX 診斷（住喺通道裝配層）
 static uint32_t test_rx_counter(int idx)
@@ -3487,19 +2452,6 @@ static const nc4_diag_hooks_t s_test_hooks = {
 };
 
 // 診斷 hooks：production 註冊，lab 測試組件經 nc4_diag 讀取。
-
-
-// ── 0x1105 ROUTE_GET → 0x1106 ROUTE_RSP ──
-// 查「邊條線去邊個核」。表本身在 nc4_router，開機時由 system.json 的 nc4.routes[] 填。
-// 以前只有開機 log 印一次，出貨之後查唔到；現在可以隨時問。
-static void on_route_get(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    (void)f;
-    nc4_reply_t r;
-    char *json = reply_open(&r, ctx, NC4_CMD_ROUTE_RSP);
-    const size_t n = nc4_router_json(json, NC4_REPLY_JSON_MAX + 1);
-    reply_send(&r, n);
-}
 
 
 static void actions_init(void)
@@ -5246,7 +4198,7 @@ static esp_err_t ph_channels(void)
 
         // 節點公告（0x1002）：links／TX task 都起好之後廣播一次。
         // 唔係 runtime task、唔阻塞：只係將一幀交去每條出口。
-        nc4_discovery_announce();
+        nc_sys_action_announce();
 
         // producer 一定要喺 decode 起咗之後才建立：
         //   decode 的 entry 會跑 owner_init（裝 UART driver）才開始等；

@@ -385,10 +385,10 @@ Legacy `nc_state.c` 改名／文件化或收斂；修 state_dump／state_budget 
 
 - NCSTATE 26 value keys／260 struct：`firmware/components/sys/state/include/nc_state_schema_data.h`；
   `nc_state_boot.c` build_records；`schema/state-keys.json`。
-- Runtime set 唯一 production caller：`nc_file_action.c` 0x1103 state handler。
+- Runtime set 唯一 production caller：`nc_status_action.c` 0x1103 state handler（2026-12-30 由 file_action 搬入）。
 - Production read caller 只有 main：`main.c` status frame_ms。
 - State 依賴（6 個 production components）：各 component `CMakeLists.txt`。
-- 重複真相：`nc_file_action.c`（log_debug、wifi.cred）、`nc_log.c`、`nc_ui_spec.c`
+- 重複真相：`nc_status_action.c`（log_debug、wifi.cred，原住 file_action）、`nc_log.c`、`nc_ui_spec.c`
   （last mode）、`nc_ui_registry.c`／`nc_px_content.c`（on_end）、`main.c`
   （on_reboot persist、cID）。
 - 現有 owner 概念：`nc_cache_tbl.h`／`nc_cache_dict.c`、`nc_task.c`、`nc_hw.h`、

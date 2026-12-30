@@ -16,11 +16,11 @@
 |---|---|---|
 | 操作 **ESP32 內建周邊／匯流排 controller**（腳位、baud、DMA、register、ISR） | **`components/driver/drv_*`** | `drv_i2c`、`drv_i80`、`drv_spi`、`drv_rmt`、`drv_pwm`、`drv_uart`、`drv_sd`、`drv_usb` |
 | 操作 **外部硬件裝置／protocol**（晶片 register map、wire format；經上面啲 bus） | **`components/exdriver/drv_*`** | `drv_pca9685`、`drv_ws2812`、`drv_apa102`、`drv_enc` |
-| **pixel 任務用嘅緩衝（環）／共用契約／engine／bench**（純軟件、唔碰 bus/GPIO） | **`components/sw/pixel/`** | `nc_pixel_q.c`、`engine/*`、`asset/*`、`nc_pixel_bench.c`、`include/nc_pixel_core.h` |
+| **pixel 任務用嘅緩衝（環）／共用契約／engine**（純軟件、唔碰 bus/GPIO） | **`components/sw/pixel/`** | `nc_pixel_q.c`、`engine/*`、`asset/*`、`include/nc_pixel_core.h`（bench `nc_pixel_bench.c` 住 `exdriver/drv_ws2812`） |
 | **效果實作**（時間＋參數 → canonical 畫面） | **`components/sw/effects/pixel_effects/`** | `nc_effect_wave.c`、`nc_effect_solid.c`、`nc_effect_ramp.c` |
 | **渲染流程 owner**（環 → encode → lane → submit/reclaim、時間線、後端） | **`components/tasks/render_task/`** | `nc_render_task.c`、`nc_pixel_backend_pca.c`、`nc_i80_out.c` |
 | 其他任務 loop（獨立 task、stack、priority） | **`components/tasks/<name>_task/`** | `pixel_effect_task/`、`pixel_paint_task/`、`trigger_task/` |
-| NC4 指令／政策 handler | **`components/action/<name>_action/`** | `hw_action/`、`file_action/`、`ota_action/`、`pixel_action/` |
+| NC4 指令／政策 handler | **`components/action/<name>_action/`** | `hw_action/`、`file_action/`、`ota_action/`、`pixel_action/`、`sys_action/`、`status_action/` |
 | 協議／config／state／記憶體／任務管理／store | **`components/sys/<name>/`** | `sys/nc4/`、`sys/config/`、`sys/state/`、`sys/task/` |
 | 多條線共用嘅線語義（NC4 over TCP／WS 等） | **`components/bus/`** | `bus_net/` |
 | 頁面／觸控 | **`components/ui/`** | `ui/lvgl/` |

@@ -1,7 +1,7 @@
-# status · 第 10 頁 / 共 10 頁（§7.901–§7.924）
+# status · 第 10 頁 / 共 11 頁（§7.901–§7.1000）
 
-> **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-22 – 2026-12-22　｜　**節數**：24　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **分頁**：[← 上一頁](page-09.md) · [索引](../status.md) · [下一頁 →](page-11.md)
+> **日期**：2026-12-22 – 2026-12-30　｜　**節數**：100　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-901"></a>
@@ -2278,10 +2278,6 @@ flow 的已 build 映像、responsive／a11y pass。本輪冇改 firmware、冇 
   - screenshot：`artifacts/webmaster-server-control.png`（gitignored）。
 - 目前 server 係手動 run.py 起返嘅 listener 20452（最新 code）；page 留在 `#env`。
 
----
-
-[← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
-
 <a id="7-962"></a>
 
 ### 7.962 2026-12-24 CP-F JPEG 解碼量測：官方 esp_new_jpeg 1.0.2（--tests）
@@ -3887,3 +3883,7 @@ audio 13／stream 8／now 3／heartbeat 2／WTT 2 完全未實作；file 缺
 `0x200D`／`0x200E`／`0x200F`／`0x2011`，ota 缺 `0x2212`–`0x2217`，
 `0x1403`–`0x1408` 係定案唔遷移。pixel 語義偏差（brightness 未支援、
 MODE_STOP 冇 ACK、list count 250、type=0 接受、DEV 未做）維持不變。
+
+---
+
+[← 上一頁](page-09.md) · [索引](../status.md) · [下一頁 →](page-11.md)

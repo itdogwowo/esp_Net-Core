@@ -13,44 +13,46 @@
 2. **真的沒有才加**，而且加在**語義所屬的域的最後一個空號**，不要另開新域。
 3. **測試專用一律放 `0xFxxx`**，不得混進產品域。測試指令可以隨時刪，不影響對外契約。
    **`0xFxxx` 整個區段都是「假指令」**：它們不是產品功能，是量測與回歸用的工具。
-   上游 `mp_Net-Core` 的 schema **沒有這個區段** —— 看到 `0xF0xx` 就當它不存在（見 §2.1）。
+   上游 `mp_Net-Core` 的 schema **沒有這個區段** —— 看到 `0xF0xx` 就當它不存在（見 §3）。
 4. **handler 住在所屬域**：產品域放 `components/action/<域>_action/`；測試／量測
    指令因鐵律 11（`firmware/` 只放產品）住 `modules/lab/components/test_action/`，
    只喺 `--tests` build 加入（**名字 `test_` 開頭就係測試**）；`main.c` 只做裝配
-   （建 decoder → 呼叫各 action 表），唔應該再有新 handler。核心 `sys`／`status`
-   域的表暫時仍喺 `main.c`（歷史遺留，見 §4），搬過去係 P2 重構。
+   （建 decoder → 呼叫各 action 表），唔應該再有新 handler。2026-12-30 起所有
+   產品域（file／hw／ota／pixel／sys／status）都住 `components/action/`；`main.c`
+   只餘 PXBENCH（0xF062，測試映像用）一個 handler。
 
    **目錄名 = 上游 schema 的 group 名**：
 
 ```text
 components/action/
-├─ file_action/     0x20xx  file 域（FILE_*）＋ 0x1103/0x1104 STATUS_SET/ACK  ✅
+├─ file_action/     0x20xx  file 域（FILE_*）                                    ✅
 ├─ hw_action/       0x14xx  hw 域（HW_CTL / HW_QUERY；0x1409 由 handler 發）  ✅
 ├─ ota_action/      0x22xx  ota 域                                            ✅
 ├─ pixel_action/    0x31xx  pixel 模式域（pixel.json 8 條）                    ✅ 2026-12-30
-├─ sys_action/      0x1xxx  sys 域                                            ⬜ 待建（暫在 main.c core table）
-├─ status_action/   0x11xx  status 域（STATUS_GET / ROUTE）                    ⬜ 待建（main.c；SET/ACK 喺 file_action）
+├─ sys_action/      0x10xx  sys 域（6 條；discovery 靜態／FF 節流一齊住度）    ✅ 2026-12-30
+├─ status_action/   0x11xx  status 域（STATUS_GET／STATUS_SET／ROUTE_GET）      ✅ 2026-12-30
 ├─ bench_action/    0x18xx  bench 域                                          ⬜ release 未註冊（--tests 時喺 modules/lab test_action）
 └─ test_action/     0xFxxx  測試／量測區（test_* = 測試；--tests 先編）       ✅ 實際住 modules/lab/components/test_action/
 ```
 
-> 2026-12-30 實況：`components/action/` 的產品域 component 有 file／hw／ota／pixel；
-> `sys`／`status`／`bench` 仍未搬入（見 §4 的逐群組盤點）。`test_action` 因鐵律 11
-> （firmware 只放產品）住 `modules/lab/components/test_action/`，只喺 `--tests` build 加入。
+> 2026-12-30 實況：`components/action/` 的產品域 component 有 file／hw／ota／pixel／
+> sys／status；`bench` 仍未搬入（只喺 `--tests` 嘅 lab test_action）。`test_action`
+> 因鐵律 11（firmware 只放產品）住 `modules/lab/components/test_action/`，只喺
+> `--tests` build 加入。`main.c` 已冇產品 handler，只剩 PXBENCH（0xF062，見 §3）。
 
 ### 1.1 指令 ID 分區（含外掛保留區）
 
 | 區段 | 用途 | 實作位置 |
 |---|---|---|
-| `0x1000–0x10FF` | sys 域（REBOOT／SET_MASTER／SYS_TASK_*） | main.c（暫）→ `action/sys_action` |
-| `0x1100–0x11FF` | status／config／route 域 | main.c（STATUS_GET／ROUTE；暫）＋`file_action`（STATUS_SET／ACK）→ `action/status_action` |
+| `0x1000–0x10FF` | sys 域（REBOOT／SET_MASTER／SYS_TASK_*／discovery） | `action/sys_action`（2026-12-30 由 main.c 搬入） |
+| `0x1100–0x11FF` | status／config／route 域 | `action/status_action`（2026-12-30；STATUS_SET 原住 file_action，0x1104 只係回覆號） |
 | `0x1400–0x14FF` | hw 域（HW_CTL／HW_QUERY） | `action/hw_action`（2026-12-06 舊 hw_actions 遷移） |
 | `0x1800–0x18FF` | bench 域 | release 未註冊；`--tests` 時喺 `modules/lab/components/test_action` |
 | `0x2000–0x20FF` | file 域 | `action/file_action` |
 | `0x2200–0x22FF` | OTA 域 | `action/ota_action` |
 | **`0x3000–0x33FF`** | **核心功能域**（跟舊專案編號）：`0x30` stream／`0x31` pixel／`0x32` audio／**`0x33` motor（新增）** | `0x31` → `action/pixel_action`（見 §1.1.3）；`0x33` 見 §1.1.2；`0x30/0x32` 未做 |
 | **`0x3400–0x3FFF`** | **外掛私有指令（保留）**：模組喺 `build.json` 的 `cmds` 宣告，由 ncm 註冊／路由；核心區唔可以由外掛佔用 | `components/sys/ncm`（路由，未實作） |
-| `0xF000–0xF0FF` | 測試／量測（唔係產品功能） | `components/action/test_action`（＋main.c 少量 bench） |
+| `0xF000–0xF0FF` | 測試／量測（唔係產品功能） | `modules/lab/components/test_action`＋相關 bench；release 仍殘留歷史 0xF0xx（見 §3「release 仍會註冊嘅 0xF0xx」） |
 
 ### 1.1.1 指令表由 component 自己登記（2026-11-19）
 
@@ -191,11 +193,13 @@ mp_Net-Core 係權威：`slave/schema/pixel.json` 8 條 ＋ `doc/01_protocol/02_
 
 > **歷史（2026-11-04）**：8 條測試指令搬出 `main.c`（現住
 > `modules/lab/components/test_action/`，`NC_ENABLE_TESTS` gate）。
-> **2026-12-30 現況**：`main.c` 的 `s_core_actions[]` 仍有 **8 條**產品指令：
-> `0x1002 SLAVE_ANNOUNCE`、`0x1005 SYS_TASK_QUERY`、`0x100D IDENTIFY_REQ`、
-> `0x100E IDENTIFY_RSP`、`0x100F REBOOT`、`0x1016 SET_MASTER`、`0x1101 STATUS_GET`、
-> `0x1105 ROUTE_GET`（`0x1105` 係 esp 擴充）。其餘產品指令住
-> `components/action/`（file／hw／ota／pixel）；sys／status 未搬完，見 §4。
+> **2026-12-30 現況**：`main.c` 的 `s_core_actions[]` 已經刪除；原本 8 條產品指令
+> 分拆到 `action/sys_action`（`0x1002`／`0x1005`／`0x100D`／`0x100E`／`0x100F`／
+> `0x1016`）同 `action/status_action`（`0x1101`／`0x1105`，另 `0x1103` STATUS_SET
+> 由 `file_action` 搬入；`0x1104` 只係回覆號，FILE_MKDIR 沿用）。discovery 嘅靜態
+> 狀態／FF 節流一齊搬入 sys_action；main 只保留 `nc_sys_action_set_cid()`／
+> `nc_sys_action_announce()` 兩個呼叫點，同經 `nc_status_info_get()` 交出 probe 快照。
+> 所有產品域（file／hw／ota／pixel／sys／status）而家都住 `components/action/`。
 >
 > 之前我寫的 `core_action` 是錯的 —— 沒有這個 group。`0x1xxx` 在上游屬於 **`sys`**。
 
@@ -375,6 +379,10 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 > 它們是為了證明「慢工作佇列」有效而存在的假工作；而指令層本來就是嚴格一問一答，
 > 「慢指令擋住後面的指令」這個問題**天然不存在**（見 [execution-rules §7](../03_notes/execution-rules.md)）。
 > 慢工作佇列（`slow_worker` + `nc_hub` jobs）亦一併移除。
+>
+> ⚠️ **2026-12-30 現實**：`0xF0xx` 之中有 15 條仍然住 production component，release
+> 有 content 就會註冊（見下面「release 仍會註冊嘅 0xF0xx」）；呢個同「測試可隨時刪」
+> 有張力，未清之前唔好當全部 0xF0xx 都係假。
 
 | CMD | 用途 |
 |---|---|
@@ -385,7 +393,7 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 | `0xF007` TX_BENCH | `frames(u32) size(u16) mode(u8)` → `0xF004` JSON：**上傳**（打包＋送出）量測。mode 0=同核（同一 task 打包後送出）、1=分核（core1 打包進插槽、decode task 送出） |
 | `0xF008` BUS_STATS | `[reset:u8]` → `0xF009` JSON：每條 bus 的 `{name,mode,frame,frames,mb,copied,parse_ms,us_per_frame,region,slots[],peak,reads,max_read,slot_full,tx,tx_max,max_dlen,max_ok}` + `resync`。`copied=0` 就是零複製；`max_read`／`peak`／`slot_full` 是**緩衝貼身化**的量測依據（見 [buffer-tightening.md](../03_notes/buffer-tightening.md)） |
 | `0xF009` BUS_RSP | 上述回覆（`str_u16len` JSON） |
-| `0xF00A` NET_TUNE | `split(u8) core(u8) [frame_align(u8)]` → `0xF004` JSON：把 RX 收斂模式寫進 NVS（`net/rx_split`、`net/rx_core`、`net/frame_align`），**下次開機生效** |
+| `0xF00A` NET_TUNE | `split(u8) core(u8) [frame_align(u8)]` → `0xF004` JSON：只寫 NVS `net/frame_align`（`rx_split`／`rx_core` 已刪；前兩 byte 保持兼容、已忽略），**下次開機生效** |
 | `0xF00B` UART_LOOP | `frames(u16) size(u16)` → `0xF004` `{sent,frame}`：由 **handler** 直接灌 UART 迴路。⚠️ handler 揸住 decoder 鎖，寫入期間 decode1 不能消費 → 只適合小量（≤ RX ring），量吞吐請用 `0xF00E` |
 | `0xF00C` LOOP_STAT | 空 → `0xF004` `{rx,sent}`：UART 迴路已收到的幀數／串流已寫出的幀數 |
 | `0xF00F` UART_INJECT | 原始 bytes → `0xF004` `{wrote:N}`：把 payload **原樣寫入 UART**（IO7→IO8 迴路）。用途是驗證雙核並行：注入一條慢指令（例如 `0xF001`）讓 decode1 卡住，同時量 core0 的 RTT |
@@ -409,15 +417,49 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 | `0xF071` PIPESTATS | 無參數 → **`0xF072`** JSON：`eff{pair}` 分段（avg/max/last）、`apply`／`white`／`commit`／`lat`、`render`（frame/enc/tx/fps）、`full`。三任務計時。 |
 | `0xF073` PIPEBURN | `[seconds:u8]`（0=停）→ **`0xF074`** `{ok,burn_s}`；effect 暫時全速跑（pair/render 仍受環／50 fps 限制）。 |
 | `0xF075` PIPERESET | 無參數 → **`0xF076`** `{ok,reset}`；清零分段統計。 |
+| `0xF077` LAYOUTBENCH | 排版編譯器（`nc_px_layout`）真機量測 → **`0xF078`**；`CONFIG_NETCORE_EFFECT_BENCH` ＋ EffectPerf project（`modules/lab/components/effect_bench/nc_layout_bench.c`） |
+| `0xF079` PIXDIAG | 一個指令答配置需要幾多記憶體、有幾多、爭幾多（px／lane 可設）→ **`0xF07A`** JSON（pair 表） |
+| `0xF07D` FLATTIME | 量真實 layout 的 flatify 成本（runs → 6 B 表）→ **`0xF07E`**（pair 表） |
+| `0xF07F` APPLYTIME | 同一份真實 layout，量 internal／PSRAM flat 表每幀 apply → **`0xF080`**（pair 表） |
+| `0xF083` WRITEBENCH | 量 PSRAM 四種寫入寬度＋encode 散寫／多流讀（用真 DMA 槽 0 同真 px×4 buffer）→ **`0xF084`**；量測時會閃一兩下（pair 表） |
 | `0xF085` MODE_FETCH_SELF | 無參數 → 同 cmd JSON `{ok,n,named,src}`（**`str_u16` 前綴**，同 `0xF088`；`/api/cmd` 的 `json` 欄解得到）。**自我取得模式**：板子用同一個 dispatch 表自己發 `0x3101`／逐筆 `0x3107`，收 `0x3102`／`0x3108`，整份寫入模式目錄（source=remote）。細節先收、最後才整份換（否則會把自己剛清空的目錄當答案）；換之前用 `fill_known` 補回目錄已知的 steps／maxF／名（**0 = 未知，唔好覆蓋已知**，見 [mode-catalog.md §9d](../03_notes/mode-catalog.md)）。 |
 | `0xF086` MODE_CAT_RELOAD | 無參數 → 同 cmd JSON `{ok,n,src}`（**`str_u16` 前綴**）。由 `/data/cache/modes.ncst` 重新載入模式目錄（直接注入檔案之後用）。 |
 | `0xF087` PLAY_END_SET | `[on_end:u8]`（0=loop 1=next 2=stop；空＝查詢）→ **`0xF088`** `{ok,on_end:"loop"|"next"|"stop",v}`。**手動選 mode 播完一圈之後**：循環同一隻（預設，mp 語義）／按 registry list 次序跳下一個／**停（凍結最後一格、唔熄燈）**。runtime 設定（RAM）；要持久就在 `registry.json` 加 `"on_end":"next"`／`"stop"`（reload 生效）。 |
 | `0xF06F` RELOAD | 無參數 → **`0xF070`** `{"ok":1,"queued":"reload"}`；叫 content 任務下一幀邊界重新掃 `/pixel` 四層（改檔不重開）。見 [show-pipeline.md](../00_pm/show-pipeline.md) |
 | `0xF06D` SHOWMODE | `[mode_id:u8]` → **`0xF06E`** `{ok,queued,mode,white}`；排隊切換 mode，show loop 喺下一幀邊界 rebuild plan（唔會同 decode task 同時改 plan）。見 [show-pipeline.md](../00_pm/show-pipeline.md) |
 
+#### release 仍會註冊嘅 0xF0xx（2026-12-30 盤點；歷史包袱）
+
+`NC_ENABLE_TESTS=OFF` **唔等於**「映像裡面冇 0xF0xx」。以下係 production component／
+main 內仍然註冊嘅測試域 handler（有 `CONFIG_NETCORE_CONTENT=y` 同對應 task 有 build 時）：
+
+| owner 表 | cmd（request → reply） | 檔案 | gate |
+|---|---|---|---|
+| `mode` | `0xF085`→`0xF085`、`0xF086`→`0xF086` | `components/sys/mode/nc_mode_action.c` | 無；`sys/mode` 永遠編入 |
+| `content` | `0xF06D`→`0xF06E`、`0xF06F`→`0xF070`、`0xF087`→`0xF088` | `components/tasks/render_task/nc_px_content_action.c` | `CONFIG_NETCORE_CONTENT`＋render_task 有 build |
+| `pair` | `0xF06B`→`0xF06C`、`0xF071`→`0xF072`、`0xF073`→`0xF074`、`0xF075`→`0xF076`、`0xF079`→`0xF07A`、`0xF07B`→`0xF07C`、`0xF07D`→`0xF07E`、`0xF07F`→`0xF080`、`0xF081`→`0xF082`、`0xF083`→`0xF084` | `components/tasks/pixel_paint_task/nc_px_paint_task.c` | `CONFIG_NETCORE_CONTENT`＋pixel_paint_task 有 build |
+| `bench` | `0xF062`→`0xF004` | `main/main.c`（`s_pxbench_table`） | `CONFIG_NETCORE_PIXEL && (CONFIG_NETCORE_PXBENCH \| defined(NC_TEST_ALLOW_0))`；`PXBENCH` default n → 正常 release 冇 |
+
+- **有 content 嘅 release = 15 條 handler**（2 mode＋3 content＋10 pair）；冇 content 就 2 條；
+  有 render 但冇 paint = 5 條。`0xF062` 係 release 可選（`PXBENCH=y`＋pixel）先多 1 條。
+- `0x18xx`：release **0 條**；`0x1811`–`0x1813` handler 同 `0x1814` 回覆全部只喺
+  `modules/lab/components/test_action`（`NC_ENABLE_TESTS`）。
+- 只 `--tests`：`test_action`（`0xF001`–`0xF00D`、SD bench 等 72 個 entry）＋`jpeg_bench`
+  （`0xF090` 起 14 條）；`modules/lab/components` 只喺 `NC_ENABLE_TESTS` 加入。
+  （`test_action` 有重複 ID：`0xF050`／`0xF02B`／`0xF02F` 會喺同時開對應 test id 時撞；
+  先登記 win，只影響 `--tests` 組合，唔關 release。）
+- 特殊量測映像（唔係 `--tests`、亦唔係正常產品）：`EffectPerf` project＋
+  `CONFIG_NETCORE_EFFECT_BENCH=y` 先有 `0xF065`／`0xF067`／`0xF069`／`0xF077`
+  （`modules/lab/components/effect_bench`）；repo 冇 checked-in project。
+- **呢 15 條係歷史遺留、唔係「可隨時刪」**：WebMaster 生產 UI 實際靠 `0xF06B`（live frame）、
+  `0xF06D`（切 mode）、`0xF06F`（reload）、`0xF087`（play-end）、`0xF071`（stats）。
+  要清就要先搬去 lab 或加 gate／改 UI；2026-12-30 本次只搬非測試產品 handler，**未改任何
+  測試 gating**，此項待用戶決定。
+
 > ⚠️ 新增測試指令之前先查号：**指令碼重複時只會保留先登記的那一個**（`nc_action_init()`
-> 會在開機 `ESP_LOGE` 並丟棄後來者）。登記次序是 core →（測試的 bench）→ test_action
-> → ota → file，所以生產指令永遠不會被測試表蓋掉。**SD bench（0xF012–0xF019）
+> 會在開機 `ESP_LOGE` 並丟棄後來者）。表由各 component 嘅 constructor 自己登記，
+> **次序跟 link 次序**，唔再係 core → bench → test_action；所以新指令必須自己查重
+> （`grep` 全部 `NC_ACTION_TABLE_DEF` 或者用 `nc4.py` 對表）。**SD bench（0xF012–0xF019）
 > 2026-11-30 已搬入 lab 的 test_action 表**（原本喺 main）；0xF005／0xF006 是
 > 2026-11-04 刪除的舊號，不要再復用。
 
@@ -563,8 +605,8 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 
 | 群組 | mp 條數 | esp 已支援 | 實際位置 | 缺口 |
 |---|---:|---|---|---|
-| `sys` `0x10xx` | 23 | 7：`0x1002`／`0x1005`／`0x1006`／`0x100D`／`0x100E`／`0x100F`／`0x1016` | `main.c` core table（`0x1006` 由 `0x1005` 發） | 16：`0x1001`／`0x1004`／`0x1007`／`0x1008`／`0x1009`／`0x100A`／`0x100B`／`0x100C`／`0x1010`／`0x1011`／`0x1012`／`0x1013`／`0x1014`／`0x1015`／`0x1017`／`0x1018` |
-| `status` `0x11xx` | 4 | 4：`0x1101`／`0x1102`／`0x1103`／`0x1104` | `0x1101`／`0x1102` 住 `main.c`；`0x1103`／`0x1104` 住 `file_action` | 0（另 `0x1105`／`0x1106` ROUTE 係 esp 擴充，唔喺 mp schema） |
+| `sys` `0x10xx` | 23 | 7：`0x1002`／`0x1005`／`0x1006`／`0x100D`／`0x100E`／`0x100F`／`0x1016` | `action/sys_action`（`0x1006` 由 `0x1005` 發） | 16：`0x1001`／`0x1004`／`0x1007`／`0x1008`／`0x1009`／`0x100A`／`0x100B`／`0x100C`／`0x1010`／`0x1011`／`0x1012`／`0x1013`／`0x1014`／`0x1015`／`0x1017`／`0x1018` |
+| `status` `0x11xx` | 4 | 4：`0x1101`／`0x1102`／`0x1103`／`0x1104` | `action/status_action`（`0x1101`／`0x1103`；`0x1105` ROUTE 都喺度；`0x1104` 只係回覆） | 0（另 `0x1105`／`0x1106` ROUTE 係 esp 擴充，唔喺 mp schema） |
 | `heartbeat` | 2 | 0 | — | `0x1201`／`0x1202` |
 | `now` | 3 | 0 | — | `0x1301`–`0x1303` |
 | `hw` `0x14xx` | 9 | 3：`0x1401`／`0x1402`／`0x1409` | `hw_action`（`0x1409` 由 query 發） | `0x1403`–`0x1408` ⏭️（baud 由 config；用戶定案唔遷移） |
@@ -577,34 +619,34 @@ cred add -> ok；n=2 last="home" ssids=["office","home"]
 | `audio` `0x32xx` | 13 | 0 | — | 全部（esp 有 `sw/player` 解 MP3，但未接 audio 協議） |
 | **合計** | **113** | **49 release＋4 tests-only＝53**（release 有 content 時完全缺 64） | | |
 
+> 註：呢個「49」只計 mp 113 條 schema 範圍；**未計** esp 擴充（`0x1105`／`0x1106` ROUTE、
+> `0x200C` MKDIR）同 release-resident 15 條 `0xF0xx`（見 §3）。
+
 **`components/action/` 對照（2026-12-30）**
 
 | component | 域／cmd | 狀態 |
 |---|---|---|
-| `file_action/` | `file` 12 條＋`0x1103`／`0x1104`（status 域） | ✅ |
+| `file_action/` | `file` 9 條 schema handler＋`0x200C` MKDIR（esp 擴充）；回覆 `0x2004`／`0x2006`／`0x2010`，另沿用 `0x1104` | ✅ |
 | `hw_action/` | `0x1401`／`0x1402`（＋`0x1409` 回覆） | ✅ |
 | `ota_action/` | `ota` 15 條 | ✅ |
 | `pixel_action/` | `pixel` 8 條（`0x3103`／`0x3105`／`0x3106` 要 render_task＋CONTENT） | ✅ 2026-12-30 |
-| `sys_action/` | `0x10xx` | ⬜ 未建；6 個 handler 仍住 `main.c` core table |
-| `status_action/` | `0x1101`（＋`0x1105` ROUTE） | ⬜ 未建；住 `main.c`；`0x1103`／`0x1104` 暫住 `file_action` |
+| `sys_action/` | `sys` 6 條（`0x10xx`）＋discovery 狀態／FF 節流 | ✅ 2026-12-30 由 `main.c` 搬入 |
+| `status_action/` | `status` 3 條（`0x1101`／`0x1103`／`0x1105`；`0x1104` 只係回覆） | ✅ 2026-12-30（`0x1103` 原住 `file_action`） |
 | `bench_action/` | `0x1811`–`0x1814` | ⬜ release 未註冊；住 `modules/lab/components/test_action` |
 | `audio_action/`／`stream_action/`／`now_action/`／`heartbeat_action/`／`waiting_to_trash_action/` | 對應群組 | ❌ 功能未實作，未有 component |
 
-> **以 mp 12 個 action 模組計**：esp 只有 `file`／`hw`／`pixel` 三個對應 component，
-> 另 `ota_action` 係 esp 有而 mp 冇 action 模組（mp 只有 schema）。其餘 **9 個**
-> （`sys`／`status`／`bench`／`net`／`audio`／`stream`／`now`／`heartbeat`／
+> **以 mp 12 個 action 模組計**：esp 而家有 `file`／`hw`／`pixel`／`sys`／`status`
+> 五個對應 component，另 `ota_action` 係 esp 有而 mp 冇 action 模組（mp 只有 schema）。
+> 其餘 **7 個**（`bench`／`net`／`audio`／`stream`／`now`／`heartbeat`／
 > `waiting_to_trash`）未有 component。**`net_action/` 唔對應獨立 schema 群組**：
 > mp `slave/action/net_actions.py` 註冊嘅 9 條全部係 `sys` 域命令（`0x1002`／
 > `0x100D`／`0x100E`／`0x100F`／`0x1010`／`0x1012`／`0x1014`／`0x1016`／
-> `0x1017`）；esp 冇另外開 net 域，已實作嗰啲喺 `main.c` core table。
+> `0x1017`）；esp 冇另外開 net 域，已實作嗰啲住 `action/sys_action`。
 
 **下一步建議（未做，等需求拍板）**
 
-1. `sys_action`／`status_action`：把 `main.c` 8 個 core handler（連 status／discovery
-   靜態 helper）搬出；風險係 status 分頁＋discovery 狀態同 main 綁得好深，要獨立
-   驗證，唔建議同 pixel 改動混一個 commit。
-2. `bench_action`：把 `0x1811`–`0x1813` 由 lab 搬入 release（約 60 行）；
+1. `bench_action`：把 `0x1811`–`0x1813` 由 lab 搬入 release（約 60 行）；
    要先決定 release 要唔要保留 bench 指令。
-3. 功能實作（唔係搬位）：`stream`／`audio`／`now`／`heartbeat`／`waiting_to_trash`
+2. 功能實作（唔係搬位）：`stream`／`audio`／`now`／`heartbeat`／`waiting_to_trash`
    目前完全冇 handler；`file` 4 條、`ota` 6 條、`sys` 16 條係未實作。
-4. `0x33xx` motor 已在 §1.1.2 分配但兩邊都未落地，亦唔喺 mp schema。
+3. `0x33xx` motor 已在 §1.1.2 分配但兩邊都未落地，亦唔喺 mp schema。

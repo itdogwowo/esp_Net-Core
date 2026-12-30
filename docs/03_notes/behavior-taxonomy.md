@@ -1,7 +1,8 @@
 # 行為分類與落位：三平面模型（CORE／USER／DATA）
 
 > **用途**：任何新東西（驅動、效果、任務、指令、資料）加入之前，先用這份定「角色、平面、家、名」。
-> **2026-12-22 最終分層**：`driver/drv_*`＝ESP32 內建周邊／匯流排（`drv_i2c`、`drv_i80`…）；`exdriver/drv_*`＝外部硬件 device／protocol driver（`drv_pca9685`、`drv_enc`、**`drv_ws2812`**、**`drv_apa102`**）；`sw/pixel`＝pixel 任務嘅**緩衝（環）＋engine＋bench**；`sw/effects/pixel_effects`＝效果實作。WS2812／APA102 conversion 已由 `sw/pixel` 分離入 exdriver。
+> **2026-12-22 最終分層**：`driver/drv_*`＝ESP32 內建周邊／匯流排（`drv_i2c`、`drv_i80`…）；`exdriver/drv_*`＝外部硬件 device／protocol driver（`drv_pca9685`、`drv_enc`、**`drv_ws2812`**、**`drv_apa102`**）；`sw/pixel`＝pixel 任務嘅**緩衝（環）＋engine**（bench `nc_pixel_bench.c` 住 `exdriver/drv_ws2812`，因為要同時量 WS／APA102）；`sw/effects/pixel_effects`＝效果實作。WS2812／APA102 conversion 已由 `sw/pixel` 分離入 exdriver。
+> **2026-12-30 測試域現況**：`test_*`／lab 測試 component 只喺 `--tests`（effect bench 就 EffectPerf project）；但 production component 仲有 15 條歷史 `0xF0xx`（mode／content／pair）release 有 content 都會註冊，見 `docs/01_protocol/commands.md` §3。
 > **狀態**：**設計階段（2026-11-19）**。本文只定規則與落點，未實作；實作前先答 §8 的待定問題。
 > **參考**：`mp_Net-Core/slave/`（MicroPython 版）—— 佢個架構係本文的對照基準。
 > **相關**：[file-placement.md](file-placement.md)（逐檔歸類）· [component-layout.md](component-layout.md)（CORE 內部佈局）· [naming.md](naming.md)（命名）·
@@ -444,7 +445,7 @@ DATA（/data/）
 > M2–M3 係「結構」；M4–M6 係「MP 的內容層」；M7–M8 係「USER 平面」。可以分開 review、分開上板。
 > M2 已落地（引擎／實作分家）；M3（契約凍結＋畫布由環 px 決定）未做。
 > `components/exdriver/` 2026-12-22 落地 `drv_pca9685`、`drv_enc`、**`drv_ws2812`**（WS2812／WS2812W／WS2815 zero-code）、**`drv_apa102`**（APA102／WS2801 clocked SPI）；共用 codec base（format table／dither／lane order）喺 **`sw/pixel/nc_pixel_codec.c`**；
-> 之後 TFT／XL9555 等跟 `exdriver/drv_<chip>`。`sw/pixel` 留緩衝（環）／engine／bench；
+> 之後 TFT／XL9555 等跟 `exdriver/drv_<chip>`。`sw/pixel` 留緩衝（環）／engine（bench 住 `drv_ws2812`）；
 > `sw/effects/pixel_effects` 係內建效果實作（由 `components/effects` 搬入 `sw/effects`）。
 
 ---

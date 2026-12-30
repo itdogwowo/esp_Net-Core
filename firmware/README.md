@@ -25,7 +25,7 @@ idf.py -B ../artifacts/build/P4_ESP32-P4-ETH \
 firmware/
 ├─ CMakeLists.txt          工程根：PORT 選擇、sdkconfig 疊層、EXTRA_COMPONENT_DIRS
 ├─ main/
-│  ├─ main.c               裝配 + System 啟動 + 目前還留在這裡的指令 handler
+│  ├─ main.c               裝配 + System 啟動（產品 handler 已全搬 action；只餘 PXBENCH 0xF062）
 │  ├─ CMakeLists.txt       PRIV_REQUIRES（相依清單）＋ 出廠預置 EMBED_FILES
 │  └─ idf_component.yml    外部依賴（esp_tinyusb、cjson）
 ├─ components/
@@ -36,9 +36,11 @@ firmware/
 │  ├─ sys/transport/       TCP 之外的通道：UDP、WebSocket、HTTP 設定端點
 │  ├─ sys/store/           FAT 擁有權仲裁（USB ↔ APP、唯讀視圖）
 │  ├─ action/ota_action/   OTA 指令（0x22xx）
-│  ├─ action/file_action/  檔案查詢與 STATUS_SET（0x2005 / 0x1103）
+│  ├─ action/file_action/  檔案指令（0x20xx；0x200C MKDIR 沿用 0x1104 回覆）
 │  ├─ action/hw_action/    HW_CTL／HW_QUERY（0x1401 / 0x1402）
 │  ├─ action/pixel_action/ pixel 模式指令（0x31xx；mode manager 部分要 render_task）
+│  ├─ action/sys_action/   sys 指令（0x10xx；6 條）
+│  ├─ action/status_action/ status 指令（0x1101／0x1103／0x1105）
 │  └─ tasks/test_mod_tasks/  模組載入器（.nct / .nce + manifest + 實例表）
 ├─ sdkconfig.defaults      共通建置配置（晶片層）
 ├─ partitions.csv          分割表（factory / ota_0 / ota_1 / data / nvs）

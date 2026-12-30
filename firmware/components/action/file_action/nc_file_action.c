@@ -47,7 +47,8 @@ static const char *TAG = "nc_file_action";
 #define FILE_SCAN         0x200B
 #define FILE_MKDIR        0x200C   // 建目錄（連父目錄；lab 池部署用）
 #define FILE_ERROR_RSP    0x2010
-#define STATUS_SET        0x1103   // data_json(str_u16len) + persist(u8)
+// 0x1103 STATUS_SET 已搬 action/status_action（2026-12-30）。
+// 0x1104 STATUS_ACK 仍由 file_action 用：FILE_MKDIR（0x200C，esp 擴充）沿用呢個回覆。
 #define STATUS_ACK        0x1104   // ok(u8) + message(str_u16len)
 
 static void ack(nc4_ctx_t *ctx, bool ok, const char *msg);
@@ -125,6 +126,16 @@ static size_t rd_str(const uint8_t *p, size_t len, char *out, size_t cap)
     memcpy(out, p + 2, n);
     out[n] = '\0';
     return n + 2;
+}
+
+// 0x1104 STATUS_ACK：FILE_MKDIR（0x200C，esp 擴充）沿用呢個回覆格式。
+// （0x1103 STATUS_SET 已搬去 action/status_action；ack 仲有 FILE_MKDIR 用。）
+static void ack(nc4_ctx_t *ctx, bool ok, const char *msg)
+{
+    uint8_t b[1 + 2 + 160];
+    b[0] = ok ? 1 : 0;
+    const size_t n = 1 + wr_str(b + 1, msg ? msg : "");
+    send_payload(ctx, STATUS_ACK, b, n);
 }
 
 // "/config.json" 或 "config.json" → "<base>/config.json"；拒絕 ".."
@@ -2177,245 +2188,7 @@ out:
     lock_release();
 }
 
-// ── 0x1103 STATUS_SET → 0x1104 STATUS_ACK ──
-// 本版只認 System.file_mode（0 = 交還 host、1 = 裝置接管）、fs_format、log_debug_mode。
-static void ack(nc4_ctx_t *ctx, bool ok, const char *msg)
-{
-    uint8_t b[1 + 2 + 160];
-    b[0] = ok ? 1 : 0;
-    const size_t n = 1 + wr_str(b + 1, msg ? msg : "");
-    send_payload(ctx, STATUS_ACK, b, n);
-}
-
-// JSON 真假：true／非 0 數字都算真。手寫 JSON 同工具兩種寫法都要收
-//（cJSON_IsTrue 只認 true，唔認 1 —— 之前 "clear":1 就靜靜當冇寫）。
-static bool j_truthy(const cJSON *j)
-{
-    if (j == NULL) {
-        return false;
-    }
-    if (cJSON_IsBool(j)) {
-        return cJSON_IsTrue(j);
-    }
-    if (cJSON_IsNumber(j)) {
-        return j->valuedouble != 0;
-    }
-    return false;
-}
-
-static void on_status_set(nc4_ctx_t *ctx, const nc4_frame_t *f)
-{
-    char json[256] = {0};
-    const size_t used = rd_str(f->data, f->len, json, sizeof(json));
-    if (used == 0) {
-        ack(ctx, false, "bad payload");
-        return;
-    }    const uint8_t persist = (f->len > used) ? f->data[used] : 0;
-    (void)persist;    // file_mode 是執行期狀態，不落盤
-
-    cJSON *root = cJSON_Parse(json);
-    if (root == NULL) {
-        ack(ctx, false, "bad json");
-        return;
-    }
-
-    // ── S3：{"state":{"key":<id>,"value":<v>,"persist":1}} ──
-    // 通用寫入：key 由 schema 決定型別／範圍；persist=1 就即刻回寫 state.ncst，
-    // 否則只改 RAM（下次 reboot 由 JSON 重建）。回覆講清楚係「記住」定「只今次」。
-    cJSON *st = cJSON_GetObjectItemCaseSensitive(root, "state");
-    if (cJSON_IsObject(st)) {
-        cJSON *jk = cJSON_GetObjectItemCaseSensitive(st, "key");
-        cJSON *jv = cJSON_GetObjectItemCaseSensitive(st, "value");
-        cJSON *jp = cJSON_GetObjectItemCaseSensitive(st, "persist");
-        if (!cJSON_IsNumber(jk) || !cJSON_IsNumber(jv)) {
-            cJSON_Delete(root);
-            ack(ctx, false, "state 要 {key,value[,persist]}");
-            return;
-        }
-        const uint32_t key = (uint32_t)jk->valuedouble;
-        const int32_t v = jv->valueint;
-        // persist 兩個來源都收：JSON 內 "persist":1，或 STATUS_SET 的 persist byte。
-        const bool want_persist = cJSON_IsTrue(jp) || (f->len > used && f->data[used] != 0);
-        const nc_state_keydef_t *def = nc_state_key(key);
-        nc_state_set_res_t r;
-        if (def == NULL) {
-            r = NC_STATE_SET_UNKNOWN_KEY;
-        } else if (def->type == NC_STATE_T_SINT) {
-            r = nc_state_set_i32(key, v);
-        } else if (def->type == NC_STATE_T_BOOL) {
-            r = nc_state_set_bool(key, v != 0);
-        } else {
-            r = nc_state_set_u32(key, (uint32_t)v);
-        }
-        bool persisted = false;
-        esp_err_t se = ESP_OK;
-        if (r == NC_STATE_SET_OK && want_persist) {
-            // 只排隊：真正寫 FAT 由 main 任務喺 reboot 前做（decode stack 唔夠）。
-            nc_state_persist_request();
-            persisted = true;
-            se = ESP_OK;
-        }
-        cJSON_Delete(root);
-        char msg[128];
-        (void)snprintf(msg, sizeof(msg), "key=0x%08x -> %s%s", (unsigned)key,
-                       nc_state_set_res_name(r),
-                       (r != NC_STATE_SET_OK) ? ""
-                       : persisted ? "；已排隊，reboot 前落盤"
-                       : want_persist ? "；寫入失敗（只改 RAM）"
-                                      : "；只改 RAM（重啟失效）");
-        if (r == NC_STATE_SET_OK && want_persist && !persisted) {
-            ESP_LOGW(TAG, "STATE_SET persist 失敗：%s", esp_err_to_name(se));
-        }
-        ESP_LOGI(TAG, "STATUS_SET state %s", msg);
-        ack(ctx, r == NC_STATE_SET_OK, msg);
-        return;
-    }
-
-    // ── WiFi 憑證：{"wifi":{"cred":{"add":{"ssid","pw"}}}} ──
-    // 一個檔案裝多組 SSID（/data/cache/store.ncst），次序 = 嘗試次序。
-    // 刻意唔經 schema：憑證係用家資料（key 空間 0x0E…），同派生 state 分開，
-    // 而且冇編 WiFi 都要寫得入（換 firmware 之後即刻用）。
-    cJSON *wifi = cJSON_GetObjectItemCaseSensitive(root, "wifi");
-    cJSON *cred = cJSON_IsObject(wifi) ? cJSON_GetObjectItemCaseSensitive(wifi, "cred") : NULL;
-    if (cJSON_IsObject(cred)) {
-        const cJSON *jadd = cJSON_GetObjectItemCaseSensitive(cred, "add");
-        const cJSON *jdel = cJSON_GetObjectItemCaseSensitive(cred, "del");
-        const cJSON *jgood = cJSON_GetObjectItemCaseSensitive(cred, "good");
-        const cJSON *jclr = cJSON_GetObjectItemCaseSensitive(cred, "clear");
-        const cJSON *jlist = cJSON_GetObjectItemCaseSensitive(cred, "list");
-        esp_err_t ce = ESP_ERR_INVALID_ARG;
-        char what[24] = "";
-        if (cJSON_IsObject(jadd)) {
-            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jadd, "ssid");
-            const cJSON *jp = cJSON_GetObjectItemCaseSensitive(jadd, "pw");
-            const char *ssid = cJSON_IsString(js) ? js->valuestring : NULL;
-            const char *pw = cJSON_IsString(jp) ? jp->valuestring : "";
-            ce = nc_cred_add(ssid, pw);
-            (void)snprintf(what, sizeof(what), "add");
-        } else if (cJSON_IsObject(jdel)) {
-            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jdel, "ssid");
-            ce = nc_cred_remove(cJSON_IsString(js) ? js->valuestring : NULL);
-            (void)snprintf(what, sizeof(what), "del");
-        } else if (cJSON_IsObject(jgood)) {
-            const cJSON *js = cJSON_GetObjectItemCaseSensitive(jgood, "ssid");
-            ce = nc_cred_mark_good(cJSON_IsString(js) ? js->valuestring : NULL);
-            (void)snprintf(what, sizeof(what), "good");
-        } else if (j_truthy(jclr)) {
-            ce = nc_cred_clear();
-            (void)snprintf(what, sizeof(what), "clear");
-        } else if (jlist != NULL) {
-            ce = ESP_OK;                       // 只讀：下面一齊回覆
-            (void)snprintf(what, sizeof(what), "list");
-        }
-        char msg[192];
-        char ssids[128];
-        // 唔會露密碼：只列 ssid（次序 = 嘗試次序）。
-        {
-            size_t o = 0;
-            const int n = nc_cred_count();
-            for (int i = 0; i < n && o + 1 < sizeof(ssids); i++) {
-                char s[NC_CRED_SSID_MAX + 1] = {0};
-                if (nc_cred_get(i, s, sizeof(s), NULL, 0) != ESP_OK) {
-                    continue;
-                }
-                const int w = snprintf(ssids + o, sizeof(ssids) - o, "%s\"%s\"",
-                                       (o > 0) ? "," : "", s);
-                if (w <= 0 || (size_t)w >= sizeof(ssids) - o) {
-                    break;
-                }
-                o += (size_t)w;
-            }
-            ssids[o] = '\0';
-        }
-        (void)snprintf(msg, sizeof(msg), "cred %s -> %s；n=%d last=\"%s\" ssids=[%s]",
-                       (what[0] != '\0') ? what : "?",
-                       (ce == ESP_OK) ? "ok" : esp_err_to_name(ce),
-                       nc_cred_count(), nc_cred_last_good(), ssids);
-        cJSON_Delete(root);
-        ESP_LOGI(TAG, "STATUS_SET %s", msg);
-        ack(ctx, ce == ESP_OK, msg);
-        return;
-    }
-
-    cJSON *sys = cJSON_GetObjectItemCaseSensitive(root, "System");
-
-    // ── System.fs_format：只寫 NVS 旗標，下一次開機才真的格式化 ──
-    // 支援兩種寫法（跟舊版 STATUS_SET 的點分路徑相容）：
-    //   {"System":{"fs_format":1}}      / {"System":{"format":1}}（別名）
-    //   {"System.fs_format":1}          / {"System.format":1}
-    cJSON *fmt = cJSON_IsObject(sys) ? cJSON_GetObjectItemCaseSensitive(sys, "fs_format") : NULL;
-    if (fmt == NULL && cJSON_IsObject(sys)) {
-        fmt = cJSON_GetObjectItemCaseSensitive(sys, "format");
-    }
-    if (fmt == NULL) {
-        fmt = cJSON_GetObjectItemCaseSensitive(root, "System.fs_format");
-    }
-    if (fmt == NULL) {
-        fmt = cJSON_GetObjectItemCaseSensitive(root, "System.format");
-    }
-    if (fmt != NULL) {
-        bool on;
-        if (cJSON_IsBool(fmt)) {
-            on = cJSON_IsTrue(fmt);
-        } else if (cJSON_IsNumber(fmt)) {
-            on = fmt->valueint != 0;
-        } else if (cJSON_IsString(fmt) && fmt->valuestring != NULL &&
-                   fmt->valuestring[0] != '\0') {
-            const char c = fmt->valuestring[0];
-            on = (c == '1' || c == 't' || c == 'T');
-        } else {
-            cJSON_Delete(root);
-            ack(ctx, false, "System.fs_format 要 0/1");
-            return;
-        }
-        cJSON_Delete(root);
-        // 狀態一律經 state manager：它決定要不要落盤（這裡一定要，否則重開機就冇）。
-        nc_boot_request_format(on);
-        char msg[96];
-        snprintf(msg, sizeof(msg), "fs_format=%d; %s", on ? 1 : 0,
-                 on ? "下次開機抹 data 分區並重建 FAT" : "已取消");
-        ESP_LOGI(TAG, "STATUS_SET %s → %s", json, msg);
-        ack(ctx, true, msg);
-        return;
-    }
-
-    // ── System.log_debug_mode：0=正常（INFO、2 KB）｜1=除錯（全部、8 KB）──
-    cJSON *ll = cJSON_IsObject(sys) ? cJSON_GetObjectItemCaseSensitive(sys, "log_debug_mode") : NULL;
-    if (ll != NULL) {
-        if (!cJSON_IsNumber(ll) || (ll->valueint != 0 && ll->valueint != 1)) {
-            cJSON_Delete(root);
-            ack(ctx, false, "log_debug_mode 要 0 或 1");
-            return;
-        }
-        const int v = ll->valueint;
-        cJSON_Delete(root);
-        (void)nc_log_set_levels((uint8_t)v);
-        char msg[80];
-        snprintf(msg, sizeof(msg), "log_debug_mode=%d；即時生效，並記住下次開機", v);
-        ESP_LOGI(TAG, "STATUS_SET %s → %s", json, msg);
-        ack(ctx, true, msg);
-        return;
-    }
-
-    cJSON *fm = cJSON_IsObject(sys) ? cJSON_GetObjectItemCaseSensitive(sys, "file_mode") : NULL;
-
-    if (!cJSON_IsNumber(fm)) {
-        cJSON_Delete(root);
-        ack(ctx, false, "only System.file_mode / System.fs_format is supported");
-        return;
-    }
-
-    const int mode = fm->valueint;
-    cJSON_Delete(root);
-
-    const esp_err_t err = (mode == 1) ? nc_store_claim_app() : nc_store_release_usb();
-    char msg[96];
-    snprintf(msg, sizeof(msg), "file_mode=%d mode=%s%s", mode, nc_store_mode_name(),
-             err == ESP_OK ? "" : " (switch failed)");
-    ESP_LOGI(TAG, "STATUS_SET %s → %s", json, msg);
-    ack(ctx, err == ESP_OK, msg);
-}
-
+// ── 0x1104 STATUS_ACK（FILE_MKDIR 0x200C 的回覆；STATUS_SET 已搬 status_action）──
 // 指令表：靜態宣告（加一條 = 多一行）
 static const nc_action_t s_file_actions[] = {
     { FILE_BEGIN,   on_file_begin,   "file" },
@@ -2428,7 +2201,6 @@ static const nc_action_t s_file_actions[] = {
     { FILE_UNDO,    on_file_undo,    "file" },
     { FILE_SCAN,    on_file_scan,    "file" },
     { FILE_MKDIR,   on_file_mkdir,   "file" },
-    { STATUS_SET,   on_status_set,   "file" },
 };
 
 NC_ACTION_TABLE_DEF(nc_file_action_table, "file", s_file_actions);

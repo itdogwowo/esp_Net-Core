@@ -160,6 +160,8 @@ set(_nc_extra_dirs
     "${CMAKE_CURRENT_LIST_DIR}/components/action/hw_action"
     "${CMAKE_CURRENT_LIST_DIR}/components/action/ota_action"
     "${CMAKE_CURRENT_LIST_DIR}/components/action/pixel_action"
+    "${CMAKE_CURRENT_LIST_DIR}/components/action/sys_action"
+    "${CMAKE_CURRENT_LIST_DIR}/components/action/status_action"
     # ── 匯流排驅動器（對照舊專案 slave/driver/*_drv.py）──
     # 一個周邊一個組件：driver/drv_uart、driver/drv_usb、driver/drv_sd、driver/drv_eth
     "${CMAKE_CURRENT_LIST_DIR}/components/driver"

@@ -9,11 +9,10 @@
 > - 搵 `§7.xxx` → 下面「頁碼表」／「全 § 目錄」，或 `python3 tools/status_pages.py find 780`。
 > - 舊頂部「1. 這是什麼 … 9. 文件索引」→ [`status/overview.md`](status/overview.md)（原封保留）。
 > - 新一節：加去最後一頁尾（heading `### 7.N ...` ＋ `<a id="7-N"></a>`）→
->   `python3 tools/status_pages.py index` → `check`。§7.1000 後開 page-11。
+>   `python3 tools/status_pages.py index` → `check`。現時最後一頁 page-11（§7.1001–§7.1100），過 §7.1100 開 page-12。
 
 ## 最新一節
 
-- [7.993 2026-12-29 WebMaster 固件建立頁 UI 重整（Step 1／2／3＋管理面板＋分頁）](status/page-10.md#7-993)
 - [7.994 2026-12-29 WebMaster：移除 seed 欄位，runtime 設定層自動推導](status/page-10.md#7-994)
 - [7.995 2026-12-29 WebMaster：Step 2 與「新增 project」UX 重疊整理](status/page-10.md#7-995)
 - [7.996 2026-12-29 WebMaster：project flags → tasks.json level 聯動](status/page-10.md#7-996)
@@ -21,6 +20,7 @@
 - [7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0](status/page-10.md#7-998)
 - [7.999 2026-12-29 CP-F 黑屏真因：pixel=true 嘅預設 I80 lane 搶 TFT SPI GPIO14](status/page-10.md#7-999)
 - [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
+- [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 
 ## 頁碼表
 
@@ -36,6 +36,7 @@
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
 | [page-10.md](status/page-10.md) | §7.901–§7.1000 | 2026-12-22 – 2026-12-30 | 100 | 274 KB |
+| [page-11.md](status/page-11.md) | §7.1001–§7.1001 | 2026-12-30 – 2026-12-30 | 1 | 6 KB |
 
 ## 全 § 目錄
 
@@ -1059,6 +1060,10 @@
 - [7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0](status/page-10.md#7-998)
 - [7.999 2026-12-29 CP-F 黑屏真因：pixel=true 嘅預設 I80 lane 搶 TFT SPI GPIO14](status/page-10.md#7-999)
 - [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
+
+**page-11.md · §7.1001–§7.1001**
+
+- [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 
 ---
 

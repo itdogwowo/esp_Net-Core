@@ -5,7 +5,12 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-30（pixel.json 8 條集中到 `action/pixel_action`；AGENTS 只講現況＋規則）
+> **最後更新**：2026-12-30（sys／status 產品指令搬入 `action/sys_action`、`action/status_action`；AGENTS 只講現況＋規則）
+> **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
+> ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
+> 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，
+> FILE_MKDIR 沿用）；`main.c` 的 `s_core_actions[]` 已刪，只餘 PXBENCH（0xF062）一個測試
+> handler。所有產品域（file／hw／ota／pixel／sys／status）而家都住 `components/action/`。
 > **2026-12-30**：`0x31xx` pixel.json 8 條集中到 `components/action/pixel_action/`
 > （0x3101／0x3102／0x3107／0x3108 永遠編入；0x3103／0x3105／0x3106 要 render_task
 > ＋`CONFIG_NETCORE_CONTENT`）。`sys/mode` 只留 0xF085／0xF086，`render_task` 只留
@@ -248,7 +253,8 @@
 > - 板上（ESP32-S3-Matrix）：**release 映像** `fw=398b34b4-dirty`／`app=2307712f`、idf v6.1.1；
 >   mode **`dvd8`**（NCE `dvd_effects`，brightness=85、8×8、ncm bad0）；`/pixel`＝`example/matrix-dvd8/pixel/`。
 > - **NCE／NCM／WAMR 已入 release**（2026-12-22）：`ncm_boot` 搬入 `components/sys/ncm_boot/`；
->   plugin／ncm 一律加入；`NC_ENABLE_TESTS` 只再控制測試指令＋lab components。
+>   plugin／ncm 一律加入；`NC_ENABLE_TESTS` 只再控制**由 `test_*` component 提供**嘅測試
+>   指令＋lab components（production component 內嘅 0xF0xx 唔受佢控制，見鐵律 11）。
 > - **`tasks.json` 係 task 唯一 build 開關**：所有 default project 列齊 7 個 task；build 讀 project
 >   `tasks.json`——`level:-2` → 該 task component 唔 build（`status tasks` 見唔到）；runtime `-1` → 關閉、
 >   `-2` → 都當負數（唔跑）。
@@ -643,8 +649,10 @@ python3 tools/nc4.py --port <PORT> reboot
 
 ### 鐵律 11：測試／實驗唔污染主體；一次性 lab 唔需要留
 
-- **`firmware/` 只放產品**：測試 C 組件（`test_action`、`effect_bench`…）只喺
-  `modules/lab/components/`，`--tests` build 才加入；唔好喺 `components/**/test_*` 開新測試。
+- **`firmware/` 只放產品**：測試 C 組件（`test_action`…）只喺
+  `modules/lab/components/`，`--tests` build 才加入；`effect_bench` 係 EffectPerf 專用
+  （`CONFIG_NETCORE_EFFECT_BENCH=y`＋project 名含 `EffectPerf`），唔靠 `--tests`。
+  唔好喺 `components/**/test_*` 開新測試。
   （`ncm_boot` 已經係 production，住 `components/sys/ncm_boot/`——NCM 係基礎能力。）
 - **一次性 lab（量測 script／設定）唔使跟 release 留**（2026-12-22 用家定案）：方法／數字寫入
   `docs/`（`status`、`test-register.md`、`03_notes`），code 用完可刪；現存對照表在
@@ -652,6 +660,17 @@ python3 tools/nc4.py --port <PORT> reboot
 - **`tools/` 只放永久主機工具**（`nc4.py`、`ota.py`、`layout_bench.py`…）；一次性流程唔好加進去。
 - 檢查：`bash tools/lab_gate.sh`（firmware 出現 `test_*` 目錄／`components/bench/` → fail）。
 - 例外（暫留）：`firmware/main/main.c` 內仲有 `#ifdef NC_ENABLE_TESTS` 小量 block；release 唔會編。
+- **release 都會編嘅 0xF0xx（2026-12-30 盤點；歷史包袱）**：`0xF0xx` 唔等於「只喺 `--tests`」：
+  - `sys/mode/nc_mode_action.c`：`0xF085`／`0xF086`（無 gate，永遠）；
+  - `render_task/nc_px_content_action.c`：`0xF06D`／`0xF06F`／`0xF087`
+    （`CONFIG_NETCORE_CONTENT`＋render_task 有 build）；
+  - `pixel_paint_task/nc_px_paint_task.c`：pair 10 條（`0xF06B`／`0xF071`／`0xF073`／
+    `0xF075`／`0xF079`／`0xF07B`／`0xF07D`／`0xF07F`／`0xF081`／`0xF083`）；
+  - `main.c`：`0xF062` PXBENCH（`CONFIG_NETCORE_PXBENCH` 或 `NC_TEST_ALLOW_0`；
+    `PXBENCH` default n）。
+  - 即係：**有 content 嘅 release 仍有 15 條 0xF0xx**；WebMaster 生產 UI 實際依賴其中
+    `0xF06B`／`0xF06D`／`0xF06F`／`0xF087`／`0xF071`，唔可以當「可隨時刪」。要清就要先
+    搬 lab 或加 gate／改 UI（見 `docs/01_protocol/commands.md` §3「release 仍會註冊嘅 0xF0xx」）。
 
 ### 鐵律 12：版本要統一（IDF ＋ 韌體）
 
@@ -729,7 +748,7 @@ esp_Net-Core/
 │  ├─ components/sys/ncm/    載入器政策（release 都有）
 │  ├─ components/sys/ncm_boot/  NCM 開機接線＋effect load hook（2026-12-22 由 lab 搬入）
 │  ├─ components/sys/mode/   NCMODES 目錄（0x3101／0x3107）；state／store／config／hw／nc_clock／nclog
-│  ├─ components/action/     file_action／hw_action／ota_action／pixel_action（測試指令唔喺呢度）
+│  ├─ components/action/     file_action／hw_action／ota_action／pixel_action／sys_action／status_action（產品域；0xF0xx 歷史例外見鐵律 11）
 │  ├─ components/sw/pixel/   ★ 共用 codec base（format table／dither／lane order）、環、layout、engine
 │  ├─ components/sw/effects/ ★ 內建效果（pixel_effects）
 │  ├─ components/sw/plugin/  .nct／.nce 解碼＋WAMR（S3 release 都有；非 S3 stub）
@@ -876,14 +895,14 @@ python3 tools/nc4.py --port <PORT> raw 0xF061 00
 
 | 域 | 用途 | 權威 |
 |---|---|---|
-| `0x10xx` | system／reboot／status | `main.c`、`commands.md` |
-| `0x11xx` | STATUS_GET／SET／ACK／ROUTE | `main.c`（GET／ROUTE）＋`file_action`（SET／ACK） |
+| `0x10xx` | system／reboot／discovery／task query | `sys_action`、`commands.md` |
+| `0x11xx` | STATUS_GET／SET／ACK／ROUTE | `status_action`（0x1104 只係回覆號，FILE_MKDIR 沿用） |
 | `0x14xx` | hw（HW_CTL／HW_QUERY） | `hw_action` |
 | `0x18xx` | bench（BENCH_READY／DATA／RESULT） | release 未註冊；`--tests` 時喺 `modules/lab/components/test_action` |
 | `0x20xx` | FILE（FAT 上傳／查詢） | `file_action` |
 | `0x22xx` | OTA（BEGIN／WRITE／END／APPLY／ABORT） | `ota_action` |
 | `0x31xx` | pixel 模式（MODE_LIST／GET／SET／STOP／DETAIL） | `pixel_action`（0x3103／0x3105／0x3106 要 render_task） |
-| `0xF0xx` | **測試／量測指令**（release 多數唔編） | `test_action`、各 bench |
+| `0xF0xx` | **測試／量測指令**（release 有 content 時仍有 15 條歷史 handler；F062 另由 PXBENCH gate） | `test_action`、各 bench；release 例外見鐵律 11／commands.md §3 |
 
 - **`0xFxxx` 區段係測試域**：唔好把 production 功能加進去；新指令先查舊 schema，
   唔好開新域。

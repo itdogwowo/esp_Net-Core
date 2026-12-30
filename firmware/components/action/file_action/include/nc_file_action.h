@@ -2,7 +2,8 @@
 //
 // 實作範圍（對齊 mp_Net-Core 的 slave/schema/*.json）：
 //   0x2005 FILE_QUERY   → 0x2006 FILE_QUERY_RSP   （任何模式都答得到）
-//   0x1103 STATUS_SET   → 0x1104 STATUS_ACK       （System.file_mode 0/1）
+//   0x1103 STATUS_SET → 0x1104 STATUS_ACK 已搬 action/status_action（2026-12-30）；
+//   本 component 只保留 FILE_MKDIR（0x200C）沿用 0x1104 回覆。
 //   讀不到時回 0x2010 FILE_ERROR_RSP（err_busy=1）
 //
 // 讀寫分離：

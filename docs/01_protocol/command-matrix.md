@@ -4,6 +4,8 @@
 > **2026-12-30 更新**：pixel `0x3101`–`0x3108` 已全部實作並集中到
 > `components/action/pixel_action/`；本文件下面的逐條表係 2026-12-05 快照，
 > **最新覆蓋率／缺口以 [`commands.md` §4](commands.md) 為準**。
+> **2026-12-30 第二輪**：`0x10xx` sys 搬入 `action/sys_action/`、`0x1101`／`0x1103`／
+> `0x1105` status 搬入 `action/status_action/`；`main.c` 已冇產品 handler。
 
 > mp_Net-Core（MicroPython）有 **113 條**協議指令；esp_Net-Core（C）release 註冊 **27 條**
 > （2026-12-05 快照；2026-12-30 已係 **49 條**，見 commands.md §4）；
@@ -16,15 +18,15 @@
 
 | 領域 | mp 條數 | esp 已有 | 缺口重點 |
 |---|---:|---:|---|
-| sys | 23 | 5＋2 回覆 | SET_MASTER 語意未齊、SYS_TASK_SET／TIME_SYNC／WIFI/WEB_CTRL／NET_START／DISCOVER |
-| status | 4 | 2 | STATUS_ACK（回覆碼）；STATUS_SET 已喺 file 表 |
+| sys | 23 | 6＋1 回覆 | SET_MASTER 語意未齊、SYS_TASK_SET／TIME_SYNC／WIFI/WEB_CTRL／NET_START／DISCOVER |
+| status | 4 | 4 | `0x1101`／`0x1103` 住 `action/status_action`；`0x1104` 只係回覆號（`0x1103` 原住 file 表，2026-12-30 已搬） |
 | heartbeat／now | 5 | 0 | ESP-NOW 專用；四板 RS-485 測試台暫時唔需要 |
-| hw | 9 | 0 | 0x1403–0x1408 SPEED_* **唔遷移**（用戶定案：baud 由 config 決定，提速係手動技巧，唔關協議） |
-| bench | 4 | 0 | 舊 bench；esp 另有 0xF0xx lab 表 |
-| file | 16 | 10＋3 回覆 | MOVE／PROMOTE／PARTIAL_QUERY |
-| ota | 21 | 9＋4 回覆 | LAST／PARTITION_STATUS／VERIFY |
+| hw | 9 | 3（`1401`／`1402`＋`1409` 回覆） | 0x1403–0x1408 SPEED_* **唔遷移**（用戶定案：baud 由 config 決定，提速係手動技巧，唔關協議） |
+| bench | 4 | 0（只 `--tests` 4） | 舊 bench release 未註冊；esp 另有 0xF0xx（見 commands.md §3） |
+| file | 16 | 9＋3 回覆 | MOVE／PROMOTE／PARTIAL_QUERY |
+| ota | 21 | 9＋6 回覆 | LAST／PARTITION_STATUS／VERIFY |
 | stream | 8 | 0 | 串流，最後 |
-| pixel | 8 | 4 | MODE_DETAIL（0x3107/08） |
+| pixel | 8 | 8 | 0（語義偏差：brightness／MODE_STOP ACK／count 250／DEV） |
 | audio | 13 | 0 | 最後 |
 | waiting_to_trash | 2 | 0 | 不知名舊域，最後 |
 
@@ -65,7 +67,7 @@
 | `0x1101` | STATUS_GET | ✅ |  |
 | `0x1102` | STATUS_RSP | 🔁 |  |
 | `0x1103` | STATUS_SET | ✅ |  |
-| `0x1104` | STATUS_ACK | ✅ | 2026-12-30 核對：`file_action` `on_status_set` 發 |
+| `0x1104` | STATUS_ACK | ✅ | 2026-12-30 核對：`status_action` 的 `on_status_set`／`file_action` 的 `on_file_mkdir` 發 |
 
 ### heartbeat
 
@@ -234,7 +236,7 @@ mp 的 `0x1403–0x1408 SPEED_*` 係當時的實驗指令，**唔遷移落 esp**
 
 ### P3 — sys 其餘：SYS_TASK_SET 0x1007、TIME_SYNC 0x100A/0x100B、DISCOVER 0x1001、
 WIFI_CTRL/WEB_CTRL/NET_START（要 network 層）。
-### P4 — pixel MODE_DETAIL 0x3107/0x3108（pixel build）。
+### P4 — pixel MODE_DETAIL 0x3107/0x3108（pixel build）✅ 2026-12-30 已完成（集中 `action/pixel_action`）。
 ### P5 — stream／audio／now／heartbeat／WTT（大工程，最後；RS-485 測試台暫時唔需要）。
 
 ## 3. 測試工具（已經有／要補）

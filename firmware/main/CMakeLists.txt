@@ -284,6 +284,7 @@ idf_component_register(
               # driver/：匯流排驅動器（對照舊專案 slave/driver/*_drv.py）
               drv_uart drv_pwm drv_i2c drv_sd bus_core bus_uart hw
                    nc4 mem config ota_action task core bus_net store state nclog file_action
+                   sys_action status_action
                    cache
                    # task components（render_task／schedule_task／trigger_task）由 tasks.json 決定：
                    # level=-2 唔 build → 呢度唔 require。見 top-level NC_TASK_OFF。
