@@ -1025,6 +1025,39 @@
 - **驗證**：重開後 `status net` 見 `uart0` bus＋link；`status display` 見 `page=pixel_controller`、`errors=0`、`font=embed/embed`、`src=embed`、`draws=128`、`fail=0`。再經 USB NC4 送直接 `0x3105`（payload `01 03 00 00 ff`）→ `/cache/store.ncst` `last_mode=259 (0x0103 甦醒模式)`、`status display` `errors=0`、`draws=188`、`fail=0`；螢幕顯示甦醒模式。capabilities 報 `uart+espnow`（系統仍有 ESPNOW transport；UART bridge 已生效）。
 - **備註**：新板 CID 同 MAC 以自己硬件為準（`26C4`），S3 bridge 如果同時接兩塊 CP-F，要用返對應 CID（舊板 `0x912C`／新板 `0x26C4`）。未 push。
 
+<a id="7-938"></a>
+
+### 7.938 2026-12-31（CP-F 換成 WGS Desert Honest LED StoryMode 模式目錄；補 蘇／氣／訊／號 glyph）
+
+- **用家提供**：`WGS_Desert_Honest LED StoryMode` 每輪 11:39（10 個模式＋兩段 30 秒全關休息；閒置後返訊號模式）。對照 fastLED repo（branch `dev_WGS_Desert_Honest`）：`config/master.json` 的 `ledPlaylist`、`led` 時長、`restDurationMs:30000` 同 `storyModeController.cpp` 的 `restAfter=true`（亮點模式 v1／儲氣模式）本身已完全對齊呢張表；**fastLED 側唔使改**。要改嘅係新 CP-F 由舊板備份帶落嚟嘅 NCMODES 模式目錄（舊：維修模式 60s、甦醒模式 80s、呼吸 90s、多一個 0x0113 脈動模式；缺 訊號／儲氣／亮點 v1/v2）。
+- **新 CP-F 模式目錄**（`/cache/modes.ncst`，NCMODES v3 source=2 remote、10 筆、238 B、record CRC OK；sha256 `d2ef3b679be67fa6…`；按 id 升序，同 remote 目錄規則）：
+  | id | 名稱 | 時長 | steps（×20 ms） |
+  |---|---|---:|---:|
+  | 0x0101 | 訊號模式 | 32 s | 1600 |
+  | 0x0102 | 亮點模式 v1 | 36 s | 1800 |
+  | 0x0103 | 蘇醒模式 3 | 63 s | 3150 |
+  | 0x0104 | 覺醒模式 | 60 s | 3000 |
+  | 0x0105 | 亮點模式 v2 | 32 s | 1600 |
+  | 0x0106 | 儲氣模式 | 38 s | 1900 |
+  | 0x0107 | 開機模式 | 87 s | 4350 |
+  | 0x0109 | 戰爭模式 | 78 s | 3900 |
+  | 0x010a | 呼吸模式 | 153 s | 7650 |
+  | 0x010b | 閒置模式 | 60 s | 3000 |
+  - 10 個模式合計 639 s；兩段 30 s 休息由 Master 喺 0x0102（亮點模式 v1）同 0x0106（儲氣模式）後自動插入 → 699 s＝**11:39**。休息唔列入目錄（正常 Master 冇 mode 14；`all_off` 只係 standalone build 模式），所以 CP-F 仍只列可選 StoryMode。
+  - `steps = duration_ms / frame_interval_ms(20)`；`maxF=0`（remote 協議冇 maxF）；`0x3101/0x3107` 會由呢份目錄答返新名同 total_ms。
+- **字型補字（新名需要）**：
+  - `zh_hant_16.bin` 加 **蘇**（U+8607）、**氣**（U+6C23）：141,360→**141,624 B**、cmap 1216→**1218**、sha256 `7a4b8cd7414caff0…`。
+  - `zh_hant_12.bin` 加 **蘇／氣／訊**（U+8A0A）**／號**（U+865F）：33,060→**34,088 B**、cmap 446→**450**、sha256 `2d38949e1e590b7d…`；12px 原有 glyph／offset／kern 全部保持不變（只 cmap 由 SPARSE_TINY 重建為 SPARSE_FULL，避免新字被舊 range 遮蔽）。
+  - firmware 同 `web_tools/ui_design` 兩份字型＋兩邊 `baseline.json` 同步；`ui_spec check` PASS（zh 1218／zh_s 450）；hosttest 全通過。用 Pillow 預覽 16px／12px 全部新名正常。
+  - `tools/ui_font_extend.py` 修正：支援 `zh_hant_12`（`advance_width_format=1` FP4、`index_to_loc_format=0` u16 loca、保留 `kern` table），另修正 12px glyph 垂直對齊；roundtrip 16px byte-identical，12px 舊 glyph／kern byte-identical（cmap 重建所以唔係 byte-identical）。
+- **部署／事故**：
+  - 先上傳新 `/cache/modes.ncst`（未 reload）→ `board_update.py update --yes` 備份 22 檔（已包含新目錄）→ fresh build（**app=405de9b9、fw=462b84bd**）→ NC4 OTA 推到約 75% 時 USB 突然 `Device not configured`；板停喺 ROM bootloader。
+  - 修復：用 `esptool write-flash` 燒新 artifacts 四件（0x0／0x8000／0xf000／0x20000，hash verified）＋watchdog reset → 新 firmware 正常開機（換版 factory reset `/data`，預期）；再用 backup 還原，`board_update.py restore` 中途又遇同類 USB 短斷（停喺 `/config/system.json`），改為逐檔重試上傳 22/22 成功 → reboot。USB 短斷仍未根因（之前用家懷疑供電／電壓）；之後 OTA 要預備重試或 esptool 全片回復。
+- **驗證**：
+  - 開機 log：`binfont zh：141624 B（embed）`、`binfont zh_s：34088 B（embed）`、`UI start page：pixel_controller`、`page pixel_controller errors 0`、`計時（預覽）：00:32（mode 0x0101、32000 ms 一圈）`；`boot 完成：已具備 0x03ff`。
+  - NC4 經 USB：CID `0x26C4`、`fw=462b84bd`、`app=405de9b9`、`caps=uart+espnow`；`status display` `page=pixel_controller`、`errors=0`、`font=embed/embed`、`draws=180`、`fail=0`；`status net` 見 `uart0` bus＋link；讀回 `/cache/modes.ncst` 238 B、count 10、CRC OK。
+  - 直接 `0x3105`（payload `01 01 00 00 ff`）→ `store.ncst` `last_mode` 259 (0x0103 蘇醒模式 3) → **257 (0x0101 訊號模式)**；UI log 見 `計時（預覽）：00:31（mode 0x0101、32000 ms 一圈）`。現時螢幕顯示 `訊號模式`。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →

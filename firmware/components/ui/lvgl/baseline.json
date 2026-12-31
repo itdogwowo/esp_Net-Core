@@ -39,13 +39,13 @@
   "fonts": {
     "zh": {
       "file": "zh_hant_16.bin",
-      "sha256": "79c5a4aaa87708c55ca991ccba10de5bca83a7457cc71290fab09f8d98409fd0",
+      "sha256": "7a4b8cd7414caff0217631f131647f157d5b7bce1906b8e7bbfa570907bed1b6",
       "size": 16,
       "line_height": 19,
       "ascent": 15,
       "descent": -4,
       "bpp": 4,
-      "codepoints": 1216
+      "codepoints": 1218
     },
     "icon": {
       "file": "icons_16.bin",
@@ -59,13 +59,13 @@
     },
     "zh_s": {
       "file": "zh_hant_12.bin",
-      "sha256": "469a1f570394ab0d09ed9b8c1990bc2dc407062f5a7a7056bb0e6edbb16b6574",
+      "sha256": "2d38949e1e590b7dac4d6cafea09763169830b113fed5dfd7814cf395e4f4875",
       "size": 12,
       "line_height": 14,
       "ascent": 11,
       "descent": -3,
       "bpp": 4,
-      "codepoints": 446
+      "codepoints": 450
     }
   }
 }

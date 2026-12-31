@@ -72,7 +72,7 @@ python3 tools/board_update.py --port /dev/cu.usbmodemXXXX restore \
 | `/ui/ui.json` | 舊 `control_panel` → 新 `pixel_controller`；categories 跟新版預設；其他欄位保留 |
 | `/cache/ui_registry.ncr` | 舊 cache 唔上傳；新 firmware 會用／重建 `ui_registry.ncst` |
 | `/config/tasks.json` | 照上傳；新 firmware 會自動補新 task（例如 `trigger_task`）；驗證容忍新增、要求舊條目保留 |
-| 字型 | 新 firmware 內嵌 `zh_hant_16`／`zh_hant_12`；`zh_hant_12` 已補齊 UI 可見字（cmap 446，見 status §7.931）。舊 FAT `*.bin` 有備份就照還原；正常 `/ui/fonts` 只有 README |
+| 字型 | 新 firmware 內嵌 `zh_hant_16`／`zh_hant_12`；2026-12-31 WGS 模式名補字後 cmap 1218／450（見 status §7.938；之前 §7.931 為 zh_s 446）。舊 FAT `*.bin` 有備份就照還原；正常 `/ui/fonts` 只有 README |
 | 亮度 | 新 firmware 內定燈效亮度 31/31，唔使上傳 |
 | UART 一線接法 | 若板上 UART 接咗 AO3400 單線，`/config/hardware.json` 必須有 `invert_tx:1`（RX normal）＋ `system.json` 的 `uart0` link 加 `echo:1`；舊備份通常冇 `invert_tx`，照還原會變「完全收唔到」。詳見 [`configuration.md`](configuration.md) §3.5.1 同 status §7.934 |
 | firmware 重建 cache | `/cache/ui_registry.ncst`、`/cache/cfg.ncst`、`/cache/tft.ncst` 係 firmware 開機／reboot 自己重建（例如新字型→UI hash 變→ui_registry 重建）；SHA 唔同屬正常，唔計還原失敗（工具 `DERIVED_CACHE_PATHS` 容忍） |

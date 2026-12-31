@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.930 2026-12-28（CP-F 真機：模式名稱中文字型角色修正＋亮度預設 31）](status/page-10.md#7-930)
 - [7.931 2026-12-28（CP-F 補字：zh_hant_12 欠 179 個 UI 可見中文字；app de2664b9）](status/page-10.md#7-931)
 - [7.932 2026-12-29（標準化工序：`tools/board_update.py` 一鍵備份→build→OTA→還原；指南＋AI 提示詞）](status/page-10.md#7-932)
 - [7.933 2026-12-29（CP-F UART1 GPIO17/18 方向實測：TX=18／RX=17 才收到）](status/page-10.md#7-933)
@@ -21,6 +20,7 @@
 - [7.935 2026-12-29（「甦」方格根因：zh_hant_16 cmap range 遮蔽；SPARSE_FULL 合併修正；CP-F 新 firmware＋board_update 真板 E2E）](status/page-10.md#7-935)
 - [7.936 2026-12-29（CP-F display-only 加 NC4 `0x3105 MODE_SET` handler：S3 一條指令直接跳模式，唔再模擬 edit／rotate）](status/page-10.md#7-936)
 - [7.937 2026-12-31（第二塊 CP-F 空板：esptool 全片燒錄同一 firmware＋套回舊板 runtime 設定）](status/page-10.md#7-937)
+- [7.938 2026-12-31（CP-F 換成 WGS Desert Honest LED StoryMode 模式目錄；補 蘇／氣／訊／號 glyph）](status/page-10.md#7-938)
 
 ## 頁碼表
 
@@ -35,7 +35,7 @@
 | [page-07.md](status/page-07.md) | §7.601–§7.700 | 2026-12-06 – 2026-12-07 | 101 | 153 KB |
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
-| [page-10.md](status/page-10.md) | §7.901–§7.937 | 2026-12-22 – 2026-12-31 | 37 | 83 KB |
+| [page-10.md](status/page-10.md) | §7.901–§7.938 | 2026-12-22 – 2026-12-31 | 38 | 87 KB |
 
 ## 全 § 目錄
 
@@ -957,7 +957,7 @@
 - [7.899 2026-12-22（I2C ISR core／中斷敏感任務盤點＋core0 stress）](status/page-09.md#7-899)
 - [7.900 2026-12-22（真 66-byte ACK write 入 render_task：ISR 次數／時長／其他渲染任務）](status/page-09.md#7-900)
 
-**page-10.md · §7.901–§7.937**
+**page-10.md · §7.901–§7.938**
 
 - [7.901 2026-12-22（`drv_i2c` async submit worker：省 render_task ~1.8ms/frame）](status/page-10.md#7-901)
 - [7.902 2026-12-22（統一講清楚：線速／sync 等待／async 等待；100k×4 PCA 唔係 50fps）](status/page-10.md#7-902)
@@ -996,6 +996,7 @@
 - [7.935 2026-12-29（「甦」方格根因：zh_hant_16 cmap range 遮蔽；SPARSE_FULL 合併修正；CP-F 新 firmware＋board_update 真板 E2E）](status/page-10.md#7-935)
 - [7.936 2026-12-29（CP-F display-only 加 NC4 `0x3105 MODE_SET` handler：S3 一條指令直接跳模式，唔再模擬 edit／rotate）](status/page-10.md#7-936)
 - [7.937 2026-12-31（第二塊 CP-F 空板：esptool 全片燒錄同一 firmware＋套回舊板 runtime 設定）](status/page-10.md#7-937)
+- [7.938 2026-12-31（CP-F 換成 WGS Desert Honest LED StoryMode 模式目錄；補 蘇／氣／訊／號 glyph）](status/page-10.md#7-938)
 
 ---
 
