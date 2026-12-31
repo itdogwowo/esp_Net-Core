@@ -279,6 +279,25 @@ python -m esptool --chip esp32s3 -p COM11 -b 460800 \
 > （原本 `hard_reset` 會令 USJ 板留喺 download mode、server 之後連唔返）。所以
 > `POST /api/flash/esptool?offset=0x20000` 可以直接用，燒完 server 自己會重連。
 
+**全新（空 flash）CP-F 板**：如果 `0x0`／`0x8000`／`0x20000` 讀出嚟全 `FF`，要用 artifacts 四件做全片燒錄（唔可以只燒 app）：
+
+```bash
+. ~/esp/esp-idf/export.sh
+A=artifacts/ESP32-S3-Control-Panel-F
+python -m esptool --chip esp32s3 -p /dev/cu.usbmodemXXXX -b 460800 \
+  --before no-reset --after no-reset write-flash -fm dio -ff 80m -fs 16MB \
+  0x0 "$A/bootloader.bin" 0x8000 "$A/partition-table.bin" \
+  0xf000 "$A/ota_data_initial.bin" 0x20000 "$A/esp_net_core.bin"
+python -m esptool --chip esp32s3 -p /dev/cu.usbmodemXXXX \
+  --before no-reset --after watchdog-reset read-mac
+```
+
+- 新板第一次開機只會 factory seed `/data`（launcher、UART 未開、冇 `/cache/modes.ncst`）；
+  如要同已有 CP-F 一樣經 S3 UART bridge 控制，還要上傳 hardware（I2C off＋UART1
+  TX=17/RX=18、`invert_tx=1`）／system（`uart0` bridge routes，`cID` 跟新板 MAC 尾兩 byte）／
+  `ui.json`（`start=pixel_controller`）／舊板 `modes.ncst`。2026-12-31 第二塊 CP-F
+  （MAC `AC:A7:04:0B:26:C4`、CID `0x26C4`）用呢套工序實測成功。
+
 **NC4 OTA 經 WebMaster API（2026-12-08 CP-F 實測）**：
 
 ```bash

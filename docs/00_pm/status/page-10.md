@@ -1000,6 +1000,31 @@
 - **用法**：`python3 tools/nc4.py --port /dev/cu.usbmodem11201 --addr 0x912C raw 0x3105 01030000ff`；例：`01 04 00 00 ff` → 0x0104 覺醒模式；`01 05 b8 0b ff` → 3 秒後 0x0105 亮點模式2。詳見 [`configuration.md`](../../02_guides/configuration.md) §3.5.1。
 - **界線**：今次只補 `0x3105 MODE_SET`；`0x3103 MODE_GET`／`0x3106 MODE_STOP`／`0xF06D`／`0xF06F`／`0xF087` 仍只喺 content build 有；brightness≠255 未支援（warn、不變）；0x3105 協議本身冇 ACK。未 push。
 
+<a id="7-937"></a>
+
+### 7.937 2026-12-31（第二塊 CP-F 空板：esptool 全片燒錄同一 firmware＋套回舊板 runtime 設定）
+
+- **新硬件**：另一塊 CP-F（USB-Serial/JTAG），serial／MAC `AC:A7:04:0B:26:C4`；esptool 實讀 **ESP32-S3 QFN56 rev v0.2、16 MB flash、8 MB embedded PSRAM（AP_3v3）**，同原 CP-F 硬體規格一致。讀 `0x0`／`0x8000`／`0xf000`／`0x20000` 全部 `0xFF` → **完全空片**（連 bootloader／分割表都冇）。
+- **全片燒錄**（用現有 CP-F 映像，即舊板同一份 `app=37898331`、含字型修正＋display-only 0x3105 handler）：
+  ```bash
+  A=artifacts/ESP32-S3-Control-Panel-F
+  python -m esptool --chip esp32s3 -p /dev/cu.usbmodem11301 -b 460800 \
+    --before no-reset --after no-reset write-flash -fm dio -ff 80m -fs 16MB \
+    0x0 "$A/bootloader.bin" 0x8000 "$A/partition-table.bin" \
+    0xf000 "$A/ota_data_initial.bin" 0x20000 "$A/esp_net_core.bin"
+  python -m esptool --chip esp32s3 -p /dev/cu.usbmodem11301 \
+    --before no-reset --after watchdog-reset read-mac
+  ```
+  燒錄 2,389,632 B、hash verified、`Staying in bootloader`；watchdog-reset 後正常入 app。
+- **首次開機（factory seed）**：`boot 完成：已具備 0x03ff`、ST7789 就緒、`app=37898331`、CID **`0x26C4`**（MAC 尾兩 byte，同舊板 0x912C 唔同）；UI 開 `launcher`，UART 未開、`/cache/modes.ncst` 唔存在（manifest 20 檔）。
+- **套回舊 CP-F runtime 設定**（令新板行為同舊板一致；**cID 保留新板 `26C4`**，冇照抄舊板 `912C`）：
+  - `/config/hardware.json`：`I2C.enable=0`（讓出 GPIO17／18）＋ UART1 `enable=1`、`tx=17/rx=18`、`invert_tx=true`、`rxbuf=8192/txbuf=4096`（沿用舊板設定）。
+  - `/config/system.json`：舊板同一組 `usb0`＋`uart0`（`echo:1`）links、`uart0→[decode0,usb0]` mirror routes；`cID` 改 `26C4`。
+  - `/ui/ui.json`：`start=pixel_controller`、categories／`on_end=stop` 同舊板。
+  - `/cache/modes.ncst`：複製舊板 11 個模式目錄（253 B）；**冇**複製舊板 `/ui/action` 同 `store.ncst`。
+- **驗證**：重開後 `status net` 見 `uart0` bus＋link；`status display` 見 `page=pixel_controller`、`errors=0`、`font=embed/embed`、`src=embed`、`draws=128`、`fail=0`。再經 USB NC4 送直接 `0x3105`（payload `01 03 00 00 ff`）→ `/cache/store.ncst` `last_mode=259 (0x0103 甦醒模式)`、`status display` `errors=0`、`draws=188`、`fail=0`；螢幕顯示甦醒模式。capabilities 報 `uart+espnow`（系統仍有 ESPNOW transport；UART bridge 已生效）。
+- **備註**：新板 CID 同 MAC 以自己硬件為準（`26C4`），S3 bridge 如果同時接兩塊 CP-F，要用返對應 CID（舊板 `0x912C`／新板 `0x26C4`）。未 push。
+
 ---
 
 [← 上一頁](page-09.md) · [索引](../status.md) · 最後一頁 →
