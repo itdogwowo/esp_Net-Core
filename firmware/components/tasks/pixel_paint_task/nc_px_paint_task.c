@@ -45,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <limits.h>
 #include <dirent.h>
 #include <sys/stat.h>
 #include <time.h>
@@ -248,13 +249,29 @@ typedef struct {
     char               next_map_name[NC_PX_LAYER_NAME_MAX];
     bool               next_ready;
     uint32_t           next_us;
-    uint8_t            next_why;      // 診斷：0=未試、1=ok、2=冇下一個、3=asset、4=map、5=build、6=no_ready
+    uint8_t            next_why;      // 診斷：0=未試、1=ok、2=冇下一個、3=asset、4=map、5=build、6=no_ready、7=media 模式（冇 layout）
     uint32_t           next_key;      // 下一個 layout 的 content key（swap 時 publish）
     uint32_t          mode_name_id;
     uint32_t          map_name_id;
     char              mode_name[NC_PX_LAYER_NAME_MAX];
     char              map_name[NC_PX_LAYER_NAME_MAX];
     char              pixel_dir[64];      // /data/pixel（重掃用；模式狀態喺 content）
+
+    // ── 靜態媒體輸出（2026-12-31）：pixel.tracks raw .bin＋media-only 黑格 ──
+    // media_mode=true = 目前 mode 唔行 layout／effect 路徑（pixel track 或 video/audio-only）。
+    // 每幀照樣寫環＋mode/step/epoch tag，content 先 observe 到步數、準時開 video／收 mode。
+    bool                 media_mode;
+    bool                 media_has_pixel;   // pixel track 已開檔（media_fp 有效）
+    FILE                *media_fp;          // pixel track raw .bin（NULL = 冇）
+    bool                 media_read_err;    // fseek／fread 失敗只 warn 一次
+    uint32_t             media_frame_bytes; // = px × 4
+    uint32_t             media_file_frames; // 檔內總幀數
+    uint32_t             media_avail_frames;// start_frame 起可用幀數（0 = 越界）
+    nc_px_media_track_t  media_track;       // pixel track 的 file／start／delay／frames
+    // media 模式自行節拍：map 模式由 effect frame／ring 節奏帶動；media 路徑唔食
+    // effect frame，所以要按 System.frame_interval_ms 排 deadline（見 content_frame_media）。
+    int64_t              media_next_us;     // 下一格 media frame 的 deadline（esp_timer µs）
+    uint32_t             media_period_us;   // 一格 = frame_interval_ms × 1000
 
     // 0xF06B 快照：最近一次 commit 的 4 B/px 畫面（最多 SHOWFRAME_PX_MAX 顆）。
     // 由 paint loop 寫、nc4 decode task 讀 → 用 spinlock 護住。
@@ -687,6 +704,109 @@ static bool ring_commit_slot(nc_px_hdr_t *hdr, uint16_t mode, uint16_t step, uin
     return true;
 }
 
+// ── 靜態媒體輸出（2026-12-31）──────────────────────────────────
+// pixel.tracks raw .bin（RGBW、4 B/px、無 header）或 video／audio-only 黑格。
+// 每幀照樣寫環＋mode／step／epoch tag：content 靠 observe step 計時（video delay、
+// 圈尾）；delay／EOF／track 已完 → 黑格（唔 crash、唔停時間軸）。
+// raw .bin 唔做 white mix（檔已係最終輸出）；mode.white 只作用 map／effect。
+// 節拍：map 模式由 effect frame→ring 節奏帶動；media 路徑唔食 effect frame，所以
+// 自己按 System.frame_interval_ms 排 deadline（video delay／audio 牆鐘才對得齊）。
+static uint32_t media_period_us_from_cfg(void)
+{
+    // 同 content 的 refresh_timing／nc_content_interval_ms() 同一個來源
+    // （System.frame_interval_ms，預設 20 ms）。apply 時 content 的 s_c.frame_ms 仲係
+    // 上一隻 mode 的值（apply_done 後才 refresh），所以呢度直接讀 config。
+    const nc_system_cfg_t *sys = nc_cfg_system();
+    const uint32_t ms = ((sys != NULL) && (sys->frame_interval_ms > 0))
+                            ? (uint32_t)sys->frame_interval_ms : 20u;
+    return ms * 1000u;
+}
+
+static void media_close(void)
+{
+    if (s_content.media_fp != NULL) {
+        (void)fclose(s_content.media_fp);
+        s_content.media_fp = NULL;
+    }
+    s_content.media_mode = false;
+    s_content.media_has_pixel = false;
+    s_content.media_frame_bytes = 0;
+    s_content.media_file_frames = 0;
+    s_content.media_avail_frames = 0;
+    s_content.media_read_err = false;
+    s_content.media_next_us = 0;
+    s_content.media_period_us = 0;
+    memset(&s_content.media_track, 0, sizeof(s_content.media_track));
+}
+
+// media 模式一幀：pixel track 讀到就 commit raw；delay／EOF／讀取失敗／冇 pixel → 黑格。
+static bool content_frame_media(void)
+{
+    if (s_content.q == NULL || s_content.px == 0 || !s_content.media_mode) {
+        return false;
+    }
+    // 未到下一格 deadline：唔 commit（由 content_loop 1 ms 後再試，期間照收
+    // apply／restart／pause／stop／reload；唔會 catch-up 爆追）。
+    if (s_content.media_period_us > 0 && s_content.media_next_us != 0 &&
+        esp_timer_get_time() < s_content.media_next_us) {
+        return false;
+    }
+    const uint16_t tag_mode = (s_content.mode_tag != 0)
+                                  ? s_content.mode_tag : NC_PX_MODE_NONE;
+    const uint16_t tag_step = (uint16_t)(s_content.steps_done + 1u);
+    const uint16_t tag_epoch = (uint16_t)s_plan_gen;
+    nc_px_hdr_t *hdr = NULL;
+    uint8_t *p = nc_px_ring_begin_ex(s_content.q, &hdr);
+    if (p == NULL) {
+        s_content.busy++;
+        return false;
+    }
+    bool have = false;
+    if (s_content.media_has_pixel && s_content.media_fp != NULL) {
+        uint32_t file_frame = 0;
+        if (nc_px_pixel_track_frame_at(&s_content.media_track, s_content.media_avail_frames,
+                                       s_content.steps_done, &file_frame)) {
+            const uint64_t off = (uint64_t)file_frame *
+                                 (uint64_t)s_content.media_frame_bytes;
+            if (off <= (uint64_t)LONG_MAX &&
+                fseek(s_content.media_fp, (long)off, SEEK_SET) == 0 &&
+                fread(p, 1, (size_t)s_content.media_frame_bytes, s_content.media_fp) ==
+                    (size_t)s_content.media_frame_bytes) {
+                have = true;
+            } else if (!s_content.media_read_err) {
+                s_content.media_read_err = true;
+                ESP_LOGW(TAG, "pixel track 讀取失敗：%s frame=%u → 之後出黑格",
+                         s_content.media_track.file, (unsigned)file_frame);
+            }
+        }
+    }
+    if (!have) {
+        memset(p, 0, (size_t)s_content.px * NC_PX_BPP);
+    }
+    if (s_content.canvas != NULL) {                  // 凍結影格鏡像
+        memcpy(s_content.canvas, p, (size_t)s_content.px * NC_PX_BPP);
+    }
+    if (!ring_commit_slot(hdr, tag_mode, tag_step, tag_epoch)) {
+        nc_pipe_stats_full();
+        return false;
+    }
+    if (s_snap_wanted) {
+        snapshot_publish(p, s_content.px, s_content.commits);
+        s_snap_wanted = false;
+    }
+    // 下一格 deadline 跟原本 grid；若已經遲超過一個 period（例如 IO 慢），
+    // 重排而唔連續爆追（audio 牆鐘唔會突然被超前）。
+    if (s_content.media_period_us > 0) {
+        const int64_t now = esp_timer_get_time();
+        int64_t next = s_content.media_next_us + (int64_t)s_content.media_period_us;
+        if (next <= now) {
+            next = now + (int64_t)s_content.media_period_us;
+        }
+        s_content.media_next_us = next;
+    }
+    return true;
+}
+
 // 凍結（pause／stop）：唔再食 effect frame，每 20 ms 重交最後一格 canvas，
 // 令燈保持靜止（唔會熄燈）。effect 任務自身會因為冇人 ack 而停產，相位凍結。
 static bool content_frame_freeze(void)
@@ -729,6 +849,9 @@ static bool content_frame_once(void)
     if (nc_px_mode_last_dropped() > 0) {
         ESP_LOGW(TAG, "mode 解析：丟棄 %u 條 entry（第一條 effect=%s）",
                  (unsigned)nc_px_mode_last_dropped(), nc_px_mode_last_dropped_name());
+    }
+    if (s_content.ready && s_content.media_mode) {
+        return content_frame_media();          // pixel.tracks／media-only：唔食 effect frame
     }
     if (s_content.ready && s_content.layout.njobs > 0) {
         // pair 逐格消化 effect 的 frame（按 seq 次序）：唔會跳格。
@@ -893,6 +1016,7 @@ static const nc_px_mode_t *mode_find_by_id(uint16_t id)
 
 static void content_set_fallback(const char *why)
 {
+    media_close();                    // 收 pixel track 檔；media 模式唔再出幀
     s_content.ready = false;
     s_content.fallback = true;
     s_content.mode_tag = 0;
@@ -928,6 +1052,7 @@ static void content_next_reset(void)
 
 static void content_state_reset(void)
 {
+    media_close();
     if (s_content.canvas != NULL) {
         heap_caps_free(s_content.canvas);
         s_content.canvas = NULL;
@@ -985,6 +1110,21 @@ static const nc_px_map_t *select_map(const nc_px_mode_t *mode)
                  nc_px_name_dict_global_str(map->name_id));
     }
     return map;
+}
+
+// 呢個 mode 的 LED 輸出來自 pixel.tracks（raw .bin）或完全冇 map（video／audio-only）：
+// paint 唔行 layout／effect 路徑，改為 media 路徑（讀 .bin 或每幀黑格）。
+// map＋video／audio（冇 pixel track）照舊行 map 路徑，只係 steps_total 由 media 延長。
+static bool mode_is_media_output(const nc_px_mode_t *mode)
+{
+    if (mode == NULL) {
+        return false;
+    }
+    if (mode->npixel_tracks > 0) {
+        return true;                     // parser 保證 pixel.tracks 同 map 二選一
+    }
+    return mode->nentry == 0 &&
+           (mode->nvideo_tracks > 0 || mode->naudio_tracks > 0);
 }
 
 // plan 只需要 mode 引用到的 asset；production 按 entry 數動態配置。
@@ -1183,6 +1323,9 @@ static void layout_cache_cleanup_current(void)
         tmp = nc_px_asset_tbl_alloc(0);
         for (uint32_t mi = 0; mi < modes->n; mi++) {
             const nc_px_mode_t *m = &modes->item[mi];
+            if (mode_is_media_output(m)) {
+                continue;               // media 模式冇 layout cache：唔計 valid、唔 warn
+            }
             const nc_px_map_t *map = select_map(m);
             uint32_t assets_fp = 0;
             uint32_t key = 0;
@@ -1456,6 +1599,10 @@ static void content_prepare_next(void)
         s_content.next_why = 2;
         return;
     }
+    if (mode_is_media_output(m)) {
+        s_content.next_why = 7;        // media 模式冇 layout 可預建（切到時直接開檔／黑格）
+        return;
+    }
     if (s_content.next_assets == NULL) {
         s_content.next_assets = (nc_px_asset_tbl_t *)heap_caps_malloc(
             sizeof(nc_px_asset_tbl_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -1559,6 +1706,17 @@ static void apply_mode_params(const nc_px_mode_t *mode)
     }
 }
 
+// ring header step 係 uint16_t（0 = STEP_NONE）→ mode 最多 65535 步。layer helper
+// 已 clamp；apply 時明示一次（media／效果自然長度超過就會截短，唔會 header wrap）。
+static void note_steps_cap(const nc_px_mode_t *mode, uint32_t steps)
+{
+    if (steps >= NC_PX_MODE_STEPS_MAX) {
+        ESP_LOGW(TAG, "mode %s：steps_total=%u 到 16-bit ring step 上限"
+                      "（超過 65535 的 media／效果長度已截短；最尾格後收 mode）",
+                 nc_px_name_dict_global_str(mode->name_id), (unsigned)steps);
+    }
+}
+
 // 切換到已預建的下一張：swap layout／assets，唔重建。
 static esp_err_t content_swap_next(const nc_px_mode_t *mode)
 {
@@ -1581,6 +1739,7 @@ static esp_err_t content_swap_next(const nc_px_mode_t *mode)
     s_content.mode_tag = (uint16_t)(0x0100u | (mode->id & 0xFFu));
     s_content.steps_done = 0;
     s_content.steps_total = nc_px_mode_steps(mode);
+    note_steps_cap(mode, s_content.steps_total);
     s_content.ready = true;
     s_content.fallback = false;
     content_next_reset();
@@ -1603,11 +1762,138 @@ static esp_err_t content_swap_next(const nc_px_mode_t *mode)
     return ESP_OK;
 }
 
+// media 模式 apply（pixel.tracks raw .bin 或 video／audio-only；唔行 layout／effect）：
+//   · pixel track：開檔＋驗大細係 px×4 B 整數倍；缺失／大細唔啱 → 回錯誤（content fallback）。
+//   · start_frame 越界、fread 失敗唔令 apply 失敗：該幀起出黑格（apply 時 log 清楚）。
+//   · steps_total = nc_px_mode_steps_avail()：pixel frames==0 用 start_frame..EOF 幀數；
+//     video／audio frames==0 自然長度未知（除非 maxF）。apply_done 回報這個實際值。
+static esp_err_t content_apply_media_mode(const nc_px_mode_t *mode)
+{
+    const int64_t t0 = esp_timer_get_time();
+    media_close();
+    nc_px_layout_free(&s_content.layout);
+    if (s_content.assets != NULL) {
+        s_content.assets->n = 0;
+    }
+    content_next_reset();
+    if (s_content.canvas != NULL && s_content.px != 0) {
+        memset(s_content.canvas, 0, (size_t)s_content.px * NC_PX_BPP);
+    }
+    const uint32_t frame_bytes = s_content.px * NC_PX_BPP;
+    uint32_t avail_frames = 0;
+    const nc_px_media_track_t *pt =
+        (mode->npixel_tracks > 0) ? &mode->pixel_tracks[0] : NULL;
+    if (pt != NULL) {
+        FILE *fp = fopen(pt->file, "rb");
+        if (fp == NULL) {
+            ESP_LOGW(TAG, "pixel track 開唔到：%s（errno=%d）→ apply 失敗",
+                     pt->file, errno);
+            return ESP_ERR_NOT_FOUND;
+        }
+        uint32_t file_frames = 0;
+        esp_err_t ge = ESP_ERR_INVALID_SIZE;
+        if (fseek(fp, 0, SEEK_END) != 0) {
+            ESP_LOGW(TAG, "pixel track fseek 失敗：%s（errno=%d）→ apply 失敗",
+                     pt->file, errno);
+        } else {
+            const long sz = ftell(fp);
+            if (sz <= 0) {
+                ESP_LOGW(TAG, "pixel track 空檔／ftell 失敗：%s（sz=%ld）→ apply 失敗",
+                         pt->file, sz);
+            } else {
+                ge = nc_px_pixel_track_geometry((uint64_t)sz, s_content.px,
+                                                pt->start_frame, &file_frames, &avail_frames);
+                if (ge != ESP_OK) {
+                    ESP_LOGW(TAG, "pixel track 大細唔啱：%s = %ld B，px=%u 每幀要 %u B"
+                                  "（大細要係整數倍）→ apply 失敗",
+                             pt->file, sz, (unsigned)s_content.px, (unsigned)frame_bytes);
+                }
+            }
+        }
+        if (ge != ESP_OK) {
+            (void)fclose(fp);
+            return ESP_ERR_INVALID_SIZE;
+        }
+        if (pt->start_frame >= file_frames) {
+            ESP_LOGW(TAG, "pixel track %s：start_frame=%u ≥ file_frames=%u → 全黑（超出 EOF）",
+                     pt->file, (unsigned)pt->start_frame, (unsigned)file_frames);
+        } else if (pt->frames > 0 && pt->frames > avail_frames) {
+            ESP_LOGW(TAG, "pixel track %s：frames=%u > 可用 %u → 尾段黑格",
+                     pt->file, (unsigned)pt->frames, (unsigned)avail_frames);
+        }
+        snprintf(s_content.media_track.file, sizeof(s_content.media_track.file), "%s",
+                 pt->file);
+        s_content.media_track.start_frame = pt->start_frame;
+        s_content.media_track.delay_frames = pt->delay_frames;
+        s_content.media_track.frames = pt->frames;
+        s_content.media_frame_bytes = frame_bytes;
+        s_content.media_file_frames = file_frames;
+        s_content.media_avail_frames = avail_frames;
+        s_content.media_fp = fp;
+        s_content.media_has_pixel = true;
+        s_content.media_read_err = false;
+    }
+    const uint32_t steps = nc_px_mode_steps_avail(mode, avail_frames);
+    note_steps_cap(mode, steps);
+
+    s_content.map_name_id = NC_PX_NAME_DICT_BAD_ID;
+    s_content.map_name[0] = '\0';
+    s_content.mode_name_id = mode->name_id;
+    snprintf(s_content.mode_name, sizeof(s_content.mode_name), "%s",
+             nc_px_name_dict_global_str(mode->name_id));
+    s_content.white = 0;                 // raw .bin 已係最終輸出，唔做 white mix
+    s_content.step = 0;
+    s_content.mode_tag = (uint16_t)(0x0100u | (mode->id & 0xFFu));
+    s_content.steps_done = 0;
+    s_content.steps_total = steps;
+    s_content.media_mode = true;
+    s_content.media_period_us = media_period_us_from_cfg();
+    s_content.media_next_us = esp_timer_get_time();     // 第一格即出；之後每 period 一格
+    s_content.ready = true;
+    s_content.fallback = false;
+    s_last_eff_seq = 0;
+    s_sf_seq = 0;
+    s_sf_done = 0;
+    s_plan_gen++;
+    // layout 已 free（naprog=0）：nc_pipe_aprog_publish 對 0 條目係 no-op；舊 plan 的
+    // effect frame 會被 media 路徑忽略。切返 map mode 時 apply 會 bump gen、paint 亦
+    // 會 reset s_last_eff_seq，effect 只會交新 gen 的 frame（原有 plan_gen gate）。
+    apply_mode_params(mode);
+    s_last_apply_us = (uint32_t)(esp_timer_get_time() - t0);
+    s_last_swap_us = 0;
+    ESP_LOGI(TAG, "選中 media mode：%s（id=%u）pixel=%u video=%u audio=%u、steps=%u、"
+                  "frame=%u ms；pixel %s",
+             nc_px_name_dict_global_str(mode->name_id), (unsigned)mode->id,
+             (unsigned)mode->npixel_tracks, (unsigned)mode->nvideo_tracks,
+             (unsigned)mode->naudio_tracks, (unsigned)steps,
+             (unsigned)(s_content.media_period_us / 1000u),
+             (pt != NULL) ? "raw .bin" : "冇 track → 每幀黑格");
+    if (pt != NULL) {
+        ESP_LOGI(TAG, "pixel track：delay=%u frames=%u start=%u（file %u 幀、可用 %u 幀）"
+                      "；file_bytes=%llu、frame_bytes=%u",
+                 (unsigned)pt->delay_frames, (unsigned)pt->frames,
+                 (unsigned)pt->start_frame, (unsigned)s_content.media_file_frames,
+                 (unsigned)avail_frames,
+                 (unsigned long long)s_content.media_file_frames * (unsigned long long)frame_bytes,
+                 (unsigned)frame_bytes);
+    }
+    if (steps == 0) {
+        ESP_LOGW(TAG, "media mode %s：steps_total=0（冇 frames>0、冇 maxF、pixel 檔又冇可用幀）"
+                      " → 時間軸由 content 決定／每幀黑格",
+                 nc_px_name_dict_global_str(mode->name_id));
+    }
+    return ESP_OK;
+}
+
 static esp_err_t content_apply_mode_locked(const nc_px_mode_t *mode)
 {
     if (mode == NULL) {
         return ESP_ERR_INVALID_ARG;
     }
+    if (mode_is_media_output(mode)) {
+        return content_apply_media_mode(mode);
+    }
+    media_close();                       // 由 media mode 返 map mode：收檔、清 media 狀態
     if (s_content.next_ready && mode->name_id == s_content.next_mode_name_id) {
         return content_swap_next(mode);
     }
@@ -1729,6 +2015,7 @@ static esp_err_t content_apply_mode_locked(const nc_px_mode_t *mode)
     s_content.mode_tag = (uint16_t)(0x0100u | (mode->id & 0xFFu));
     s_content.steps_done = 0;
     s_content.steps_total = nc_px_mode_steps(mode);
+    note_steps_cap(mode, s_content.steps_total);
     if (s_content.layout.flat_err != 0) {
         ESP_LOGW(TAG, "6 B 表建唔到（%s）：行 runs（熱路徑會慢）",
                  esp_err_to_name((esp_err_t)s_content.layout.flat_err));
@@ -1963,6 +2250,13 @@ static void content_restart_current(void)
     s_sf_done = 0;
     s_content.steps_done = 0;
     s_content.step = 0;
+    if (s_content.media_mode) {
+        // 每幀都會 fseek 到 start_frame + k；重播只需由 steps_done=0 再嚟，唔使 reopen。
+        s_content.media_read_err = false;
+        // 重播重新對節拍：第一格即出，之後每 frame_interval_ms 一格。
+        s_content.media_period_us = media_period_us_from_cfg();
+        s_content.media_next_us = esp_timer_get_time();
+    }
     s_plan_gen++;
     nc_pipe_aprog_publish(s_content.layout.aprog, s_content.layout.naprog, s_plan_gen);
     if (s_plan_mtx != NULL) {
@@ -2152,7 +2446,7 @@ static void cache_prebuild_missing(void)
                     break;
                 }
             }
-            if (m != NULL && !dup) {
+            if (m != NULL && !dup && !mode_is_media_output(m)) {
                 cand[n++] = m;
             }
         }
@@ -2166,7 +2460,7 @@ static void cache_prebuild_missing(void)
                 break;
             }
         }
-        if (!dup) {
+        if (!dup && !mode_is_media_output(m)) {
             cand[n++] = m;
         }
     }
@@ -2186,6 +2480,9 @@ static void cache_prebuild_missing(void)
     const nc_px_hw_inv_t inv = { .hw = NC_PX_HW_WS2812, .base = 0, .px = s_content.px };
     for (uint32_t ci = 0; ci < n; ci++) {
         const nc_px_mode_t *m = cand[ci];
+        if (mode_is_media_output(m)) {
+            continue;                   // media 模式冇 layout（paint 直接讀 .bin／出黑格）
+        }
         const nc_px_map_t *map = select_map(m);
         if (map == NULL) {
             ESP_LOGW(TAG, "預建失敗 %s：冇 map（mode 冇 mapping 又冇預設 map）",
@@ -2283,6 +2580,7 @@ static esp_err_t content_start(const nc_task_res_view_t *res, int nres)
 
 static void content_stop(void)
 {
+    media_close();
 #if CONFIG_NETCORE_PIXEL_APPLY_PIPE
     pipe_stop();
 #endif

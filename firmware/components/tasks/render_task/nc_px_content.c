@@ -28,6 +28,7 @@
 #include "nc_px_content.h"
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
+#include "nc_mode_media.h"
 #include "nc_mode_state.h"
 
 static const char *TAG = "px_content";
@@ -70,6 +71,10 @@ typedef struct {
 } content_t;
 
 static content_t s_c;
+// media track 的播出由 content tick（render task）單一 context 控制：
+// token 一變就 start 新 mode 的 video/audio；pause／stop／fallback／mode 到盡就 stop。
+// 唔喺 paint task 的 apply_done 直接 start，避免跨 task 爭 media module state。
+static uint32_t s_media_token;
 
 // ── 跨任務旗標（單字／bool，volatile）────────────────────────────
 static const nc_px_mode_t *volatile s_apply_req;   // content→paint：要套用的 mode
@@ -490,6 +495,7 @@ static void stop_playback(const char *why)
     s_c.mode_frames = 0;
     s_c.play_state = NC_CONTENT_STOPPED;
     s_c.holding = false;
+    nc_mode_media_stop();
     ESP_LOGI(TAG, "播放結束（%s）→ 停（保持最後一格、mode %u 狀態保留）",
              why, (unsigned)s_c.cur_id);
 }
@@ -688,8 +694,20 @@ esp_err_t nc_content_start_mode(const nc_px_mode_t *mode, bool registry)
 void nc_content_tick(void)
 {
     if (!s_c.paint_ready) {
+        // reload／paint 未 ready：mode table 可能正被重建，media 一律停。
+        nc_mode_media_stop();
         publish_schedule();
         return;
+    }
+    // 未 playing（paused／stopped／fallback）就冇 media 應該繼續。
+    if (!s_c.ready || s_c.fallback || s_c.play_state != NC_CONTENT_PLAYING) {
+        nc_mode_media_stop();
+    }
+    // 有新 apply／restart 進行中（s_applying 未清）：舊 media 先收；等 token
+    // 更新後先再 start 新 session。呢個判斷由 content tick 唯一 context 做，
+    // 唔喺 paint task 的 apply_done 直接摸 media。
+    if (s_applying != NULL) {
+        nc_mode_media_stop();
     }
     // 0x3106：暫停／熄燈
     if (s_pending_stop) {
@@ -703,8 +721,10 @@ void nc_content_tick(void)
             s_c.end_done = false;
             s_c.holding = false;
             request_mode(NULL, NC_CONTENT_REQ_OFF);
+            nc_mode_media_stop();
         } else if (s_c.ready && !s_c.fallback) {
             s_c.play_state = NC_CONTENT_PAUSED;
+            nc_mode_media_stop();
             ESP_LOGI(TAG, "MODE_STOP action=0 → 暫停（保持最後一格、mode %u）",
                      (unsigned)s_c.cur_id);
         }
@@ -722,12 +742,23 @@ void nc_content_tick(void)
             }
         }
     }
+    // 新 playback instance（apply／restart 成功）→ 由 render task 呢個唯一 context
+    // start media tracks（包括 delay==0 的 audio／video）。
+    if (s_c.ready && !s_c.fallback && s_c.play_state == NC_CONTENT_PLAYING &&
+        s_c.token != s_media_token) {
+        const nc_px_mode_t *mm = (s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
+        nc_mode_media_start(mm, s_c.frame_ms);
+        s_media_token = s_c.token;
+    }
     // 圈尾保持 → 換場／重播
     if (s_c.ready && !s_c.fallback && s_c.play_state == NC_CONTENT_PLAYING &&
         s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total &&
         !s_c.end_done) {
+        // mode 時間軸到盡：未播完的 video／audio 一律收。
+        nc_mode_media_stop();
         handle_mode_end();
     }
+    nc_mode_media_tick(s_c.steps_played);
     publish_schedule();
 }
 

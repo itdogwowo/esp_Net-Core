@@ -39,6 +39,8 @@ extern "C" {
 #define NC_PX_PIXEL_TRACK_MAX  1
 #define NC_PX_VIDEO_TRACK_MAX  1
 #define NC_PX_AUDIO_TRACK_MAX  4
+// pixel.tracks 的 .bin：raw RGBW、每 pixel 4 B、無 header；每幀 = 裝置 px × 4 B。
+#define NC_PX_PIXEL_TRACK_BPP  4u
 
 typedef struct {
     char     file[NC_PX_TRACK_PATH_MAX];
@@ -203,10 +205,35 @@ const char *nc_px_mode_last_dropped_name(void);
 esp_err_t nc_px_mode_count(const char *json, size_t len, uint32_t *nentry);
 esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *pool,
                            uint32_t cap, nc_px_mode_t *out);
-// 一個 mode 完整播一輪幾多**步**（視覺幀）：各 entry 效果 program 波長的
-// `speed × total / gcd(step,total)` 取最大；mode 有 `maxF` 就封頂（mp 語義）。
-// 0 = 未知（.nce 等無 program、亦冇 maxF）。時間 = 步數 × frame_interval_ms。
+// ring header 的 step 係 uint16_t（0 保留給 STEP_NONE）→ 一個 mode 最多 65535 步。
+// 下面兩個 steps helper 會 clamp 到這個上限，避免 header step wrap；caller 只會
+// 見到已 clamp 的 steps_total（paint apply 會明示 log 一次）。
+#define NC_PX_MODE_STEPS_MAX 0xFFFFu
+// 一個 mode 完整播一輪幾多**步**（視覺幀）：
+//   · 各 entry 效果 program 波長的 `speed × total / gcd(step,total)` 取最大；
+//   · 靜態 media tracks：每條 frames>0 貢獻 delay_frames + frames（mode 格），取最大；
+//     frames==0 的 pixel track 由 apply 時用檔案長度計（見 nc_px_mode_steps_avail）；
+//     frames==0 的 video／audio 自然長度未知 → 貢獻 0（除非 maxF 封頂）。
+//   · 最後 mode 有 `maxF` 就封頂（mp 語義：自然長度較短就跟自然，否則跟 maxF）。
+//   · 結果一律 clamp 到 NC_PX_MODE_STEPS_MAX。
+// 0 = 未知（.nce 等無 program、亦冇 maxF、亦冇已知 media 長度）。時間 = 步數 × frame_interval_ms。
 uint32_t nc_px_mode_steps(const nc_px_mode_t *mode);
+// 同上，但 pixel track frames==0 時用 `pixel_avail_frames`（由 apply 時檔案的
+// start_frame..EOF 得出）做自然長度；其他 track 規則不變。maxF 照樣封頂。
+// pixel track 唔存在時 `pixel_avail_frames` 會被忽略。
+uint32_t nc_px_mode_steps_avail(const nc_px_mode_t *mode, uint32_t pixel_avail_frames);
+
+// ── pixel.tracks raw .bin 幾何／時間軸（host-testable；唔碰 FS）──
+// file_bytes = 檔案總大細；px = 裝置像素數；start_frame = 檔內起點。
+// 回 ESP_OK：*file_frames = 總幀數、*avail_frames = start_frame 起可用幀數（越界 = 0）。
+// 回 ESP_ERR_INVALID_ARG：px==0、file_bytes==0、或大細唔係 (px × 4 B) 的整數倍。
+esp_err_t nc_px_pixel_track_geometry(uint64_t file_bytes, uint32_t px, uint32_t start_frame,
+                                     uint32_t *file_frames, uint32_t *avail_frames);
+// pixel track 喺 mode 時間軸第 mode_frame 幀（0-based）應該讀 .bin 邊一幀。
+// avail_frames = nc_px_pixel_track_geometry 的可用幀數。
+// 回 false = 呢幀出黑：delay 未到／frames 已播完／start_frame+k 超出 EOF。
+bool nc_px_pixel_track_frame_at(const nc_px_media_track_t *track, uint32_t avail_frames,
+                                uint32_t mode_frame, uint32_t *file_frame);
 esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out);
 
 // 名字 ↔ 代號（給 log／測試用）

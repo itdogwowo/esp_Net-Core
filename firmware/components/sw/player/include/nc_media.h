@@ -20,6 +20,7 @@ extern "C" {
 #define NC_MEDIA_PATH_MAX   192
 #define NC_MEDIA_URI_MAX    208
 #define NC_MEDIA_NAME_MAX   64
+#define NC_MEDIA_SEQ_MAX    128   // JPEG sequence 最多讀幾多張（player_read_task 一致）
 
 typedef enum {
     NC_MEDIA_KIND_NONE = 0,
@@ -76,7 +77,31 @@ typedef struct {
 int  nc_media_avi_open(nc_media_avi_t *a, const char *path);
 // >0 = 一張 JPEG（len 回傳）；0 = EOF；<0 = error（-2 = buf 太細）
 int  nc_media_avi_next(nc_media_avi_t *a, void *buf, size_t cap, size_t *len);
+// 跳過 frames 個 video chunk（唔讀 payload、唔 decode），用喺 start_frame seek。
+// 0 = 成功；-2 = 唔夠 frame（EOF）；-1 = 檔案壞／IO 錯。
+int  nc_media_avi_skip(nc_media_avi_t *a, uint32_t frames);
 void nc_media_avi_close(nc_media_avi_t *a);
+
+// ── mode JSON video track：source frame range（純 C，host-testable）──
+// 由「mode 格數 × 每格 ms × media fps」計實際要播幾多個 source frame，
+// 再 clamp 到 media 剩餘格數。player_task 同 media_test 共用同一條公式。
+typedef struct {
+    uint32_t start_frame;   // media 檔內 0-based 起點（原樣回傳）
+    uint32_t frames;        // 實際播幾多格（>= 1；已 clamp 到 avail - start）
+    bool     clamped;       // 要求長度超過剩餘格數 → 已 clamp
+} nc_media_frame_range_t;
+
+#define NC_MEDIA_RANGE_OK        0
+#define NC_MEDIA_RANGE_ERR_ARG  (-1)   // fps==0、bad out、frames_mode>0 但 frame_ms==0
+#define NC_MEDIA_RANGE_ERR_RANGE (-2)  // start_frame >= avail_frames（冇格可播）
+
+// avail_frames：media 總格數（nc_media_entry_t.frames）；fps：media fps。
+// frames_mode：mode 格數（0 = 播到 EOF，frame_ms 唔用）；frame_ms：一個 mode 格幾多 ms。
+// frames_mode > 0：duration_ms = frames_mode * frame_ms；
+//   frames = ceil(duration_ms * fps / 1000)，再 clamp 到 avail_frames - start_frame。
+int nc_media_frame_range(uint32_t avail_frames, uint32_t fps, uint32_t start_frame,
+                         uint32_t frames_mode, uint32_t frame_ms,
+                         nc_media_frame_range_t *out);
 
 #ifdef __cplusplus
 }

@@ -8,6 +8,7 @@
 | 例子 | 板 | 內容 |
 |---|---|---|
 | [matrix-dvd8](matrix-dvd8/) | **ESP32-S3-Matrix**（8×8＝64 顆 WS2812B、一條鏈 GPIO14） | `dvd_effects` NCE ＋ 成套 `/pixel` 四層檔；一粒色點以 DVD 式喺 8×8 彈跳、撞邊轉色、亮度 85/255 |
+| [mode-media](mode-media/) | 任意支援靜態媒體 track 的 build；素材係自製 | 生成嘅 `.bin`／`.avi`／`.wav`＋一個三路 mode JSON；用嚟驗 track 格式／切割 rule（唔係 burn-in 素材） |
 
 ## 快速試（matrix-dvd8）
 

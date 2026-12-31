@@ -43,7 +43,7 @@ set(ENV{NC_PROJECT} "${PROJECT}")
 #   · 冇 tasks.json（--no-project）→ 跟舊行為，全部 task component 加入
 # -2 只係 project build gate；firmware runtime 唔做 build，見到 -2 當負數（唔跑）。
 # 注意：tasks.json 缺一條 task 時仍然「加入」（backward compat）；新 project 請列齊。
-set(NC_TASK_COMPONENT_NAMES lvgl_task player_task player_mix_task player_read_task player_decode_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task)
+set(NC_TASK_COMPONENT_NAMES lvgl_task player_task player_mix_task player_read_task player_decode_task pixel_effect_task pixel_paint_task pixel_encode_task render_task schedule_task trigger_task audio_task)
 if(NC_PROJECT_DIR AND EXISTS "${NC_PROJECT_DIR}/data/config/tasks.json")
     # 改 level 之後下次 idf.py build 會自動 reconfigure（唔使手動改 CMake 或清 build dir）。
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
@@ -176,6 +176,10 @@ set(_nc_extra_dirs
     # pixel：環＋編碼器＋效果引擎（契約／registry／interpreter／抖動）。
     # 具體效果唔喺這裡：它們住 components/sw/effects/<域>_effects/（見下一段）。
     "${CMAKE_CURRENT_LIST_DIR}/components/sw/pixel"
+    # mode JSON audio.tracks 播放 engine（WAV／4 軌混音／soft limiter／timeline）。
+    # 預設 CONFIG_NETCORE_AUDIO=n：component 仍可 build，audio_task 係空 object、
+    # 唔會登記；要開聲先喺 project sdkconfig + tasks.json 開 audio_task（見 sw/audio Kconfig）。
+    "${CMAKE_CURRENT_LIST_DIR}/components/sw/audio"
     # ── 效果實作（時間＋參數 → canonical 畫面）──
     # 一個域一個 component：components/sw/effects/<域>_effects/。
     # 規則見 docs/03_notes/behavior-taxonomy.md §2.0（引擎 vs 實作）／§3。

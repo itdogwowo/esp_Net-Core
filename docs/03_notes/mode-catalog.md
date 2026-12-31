@@ -191,6 +191,7 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
 ## 10. 靜態媒體 tracks（2026-12-31）
 
 mode JSON 另外可以帶 `pixel`／`video`／`audio` 的 `tracks[]`（檔案＋起點＋延遲＋
-格數）；同 `map` 一樣係 mode 輸出設定，唔參與 mode catalog 的 `steps`／`maxF` 報數。
-完整欄位表、衝突規則、parser 現況同未接的 runtime 見
+格數）；media tracks 會同 `map` 效果一齊計入 mode 長度（`delay_frames+frames`，再套
+`maxF` 規則），所以 catalog 的 `steps` 會反映得到（pixel `frames=0` 在 catalog 仍顯示 0，
+要 apply 時由檔案計）。完整欄位表、衝突規則、runtime 現況同 hardware 限制見
 [`mode-media-tracks.md`](mode-media-tracks.md)。

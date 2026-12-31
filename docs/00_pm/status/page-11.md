@@ -1,7 +1,7 @@
-# status · 第 11 頁 / 共 11 頁（§7.1001–§7.1002）
+# status · 第 11 頁 / 共 11 頁（§7.1001–§7.1003）
 
 > **分頁**：[← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-30 – 2026-12-31　｜　**節數**：2　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-30 – 2026-12-31　｜　**節數**：3　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-1001"></a>
@@ -133,6 +133,82 @@ file／hw／ota／pixel／sys／status。
   全體 48/49，唯一 FAIL 係既有 `media_test`（`nc_media.c:430` format-truncation
   warning，同 §7.1001 一樣，與本次改動無關）。
 - `git diff --check`、`status_pages.py check` OK。
+
+> 2026-12-31 後續：§7.1003 已接好三路 playback runtime、移除 media fail-closed gate；
+> 本節保留當時「parser 落地、runtime 未接」的狀態。
+
+---
+
+<a id="7-1003"></a>
+
+### 7.1003 2026-12-31（mode JSON 靜態媒體三路 playback runtime：pixel .bin／video range／audio WAV＋生成素材）
+
+**為什麼**：§7.1002 只落 format／parser，loader 仍然 fail-closed，三個播放端未接。
+用家要求「直接完成，然後自己做驗證；冇素材就生成簡單素材」。今次補齊現有架構可執行
+的 runtime，並生成自制素材做 host 驗證。硬件現實：repo 冇 project 同時開 TFT
+player＋LED＋audio；全部 S3 都冇 I2S speaker，所以真機三路同播仍未驗。
+
+**改動**
+- **scan**：移除 media fail-closed gate；media-only（冇 `map`、只有 tracks）mode 接受；
+  完全冇 `map` 又冇 media 仍然拒絕。
+- **pixel**：`nc_px_mode_steps*()` 計 media 長度（`delay+frames`，pixel `frames=0` 由檔長度，
+  65535 clamp）；paint 可讀 raw `.bin`（`start_frame`／delay／frames／EOF／黑格／mode
+  tag）或 video／audio-only 黑格，按 `frame_interval_ms` pacing；map＋video／audio 照行
+  layout；pixel track 原樣輸出（唔做 white mix）。
+- **video**：新 `nc_player_play_track(file,start_frame,frames_mode,frame_ms)`；AVI chunks
+  skip、JPEG seq offset、RAW seek；`start_frame` 越界 async error、超長 clamp；stop 改
+  seq 式，換場 stop→即 enqueue 下一條 track；status 加 `start`。修好既有
+  `nc_media.c` format-truncation warning，`media_test` 可過。
+- **audio**：新 `sw/audio`（WAV 44.1 kHz／16-bit PCM stereo＋mono upmix、最多 4 軌混音、
+  soft limiter、delay／frames／volume／limit、timeline）＋ `tasks/audio_task`（I2S 或
+  明示 null sink）；Kconfig `NETCORE_AUDIO` default n（opt-in）。已入 top-level
+  CMake `_nc_extra_dirs`／task 清單；project 要自行開 Kconfig＋tasks.json entry。
+- **orchestration**：新 `nc_mode_media`＋content tick 單一 context：token 變才 start
+  新 video／audio；video 等 observed step 到 `delay_frames`；mode end／pause／stop／
+  fallback 收 session；start 時 copy track（reload free 安全）；media pacing 防 video
+  delay／audio 牆鐘失步。
+- **生成素材**：`example/mode-media/`（8×8 RGBW 32 格 `.bin`、160×120 10 fps 8 格
+  `.avi`、44.1 kHz／16-bit stereo 1 s `.wav`、一個三路 mode JSON；`generate.py` 可重建）。
+- **tests**：`pxLayer_test` 148 PASS；`media_test` AVI skip／range；新
+  `modeMedia_test`（orchestration 契約＋example parser／geometry／video range／WAV
+  header／scan）+ `audio_test`（5940 checks；ASan／UBSan 亦過）；兩支已加入
+  `run_all.sh`。
+- **文件**：[`mode-media-tracks.md`](../../03_notes/mode-media-tracks.md) §4.1／§4.2／§5／§6／§8
+  更新；`mode-catalog.md` §10、`docs/README.md`、`example/README.md`、`sw/audio/README.md`。
+
+**語義（runtime 定案）**
+- mode 長度＝`max(效果自然長度, media 各 track 的 delay_frames+frames)`，再套原本
+  `maxF` 規則（`maxF>0`：natural 較短跟 natural，否則 maxF）；steps 上限 65535。
+- `frames` 以 mode 格計；video source frames＝`ceil(frames×frame_ms×fps/1000)` 再 clamp；
+  audio samples＝`floor(frames×frame_ms×44100/1000)`；pixel 1:1；`start_frame` 用媒體
+  自己的 frame（audio 係 WAV sample frame）。
+- media-only（冇 map）mode：paint 每格出黑／raw frame，帶正確 mode／step／epoch tag，
+  content 照樣有 steps、可觸發 video delay、可自動收 mode。
+- 自然長度限制：pixel `frames=0` 由檔長度計；video／audio `frames=0` backend 播到 EOF，
+  但 mode timeline 未計自然長度（除非 `maxF`／其他 track），pure media mode 兩者皆缺
+  時唔會自動結束（見 §6）。
+
+**驗證**（idf=v6.1.1；Windows 原生 `make.py`；WSL host tests）
+- `bash tools/hosttest/run_all.sh`：**51/51 全部通過**（加入 `modeMedia_test`／`audio_test`；
+  之前唯一失敗 `media_test` 已修好）。
+- `ESP32-S3-Control-Panel-F`：ok，image `0x2761b0`（38% free）。
+- `ESP32-S3-Matrix`：ok，image `0x10ae10`（31% free），content＋paint media path 已入；
+  sw/audio／audio_task 已 target build（`CONFIG_NETCORE_AUDIO=n` 時空 object）。
+- audio target compile（audio-eng，`/tmp` build dir＋`NC_EXTRA_DEFAULTS`，冇改 repo
+  project config）：Matrix `CONFIG_NETCORE_AUDIO=y`＋`CONFIG_NETCORE_AUDIO_I2S=y`
+  （BCK=9／WS=10／DOUT=11／XSMT=12 示例）build RC=0，image `0x111fd0`（29% free）；
+  `nc_audio_mode_start/stop/pump/backend_register`、`audio_loop` 在 ELF。該 build
+  tasks.json 未加 `audio_task`，所以 runtime loop 唔會開。
+- 生成素材：parser／scan 接受；pixel geometry 32 格 start 2 後 30 格；AVI probe 160×120
+  10 fps 8 格；video range→6 frames；WAV 44100 frames；全部在 `modeMedia_test` PASS。
+- `git diff --check`、`status_pages.py check` OK。**未上真機、未 push**。
+
+**未做／限制**
+- 冇 board／project 同時齊 TFT player＋LED＋audio；**三路同播未上真機**，audio 未聽過聲。
+- audio 要 project 自行 `CONFIG_NETCORE_AUDIO=y`（＋I2S GPIO）同 tasks.json 加
+  `audio_task` level>=0；現時 default project 全部冇開，亦冇 hardware I2S／PCM5102 wiring。
+- video／audio `frames=0` 自然長度未計入 mode 長度；pixel raw 唔做 white mix；
+  catalog 對 pixel `frames=0` 仍顯示 0；65535 上限。
 
 ---
 

@@ -380,6 +380,37 @@ int nc_media_avi_next(nc_media_avi_t *a, void *buf, size_t cap, size_t *len)
     return 0;
 }
 
+int nc_media_avi_skip(nc_media_avi_t *a, uint32_t frames)
+{
+    if (a == NULL || !a->ok || a->fp == NULL) {
+        return -1;
+    }
+    while (frames > 0) {
+        if (a->pos + 8 > a->movi_end) {
+            return -2;   // EOF：唔夠 frame 可以 skip
+        }
+        uint8_t hd[8];
+        if (avi_seek_read(a->fp, a->pos, hd, sizeof(hd)) != 0) {
+            return -1;
+        }
+        const uint32_t sz = rd32le(hd + 4);
+        const long data = a->pos + 8;
+        const long next = data + (long)sz + (long)(sz & 1u);
+        if (next > a->movi_end + 1) {
+            return -1;
+        }
+        a->pos = next;
+        if (memcmp(hd, a->chunk, 4) != 0) {
+            continue;   // audio／其他 stream／JUNK
+        }
+        if (sz == 0) {
+            return -1;
+        }
+        frames--;
+    }
+    return 0;
+}
+
 void nc_media_avi_close(nc_media_avi_t *a)
 {
     if (a != NULL && a->fp != NULL) {
@@ -425,9 +456,16 @@ static int probe_jpeg_seq(const char *dir, nc_media_entry_t *out)
         if (!(ends_with_ci(de->d_name, ".jpg") || ends_with_ci(de->d_name, ".jpeg"))) {
             continue;
         }
+        if (strlen(de->d_name) >= NC_MEDIA_NAME_MAX) {
+            continue;   // player_read_task 只讀 < NC_MEDIA_NAME_MAX 嘅名
+        }
         count++;
         if (first[0] == '\0' || strcmp(de->d_name, first) < 0) {
-            snprintf(first, sizeof(first), "%s", de->d_name);
+            const size_t dl = strlen(de->d_name);
+            memcpy(first, de->d_name, dl + 1);   // dl < NC_MEDIA_NAME_MAX
+        }
+        if (count >= NC_MEDIA_SEQ_MAX) {
+            break;
         }
     }
     closedir(d);
@@ -601,4 +639,42 @@ int nc_media_scan_roots(const char *const *roots, const uint8_t *sources,
     }
     qsort(out->items, (size_t)out->count, sizeof(out->items[0]), cmp_entry);
     return 0;
+}
+
+int nc_media_frame_range(uint32_t avail_frames, uint32_t fps, uint32_t start_frame,
+                         uint32_t frames_mode, uint32_t frame_ms,
+                         nc_media_frame_range_t *out)
+{
+    if (out == NULL || fps == 0) {
+        return NC_MEDIA_RANGE_ERR_ARG;
+    }
+    if (frames_mode > 0 && frame_ms == 0) {
+        return NC_MEDIA_RANGE_ERR_ARG;
+    }
+    if (start_frame >= avail_frames) {
+        return NC_MEDIA_RANGE_ERR_RANGE;
+    }
+    const uint32_t avail = avail_frames - start_frame;
+    uint32_t frames = avail;
+    bool clamped = false;
+    if (frames_mode > 0) {
+        const uint64_t dur_ms = (uint64_t)frames_mode * (uint64_t)frame_ms;
+        uint64_t need;
+        if (dur_ms > UINT64_MAX / (uint64_t)fps) {
+            need = UINT64_MAX;
+        } else {
+            const uint64_t num = dur_ms * (uint64_t)fps;
+            need = num / 1000u + ((num % 1000u) != 0 ? 1u : 0u);
+        }
+        if (need >= (uint64_t)avail) {
+            frames = avail;
+            clamped = (need > (uint64_t)avail);
+        } else {
+            frames = (uint32_t)need;
+        }
+    }
+    out->start_frame = start_frame;
+    out->frames = frames;
+    out->clamped = clamped;
+    return NC_MEDIA_RANGE_OK;
 }

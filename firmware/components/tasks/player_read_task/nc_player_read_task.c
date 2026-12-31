@@ -5,6 +5,7 @@
 #include "nc_player_read.h"
 
 #include <dirent.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,11 +24,13 @@ static const char *TAG = "player_read";
 #define READ_REQ_OPEN  1
 #define READ_REQ_NEXT  2
 #define READ_REQ_CLOSE 3
-#define PLAYER_SEQ_MAX 128
+#define PLAYER_SEQ_MAX NC_MEDIA_SEQ_MAX   // 同 nc_media probe 上限一致
 
 typedef struct {
     uint8_t     cmd;
     const nc_media_entry_t *e;
+    uint32_t    start_frame;
+    uint32_t    frame_count;
     uint8_t    *dst;
     size_t      cap;
     uint32_t    timeout_ms;
@@ -47,7 +50,7 @@ static char (*s_seq)[NC_MEDIA_NAME_MAX];
 static int s_seq_n;
 static nc_media_kind_t s_kind;
 static uint16_t s_w, s_h;
-static uint32_t s_frames, s_idx;
+static uint32_t s_start, s_frames, s_idx;
 static char s_path[NC_MEDIA_PATH_MAX];
 static bool s_async_pending;
 
@@ -112,25 +115,59 @@ static void read_close_impl(void)
         s_seq = NULL;
     }
     s_seq_n = 0;
+    s_start = 0;
     s_idx = 0;
     s_frames = 0;
 }
 
-static void read_open_impl(const nc_media_entry_t *e)
+static void read_open_impl(const nc_media_entry_t *e, uint32_t start_frame,
+                           uint32_t frame_count)
 {
     read_close_impl();
     snprintf(s_path, sizeof(s_path), "%s", e->path);
     s_kind = e->kind;
     s_w = e->w;
     s_h = e->h;
-    s_frames = e->frames;
+    s_start = start_frame;
+    s_frames = frame_count;
+
+    // 範圍再守一次（player 已用 nc_media_frame_range 計好；呢度防止 probe 後檔案變咗）。
+    if (e->frames == 0 || start_frame >= e->frames || frame_count == 0 ||
+        frame_count > e->frames - start_frame) {
+        ESP_LOGW(TAG, "open 範圍無效：%s（start=%u count=%u frames=%u）", s_path,
+                 (unsigned)start_frame, (unsigned)frame_count, (unsigned)e->frames);
+        read_close_impl();
+        s_last_ok = false;
+        return;
+    }
 
     if (s_kind == NC_MEDIA_KIND_RAW_RGB565) {
         s_rf = fopen(s_path, "rb");
+        if (s_rf != NULL && start_frame > 0) {
+            const uint64_t off = (uint64_t)start_frame * (uint64_t)s_w *
+                                 (uint64_t)s_h * 2u;
+            if (off > (uint64_t)LONG_MAX || fseek(s_rf, (long)off, SEEK_SET) != 0) {
+                fclose(s_rf);
+                s_rf = NULL;
+            }
+        }
     } else if (s_kind == NC_MEDIA_KIND_AVI_MJPEG) {
         s_avi_open = (nc_media_avi_open(&s_avi, s_path) == 0);
+        if (s_avi_open && nc_media_avi_skip(&s_avi, start_frame) != 0) {
+            // probe 的 frames 同實際 chunk 數唔一致／檔案壞：明確失敗，唔靜默讀第 0 格。
+            nc_media_avi_close(&s_avi);
+            s_avi_open = false;
+        }
     } else if (s_kind == NC_MEDIA_KIND_JPEG_SEQ) {
         s_seq_n = seq_load(s_path, &s_seq);
+        if (s_seq_n > 0 && (start_frame >= (uint32_t)s_seq_n ||
+                            frame_count > (uint32_t)s_seq_n - start_frame)) {
+            ESP_LOGW(TAG, "seq 實際格數唔夠：%s（start=%u count=%u seq=%d）", s_path,
+                     (unsigned)start_frame, (unsigned)frame_count, s_seq_n);
+            read_close_impl();
+            s_last_ok = false;
+            return;
+        }
     }
     s_last_ok = (s_kind == NC_MEDIA_KIND_RAW_RGB565) ? (s_rf != NULL)
               : (s_kind == NC_MEDIA_KIND_AVI_MJPEG) ? s_avi_open
@@ -166,8 +203,12 @@ static bool read_next_impl(uint8_t *dst, size_t cap, size_t *len_out, bool *is_r
             return false;
         }
     } else if (s_kind == NC_MEDIA_KIND_JPEG_SEQ) {
+        const uint32_t si = s_start + s_idx;
+        if (si >= (uint32_t)s_seq_n) {
+            return false;
+        }
         char fp[NC_MEDIA_PATH_MAX + NC_MEDIA_NAME_MAX + 4];
-        snprintf(fp, sizeof(fp), "%s/%s", s_path, s_seq[s_idx % (uint32_t)s_seq_n]);
+        snprintf(fp, sizeof(fp), "%s/%s", s_path, s_seq[si]);
         FILE *jf = fopen(fp, "rb");
         if (jf == NULL) {
             return false;
@@ -206,7 +247,7 @@ static void read_loop(void *arg)
         switch (req.cmd) {
         case READ_REQ_OPEN:
             if (req.e != NULL) {
-                read_open_impl(req.e);
+                read_open_impl(req.e, req.start_frame, req.frame_count);
                 ok = s_last_ok;
             }
             break;
@@ -284,15 +325,17 @@ static const nc_task_t s_task = {
 
 NC_TASK_AUTO_REG(player_read, &s_task);
 
-static bool read_request(uint8_t cmd, const nc_media_entry_t *e, uint8_t *dst,
-                         size_t cap, uint32_t timeout_ms)
+static bool read_request(uint8_t cmd, const nc_media_entry_t *e,
+                         uint32_t start_frame, uint32_t frame_count,
+                         uint8_t *dst, size_t cap, uint32_t timeout_ms)
 {
     if (s_q == NULL || s_done == NULL || s_async_pending) {
         return false;
     }
     (void)xSemaphoreTake(s_done, 0);
     read_req_t r = {
-        .cmd = cmd, .e = e, .dst = dst, .cap = cap,
+        .cmd = cmd, .e = e, .start_frame = start_frame,
+        .frame_count = frame_count, .dst = dst, .cap = cap,
         .timeout_ms = timeout_ms,
         .waiter = xTaskGetCurrentTaskHandle(),
     };
@@ -307,7 +350,16 @@ static bool read_request(uint8_t cmd, const nc_media_entry_t *e, uint8_t *dst,
 
 bool nc_player_read_open(const nc_media_entry_t *e)
 {
-    return (e != NULL) && read_request(READ_REQ_OPEN, e, NULL, 0, 2000);
+    return (e != NULL) && nc_player_read_open_range(e, 0, e->frames);
+}
+
+bool nc_player_read_open_range(const nc_media_entry_t *e, uint32_t start_frame,
+                               uint32_t frame_count)
+{
+    if (e == NULL || frame_count == 0) {
+        return false;
+    }
+    return read_request(READ_REQ_OPEN, e, start_frame, frame_count, NULL, 0, 2000);
 }
 
 bool nc_player_read_start(uint8_t *dst, size_t cap, uint32_t timeout_ms)
@@ -371,5 +423,5 @@ void nc_player_read_close(void)
         bool r = false;
         (void)nc_player_read_wait(&l, &r, 2000);
     }
-    (void)read_request(READ_REQ_CLOSE, NULL, NULL, 0, 1000);
+    (void)read_request(READ_REQ_CLOSE, NULL, 0, 0, NULL, 0, 1000);
 }

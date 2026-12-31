@@ -25,11 +25,47 @@ typedef enum {
 } nc_player_mode_t;
 
 // 由媒體庫 URI（media://sd/… 或 media://flash/…）開一個 playback job（queue）。
+// 相容舊 caller（LV UI 的 player.play）。只支援 FULLSCREEN；UI 回 ESP_ERR_NOT_SUPPORTED。
+// 回傳：ESP_OK 已排隊；ESP_ERR_INVALID_ARG 空／過長；ESP_ERR_INVALID_STATE 未起／
+//       忙（未 stop）；ESP_ERR_TIMEOUT queue 滿。URI 唔存在／解碼失敗等會非同步記入
+//       status（err）。
 esp_err_t nc_player_play_uri(const char *uri, nc_player_mode_t mode);
+
+// ── mode JSON video track（2026-12-31）：直接由檔案路徑播，唔使 pre-scan 媒體庫 ──
+// file：/sd/media/demo.avi、JPEG sequence folder、或 .raw（+ .raw.json sidecar）；
+//       係真實 FS path（唔係 media:// URI），長度要 < NC_MEDIA_PATH_MAX。
+// start_frame：media 檔內 0-based 起始格（source frame）。
+// frames_mode：要播幾多個 mode 格；0 = 由 start_frame 播到 EOF（frame_ms 唔用）。
+// frame_ms：一個 mode 格嘅毫秒（= System.frame_interval_ms）。frames_mode > 0 時要 > 0。
+// 實際格數（player_task 內計）：
+//   duration_ms = frames_mode * frame_ms
+//   frames = ceil(duration_ms * media_fps / 1000)，再 clamp 到 media 剩餘格數
+// start_frame 越界／frames_mode 大過剩餘長度會明確 log＋status err（唔會靜默播錯）。
+// status 的 total = 實際會播的 source frame 數（clamped），done = 已播格數（0..total），
+// start = 今次 range 的起點（URI playback start=0）。播放完／失敗後 busy=0，err 保留。
+// 回傳（同步只做平價參數檢查；probe／range 喺 player task 做，避免喺 caller 做 FS I/O）：
+//   ESP_OK              已排隊（路徑／格式／range 之後非同步驗證）
+//   ESP_ERR_INVALID_ARG file NULL／空／過長，或 frames_mode>0 但 frame_ms==0
+//   ESP_ERR_INVALID_STATE player 未起，或忙緊而未叫過 nc_player_stop()（換場請先 stop）
+//   ESP_ERR_TIMEOUT      queue 滿（前一單仲未 pickup）
+// 非同步錯誤（log `player: track …` + status.err）：
+//   ESP_ERR_NOT_FOUND    路徑唔存在／唔係支援媒體／AVI header 壞
+//   ESP_ERR_INVALID_ARG  start_frame 越界（>= frames）或 fps／frames 無效
+//   ESP_FAIL             讀取／解碼失敗（同舊 URI 播放一樣）
+// 只支援 fullscreen（同現有 player 一樣，冇 mode 參數）；播放中／排隊中可用 nc_player_stop()。
+// mode 換場：先 nc_player_stop() 再即刻 play_track() 係合法——新 job 會排隊，等舊 job
+// 收工（≤ 一個 frame 邊界）後自動開始，唔會返 ESP_ERR_INVALID_STATE。
+esp_err_t nc_player_play_track(const char *file, uint32_t start_frame,
+                               uint32_t frames_mode, uint16_t frame_ms);
+
+// 要求停止「當時已 enqueue」嘅 job：running 嘅喺下一個 frame 邊界收工（done=已播格數）；
+// 排隊但未開始嘅會跳過（done=0、err=0）。stop 之後再 play_* 嘅新 job 唔受影響，
+// 所以 stop → 即刻 play 下一條 track（mode 換場）係安全。唔會清走 status。
 esp_err_t nc_player_stop(void);
 bool nc_player_busy(void);
 
-// status JSON（無 LF）；回傳寫入長度。
+// status JSON（無 LF）；回傳寫入長度。欄位：busy／err／done／total／start／w／h／uri／
+// stage／jerr。track playback 時 uri 係 caller 傳入嘅檔案路徑。
 int nc_player_status_json(char *out, size_t cap);
 
 #ifdef __cplusplus

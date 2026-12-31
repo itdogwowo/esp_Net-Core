@@ -17,6 +17,12 @@ extern "C" {
 #endif
 
 bool nc_player_read_open(const nc_media_entry_t *e);
+// 2026-12-31 mode video track：由 media 第 start_frame 格開始，最多讀 frame_count 格。
+// start_frame 要 < e->frames；frame_count 要 >=1 且 start_frame+frame_count <= e->frames。
+// RAW：fseek 到 frame；AVI：跳過 start_frame 個 video chunk；JPEG seq：由第 start_frame 張開始。
+// 範圍唔啱／檔案同 probe 唔一致 → open 失敗（false），唔會靜默讀錯格。
+bool nc_player_read_open_range(const nc_media_entry_t *e, uint32_t start_frame,
+                               uint32_t frame_count);
 bool nc_player_read_next(uint8_t *dst, size_t cap, size_t *len_out,
                          bool *is_raw_out, uint32_t timeout_ms);
 

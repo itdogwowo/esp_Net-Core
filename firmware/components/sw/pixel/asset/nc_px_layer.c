@@ -1154,9 +1154,11 @@ esp_err_t nc_px_show_parse(const char *json, size_t len, nc_px_show_t *out)
     return ESP_OK;
 }
 
-// ═══════════════════════ mode 步數（2026-12-08）═══════════════════════
+// ═══════════════════════ mode 步數（2026-12-08；media tracks 2026-12-31）═══════════════════════
 // 效果一直係用「步」（視覺幀）定義：program 最後一段的 end_Time＝波長（幀），
 // 再加 effects.json 的 step／speed 決定相位推進。一個 mode 要播幾多步取最長那條。
+// 2026-12-31：靜態 media tracks 亦佔 mode 時間軸（delay_frames + frames）；
+// 同效果自然長度取最大，最後照舊由 maxF 封頂（mp 語義）。
 static uint32_t mode_steps_gcd(uint32_t a, uint32_t b)
 {
     while (b != 0) {
@@ -1167,11 +1169,33 @@ static uint32_t mode_steps_gcd(uint32_t a, uint32_t b)
     return (a != 0) ? a : 1u;
 }
 
-uint32_t nc_px_mode_steps(const nc_px_mode_t *mode)
+static uint32_t mode_steps_cap(uint64_t v)
 {
-    if (mode == NULL) {
+    return (v > 0xFFFFFFFFu) ? 0xFFFFFFFFu : (uint32_t)v;
+}
+
+// 一條 media track 佔 mode 時間軸幾多格：
+//   frames>0 → delay + frames（mode 格）
+//   frames==0 → 得 caller 知道自然長度（pixel 檔）才計 delay + natural；
+//               video／audio 自然長度未知 → 0（唔可以淨係計 delay：video 未開始
+//               就會當 mode 播完）。
+static uint32_t mode_track_steps(const nc_px_media_track_t *t, uint32_t natural, bool known)
+{
+    if (t == NULL) {
         return 0;
     }
+    if (t->frames > 0) {
+        return mode_steps_cap((uint64_t)t->delay_frames + t->frames);
+    }
+    if (!known) {
+        return 0;
+    }
+    return mode_steps_cap((uint64_t)t->delay_frames + natural);
+}
+
+// 效果自然長度（program 波長 × speed／step）；media tracks 唔計。
+static uint32_t mode_effect_steps(const nc_px_mode_t *mode)
+{
     uint32_t best = 0;
     for (uint32_t i = 0; i < mode->nentry; i++) {
         const nc_px_asset_t *a = nc_px_asset_find_id(mode->entry[i].effect_id);
@@ -1194,10 +1218,121 @@ uint32_t nc_px_mode_steps(const nc_px_mode_t *mode)
             best = (uint32_t)period;
         }
     }
-    const uint32_t maxf = mode->maxF;
-    if (maxf > 0) {
-        // mp 語義：maxF＝每次播放最大幀數；效果自然結束更早就跟效果。
-        best = (best > 0 && best < maxf) ? best : maxf;
+    return best;
+}
+
+// 所有 media tracks 的自然長度最大值（mode 格）。pixel_avail 只用於 pixel track
+// frames==0（pixel_known=true 代表 caller 已在 apply 時由檔案算出）。
+static uint32_t mode_media_steps(const nc_px_mode_t *mode, uint32_t pixel_avail,
+                                 bool pixel_known)
+{
+    uint32_t best = 0;
+    for (uint32_t i = 0; i < mode->npixel_tracks && i < NC_PX_PIXEL_TRACK_MAX; i++) {
+        const uint32_t v = mode_track_steps(&mode->pixel_tracks[i], pixel_avail, pixel_known);
+        if (v > best) {
+            best = v;
+        }
+    }
+    for (uint32_t i = 0; i < mode->nvideo_tracks && i < NC_PX_VIDEO_TRACK_MAX; i++) {
+        const uint32_t v = mode_track_steps(&mode->video_tracks[i], 0, false);
+        if (v > best) {
+            best = v;
+        }
+    }
+    for (uint32_t i = 0; i < mode->naudio_tracks && i < NC_PX_AUDIO_TRACK_MAX; i++) {
+        const uint32_t v = mode_track_steps(&mode->audio_tracks[i].base, 0, false);
+        if (v > best) {
+            best = v;
+        }
     }
     return best;
+}
+
+// mp 語義：maxF＝每次播放最大幀數；效果／media 自然結束更早就跟自然。
+// 最後 clamp 到 ring step 的 16-bit 上限（0xFFFF；0 = STEP_NONE），否則 header step
+// wrap 之後 content 永遠 observe 唔到圈尾、mode 唔會完。
+static uint32_t mode_steps_finish(uint32_t natural, uint16_t maxF)
+{
+    uint32_t steps = natural;
+    if (maxF > 0) {
+        steps = (natural > 0 && natural < maxF) ? natural : maxF;
+    }
+    if (steps > NC_PX_MODE_STEPS_MAX) {
+        steps = NC_PX_MODE_STEPS_MAX;
+    }
+    return steps;
+}
+
+uint32_t nc_px_mode_steps(const nc_px_mode_t *mode)
+{
+    if (mode == NULL) {
+        return 0;
+    }
+    uint32_t natural = mode_effect_steps(mode);
+    const uint32_t media = mode_media_steps(mode, 0, false);
+    if (media > natural) {
+        natural = media;
+    }
+    return mode_steps_finish(natural, mode->maxF);
+}
+
+uint32_t nc_px_mode_steps_avail(const nc_px_mode_t *mode, uint32_t pixel_avail_frames)
+{
+    if (mode == NULL) {
+        return 0;
+    }
+    uint32_t natural = mode_effect_steps(mode);
+    const uint32_t media = mode_media_steps(mode, pixel_avail_frames, true);
+    if (media > natural) {
+        natural = media;
+    }
+    // mode_steps_finish 已 clamp 到 NC_PX_MODE_STEPS_MAX（paint apply_done 回報這個值）。
+    return mode_steps_finish(natural, mode->maxF);
+}
+
+// ═══════════════════════ pixel.tracks raw .bin（2026-12-31）═══════════════════════
+// raw RGBW、每 pixel 4 B、無 header；每幀 = px × 4 B。格式同舊 0x30xx stream。
+esp_err_t nc_px_pixel_track_geometry(uint64_t file_bytes, uint32_t px, uint32_t start_frame,
+                                     uint32_t *file_frames, uint32_t *avail_frames)
+{
+    if (px == 0 || file_bytes == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const uint64_t frame_bytes = (uint64_t)px * NC_PX_PIXEL_TRACK_BPP;
+    if (frame_bytes == 0 || (file_bytes % frame_bytes) != 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const uint64_t frames = file_bytes / frame_bytes;
+    const uint32_t ff = (frames > 0xFFFFFFFFu) ? 0xFFFFFFFFu : (uint32_t)frames;
+    if (file_frames != NULL) {
+        *file_frames = ff;
+    }
+    if (avail_frames != NULL) {
+        *avail_frames = (start_frame < ff) ? (ff - start_frame) : 0u;
+    }
+    return ESP_OK;
+}
+
+bool nc_px_pixel_track_frame_at(const nc_px_media_track_t *track, uint32_t avail_frames,
+                                uint32_t mode_frame, uint32_t *file_frame)
+{
+    if (track == NULL || file_frame == NULL) {
+        return false;
+    }
+    if (mode_frame < track->delay_frames) {
+        return false;                       // 延遲中：黑格
+    }
+    const uint64_t k = (uint64_t)mode_frame - track->delay_frames;
+    if (track->frames > 0 && k >= track->frames) {
+        return false;                       // 已播完 frames
+    }
+    if (k >= avail_frames) {
+        return false;                       // EOF（包括 start_frame 越界 → avail=0）
+    }
+    const uint64_t idx = (uint64_t)track->start_frame + k;
+    if (idx > 0xFFFFFFFFu) {
+        return false;
+    }
+    *file_frame = (uint32_t)idx;
+    return true;
 }

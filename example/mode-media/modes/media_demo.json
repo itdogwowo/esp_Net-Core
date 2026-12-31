@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "id": 73,
+  "name": "media_demo",
+  "index": 73,
+  "pixel": {
+    "tracks": [
+      { "file": "/sd/media/show.bin", "start_frame": 2, "delay_frames": 0, "frames": 30 }
+    ]
+  },
+  "video": {
+    "tracks": [
+      { "file": "/sd/media/demo.avi", "start_frame": 1, "delay_frames": 2, "frames": 30 }
+    ]
+  },
+  "audio": {
+    "tracks": [
+      { "file": "/sd/audio/tone.wav", "start_frame": 4410, "delay_frames": 2, "frames": 30, "volume": 80 }
+    ],
+    "limit": 80
+  },
+  "maxF": 32,
+  "play_loop": 1,
+  "play_count": 1,
+  "play_interval": 0
+}

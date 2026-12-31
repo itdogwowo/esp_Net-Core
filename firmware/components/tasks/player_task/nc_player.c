@@ -35,45 +35,103 @@
 static const char *TAG = "player";
 
 typedef struct {
-    char uri[NC_MEDIA_URI_MAX];
+    char target[NC_MEDIA_URI_MAX];   // is_track=0：media:// URI；is_track=1：FS path
+    uint8_t is_track;
     uint8_t mode;
+    uint32_t seq;                    // job sequence（stop 用）
+    uint32_t start_frame;
+    uint32_t frames_mode;
+    uint16_t frame_ms;
 } player_req_t;
 
 static QueueHandle_t s_q;
 static volatile bool s_busy;
-static volatile bool s_stop_req;
+static volatile uint32_t s_job_seq;     // 最新 enqueue 嘅 job seq（由 1 起）
+static volatile uint32_t s_cur_seq;     // worker 而家處理緊嘅 job seq（0 = 冇）
+static volatile uint32_t s_stop_upto;   // nc_player_stop()：停所有 seq <= 呢個值嘅 job
 static char s_cur_uri[NC_MEDIA_URI_MAX];
 static int s_last_err;
 static uint32_t s_done;
 static uint32_t s_total;
+static uint32_t s_start;
 static uint16_t s_w, s_h;
 static RTC_NOINIT_ATTR uint32_t s_dbg_stage;
 static volatile int s_dbg_jerr;
+
+static inline bool job_stopped(void)
+{
+    return (s_cur_seq != 0u) && (s_stop_upto >= s_cur_seq);
+}
+
+// 排隊一個 job。stop 用單調 seq：nc_player_stop() 只停「當時已 enqueue」嘅 job，
+// 所以 mode 換場（stop 舊 video → 即刻 play 新 track）可以照排隊，新 job（seq 更大）
+// 唔會被舊 stop 誤殺。舊 job 未收工前只准呢種「已 stop」情況再排隊。
+static esp_err_t player_enqueue(player_req_t *r)
+{
+    if (s_q == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (s_busy && !job_stopped()) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    r->seq = ++s_job_seq;
+    if (xQueueSend(s_q, r, 0) != pdTRUE) {
+        // queue 得 1 格：如果排緊嗰個舊 job 已經被 stop，可以由新 job 取代。
+        player_req_t pend;
+        if (xQueuePeek(s_q, &pend, 0) == pdTRUE && s_stop_upto >= pend.seq &&
+            xQueueOverwrite(s_q, r) == pdTRUE) {
+            return ESP_OK;
+        }
+        return ESP_ERR_TIMEOUT;
+    }
+    return ESP_OK;
+}
 
 esp_err_t nc_player_play_uri(const char *uri, nc_player_mode_t mode)
 {
     if (s_q == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (uri == NULL || uri[0] == '\0') {
+    if (uri == NULL || uri[0] == '\0' || strlen(uri) >= NC_MEDIA_URI_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
     if (mode != NC_PLAYER_MODE_FULLSCREEN) {
         return ESP_ERR_NOT_SUPPORTED;   // UI mode：下一步
     }
-    if (s_busy) {
+    player_req_t r;
+    memset(&r, 0, sizeof(r));
+    snprintf(r.target, sizeof(r.target), "%s", uri);
+    r.is_track = 0;
+    r.mode = (uint8_t)mode;
+    return player_enqueue(&r);
+}
+
+esp_err_t nc_player_play_track(const char *file, uint32_t start_frame,
+                               uint32_t frames_mode, uint16_t frame_ms)
+{
+    if (s_q == NULL) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (file == NULL || file[0] == '\0' || strlen(file) >= NC_MEDIA_PATH_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (frames_mode > 0 && frame_ms == 0) {
+        return ESP_ERR_INVALID_ARG;
     }
     player_req_t r;
     memset(&r, 0, sizeof(r));
-    snprintf(r.uri, sizeof(r.uri), "%s", uri);
-    r.mode = (uint8_t)mode;
-    return (xQueueSend(s_q, &r, 0) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+    snprintf(r.target, sizeof(r.target), "%s", file);
+    r.is_track = 1;
+    r.mode = (uint8_t)NC_PLAYER_MODE_FULLSCREEN;
+    r.start_frame = start_frame;
+    r.frames_mode = frames_mode;
+    r.frame_ms = frame_ms;
+    return player_enqueue(&r);
 }
 
 esp_err_t nc_player_stop(void)
 {
-    s_stop_req = true;
+    s_stop_upto = s_job_seq;   // 停晒而家已 enqueue（running／pending）嘅 job
     return ESP_OK;
 }
 
@@ -82,17 +140,41 @@ bool nc_player_busy(void)
     return s_busy;
 }
 
+// URI／path 由 caller 控制；escape `"`／`\`（控制字元→'?'）令 status 永遠係合法 JSON。
+static void json_escape(char *dst, size_t cap, const char *src)
+{
+    if (dst == NULL || cap == 0) {
+        return;
+    }
+    size_t o = 0;
+    for (; src != NULL && *src != '\0' && o + 1 < cap; src++) {
+        const unsigned char c = (unsigned char)*src;
+        if (c == '"' || c == '\\') {
+            if (o + 2 >= cap) {
+                break;
+            }
+            dst[o++] = '\\';
+            dst[o++] = (char)c;
+        } else {
+            dst[o++] = (c < 0x20) ? '?' : (char)c;
+        }
+    }
+    dst[o] = '\0';
+}
+
 int nc_player_status_json(char *out, size_t cap)
 {
     if (out == NULL || cap == 0) {
         return 0;
     }
+    char esc[NC_MEDIA_URI_MAX * 2];
+    json_escape(esc, sizeof(esc), s_cur_uri);
     return snprintf(out, cap,
-                    "{\"busy\":%d,\"err\":%d,\"done\":%u,\"total\":%u,"
+                    "{\"busy\":%d,\"err\":%d,\"done\":%u,\"total\":%u,\"start\":%u,"
                     "\"w\":%u,\"h\":%u,\"uri\":\"%s\",\"stage\":%u,"
                     "\"jerr\":%d}",
                     s_busy ? 1 : 0, s_last_err, (unsigned)s_done, (unsigned)s_total,
-                    (unsigned)s_w, (unsigned)s_h, s_cur_uri,
+                    (unsigned)s_start, (unsigned)s_w, (unsigned)s_h, esc,
                     (unsigned)s_dbg_stage, s_dbg_jerr);
 }
 
@@ -107,13 +189,28 @@ static uint8_t *player_alloc_buf(size_t bytes)
 // Pipeline（雙 frame／inbuf）：start mix i（async，唔等 TFT）→ 喺 mix i 進行中：
 //   wait read i+1、decode i+1（JPEG）、（JPEG）start read i+2 → wait mix i → pacing →
 //   start mix i+1。即係 read i+1／decode i+1 同 display mix i 重疊。
-static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
+// 2026-12-31：加 start_frame／frame_count（已由 nc_media_frame_range 計好、clamp 好）。
+// 只播 range 內嘅格；s_total = frame_count（實際格數），s_done = 已播格數。
+static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e,
+                                       uint32_t start_frame, uint32_t frame_count)
 {
+    s_total = frame_count;
+    s_done = 0;
     if (e->w == 0 || e->h == 0 || e->fps == 0 || e->frames == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (frame_count == 0 || start_frame >= e->frames ||
+        frame_count > e->frames - start_frame || frame_count > 0x7fffffffu) {
+        ESP_LOGW(TAG, "range 無效：start=%u count=%u frames=%u", (unsigned)start_frame,
+                 (unsigned)frame_count, (unsigned)e->frames);
         return ESP_ERR_INVALID_ARG;
     }
     if (e->w > nc_tft_view_width() || e->h > nc_tft_view_height()) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (job_stopped()) {
+        s_dbg_stage = 14;
+        return ESP_OK;   // 排隊期間已叫 stop：唔開 session、唔讀檔
     }
 
     s_dbg_stage = 3;
@@ -142,11 +239,13 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     esp_err_t err = ESP_OK;
 
     s_dbg_stage = 4;
-    if (!nc_player_read_open(e)) {
+    if (!nc_player_read_open_range(e, start_frame, frame_count)) {
         err = ESP_FAIL;
     } else {
         read_on = true;
-        if (nc_player_mix_begin()) {
+        if (job_stopped()) {
+            err = ESP_OK;   // open 完成先見 stop：直接 cleanup，唔 pause lvgl
+        } else if (nc_player_mix_begin()) {
             mix_on = true;
             s_dbg_stage = 5;
         } else {
@@ -155,9 +254,12 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
     }
 
     s_dbg_stage = 7;
-    s_total = e->frames;
     const int64_t t_start = esp_timer_get_time();
     int cur = 0;
+
+    if (err == ESP_OK && job_stopped()) {
+        goto cleanup;
+    }
 
     // ── Prologue：read0 → start read1 → decode0 → start mix0（async）──
     if (err == ESP_OK) {
@@ -187,7 +289,10 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
             }
         }
     }
-    if (err == ESP_OK && e->frames > 1) {
+    if (err == ESP_OK && job_stopped()) {
+        goto cleanup;   // decode 期間收到 stop：唔好開始讀下一格／出第一格
+    }
+    if (err == ESP_OK && frame_count > 1) {
         if (!nc_player_read_start(raw_kind ? frame[1] : inbuf[1], in_cap, 2000)) {
             err = ESP_FAIL;
         } else {
@@ -204,11 +309,11 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
         }
     }
 
-    for (int i = 0; err == ESP_OK && i < (int)e->frames && !s_stop_req; i++) {
+    for (int i = 0; err == ESP_OK && i < (int)frame_count && !job_stopped(); i++) {
         const int nxt = cur ^ 1;
 
         // ── 喺 mix i 進行中：等 read i+1、decode i+1、（JPEG）start read i+2 ──
-        if (i + 1 < (int)e->frames) {
+        if (i + 1 < (int)frame_count) {
             if (!read_pending) {
                 err = ESP_FAIL;
                 break;
@@ -231,7 +336,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
                     err = ESP_FAIL;
                     break;
                 }
-                if (i + 2 < (int)e->frames) {
+                if (i + 2 < (int)frame_count) {
                     // inbuf[cur] 嘅 decode i 已完成 → free，可讀下一格。
                     if (!nc_player_read_start(inbuf[cur], in_cap, 2000)) {
                         err = ESP_FAIL;
@@ -258,7 +363,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
         nc_task_beat();
 
         const int64_t due = t_start + (int64_t)(i + 1) * 1000000 / (int64_t)e->fps;
-        while (!s_stop_req) {
+        while (!job_stopped()) {
             const int64_t now = esp_timer_get_time();
             if (now >= due) {
                 break;
@@ -267,12 +372,12 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
             vTaskDelay(pdMS_TO_TICKS(left_ms > 10 ? 10 : (left_ms > 0 ? left_ms : 1)));
             nc_task_beat();
         }
-        if (s_stop_req) {
+        if (job_stopped()) {
             break;
         }
 
-        if (i + 1 < (int)e->frames) {
-            if (raw_kind && i + 2 < (int)e->frames) {
+        if (i + 1 < (int)frame_count) {
+            if (raw_kind && i + 2 < (int)frame_count) {
                 // raw：frame[cur] 啱啱 mix 完 free → 讀 i+2。
                 if (!nc_player_read_start(frame[cur], in_cap, 2000)) {
                     err = ESP_FAIL;
@@ -291,6 +396,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e)
         cur = nxt;
     }
 
+cleanup:
     // 停／出錯：可能有 async read／mix 仲喺度 → 先等完成（唔好 free 咗 buffer）。
     if (read_pending) {
         size_t l = 0;
@@ -343,50 +449,107 @@ static void player_loop(void *arg)
         player_req_t r;
         if (xQueueReceive(s_q, &r, pdMS_TO_TICKS(100)) == pdTRUE) {
             s_dbg_stage = 1;
+            s_cur_seq = r.seq;
             s_busy = true;
-            s_stop_req = false;
             s_dbg_jerr = 0;
             s_done = 0;
             s_last_err = (int)ESP_OK;
-            snprintf(s_cur_uri, sizeof(s_cur_uri), "%s", r.uri);
+            snprintf(s_cur_uri, sizeof(s_cur_uri), "%s", r.target);
             s_total = 0;
+            s_start = r.is_track ? r.start_frame : 0u;
             s_w = 0;
             s_h = 0;
 
-            nc_media_list_t *list = heap_caps_malloc(sizeof(*list),
-                                                     MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (s_stop_upto >= s_cur_seq) {
+                // 排隊期間已叫 stop：唔 probe／唔讀檔，直接當完成（done=0）。
+                s_dbg_stage = 15;
+                s_last_err = (int)ESP_OK;
+                ESP_LOGI(TAG, "play %s：排隊期間已 stop → 跳過", r.target);
+                s_busy = false;
+                nc_task_beat();
+                continue;
+            }
+
             nc_media_entry_t e;
             memset(&e, 0, sizeof(e));
-            esp_err_t err = ESP_ERR_NO_MEM;
-            if (list != NULL) {
-                static const char *const roots[] = { "/sd/media", "/data/media" };
-                static const uint8_t srcs[] = { 0, 1 };
-                if (nc_media_scan_roots(roots, srcs, 2, list) == 0) {
-                    for (int i = 0; i < list->count; i++) {
-                        if (strcmp(list->items[i].uri, r.uri) == 0) {
-                            e = list->items[i];
-                            break;
-                        }
-                    }
-                    err = (e.kind == NC_MEDIA_KIND_NONE) ? ESP_ERR_NOT_FOUND : ESP_OK;
+            esp_err_t err = ESP_OK;
+            if (r.is_track) {
+                // mode JSON video track：直接 probe 檔案（唔 scan 媒體庫）。
+                s_dbg_stage = 2;
+                if (nc_media_probe_path(r.target, &e) != 0) {
+                    ESP_LOGW(TAG,
+                             "track %.100s：搵唔到／唔係支援媒體（AVI MJPEG／JPEG seq／"
+                             "RAW+sidecar）",
+                             r.target);
+                    err = ESP_ERR_NOT_FOUND;
                 } else {
-                    err = ESP_FAIL;
+                    nc_media_frame_range_t rg;
+                    const int rr = nc_media_frame_range(
+                        e.frames, e.fps, r.start_frame, r.frames_mode,
+                        (uint32_t)r.frame_ms, &rg);
+                    if (rr != NC_MEDIA_RANGE_OK) {
+                        ESP_LOGW(TAG,
+                                 "track %.100s：range 無效（start=%u frames_mode=%u "
+                                 "frame_ms=%u → %s；media frames=%u fps=%u）",
+                                 r.target, (unsigned)r.start_frame,
+                                 (unsigned)r.frames_mode, (unsigned)r.frame_ms,
+                                 (rr == NC_MEDIA_RANGE_ERR_RANGE) ? "start_frame 越界"
+                                                                   : "參數錯誤",
+                                 (unsigned)e.frames, (unsigned)e.fps);
+                        err = ESP_ERR_INVALID_ARG;
+                    } else {
+                        s_w = e.w;
+                        s_h = e.h;
+                        s_total = rg.frames;
+                        if (rg.clamped) {
+                            ESP_LOGI(TAG,
+                                     "track %.100s：%u mode 格 × %u ms @ %u fps 超過剩餘 "
+                                     "→ clamp 到 %u source frames（start=%u／media %u）",
+                                     r.target, (unsigned)r.frames_mode,
+                                     (unsigned)r.frame_ms, (unsigned)e.fps,
+                                     (unsigned)rg.frames, (unsigned)rg.start_frame,
+                                     (unsigned)e.frames);
+                        }
+                        err = play_entry_fullscreen(&e, rg.start_frame, rg.frames);
+                    }
                 }
-                heap_caps_free(list);
-            }
-            s_dbg_stage = 2;
-            if (err == ESP_OK) {
-                s_w = e.w;
-                s_h = e.h;
-                s_total = e.frames;
-                err = play_entry_fullscreen(&e);
+            } else {
+                // 舊 URI playback：scan 媒體庫再搵 URI（相容原行為）。
+                nc_media_list_t *list = heap_caps_malloc(
+                    sizeof(*list), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                err = ESP_ERR_NO_MEM;
+                if (list != NULL) {
+                    static const char *const roots[] = { "/sd/media", "/data/media" };
+                    static const uint8_t srcs[] = { 0, 1 };
+                    if (nc_media_scan_roots(roots, srcs, 2, list) == 0) {
+                        for (int i = 0; i < list->count; i++) {
+                            if (strcmp(list->items[i].uri, r.target) == 0) {
+                                e = list->items[i];
+                                break;
+                            }
+                        }
+                        err = (e.kind == NC_MEDIA_KIND_NONE) ? ESP_ERR_NOT_FOUND : ESP_OK;
+                    } else {
+                        err = ESP_FAIL;
+                    }
+                    heap_caps_free(list);
+                }
+                s_dbg_stage = 2;
+                if (err == ESP_OK) {
+                    s_w = e.w;
+                    s_h = e.h;
+                    s_total = e.frames;
+                    err = play_entry_fullscreen(&e, 0, e.frames);
+                }
             }
             s_dbg_stage = 15;
             s_last_err = (int)err;
             if (err != ESP_OK) {
-                ESP_LOGW(TAG, "play %s → %s", r.uri, esp_err_to_name(err));
+                ESP_LOGW(TAG, "play %s → %s", r.target, esp_err_to_name(err));
             } else {
-                ESP_LOGI(TAG, "play %s done %u frames", r.uri, (unsigned)s_done);
+                ESP_LOGI(TAG, "play %s done %u/%u frames%s", r.target,
+                         (unsigned)s_done, (unsigned)s_total,
+                         job_stopped() ? "（stop）" : "");
             }
             s_busy = false;
         }
@@ -419,13 +582,15 @@ static esp_err_t player_start(const nc_task_res_view_t *res, int nres)
     }
     xQueueReset(s_q);
     s_busy = false;
-    s_stop_req = false;
+    s_job_seq = 0;
+    s_cur_seq = 0;
+    s_stop_upto = 0;
     return ESP_OK;
 }
 
 static void player_stop(void)
 {
-    s_stop_req = true;
+    s_stop_upto = s_job_seq;
 }
 
 static const nc_task_t s_task = {

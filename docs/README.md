@@ -116,7 +116,7 @@
 | [architecture-flow.md](03_notes/architecture-flow.md) | **執行期流程**：mode 決策、NC4 檔案編輯、frame pipeline、ownership matrix |
 | [execution-model.md](03_notes/execution-model.md) | **執行模型**：FreeRTOS 每 loop 一條 task vs 每核合作式大循環，兩者的取捨與選擇 |
 | [execution-rules.md](03_notes/execution-rules.md) | **執行規則**：搶佔的條件、核心隔離（跨核只准有資料、唔准有喚醒）、等待的三種形態、熱路徑零 log、緩衝與堆疊的宣告流程、測試歸類 |
-| [mode-media-tracks.md](03_notes/mode-media-tracks.md) | **mode JSON 靜態媒體 tracks（2026-12-31）**：pixel `.bin`／video／audio 三路各自 `tracks[]`（`file`／`start_frame`／`delay_frames`／`frames`），同 `map` 的互斥、`maxF`／`play_count` 的分別、格式與 parser 現況；**parser 已落地、playback runtime 未接** |
+| [mode-media-tracks.md](03_notes/mode-media-tracks.md) | **mode JSON 靜態媒體 tracks（2026-12-31）**：pixel `.bin`／video／audio 三路各自 `tracks[]`（`file`／`start_frame`／`delay_frames`／`frames`），同 `map` 的互斥、`maxF`／`play_count` 的分別；parser／scan、pixel `.bin` runtime、video track range、audio WAV engine 同 mode orchestration；**未上真機、audio 硬件未接**（見 §6） |
 | [test-build-levels.md](03_notes/test-build-levels.md) | **測試編譯層（設計）**：`NC_ENABLE_TESTS` 一個 boolean 控制 58 條指令會互相污染 → 改成累加式 `NC_TEST_LEVEL`（0 release／1 measure／2 network／3 pixel／4 ncm）＋工具與驗收 |
 | [core-isolation.md](03_notes/core-isolation.md) | **核隔離不變式（2026-11-04 定義）**：兩個核各自擁有什麼、什麼可以跨、違規清單 |
 | [system-model.md](03_notes/system-model.md) | **系統模型（設計理念）**：System 組件 → 每個核一個「核心組」（解碼器是根＋其上任務）；兩組完全分離；落點只有一條規則（核不存在 → 整組落 core0）；與 B01–B11 的對照、現況落差 |

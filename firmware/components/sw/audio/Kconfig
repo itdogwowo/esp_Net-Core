@@ -1,0 +1,76 @@
+menu "NetCore audio (mode JSON audio.tracks)"
+
+    # 2026-12-31：mode JSON audio.tracks 播放 runtime。
+    # 兩個 gate（同 pixel 一樣）：
+    #   ① CONFIG_NETCORE_AUDIO：tasks/audio_task 真正編入（否則 component 係空 object，
+    #      唔登記 task、唔 link I2S）；
+    #   ② project tasks.json 嘅 audio_task（level>=0、affinity 非 [0,0]）：runtime loop 先開。
+    #       loop 開咗先註冊 backend；兩者缺一 → nc_audio_mode_start() 回 no_backend。
+    # 硬體目前冇任何 board／project 開 I2S；預設 n，唔會影響現有 build。
+    config NETCORE_AUDIO
+        bool "Audio playback runtime（tasks/audio_task：WAV 44.1k／16-bit）"
+        default n
+        help
+            加入 mode JSON audio.tracks 播放 runtime：
+              · sw/audio：純 C WAV header reader＋最多 4 軌 s16 定點混音＋soft limiter
+                ＋mode 時間軸（delay_frames／frames／volume／audio.limit）；
+              · tasks/audio_task：FreeRTOS loop，經 sink 寫 PCM。I2S 未開時用
+                **明示 null sink**（淨係行時間軸、唔出聲，開機 log warning；
+                status.sink_kind=null）。
+            44.1 kHz／16-bit PCM／stereo 契約；mono 自動 upmix 做 stereo；其他格式
+            （非 PCM、8/24-bit、非 44.1k、>2ch）明示拒絕。
+
+            ⚠ 要 tasks.json 有 audio_task entry（level>=0、affinity 非 [0,0]）loop 先會開；
+              得 Kconfig 冇 tasks.json = backend 唔會註冊（start 回 no_backend）。
+            ⚠ 要 top-level CMake 將 components/sw/audio 加入 EXTRA_COMPONENT_DIRS、
+              將 audio_task 加入 task 清單（Lead 負責，見交付報告）。
+
+    config NETCORE_AUDIO_I2S
+        bool "I2S standard-mode output（PCM5102 類 DAC）"
+        depends on NETCORE_AUDIO
+        default n
+        help
+            用 ESP-IDF esp_driver_i2s 的 standard mode（Philips I2S、16-bit、stereo、
+            44.1 kHz、master）輸出 PCM。每個 session open 時 create／enable channel，
+            close 時 disable／delete（auto_clear=true：DMA 冇 data 時自動送 0）。
+            下面五個 GPIO 全部係 board 事實；本 repo 未有任何 board 設過，預設 -1。
+
+            PCM5102 參考接法（唔係本 repo 板事實，只係模組常見接法）：
+              BCK → BCK、WS → LCK、DOUT → DIN、XSMT → XSMT（軟件拉高解除靜音）、
+              SCK／FMT → GND（用內部 PLL；MCLK 可以唔接）。MCLK 可選。
+            舊 mp_Net-Core 的 BCK=9／LCK=10／DIN=11／XSMT=12 只係舊板例子，
+            呢度每個 project 要自己揀未用嘅 output GPIO（避開 PSRAM／USB／TFT／LED）。
+            ⚠ I2S 目前未入 hardware.json parsing／task claims；揀錯撞腳唔會自動擋，
+              要人手核對 wiring。
+
+    config NETCORE_AUDIO_I2S_BCK_GPIO
+        int "I2S BCK（bit clock）GPIO（-1 = 未設定）"
+        depends on NETCORE_AUDIO_I2S
+        range -1 54
+        default -1
+
+    config NETCORE_AUDIO_I2S_WS_GPIO
+        int "I2S WS／LRCK GPIO（-1 = 未設定）"
+        depends on NETCORE_AUDIO_I2S
+        range -1 54
+        default -1
+
+    config NETCORE_AUDIO_I2S_DOUT_GPIO
+        int "I2S DOUT／DIN GPIO（-1 = 未設定）"
+        depends on NETCORE_AUDIO_I2S
+        range -1 54
+        default -1
+
+    config NETCORE_AUDIO_I2S_MCLK_GPIO
+        int "I2S MCLK GPIO（-1 = 唔用；PCM5102 SCK 接 GND 時用唔到）"
+        depends on NETCORE_AUDIO_I2S
+        range -1 54
+        default -1
+
+    config NETCORE_AUDIO_I2S_XSMT_GPIO
+        int "PCM5102 XSMT（soft mute，高電平解除）GPIO（-1 = 冇接）"
+        depends on NETCORE_AUDIO_I2S
+        range -1 54
+        default -1
+
+endmenu

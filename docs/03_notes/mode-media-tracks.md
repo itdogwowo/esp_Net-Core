@@ -2,11 +2,13 @@
 
 > **用途**：定案 mode JSON 的靜態媒體格式——一個 mode 可以同時指定本地 pixel 效果、
 > `.bin` pixel 流、video 同 audio。三路各自有獨立 `start_frame`／`delay_frames`／`frames`。
-> **狀態**：2026-12-31。格式、parser／validator、host test 已實作；**playback runtime 未接**，
-> 所以 mode loader 暫時對含 media tracks 嘅 mode fail-closed（見 §6）。
+> **狀態**：2026-12-31。格式、parser／validator、scan、pixel `.bin` runtime、
+> video track range、audio WAV engine 同 mode orchestration 已實作；host tests 及
+> firmware builds 通過。**未上真機**：repo 冇一塊 board／project 同時有 TFT＋LED＋
+> audio，亦冇 PCM5102／I2S wiring；`audio_task` 係 opt-in（Kconfig default n）。詳見 §6。
 > **類別**：設計筆記（03_notes）。
 > **相關**：[`mode-catalog.md`](mode-catalog.md)（播放佇列／maxF／play_loop 等）、
-> [`../00_pm/status.md`](../00_pm/status.md) §7.1002。
+> [`../00_pm/status.md`](../00_pm/status.md) §7.1002／§7.1003。
 
 ---
 
@@ -22,8 +24,9 @@
   `map` 或 `pixel.tracks` 並存。
 - `pixel`／`video`／`audio` 內部都係 `tracks` 陣列，三路共用同一個 track 形狀；
   **track 本身冇 `type`**，由父層 key 決定。
-- mode JSON **唔寫** `fps`、per-track `loop`、`start_ms`、`delay_ms`；播放速度、循環、
-  整體起播時機由外層播放程序設定。mode 內部只寫格數。
+- mode JSON **唔寫** `fps`、per-track `loop`、`start_ms`、`delay_ms`；播放速度用
+  `System.frame_interval_ms`，循環由 mode queue（`play_loop`／`play_count`／
+  `play_interval`）控制。media track 只寫格數。
 
 ## 2. 完整例子
 
@@ -157,8 +160,34 @@ video／audio 不變：
 - `maxF` 係**舊有 mode 欄位**（每次播放大約上限，0＝跟效果自然長度；原本俾 `map`／
   pixel effect 用）。`play_count` 係連播次數，唔係長度。
 - 新 media track 用自己嘅 `frames` 控制該路長度；三路可以有唔同值。
-- 現時 parser 只負責保存兩組數；兩者實際 precedence（例如 `maxF` 係唔係 overall cap）
-  要等 playback runtime 落地時先定，見 §6。
+- Runtime precedence（2026-12-31 定案）：`natural = max(效果自然長度, media 各 track
+  的 delay_frames+frames)`，再套原本 `maxF` 規則：`maxF>0` 時
+  `min(natural, maxF)`（natural=0 就用 maxF）；`maxF=0` 跟 natural。
+- `nc_px_mode_steps()` 用以上公式；實際 mode 步數上限 65535（ring header 的 step
+  係 u16），超出會 clamp 並 warning。
+
+### 4.2 Runtime 觸發／各路換算
+
+- **新 playback instance**（apply／restart 成功、token +1）由 content tick 單一 context
+  開始 video／audio；pause／stop／fallback／mode 行到 `steps_total` 就全部停。
+- **pixel.tracks**：paint 直接讀 raw `.bin` 寫 `prd` ring；每 mode 格一格，按
+  `frame_interval_ms` 排 deadline（第一格即出）。`delay_frames` 前、`frames` 完咗、
+  檔尾、或 `start_frame` 越界 → 該格出黑（steps 照行）。raw 畫面**原樣輸出，唔做
+  white mix**。檔案缺失／大細唔係 `px×4` 整數倍 → apply 失敗（fallback）。
+- **video.tracks**：observed mode step 到 `delay_frames` 才 call
+  `nc_player_play_track(file, start_frame, frames, frame_ms)`；player backend 用
+  `ceil(frames_mode × frame_ms × fps / 1000)` 計 source frames，clamp 到檔尾。
+  `start_frame` 越界 → player async error（log＋status.err）；範圍過長會 clamp。
+- **audio.tracks**：mode start 一次過交 audio engine；每 track 自己按
+  `delay_frames`（mode 格）／`frames`（mode 格）／`volume` 排時間軸。
+  `frames>0` 的 samples = `floor(frames×frame_ms×44100/1000)`；`frames=0` 播到 WAV EOF。
+  接受 44.1 kHz／16-bit PCM 的 mono／stereo，mono upmix；其他格式明示拒絕。
+- **media-only mode**（冇 `map`／`nentry=0`，只有 video／audio 或 pixel.tracks）：
+  scan 接受；paint 照樣每 mode 格出黑／raw frame 帶正確 mode/step/epoch tag，
+  content 用嚟計 steps、觸發 video delay、收 mode tail。
+- `frames=0` 的自然長度：pixel track 由 apply 時檔案大小計（`start_frame..EOF`）；
+  video／audio 的 backend 會播到 EOF，但 **mode timeline 唔知自然長度**（貢獻 0），
+  除非有 `maxF` 或其他 track 提供長度；media-only 而兩者皆無時 mode 唔會自動結束。
 
 ## 5. 檔案格式／路徑
 
@@ -166,8 +195,9 @@ video／audio 不變：
 |---|---|
 | `pixel` | `.bin`：raw RGBW，每 pixel 4 bytes，**無 header**；每幀＝裝置像素數 × 4；
   格式與舊 0x30xx stream 一致；多台不同像素數裝置要各自對應自己嘅檔案 |
-| `video` | 現有 player 媒體根：`/sd/media`、`/data/media`；現時支援 MJPEG AVI／JPEG
-  sequence／raw RGB565（見 [`nc_media.h`](../../firmware/components/sw/player/include/nc_media.h)） |
+| `video` | 真實 FS path；現有 player 支援 MJPEG AVI／JPEG sequence／raw RGB565（見
+  [`nc_media.h`](../../firmware/components/sw/player/include/nc_media.h)）。mode track
+  直接用 `nc_player_play_track()` probe，唔使先入媒體庫 scan |
 | `audio` | 舊契約建議 `/sd/audio/*.wav`（16-bit PCM／44.1 kHz／stereo）；其他格式由
   runtime 再接 |
 
@@ -180,25 +210,60 @@ video／audio 不變：
 
 - [`nc_px_layer.h`](../../firmware/components/sw/pixel/include/nc_px_layer.h)：
   `nc_px_media_track_t`／`nc_px_audio_track_t`，`nc_px_mode_t` 加
-  `pixel_tracks`／`video_tracks`／`audio_tracks`／`audio_limit`。
+  `pixel_tracks`／`video_tracks`／`audio_tracks`／`audio_limit`；另有
+  `nc_px_mode_steps_avail()`、pixel `.bin` geometry／timeline helper。
 - [`nc_px_layer.c`](../../firmware/components/sw/pixel/asset/nc_px_layer.c)：
   parse `pixel`／`video`／`audio` 三個 section、`tracks[]`、`audio.limit`；
-  上限、數字範圍、空路徑、`map`＋`pixel.tracks` 衝突都嚴格拒絕。
+  上限、數字範圍、空路徑、`map`＋`pixel.tracks` 衝突都嚴格拒絕；
+  `nc_px_mode_steps*()` 已計 media tracks（`delay+frames`）、65535 clamp。
 - [`nc_px_layer_scan.c`](../../firmware/components/sw/pixel/asset/nc_px_layer_scan.c)：
-  掃描 mode 時，**含 media tracks 嘅 mode 暫時 fail-closed**（明示 log、`rejected`），
-  因為三個 playback runtime 都未接；避免 load 完只播到 `map`、靜默漏 output。
+  media-only（冇 `map`、只有 tracks）mode 已接受；之前「playback runtime 未接」的
+  fail-closed gate 已移除。完全冇 map 又冇 media 的 mode 仍然拒絕。
+- [`nc_px_paint_task.c`](../../firmware/components/tasks/pixel_paint_task/nc_px_paint_task.c)：
+  mode 有 `pixel.tracks` 時讀 raw `.bin`（delay／frames／EOF／黑格／mode step tag）；
+  video／audio-only mode 每格出黑格；media mode 按 `frame_interval_ms` 排 pacing；
+  冇 map 的 media mode 唔行 layout／effect 路徑。
+- [`nc_player.h`](../../firmware/components/tasks/player_task/include/nc_player.h)／
+  [`nc_media.h`](../../firmware/components/sw/player/include/nc_media.h)：
+  `nc_player_play_track(file,start_frame,frames_mode,frame_ms)`、AVI skip、range
+  換算、seq offset、`nc_player_stop()` seq 式停止（stop 後可即刻排下一條 track）。
+- `sw/audio`（[`nc_audio.h`](../../firmware/components/sw/audio/include/nc_audio.h)）：
+  WAV 44.1 kHz／16-bit reader、最多 4 軌 s16 混音、soft limiter、per-track
+  delay／frames／volume、mode timeline、mock sink host test；`tasks/audio_task`
+  提供 I2S 或明示 null sink 的 backend（Kconfig default n）。
+- [`nc_mode_media.c`](../../firmware/components/tasks/render_task/nc_mode_media.c)＋
+  [`nc_px_content.c`](../../firmware/components/tasks/render_task/nc_px_content.c)：
+  content tick 單一 context 管理 video／audio start／stop；apply／restart token
+  觸發、delay_frames 到才播 video、mode end／pause／stop／fallback 收 session；
+  start 時 copy track，唔留 mode table pointer（reload free 安全）。
+- 生成素材：[`example/mode-media/`](../../example/mode-media/)（`.bin`／`.avi`／`.wav`
+  ＋ mode JSON；`generate.py` 可重現）。這是自制測試素材，不是 burn-in 資料。
 - [`tools/hosttest/pxLayer_test/pxLayer_test.c`](../../tools/hosttest/pxLayer_test/pxLayer_test.c)：
-  驗三個 tracks、預設值、上限、衝突、壞數字、空／過長路徑。
+  驗三個 tracks、預設值、上限、衝突、壞數字、空／過長路徑、media steps／geometry。
 
-未做（下一階段）：
+**未做／已知限制**：
 
-1. **pixel `.bin`**：現時 firmware 冇 0x30xx stream／raw frame 來源；要另接 ring 輸出 pipeline。
-2. **video**：mode reporter 未 call player；mode 同 fullscreen player 的生命週期／時間軸未接。
-3. **audio**：firmware 未有 I2S／WAV／混音；亦未有預設 project enable audio hardware。
-4. **mode loader**：接好上述 runtime 之後，移除 §6 的 fail-closed gate；補 file／frame-range
-   驗證、`maxF` 對各 output 的 precedence 同 auto queue 結尾規則。
+1. **真機三路同播未驗**：repo 的 default project 冇一塊同時啟用 TFT player＋LED＋
+   audio（CP-F：player／冇 pixel；Matrix：pixel／冇 TFT player；全部 S3 都冇 I2S
+   speaker）。所有 runtime 只經 host tests、firmware build，未上板。
+2. **Audio 係 opt-in**：`CONFIG_NETCORE_AUDIO` default n；要出聲需 project 開
+   `CONFIG_NETCORE_AUDIO=y`（可再開 `CONFIG_NETCORE_AUDIO_I2S=y` 並設 BCK／WS／DOUT
+   等 GPIO），並喺 tasks.json 加 `audio_task`（level>=0、affinity 非 [0,0]）。
+   現時冇任何 board／wiring 填 I2S／PCM5102；未開 I2S 時 audio_task 會用明示 null sink
+   （只行時間軸、唔出聲）。預設 project 唔會自動開。
+3. **video／audio `frames=0` 自然長度**：backend 會播到 EOF，但 mode timeline 未計入
+   自然長度（除非有 `maxF` 或其他 track）。pure media mode 兩者皆缺時唔會自動結束；
+   pixel track 的 `frames=0` 有檔長度計法。下一階段可由 backend 提供 natural steps。
+4. **raw pixel `.bin`** 原樣輸出、唔做 `white` mix；`mode.white` 只作用 map／effect。
+5. **catalog／預覽** 用 `nc_px_mode_steps()`，pixel `frames=0` 會顯示 0（layer 冇 FS）；
+   apply 時 paint 用檔案計出實際 `steps_total`。
+6. pixel track 每幀 `fseek`＋`fread`（FAT）；大格的 I/O 抖動會由 deadline resync 限制。
+7. 65535 mode steps 上限：超過會 clamp（ring step u16）。
+8. `video` start_frame 越界→async error；超出剩餘 frames→clamp。Audio 任何一軌
+   開檔／format／range 失敗→該次 audio start fail closed。pixel 越界／EOF→黑格。
 
-所以呢份文件係「格式 + parser 已落地」，唔係「三路已經識播」。
+所以呢份文件現在係「格式＋parser＋三路 software runtime＋生成素材」；真機三路
+同播（尤其 audio）仍然係 hardware 待辦。
 
 ## 7. 為何唔用舊欄位名
 
@@ -213,6 +278,13 @@ video／audio 不變：
 
 ```text
 tools/hosttest/pxLayer_test/run.sh
+tools/hosttest/media_test/run.sh
+tools/hosttest/modeMedia_test/run.sh
+tools/hosttest/audio_test/run.sh
 ```
 
-2026-12-31：`pxLayer_test` ALL PASS（加入新 tracks 測試後）。
+2026-12-31：`pxLayer_test` **ALL PASS**（148 PASS）；`media_test` ALL PASS；
+`modeMedia_test`（orchestration＋example 生成素材）ALL PASS；`audio_test`
+**ALL PASS（5940 checks）**；全套 `tools/hosttest/run_all.sh` 全過。Firmware：
+`ESP32-S3-Control-Panel-F` 同 `ESP32-S3-Matrix` build 成功（詳情見 status §7.1003）。
+**未有 hardware 播放驗證**。

@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.995 2026-12-29 WebMaster：Step 2 與「新增 project」UX 重疊整理](status/page-10.md#7-995)
 - [7.996 2026-12-29 WebMaster：project flags → tasks.json level 聯動](status/page-10.md#7-996)
 - [7.997 2026-12-29 WebMaster OTA 中斷自動清理、APPLY 自動重連、完整更新掣](status/page-10.md#7-997)
 - [7.998 2026-12-29 CP-F 黑屏：msc=1 開機交 FAT 令 LVGL UI 起唔到；catalog 改 msc=0](status/page-10.md#7-998)
@@ -21,6 +20,7 @@
 - [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
 - [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 - [7.1002 2026-12-31（mode JSON 靜態媒體 tracks：parser／validator 落地；playback runtime 未接）](status/page-11.md#7-1002)
+- [7.1003 2026-12-31（mode JSON 靜態媒體三路 playback runtime：pixel .bin／video range／audio WAV＋生成素材）](status/page-11.md#7-1003)
 
 ## 頁碼表
 
@@ -36,7 +36,7 @@
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
 | [page-10.md](status/page-10.md) | §7.901–§7.1000 | 2026-12-22 – 2026-12-30 | 100 | 274 KB |
-| [page-11.md](status/page-11.md) | §7.1001–§7.1002 | 2026-12-30 – 2026-12-31 | 2 | 9 KB |
+| [page-11.md](status/page-11.md) | §7.1001–§7.1003 | 2026-12-30 – 2026-12-31 | 3 | 14 KB |
 
 ## 全 § 目錄
 
@@ -1061,10 +1061,11 @@
 - [7.999 2026-12-29 CP-F 黑屏真因：pixel=true 嘅預設 I80 lane 搶 TFT SPI GPIO14](status/page-10.md#7-999)
 - [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
 
-**page-11.md · §7.1001–§7.1002**
+**page-11.md · §7.1001–§7.1003**
 
 - [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 - [7.1002 2026-12-31（mode JSON 靜態媒體 tracks：parser／validator 落地；playback runtime 未接）](status/page-11.md#7-1002)
+- [7.1003 2026-12-31（mode JSON 靜態媒體三路 playback runtime：pixel .bin／video range／audio WAV＋生成素材）](status/page-11.md#7-1003)
 
 ---
 
