@@ -1,7 +1,7 @@
-# status · 第 11 頁 / 共 11 頁（§7.1001–§7.1001）
+# status · 第 11 頁 / 共 11 頁（§7.1001–§7.1002）
 
 > **分頁**：[← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →
-> **日期**：2026-12-30　｜　**節數**：1　｜　每頁 100 個 §；原封由 `status.md` 切出。
+> **日期**：2026-12-30 – 2026-12-31　｜　**節數**：2　｜　每頁 100 個 §；原封由 `status.md` 切出。
 
 ---
 <a id="7-1001"></a>
@@ -87,6 +87,52 @@ file／hw／ota／pixel／sys／status。
 - `bash tools/hosttest/run_all.sh`（WSL）：**48/49 OK**；唯一 FAIL 係既有
   `media_test`（`nc_media.c:430` format-truncation warning）。
 - `git diff --check`、`status_pages.py check` OK。**未上真機、未 push**。
+
+---
+
+<a id="7-1002"></a>
+
+### 7.1002 2026-12-31（mode JSON 靜態媒體 tracks：parser／validator 落地；playback runtime 未接）
+
+**為什麼**：用家定案 mode JSON 要可以喺同一個 mode 選定本地 pixel effect、靜態 pixel
+`.bin` 流、video 同 audio；三路共用 track 形狀，全部用格數描述，唔喺 JSON 寫
+`fps`／`loop`／`start_ms`。`start_frame`＝媒體檔內起點、`delay_frames`＝mode 時間軸
+延遲、`frames`＝該路長度；`maxF` 保留原本「每次播放最多格數」意義
+（`play_count` 係連播次數，唔係總格數）。
+
+**改動**
+- `nc_px_layer.h`：新增 `nc_px_media_track_t`（`file`／`start_frame`／
+  `delay_frames`／`frames`）同 `nc_px_audio_track_t`（加 `volume`）；`nc_px_mode_t`
+  加 `pixel_tracks[1]`／`video_tracks[1]`／`audio_tracks[4]`、對應 count、
+  `audio_limit`（預設 80；track `volume` 預設 100；`file` 上限 127 bytes）。
+- `nc_px_layer.c`：parse `pixel`／`video`／`audio` 三個 section 的 `tracks[]`；
+  超過 track 上限、負數、`volume`／`limit` >100、空／超長 `file`、`map` 同
+  `pixel.tracks` 並存 → 整份 mode `ESP_ERR_INVALID_ARG`；unknown key 照舊 skip。
+- `nc_px_layer_scan.c`：含 media tracks 嘅 mode **暫時 fail-closed**（明示 log＋
+  rejected）。三個 playback runtime 都未接，唔想 load 完只播 `map`、靜默漏 output。
+- 新 spec [`mode-media-tracks.md`](../../03_notes/mode-media-tracks.md)（完整參數表＋
+  三路例子＋`start_frame`／`delay_frames`／`frames`／`maxF` 解說＋parser 現況）；
+  `mode-catalog.md`、`docs/README.md` 加入口。
+- `pxLayer_test`：新增 fixture `mode_tracks.json`＋21 項 tracks checks
+  （預設值、上限、`map` 衝突、壞數字、空／過長路徑）。
+
+**未做**
+- 三個 playback runtime 未接：pixel `.bin`（0x30xx／raw frame 來源）、video
+  （mode→player trigger）、audio（I2S／WAV／混音）；現時亦冇 default project
+  齊 TFT＋LED＋audio 硬件。
+- 因此 mode loader 暫時 reject 含 tracks 嘅 mode JSON；接好 runtime 後解除，並補
+  檔案存在／`start_frame` 越界／`frames` 超檔尾／`maxF` precedence 同 auto queue
+  收尾規則。
+- 未上真機、未 push。
+
+**驗證**（idf=v6.1.1，Windows 原生 `make.py`）
+- `ESP32-S3-Control-Panel-F`：ok，image `0x2756d0`（39% free）；parser 已編入
+  `libpixel`（content off）。
+- `ESP32-S3-Matrix`：ok，image `0x109af0`（31% free，+1,664 B vs 上次）。
+- `bash tools/hosttest/run_all.sh`（WSL）：`pxLayer_test` **ALL PASS**（含新 21 項）；
+  全體 48/49，唯一 FAIL 係既有 `media_test`（`nc_media.c:430` format-truncation
+  warning，同 §7.1001 一樣，與本次改動無關）。
+- `git diff --check`、`status_pages.py check` OK。
 
 ---
 

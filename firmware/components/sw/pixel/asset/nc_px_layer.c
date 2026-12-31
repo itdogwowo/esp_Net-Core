@@ -636,6 +636,193 @@ esp_err_t nc_px_mode_count(const char *json, size_t len, uint32_t *nentry)
     return ESP_OK;
 }
 
+// ── 靜態媒體 track 解析（2026-12-31）──────────────────────────────
+// 三路（pixel／video／audio）共用同一 track 形狀；數值唔合法時整份 mode 回
+// INVALID_ARG，唔用預設值遮住錯資料。
+static bool parse_track_file(nc_px_js_t *j, char *out, size_t cap)
+{
+    char *s = nc_px_js_str_dup(j);
+    if (s == NULL) {
+        return false;
+    }
+    const size_t n = strlen(s);
+    const bool ok = (n > 0 && n < cap);
+    if (ok) {
+        memcpy(out, s, n + 1);
+    }
+    free(s);
+    return ok;
+}
+
+static bool parse_track_u32(nc_px_js_t *j, uint32_t *out)
+{
+    uint32_t v = 0;
+    if (nc_px_js_num(j, 0xFFFFFFFFu, &v) != NC_PX_JSN_OK) {
+        return false;
+    }
+    *out = v;
+    return true;
+}
+
+static bool parse_track_obj(nc_px_js_t *j, nc_px_media_track_t *t,
+                            bool is_audio, uint8_t *volume)
+{
+    memset(t, 0, sizeof(*t));
+    if (is_audio) {
+        *volume = 100;                 // 未寫 volume = 100（全音量）
+    }
+    if (!nc_px_js_eat(j, '{')) {
+        return false;
+    }
+    if (!nc_px_js_eat(j, '}')) {
+        for (;;) {
+            char key[24];
+            if (!nc_px_js_key(j, key, sizeof(key))) {
+                return false;
+            }
+            if (strcmp(key, "file") == 0) {
+                if (!parse_track_file(j, t->file, sizeof(t->file))) {
+                    return false;
+                }
+            } else if (strcmp(key, "start_frame") == 0) {
+                if (!parse_track_u32(j, &t->start_frame)) {
+                    return false;
+                }
+            } else if (strcmp(key, "delay_frames") == 0) {
+                if (!parse_track_u32(j, &t->delay_frames)) {
+                    return false;
+                }
+            } else if (strcmp(key, "frames") == 0) {
+                if (!parse_track_u32(j, &t->frames)) {
+                    return false;
+                }
+            } else if (is_audio && strcmp(key, "volume") == 0) {
+                uint32_t v = 0;
+                if (nc_px_js_num(j, 100, &v) != NC_PX_JSN_OK) {
+                    return false;
+                }
+                *volume = (uint8_t)v;
+            } else if (!nc_px_js_skip(j)) {
+                return false;
+            }
+            if (nc_px_js_eat(j, ',')) {
+                continue;
+            }
+            if (nc_px_js_eat(j, '}')) {
+                break;
+            }
+            return false;
+        }
+    }
+    return t->file[0] != '\0';
+}
+
+// pixel／video 區段：{ "tracks": [ { file, start_frame, delay_frames, frames } ] }
+static bool parse_pv_section(nc_px_js_t *j, nc_px_media_track_t *tracks,
+                             uint32_t max, uint8_t *count)
+{
+    if (!nc_px_js_eat(j, '{')) {
+        return false;
+    }
+    if (!nc_px_js_eat(j, '}')) {
+        for (;;) {
+            char key[24];
+            if (!nc_px_js_key(j, key, sizeof(key))) {
+                return false;
+            }
+            if (strcmp(key, "tracks") == 0) {
+                if (!nc_px_js_eat(j, '[')) {
+                    return false;
+                }
+                if (!nc_px_js_eat(j, ']')) {
+                    for (;;) {
+                        if ((uint32_t)*count >= max) {
+                            return false;              // 超上限：拒絕，唔截斷
+                        }
+                        if (!parse_track_obj(j, &tracks[*count], false, NULL)) {
+                            return false;
+                        }
+                        (*count)++;
+                        if (nc_px_js_eat(j, ',')) {
+                            continue;
+                        }
+                        if (nc_px_js_eat(j, ']')) {
+                            break;
+                        }
+                        return false;
+                    }
+                }
+            } else if (!nc_px_js_skip(j)) {
+                return false;
+            }
+            if (nc_px_js_eat(j, ',')) {
+                continue;
+            }
+            if (nc_px_js_eat(j, '}')) {
+                break;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
+// audio 區段：tracks + limit；track 多一個 volume。
+static bool parse_audio_section(nc_px_js_t *j, nc_px_mode_t *out)
+{
+    if (!nc_px_js_eat(j, '{')) {
+        return false;
+    }
+    if (!nc_px_js_eat(j, '}')) {
+        for (;;) {
+            char key[24];
+            if (!nc_px_js_key(j, key, sizeof(key))) {
+                return false;
+            }
+            if (strcmp(key, "tracks") == 0) {
+                if (!nc_px_js_eat(j, '[')) {
+                    return false;
+                }
+                if (!nc_px_js_eat(j, ']')) {
+                    for (;;) {
+                        if (out->naudio_tracks >= NC_PX_AUDIO_TRACK_MAX) {
+                            return false;
+                        }
+                        nc_px_audio_track_t *a = &out->audio_tracks[out->naudio_tracks];
+                        if (!parse_track_obj(j, &a->base, true, &a->volume)) {
+                            return false;
+                        }
+                        out->naudio_tracks++;
+                        if (nc_px_js_eat(j, ',')) {
+                            continue;
+                        }
+                        if (nc_px_js_eat(j, ']')) {
+                            break;
+                        }
+                        return false;
+                    }
+                }
+            } else if (strcmp(key, "limit") == 0) {
+                uint32_t v = 0;
+                if (nc_px_js_num(j, 100, &v) != NC_PX_JSN_OK) {
+                    return false;
+                }
+                out->audio_limit = (uint8_t)v;
+            } else if (!nc_px_js_skip(j)) {
+                return false;
+            }
+            if (nc_px_js_eat(j, ',')) {
+                continue;
+            }
+            if (nc_px_js_eat(j, '}')) {
+                break;
+            }
+            return false;
+        }
+    }
+    return true;
+}
+
 esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *pool,
                            uint32_t cap, nc_px_mode_t *out)
 {
@@ -652,6 +839,8 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
     out->play_loop = -1;
     out->play_count = 1;
     out->play_interval = 0;
+    out->audio_limit = 80;             // 舊 audio gmode 的軟限幅預設
+    bool has_map_entries = false;
     const char *const end = json + len;
     const char *const body = skip_bom(json, end);
     nc_px_js_t j;
@@ -772,6 +961,7 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
                     return ESP_ERR_INVALID_ARG;
                 }
                 if (!nc_px_js_eat(&j, ']')) {
+                    has_map_entries = true;
                     for (;;) {
                         if (out->nentry >= cap) {
                             return ESP_ERR_NO_MEM;
@@ -805,6 +995,20 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
                         return ESP_ERR_INVALID_ARG;
                     }
                 }
+            } else if (strcmp(key, "pixel") == 0) {
+                if (!parse_pv_section(&j, out->pixel_tracks,
+                                      NC_PX_PIXEL_TRACK_MAX, &out->npixel_tracks)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+            } else if (strcmp(key, "video") == 0) {
+                if (!parse_pv_section(&j, out->video_tracks,
+                                      NC_PX_VIDEO_TRACK_MAX, &out->nvideo_tracks)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+            } else if (strcmp(key, "audio") == 0) {
+                if (!parse_audio_section(&j, out)) {
+                    return ESP_ERR_INVALID_ARG;
+                }
             } else if (!nc_px_js_skip(&j)) {
                 return ESP_ERR_INVALID_ARG;
             }
@@ -816,6 +1020,10 @@ esp_err_t nc_px_mode_parse(const char *json, size_t len, nc_px_mode_entry_t *poo
             }
             return ESP_ERR_INVALID_ARG;
         }
+    }
+    // map 同 pixel.tracks 都爭同一組 LED 輸出；發現兩個來源就拒絕，唔靜默揀一個。
+    if (has_map_entries && out->npixel_tracks > 0) {
+        return ESP_ERR_INVALID_ARG;
     }
     out->entry = pool;                 // 指入呼叫端 pool（nentry = 有效條目數）
     if (out->map_id == NC_PX_NAME_DICT_BAD_ID && out->nentry > 0) {

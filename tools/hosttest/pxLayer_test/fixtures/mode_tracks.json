@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": 7,
+  "name": "demo_show",
+  "index": 7,
+  "pixel": {
+    "tracks": [
+      { "file": "/sd/show.bin", "start_frame": 0, "delay_frames": 0, "frames": 100 }
+    ]
+  },
+  "video": {
+    "tracks": [
+      { "file": "/sd/media/demo.avi", "start_frame": 50, "delay_frames": 30, "frames": 300 }
+    ]
+  },
+  "audio": {
+    "tracks": [
+      {
+        "file": "/sd/audio/demo_44100_16_2.wav",
+        "start_frame": 0,
+        "delay_frames": 30,
+        "frames": 250,
+        "volume": 80
+      }
+    ],
+    "limit": 80
+  },
+  "play_loop": 1,
+  "play_count": 1,
+  "play_interval": 0,
+  "maxF": 0
+}

@@ -187,3 +187,10 @@ remote 協議（`0x3101`／`0x3107`）**冇 maxF**，`steps` 亦要對方肯報 
   不會亂猜一個時間。
 - host 測試：`tools/hosttest/modecat_test/`（26 項：落盤佈局／round-trip／
   `set_remote` 覆寫／`fill_known` 保留／ver 1·2 相容／壞檔與 `.bak` 復原／`clear`）。
+
+## 10. 靜態媒體 tracks（2026-12-31）
+
+mode JSON 另外可以帶 `pixel`／`video`／`audio` 的 `tracks[]`（檔案＋起點＋延遲＋
+格數）；同 `map` 一樣係 mode 輸出設定，唔參與 mode catalog 的 `steps`／`maxF` 報數。
+完整欄位表、衝突規則、parser 現況同未接的 runtime 見
+[`mode-media-tracks.md`](mode-media-tracks.md)。

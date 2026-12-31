@@ -30,6 +30,28 @@ extern "C" {
 #define NC_PX_GROUP_SEL_MAX 4194304u
 #define NC_PX_LEGACY_JOB_MAX  8   // 只係舊 show／bench 固定 array；production 動態，唔係限制
 
+// ── 靜態媒體 track（2026-12-31）──────────────────────────────────
+// mode JSON 的 pixel／video／audio 各自有 `tracks[]`；三路共用同一種 track 形狀，
+// 由父層 key 分派，所以 track 本身唔帶 type。
+// 單位：start_frame 係「該媒體自己嘅格」（pixel .bin frame／video frame／
+// audio sample frame）；delay_frames、frames、mode.maxF 係 mode 格數。
+#define NC_PX_TRACK_PATH_MAX   128   // 含 NUL；127 字元上限
+#define NC_PX_PIXEL_TRACK_MAX  1
+#define NC_PX_VIDEO_TRACK_MAX  1
+#define NC_PX_AUDIO_TRACK_MAX  4
+
+typedef struct {
+    char     file[NC_PX_TRACK_PATH_MAX];
+    uint32_t start_frame;    // 檔內起始格（0-based seek）；0 = 由頭開始
+    uint32_t delay_frames;   // mode 時間軸延遲（格）；0 = 即時
+    uint32_t frames;         // 開始後最多播幾格；0 = 跟媒體自然長度
+} nc_px_media_track_t;
+
+typedef struct {
+    nc_px_media_track_t base;   // file／start_frame／delay_frames／frames
+    uint8_t             volume; // 0..100
+} nc_px_audio_track_t;
+
 // ── 硬體型別（registry 的 key；同 pixel_task.py 的 TYPE_MAP 一致）──
 typedef enum {
     NC_PX_HW_NONE = 0,
@@ -131,6 +153,15 @@ typedef struct {
     uint8_t            white;
     uint32_t           nentry;
     const nc_px_mode_entry_t *entry;   // 指入呼叫端 pool（mode 條目數由檔案決定）
+    // 靜態媒體輸出（2026-12-31 新格式）。pixel_tracks 同 map 都係 LED 來源，
+    // 兩者不可同時出現；video／audio 可以同 map 並存。
+    uint8_t            npixel_tracks;
+    uint8_t            nvideo_tracks;
+    uint8_t            naudio_tracks;
+    nc_px_media_track_t pixel_tracks[NC_PX_PIXEL_TRACK_MAX];
+    nc_px_media_track_t video_tracks[NC_PX_VIDEO_TRACK_MAX];
+    nc_px_audio_track_t audio_tracks[NC_PX_AUDIO_TRACK_MAX];
+    uint8_t            audio_limit;    // 0..100；audio 混音軟限幅，預設 80
     uint32_t           hash;           // 檔案內容 hash（快取 key 用）
 } nc_px_mode_t;
 

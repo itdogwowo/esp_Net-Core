@@ -394,7 +394,25 @@ esp_err_t nc_px_mode_scan(const char *dir)
             continue;
         }
         if (m.nentry == 0 || m.name_id == NC_PX_NAME_DICT_BAD_ID) {
-            ESP_LOGW(TAG, "%s：冇有效委派項／name，跳過", path);
+            if (m.npixel_tracks > 0 || m.nvideo_tracks > 0 || m.naudio_tracks > 0) {
+                ESP_LOGW(TAG, "%s：只有 media tracks（pixel=%u video=%u audio=%u），"
+                              "playback runtime 未接 → 跳過", path,
+                         (unsigned)m.npixel_tracks, (unsigned)m.nvideo_tracks,
+                         (unsigned)m.naudio_tracks);
+            } else {
+                ESP_LOGW(TAG, "%s：冇有效委派項／name，跳過", path);
+            }
+            s_modes.rejected++;
+            continue;
+        }
+        // 2026-12-31：tracks parser 已落地，但 pixel stream／video／audio 的
+        // runtime 消費端未接。呢段時間 fail-closed，避免 load 完之後只係播 map、
+        // 靜靜漏掉寫喺 mode JSON 的 media tracks。接好 runtime 之後再移除。
+        if (m.npixel_tracks > 0 || m.nvideo_tracks > 0 || m.naudio_tracks > 0) {
+            ESP_LOGW(TAG, "%s：media tracks 已 parse（pixel=%u video=%u audio=%u），"
+                          "playback runtime 未接 → 跳過", path,
+                     (unsigned)m.npixel_tracks, (unsigned)m.nvideo_tracks,
+                     (unsigned)m.naudio_tracks);
             s_modes.rejected++;
             continue;
         }

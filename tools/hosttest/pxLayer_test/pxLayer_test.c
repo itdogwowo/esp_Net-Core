@@ -136,6 +136,121 @@ static void test_mode_motor(void)
     check(!m.entry[0].has_range, "冇 range（整組）");
 }
 
+// 2026-12-31：mode JSON 的 pixel／video／audio.tracks（靜態媒體）
+static void test_mode_tracks(void)
+{
+    printf("[3b] mode media tracks（pixel／video／audio）\n");
+    size_t n = 0;
+    char *txt = read_file("tools/hosttest/pxLayer_test/fixtures/mode_tracks.json", &n);
+    if (txt == NULL) {
+        return;
+    }
+    nc_px_mode_t m;
+    const esp_err_t e = MODE_PARSE(txt, n, &m);
+    free(txt);
+    check(e == ESP_OK, "完整 tracks 解析成功");
+    check(m.nentry == 0, "冇 map entry");
+    check(m.npixel_tracks == 1 &&
+          strcmp(m.pixel_tracks[0].file, "/sd/show.bin") == 0 &&
+          m.pixel_tracks[0].start_frame == 0 &&
+          m.pixel_tracks[0].delay_frames == 0 &&
+          m.pixel_tracks[0].frames == 100,
+          "pixel track");
+    check(m.nvideo_tracks == 1 &&
+          strcmp(m.video_tracks[0].file, "/sd/media/demo.avi") == 0 &&
+          m.video_tracks[0].start_frame == 50 &&
+          m.video_tracks[0].delay_frames == 30 &&
+          m.video_tracks[0].frames == 300,
+          "video track");
+    check(m.naudio_tracks == 1 &&
+          strcmp(m.audio_tracks[0].base.file,
+                 "/sd/audio/demo_44100_16_2.wav") == 0 &&
+          m.audio_tracks[0].base.start_frame == 0 &&
+          m.audio_tracks[0].base.delay_frames == 30 &&
+          m.audio_tracks[0].base.frames == 250 &&
+          m.audio_tracks[0].volume == 80,
+          "audio track");
+    check(m.audio_limit == 80, "audio.limit");
+    check(m.play_loop == 1 && m.play_count == 1 && m.play_interval == 0,
+          "mode 播放參數");
+
+    // 預設值：track 只有 file → start/delay/frames=0；audio volume=100、limit=80。
+    const char *def =
+        "{\"name\":\"t\",\"pixel\":{\"tracks\":[{\"file\":\"/sd/a.bin\"}]},"
+        "\"video\":{\"tracks\":[{\"file\":\"/sd/media/v.avi\"}]},"
+        "\"audio\":{\"tracks\":[{\"file\":\"a.wav\"}]}}";
+    check(MODE_PARSE(def, strlen(def), &m) == ESP_OK, "預設值解析成功");
+    check(m.pixel_tracks[0].start_frame == 0 &&
+          m.pixel_tracks[0].delay_frames == 0 &&
+          m.pixel_tracks[0].frames == 0, "pixel track 預設 0");
+    check(m.audio_tracks[0].volume == 100 && m.audio_limit == 80,
+          "audio 預設 volume=100、limit=80");
+
+    // map 同 pixel.tracks 二選一；空 map 唔算衝突。
+    const char *conflict =
+        "{\"name\":\"x\",\"map\":[{\"group\":\"g\",\"effect\":\"e\",\"write\":\"w\"}],"
+        "\"pixel\":{\"tracks\":[{\"file\":\"/sd/a.bin\"}]}}";
+    check(MODE_PARSE(conflict, strlen(conflict), &m) == ESP_ERR_INVALID_ARG,
+          "map 同 pixel.tracks 同時存在 → 拒絕");
+    const char *empty_map =
+        "{\"name\":\"x\",\"map\":[],"
+        "\"pixel\":{\"tracks\":[{\"file\":\"/sd/a.bin\"}]}}";
+    check(MODE_PARSE(empty_map, strlen(empty_map), &m) == ESP_OK,
+          "空 map + pixel.tracks 合法");
+
+    // 上限／壞資料：唔截斷，直接拒絕整份 mode。
+    const char *two_pixel =
+        "{\"name\":\"x\",\"pixel\":{\"tracks\":["
+        "{\"file\":\"/sd/a.bin\"},{\"file\":\"/sd/b.bin\"}]}}";
+    check(MODE_PARSE(two_pixel, strlen(two_pixel), &m) == ESP_ERR_INVALID_ARG,
+          "pixel tracks 超過 1 條 → 拒絕");
+    const char *five_audio =
+        "{\"name\":\"x\",\"audio\":{\"tracks\":["
+        "{\"file\":\"a.wav\"},{\"file\":\"b.wav\"},{\"file\":\"c.wav\"},"
+        "{\"file\":\"d.wav\"},{\"file\":\"e.wav\"}]}}";
+    check(MODE_PARSE(five_audio, strlen(five_audio), &m) == ESP_ERR_INVALID_ARG,
+          "audio tracks 超過 4 條 → 拒絕");
+    const char *bad_num =
+        "{\"name\":\"x\",\"pixel\":{\"tracks\":["
+        "{\"file\":\"/sd/a.bin\",\"start_frame\":-1}]}}";
+    check(MODE_PARSE(bad_num, strlen(bad_num), &m) == ESP_ERR_INVALID_ARG,
+          "負數格 → 拒絕");
+    const char *bad_vol =
+        "{\"name\":\"x\",\"audio\":{\"tracks\":["
+        "{\"file\":\"a.wav\",\"volume\":101}],\"limit\":100}}";
+    check(MODE_PARSE(bad_vol, strlen(bad_vol), &m) == ESP_ERR_INVALID_ARG,
+          "volume > 100 → 拒絕");
+    const char *bad_limit =
+        "{\"name\":\"x\",\"audio\":{\"tracks\":[{\"file\":\"a.wav\"}],"
+        "\"limit\":101}}";
+    check(MODE_PARSE(bad_limit, strlen(bad_limit), &m) == ESP_ERR_INVALID_ARG,
+          "limit > 100 → 拒絕");
+    const char *no_file =
+        "{\"name\":\"x\",\"audio\":{\"tracks\":[{\"frames\":10}]}}";
+    check(MODE_PARSE(no_file, strlen(no_file), &m) == ESP_ERR_INVALID_ARG,
+          "track 冇 file → 拒絕");
+    const char *empty_file =
+        "{\"name\":\"x\",\"video\":{\"tracks\":[{\"file\":\"\"}]}}";
+    check(MODE_PARSE(empty_file, strlen(empty_file), &m) == ESP_ERR_INVALID_ARG,
+          "track 空 file → 拒絕");
+
+    // 路徑長度上限：127 字元可，128 字元要拒絕（唔靜默截斷）。
+    char long1[160];
+    char json[256];
+    memset(long1, 'a', sizeof(long1));
+    long1[0] = '/';
+    long1[127] = '\0';
+    snprintf(json, sizeof(json), "{\"name\":\"x\",\"video\":{\"tracks\":[{\"file\":\"%s\"}]}}",
+             long1);
+    check(MODE_PARSE(json, strlen(json), &m) == ESP_OK, "127 字元路徑 OK");
+    long1[127] = 'a';
+    long1[128] = '\0';
+    snprintf(json, sizeof(json), "{\"name\":\"x\",\"video\":{\"tracks\":[{\"file\":\"%s\"}]}}",
+             long1);
+    check(MODE_PARSE(json, strlen(json), &m) == ESP_ERR_INVALID_ARG,
+          "128 字元路徑 → 拒絕");
+}
+
 static void test_show(void)
 {
     printf("[4] registry（registry.json）\n");
@@ -215,6 +330,7 @@ int main(void)
     test_map();
     test_mode_demo_eyes();
     test_mode_motor();
+    test_mode_tracks();
     test_show();
     test_negative();
     test_reload_clears();
