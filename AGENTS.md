@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2027-01-02（LV 文字／字型系統修正＋CP-F 真機 OTA；player mode media 控制權搬回 player_task）
+> **最後更新**：2027-01-02（播放檔案預備時間調查＋prepare barrier；player mode media 控制權搬回 player_task）
 > **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
 > （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
 > 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
@@ -30,6 +30,17 @@
 > （pixel-only build 的 LED 輸出層）。Host tests 全過；CP-F／Matrix build 過；CP-F OTA
 > `fw=v0.1.0-96-g338dde56`／`app=904f3172` 真機見 `player_mode_loo` loop。詳
 > [`status §7.1007`](docs/00_pm/status/page-11.md#7-1007)。
+> **2027-01-02（prepare barrier）**：先量 C 版預備時間（CP-F：video 160×120
+> first_frame ~217–225 ms，其中 200 ms 係 `mix_begin` 固定 wait；AVI 8→200 格檔案
+> 大細唔影響；start_frame=100 +50 ms；audio 1 軌 3.9 ms／4 軌 14 ms；pixel open+首讀
+> ~2 ms；舊 MPY 冇 request→READY 實測）。再實作 **所有檔案真正 prepared 才 release
+> 時間軸**：`sys/mode/nc_mode_media_prep` owner ack＋`nc_mode_media_state.phase/
+> prep_id`；content PREPARING（timeout 3 s fail-closed）；player_task video 首幀
+> decoded park／audio prepare armed；paint apply 時 prebuf pixel 第一格。
+> Host tests 全過；CP-F／Matrix／combined build 過；CP-F 真機 PREPARE→RUN 驗
+> video prepare ack 225.8 ms、缺檔 11.7 ms fail。詳
+> [`status §7.1008`](docs/00_pm/status/page-11.md#7-1008)／
+> [`mode-media-tracks.md`](docs/03_notes/mode-media-tracks.md) §4.3–§4.4。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，

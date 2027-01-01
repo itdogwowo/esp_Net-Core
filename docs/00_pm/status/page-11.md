@@ -445,4 +445,108 @@ commit `338dde56`；未 push。
 
 ---
 
+<a id="7-1008"></a>
+
+### 7.1008 2027-01-02（播放檔案預備時間調查＋prepare barrier：全部 prepared 才 release 時間軸）
+
+**為什麼**：用家要求先調查「播放檔案由要求到真正響應要幾久、會唔會隨檔案大小／
+其他因素變化」，並對照舊 MicroPython 項目「不同 MCU 預備時間不同」的觀察；同時
+定案所有檔案要真正預備好才一起進入預設播放時間軸（delay_frames／frame_ms），
+唔可以「改完 state 就當播」。舊行為正是 content apply 完即起 mode 時間軸，
+player 再各自 async probe／alloc／open／decode，video／audio／pixel 三路零點唔同。
+
+**調查（C 版，CP-F CID 0x9830；臨時 instrumentation build，暖 cache 中位數）**
+
+- `first_frame`＝player_loop 收到 job → 第一格 page done；`from_call` 再包
+  probe＋queue pickup；未計 content→player_mode 10 ms poll／render push tick。
+- Video 160×120：probe **7.4 ms**、read_open **4.7 ms**、**mix_begin 200.6 ms**
+  （固定 `vTaskDelay(200)` 等 LVGL pause／drain）、read0 0.44 ms、decode0 4.5 ms、
+  first_frame **217 ms**、from_call **225 ms**。即大部分時間係固定 200 ms，
+  真正檔案工作只十幾至幾十 ms。
+- **檔案總大小唔係直接因素**：AVI 8 格（25.8 KB）→ 200 格（643 KB，25×）
+  first_frame 217.4→217.6 ms；AVI 1 格（3.4 KB）214 ms；WAV 1 s→5 s 開檔
+  3.9→3.9 ms；pixel `.bin` 8 KB→131 KB 開檔＋首讀一樣。
+- 真正影響因子：**首幀 bytes／resolution／JPEG 內容**（320×240 decode 4.5→14.3 ms，
+  first_frame 242 ms；SD snow 320×240 decode 35 ms）、**`start_frame` AVI skip**
+  （start=100：read_open 4.7→55 ms、first_frame 269 ms）、**storage**（SD AVI
+  320×240 first_frame ~300 ms；SD RAW 320×240 first_frame 244 ms vs /data RAW
+  255 ms，SD 首讀 20.3 vs /data 26 ms）、**JPEG seq 目錄數**（8→40 張 probe
+  11.5→12.8 ms）、**冷 cache**（reboot 後第一次 AVI from_call 225→232.5 ms、
+  JPEG seq 233→261 ms）、**track 數**（audio 1 軌 3.9 ms／4 軌 14.0–14.3 ms）、
+  **AVI header／chunk skip**；PSRAM alloc 只 ~50–100 µs。
+- 基本 FAT primitives：stat 1.5 ms、open 1.4 ms、seek END+SET 0.8–1.6 ms、
+  read 4 KB 0.7 ms／38.4 KB 6.7 ms／153.6 KB 25.3 ms；SD 16 KB ~2.15 ms。
+- 舊 MPY：舊 repo **冇** request→READY 的實測；其 `0x3008`／`0x3207` READY 只包
+  stream 第一格 raw commit／audio 開檔＋header 驗證，唔包真出畫出聲；MODE_SET
+  更冇 barrier。舊文件有 FS／開檔模式差異（S3 flash+folder ~30.9 ms vs sd+pack
+  ~1.05 ms；P4 internal flash `statvfs` 831 ms 只係上傳路徑）。所以「唔同 MCU
+  預備時間唔同」較可能係 SD／flash／開檔模式／firmware snapshot 混合，唔可以直接
+  歸因 MPY；C 版仍有 MCU／storage 相關 decode／I/O 成本，但冇 Python／GC，
+  而今次量到主導項係固定 200 ms drain，不是檔案大細。
+
+**Prepare barrier 實作（commit `ac987bd3`）**
+
+- 新 `sys/mode/nc_mode_media_prep.{h,c}`：per-owner ack（video／audio／pixel
+  32-bit atomic）＋prep_id generation；舊 ack 自動失效。
+- `nc_mode_media_state` 加 `phase`（IDLE／PREPARE／RUN）＋`prep_id`；
+  `nc_mode_state` 加 `NC_MODE_PLAY_PREPARING=3`；`nc_px_content` 加
+  `NC_CONTENT_PREPARING=3`。
+- content：apply／restart 成功後有 video／audio track 且 player_task 有 build
+  （weak `nc_player_mode_available()`）→ `PREPARING`；發 phase=PREPARE（tracks
+  照發、valid=0）；收齊 ack 才 release（phase=RUN、PLAYING、step 0）；
+  timeout 3000 ms／fail ack → fallback stop（唔 release）；pause／stop／reload／
+  新 apply 取消；timeout／fallback 後 player 收到 phase IDLE 會取消 prepared。
+- player_task：`nc_player_prepare_track()` 做 probe／range／PSRAM alloc／
+  read_open／mix_begin（pause LVGL+drain）／read0／**decode0** 後 park 喺
+  `mix_submit(frame0)` 之前；`player_mode_loop` 見 PREPARE 令 video READY＋
+  audio `nc_audio_mode_prepare()`（開檔／驗證／seek／armed）並 ack；RUN 才
+  `nc_player_release_prepared()`（delay=0 即 release；delay>0 等 observed
+  step >= delay_frames）／`nc_audio_mode_go()`。cancel／新 prep_id 取消 parked；
+  legacy RUN（冇 PREPARE）保留即時起播 fallback。
+- audio：`nc_audio_mode_prepare()` = 開檔／驗證／pending＋`s_hold`（pump 回 0、
+  唔開 sink、唔出 sample）；`nc_audio_mode_go()` 才 wake／由 sample 0 開始；
+  `nc_audio_mode_start()` 舊語義不變。
+- pixel_paint_task：apply 時除了 `fopen`／geometry，亦 prebuf「delay 後第一格」
+  內容（PSRAM `px×4`）；RUN 後第一格直接用 prebuf，唔等 FAT read；delay 前照黑格。
+- 能力兼容：Matrix（冇 player_task）→ 略過 video／audio prepare，pixel track
+  照播；audio backend 未 ready → player 照舊 skip audio 並 ack OK（唔卡 video／
+  pixel）；map／effect 模式冇檔案要 prepare，照舊。
+
+**驗證**
+
+- Host：`modeMedia_test`（barrier state-driven：PREPARE 唔 release、ack 齊才
+  RUN、delay gate、fail／abort／新 prep／backend 未 ready／audio-only／video-only／
+  legacy／舊 ack 污染）ALL PASS；`audio_test` 加 prepare/go（未 go 唔開 sink／
+  唔出 sample；go 後才 pump；prepare 後 stop 即釋放）ALL PASS（**5780 checks**）；
+  `tools/hosttest/run_all.sh` 全套全過。
+- Build：CP-F clean `fw=v0.1.0-98-gac987bd3`、image **2,604,080 B**、sha256
+  `e076fdb71b9fd318c19398cfa956f579b28d8db7250ea201d0fbd5090796c3f4`；
+  Matrix image **1,093,744 B**、sha256
+  `120f3d7b71a92f862d1295341841a7659b9780d98e1e73646f4569136251e1fd`；
+  臨時 combined project（TFT+LVGL+player+pixel+content，build 完即刪）image
+  **2,719,312 B**、sha256 `69b212a1…`；combined ELF 有
+  `nc_player_mode_available`／`nc_mode_media_prep_*`／`nc_player_prepare_track`／
+  `nc_audio_mode_prepare/go`，content obj 的 prep symbols resolve、player 可用
+  weak。temp project 已刪（否則 `portgen_test` 會嫌 ports JSON 未格式化）。
+- CP-F 真機（**臨時 instrumentation build**，真 `player_mode_loop`＋`player_loop`）：
+  用 PREPARE→RUN 播 `/data/media/a.avi`（160×120，8 格 mode／2 source frames）：
+  prepare 開始→video ack **225.8 ms**（含 200 ms mix_begin＋probe/open/decode0）、
+  release 後播放完成；`prepare ready` 後 15 ms `video release`。缺檔 `nope.avi`：
+  **11.7 ms** prepare fail、冇 release、action 回 -1。
+- 最終 clean image OTA（CP-F）：BEGIN 3.4 s、WRITE 12.0 s／212.2 KB/s、END ok、
+  APPLY；重開 `fw=v0.1.0-98-gac987bd3`／`app=ec8008cc`／`rst=3`；
+  `display.ui spec=1 src=fat page=home font=fat/fat font_s=fat errors=0`、
+  draws 21 fail 0；`status rt` 見 `player_mode_loo`（core 1、hwm 1844）／
+  `player_loop`（hwm 4584）／`read_loop`／`decode_loop`；heap 54,855 B；
+  `/config/tasks.json`＋`/cache/state.ncst` 備份已還原。
+
+**限制**：CP-F content off，真機 barrier 只經臨時 hook 行 player 側（video），
+audio 未有 backend、pixel／content PREPARING 未上真機；Matrix 冇 player；
+combined 只證明 compile／link。未有同時 TFT＋LED＋audio 的板做三路同播。
+owner 由各自 loop 見 RUN 才起（player_mode 10 ms、paint 1 ms、audio wake；
+pixel LED 實際出要等 render tick 0–20 ms），未做 run-at-us lead／sub-frame 對齊。
+未讀 framebuffer；未 push。
+
+---
+
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →

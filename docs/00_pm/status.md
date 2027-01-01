@@ -13,7 +13,6 @@
 
 ## 最新一節
 
-- [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
 - [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 - [7.1002 2026-12-31（mode JSON 靜態媒體 tracks：parser／validator 落地；playback runtime 未接）](status/page-11.md#7-1002)
 - [7.1003 2026-12-31（mode JSON 靜態媒體三路 playback runtime：pixel .bin／video range／audio WAV＋生成素材）](status/page-11.md#7-1003)
@@ -21,6 +20,7 @@
 - [7.1005 2027-01-02（CP-F 真機：OTA 文字修正 firmware＋FAT 熱更新驗證；CP-F seed msc=0）](status/page-11.md#7-1005)
 - [7.1006 2027-01-02（冇模式提示「未有任何模式」拿掉全形括號：128→96 px 一行）](status/page-11.md#7-1006)
 - [7.1007 2027-01-02（player 分層：mode media 控制權搬回 player_task；Pixel 只發佈狀態）](status/page-11.md#7-1007)
+- [7.1008 2027-01-02（播放檔案預備時間調查＋prepare barrier：全部 prepared 才 release 時間軸）](status/page-11.md#7-1008)
 
 ## 頁碼表
 
@@ -36,7 +36,7 @@
 | [page-08.md](status/page-08.md) | §7.701–§7.800 | 2026-12-08 – 2026-12-18 | 100 | 292 KB |
 | [page-09.md](status/page-09.md) | §7.801–§7.900 | 2026-12-18 – 2026-12-22 | 99 | 223 KB |
 | [page-10.md](status/page-10.md) | §7.901–§7.1000 | 2026-12-22 – 2026-12-30 | 100 | 274 KB |
-| [page-11.md](status/page-11.md) | §7.1001–§7.1007 | 2026-12-30 – 2027-01-02 | 7 | 31 KB |
+| [page-11.md](status/page-11.md) | §7.1001–§7.1008 | 2026-12-30 – 2027-01-02 | 8 | 38 KB |
 
 ## 全 § 目錄
 
@@ -1061,7 +1061,7 @@
 - [7.999 2026-12-29 CP-F 黑屏真因：pixel=true 嘅預設 I80 lane 搶 TFT SPI GPIO14](status/page-10.md#7-999)
 - [7.1000 2026-12-30（pixel.json 8 條集中到 action/pixel_action；action 缺口盤點）](status/page-10.md#7-1000)
 
-**page-11.md · §7.1001–§7.1007**
+**page-11.md · §7.1001–§7.1008**
 
 - [7.1001 2026-12-30（sys／status 產品指令搬入 action；release 仍有 15 條 0xF0xx）](status/page-11.md#7-1001)
 - [7.1002 2026-12-31（mode JSON 靜態媒體 tracks：parser／validator 落地；playback runtime 未接）](status/page-11.md#7-1002)
@@ -1070,6 +1070,7 @@
 - [7.1005 2027-01-02（CP-F 真機：OTA 文字修正 firmware＋FAT 熱更新驗證；CP-F seed msc=0）](status/page-11.md#7-1005)
 - [7.1006 2027-01-02（冇模式提示「未有任何模式」拿掉全形括號：128→96 px 一行）](status/page-11.md#7-1006)
 - [7.1007 2027-01-02（player 分層：mode media 控制權搬回 player_task；Pixel 只發佈狀態）](status/page-11.md#7-1007)
+- [7.1008 2027-01-02（播放檔案預備時間調查＋prepare barrier：全部 prepared 才 release 時間軸）](status/page-11.md#7-1008)
 
 ---
 
