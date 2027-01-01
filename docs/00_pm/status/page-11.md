@@ -343,4 +343,41 @@ serial 仍見舊有 `display: display：不正常 due=6 ms → 重設 next` warn
 
 ---
 
+<a id="7-1006"></a>
+
+### 7.1006 2027-01-02（冇模式提示「未有任何模式」拿掉全形括號：128→96 px 一行）
+
+**為什麼**：用家回報 CP-F 冇任何模式時，「（未有任何模式）」在 120 px `mode_cur` cell
+折成兩行，第二行只有「）」。根因：zh 16px 8 字＝**128 px > 120 px**；拿掉全形括號後
+6 字＝**96 px ≤ 120 px**，一行過。
+
+**改動**：
+- `nc_ui_spec.c` `cp_draw_wheel`：`lv_label_set_text(s_cp_label[1], "（未有任何模式）")`
+  → `"未有任何模式"`（`ui_warn_missing_glyphs` 同步；註解記低 128 vs 96 px 原因）。
+- `tools/ui_spec.py` 註釋、`test_lvgl_studio.py` 字型覆蓋向量同步；新增
+  `test_pixel_controller_empty_mode_text_fits_one_line`（source 用無括號字串、量度
+  `zh_hant_16` 寬度 ≤ 120）。
+- commit `a0c3d3cb`。
+
+**驗證**（idf=v6.1.1，macOS；CP-F CID 0x9830）
+- `ui_spec.py check` PASS；新 pytest test PASS（`BinFont.measure("未有任何模式")=96`，
+  舊字串 128）。
+- build：ok 36 s、image **2,595,504 B**、sha256
+  `2c1f538a83e118321e933d28cfa1928780e17d48b1a4153c1fd5e89c51a48a82`、
+  `fw=v0.1.0-94-ga0c3d3cb`。
+- OTA：BEGIN 3.4 s、WRITE 11.9 s／212.6 KB/s、END ok、APPLY；重開
+  `fw=v0.1.0-94-ga0c3d3cb`／`app=151a6e80`／`rst=3`；`display.ui spec=1 src=fat
+  page=home font=fat/fat font_s=fat errors=0`、draws 21 fail 0。
+- 真機入冇模式頁：上傳 `/ui/action`＝`page.enter pixel_controller` → log
+  `模式目錄已更新（gen=0、0 筆）→ 重畫模式卡`、`page=pixel_controller widgets=46
+  errors=0`，冇 missing-glyph warning；再 `page.home` 返回、刪 `/ui/action` →
+  `page=home errors=0 reloads=3`。備份的 `config/tasks.json`＋`cache/state.ncst`
+  再次還原。
+
+**界線**：冇直接讀 framebuffer，未用人眼確認；以 96≤120 px 量度、字型覆蓋、
+`errors=0`／log 判定。serial 舊有 `display：不正常 due=6 ms → 重設 next` warning
+仍見（同今次無關，未處理）。未 push。
+
+---
+
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →

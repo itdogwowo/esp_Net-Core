@@ -19,6 +19,10 @@
 > `display.ui` `font=fat/fat`、`font_s=fat`、errors=0。備份還原只還原 config／tasks／state，
 > **唔還原舊 `/ui/**`**；CP-F seed `usb0 msc` 改 0（commit `3393047f`）避免 OTA 後交 FAT 黑屏。
 > 詳 [`status §7.1005`](docs/00_pm/status/page-11.md#7-1005)。
+> **2027-01-02 再修**：冇模式提示拿掉全形括號（`（未有任何模式）`→`未有任何模式`，
+> 120 px cell：128→96 px 一行）；CP-F OTA `fw=v0.1.0-94-ga0c3d3cb`／`app=151a6e80`，
+> 入 `pixel_controller` 真機驗 0 筆模式 errors=0。詳
+> [`status §7.1006`](docs/00_pm/status/page-11.md#7-1006)。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，
