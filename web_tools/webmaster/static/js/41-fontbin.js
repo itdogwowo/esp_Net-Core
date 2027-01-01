@@ -95,6 +95,9 @@
     const ch = String.fromCodePoint(cp);
     const gid = font.glyphId(cp);
     const g = gid ? font.glyph(cp) : null;
+    if (!gid && font._codeToGlyph.has(cp)) {
+      return `✗ U+${cp.toString(16).toUpperCase().padStart(4, "0")}「${ch}」cmap 被前面 subtable 遮蔽（union 有、LVGL lookup=0；真機會缺字方塊）`;
+    }
     if (!gid) return `✗ U+${cp.toString(16).toUpperCase().padStart(4, "0")}「${ch}」唔在 cmap（真機會缺字方塊）`;
     let line = `✓ U+${cp.toString(16).toUpperCase().padStart(4, "0")}「${ch}」gid=${gid}`;
     if (g) line += ` advance=${g.adv} bbox=${g.w}×${g.h} ofs=(${g.ofsX},${g.ofsY})`;
@@ -114,6 +117,8 @@
     addChip(summary, "descent", font.descent);
     addChip(summary, "glyphCount", font.glyphCount);
     addChip(summary, "cmap", font._codeToGlyph.size);
+    addChip(summary, "usable", font._lvgLCodeToGlyph.size);
+    addChip(summary, "shadowed", font.shadowed.size);
     addChip(summary, "compression", font.compressionId);
     addChip(summary, "bytes", font.bytes.length);
     const note = document.createElement("p");
@@ -157,7 +162,7 @@
     if (!usage || token !== seq) return;
     box.replaceChildren();
     const missing = Array.from(usage.used.entries())
-      .filter(([cp]) => !font._codeToGlyph.has(cp))
+      .filter(([cp]) => font.glyphId(cp) === 0)
       .sort((a, b) => a[0] - b[0]);
     const usedLine = document.createElement("p");
     usedLine.className = "hint";
@@ -174,7 +179,7 @@
     }
     const title = document.createElement("p");
     title.style.cssText = "margin:8px 0 4px;font-weight:600;color:#f59e0b";
-    title.textContent = `⚠ 使用中但 cmap 冇（真機會畫方塊）：${missing.length} 個`;
+    title.textContent = `⚠ 使用中但 LVGL lookup 搵唔到（cmap 冇／被遮蔽；真機會畫方塊）：${missing.length} 個`;
     box.appendChild(title);
     const row = document.createElement("div");
     row.style.cssText = "display:flex;flex-wrap:wrap;gap:4px";

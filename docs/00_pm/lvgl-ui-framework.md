@@ -87,6 +87,14 @@ Home（launcher）──items: ui.categories──► Category 頁（category）
     （8 KB／1 KB，即時顯示已編入的 DEBUG detail）。0↔1 經 `0x1103` 即時生效，
     並存 NVS／下次開機沿用。唔係 build-time 剪走，亦唔需要 rebuild 才切。
 
+  - **2027-01-02 文字／字型**：三顆 `.bin`（zh／zh_s／icon）FAT 熱載入（zh_s 已補 1 s
+    watch）；`ui_spec.py check` 改用 LVGL 9.6 cmap lookup 擋「union 有但真機 lookup=0」
+    的遮蔽，並掃 lvgl_task C runtime 非 log 中文字串要求 zh／zh_s 都覆蓋。
+    動態文字（mode 名、頁面 title／desc 等）仍由 mode catalog／page meta provider 提供，
+    字型只負責 glyph；`ui_registry.ncst` 係可由 `/data/ui/pages/*.json` 重建的 cache，
+    唔係字型註冊表。詳見 [`02_guides/ui-design.md`](../02_guides/ui-design.md) §11 與
+    status §7.1004。
+
   - **真機 hotfix（2026-12-23，CP-F COM11）**：FAT page 有壞 syntax 時，
     `nc_ui_registry.c parse_page_meta()` 唔可以清走上次 valid FAT metadata（只更新
     壞版本 mtime/size，保留 seen）；否則 registry gen++／find 會令 `nc_ui_tick`

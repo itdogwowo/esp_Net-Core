@@ -18,6 +18,8 @@ line height 幾多，決定 label 會唔會爆框。系統字型嘅 advance 同
 提供：
     BinFont(path)               解析
     font.line_height            行高（ascent - descent；zh 16 = 19）
+    font.has_char(ch) / glyph_id(cp)  用 LVGL 9.6 第一個覆蓋 cmap 表嘅 lookup 語義
+    font.shadowed                cmap union 有、但 LVGL lookup 會返 0 嘅碼點（方格根因）
     font.measure(text)          寬度（含缺字 placeholder）
     font.draw(pil_image, text, x, y, color, opa=255, letter_space=0)
     font.missing                用過但缺 glyph 嘅碼點 set
@@ -148,6 +150,13 @@ class BinFont:
         self.line_height = self.ascent - self.descent
 
         self._code_to_gid: dict[int, int] = {}
+        # LVGL 9.6 `get_glyph_dsc_id()` 的 lookup 語義（見 lv_font_fmt_txt.c）：
+        # 由第一張 cmap subtable 開始搵，第一個「range 覆蓋到」的表就係唯一候選；
+        # 喺嗰張表 bsearch 唔到就 return 0，**唔會再試後面嘅表**。
+        # 所以「union 所有 cmap 表有呢個字」≠ 真機畫得到（cmap 遮蔽）。
+        self._cmap_subs: list[dict[str, int]] = []
+        self._lvgL_gid: dict[int, int] = {}
+        self.shadowed: set[int] = set()
         self._glyphs: list[Glyph | None] = []
         self.missing: set[int] = set()
 
@@ -186,6 +195,26 @@ class BinFont:
             gid_start = u16(h + 10)
             total = u16(h + 12)
             fmt = u8(h + 14)
+            sub = {
+                "fmt": fmt,
+                "data_off": data_off,
+                "range_start": range_start,
+                "range_len": range_len,
+                "gid_start": gid_start,
+                "total": total,
+            }
+            if fmt == SUB_FORMAT_SPARSE:
+                sub["codes"] = [
+                    u16(data_off + k * 2) for k in range(total)
+                ]
+                sub["gids"] = [
+                    u16(data_off + total * 2 + k * 2) for k in range(total)
+                ]
+            elif fmt == SUB_FORMAT_SPARSE_TINY:
+                sub["codes"] = [
+                    u16(data_off + k * 2) for k in range(total)
+                ]
+            self._cmap_subs.append(sub)
 
             if fmt == SUB_FORMAT_0_TINY:
                 # 連續碼點，glyph id 由 gidStart 起連續遞增；冇 data。
@@ -195,7 +224,8 @@ class BinFont:
                 # 連續碼點 + 每點 1 byte 的 id delta。
                 for k in range(range_len):
                     delta = u8(data_off + k)
-                    if delta != 0:
+                    # LVGL：delta==0 只有 range_start 本身有效（其余當缺字）。
+                    if delta != 0 or k == 0:
                         self._code_to_gid[range_start + k] = gid_start + delta
             elif fmt == SUB_FORMAT_SPARSE_TINY:
                 # 離散碼點：只存 code delta，id 依 index 遞增。
@@ -214,6 +244,45 @@ class BinFont:
                 raise ValueError(f"{self.name}: 未知 cmap subtable type {fmt}")
 
         self.glyph_count = max(self._code_to_gid.values(), default=0) + 1
+        self._build_lvgl_cmap()
+
+    def _lvgl_gid_of(self, codepoint: int) -> int:
+        """照 LVGL 9.6 get_glyph_dsc_id() 嘅規則搵 glyph id（第一個覆蓋到嘅表）。"""
+        for s in self._cmap_subs:
+            rcp = codepoint - s["range_start"]
+            if rcp < 0 or rcp >= s["range_len"]:
+                continue
+            fmt = s["fmt"]
+            if fmt == SUB_FORMAT_0_TINY:
+                return s["gid_start"] + rcp
+            if fmt == SUB_FORMAT_0:
+                delta = self.bytes[s["data_off"] + rcp]
+                if delta == 0 and codepoint != s["range_start"]:
+                    continue          # LVGL 會試下一張表（只有 FORMAT0_FULL 咁做）
+                return s["gid_start"] + delta
+            if fmt == SUB_FORMAT_SPARSE_TINY:
+                codes = s.get("codes", [])
+                try:
+                    return s["gid_start"] + codes.index(rcp)
+                except ValueError:
+                    return 0          # 覆蓋到但 list 冇 → LVGL 立即 return 0
+            if fmt == SUB_FORMAT_SPARSE:
+                codes = s.get("codes", [])
+                try:
+                    idx = codes.index(rcp)
+                except ValueError:
+                    return 0          # 同上：唔會試後面嘅表
+                return s["gid_start"] + s["gids"][idx]
+        return 0
+
+    def _build_lvgl_cmap(self) -> None:
+        for cp in sorted(self._code_to_gid):
+            gid = self._lvgl_gid_of(cp)
+            if gid != 0:
+                self._lvgL_gid[cp] = gid
+            if gid == 0 or gid != self._code_to_gid[cp]:
+                # cmap union 有、但 LVGL 第一個覆蓋表搵唔到（或被前面表搶咗）
+                self.shadowed.add(cp)
 
     # ───────────── loca + glyf ─────────────
 
@@ -265,10 +334,10 @@ class BinFont:
     # ───────────── 查詢 ─────────────
 
     def glyph_id(self, codepoint: int) -> int:
-        return self._code_to_gid.get(codepoint, 0)
+        return self._lvgL_gid.get(codepoint, 0)
 
     def has_char(self, ch: str) -> bool:
-        return ord(ch) in self._code_to_gid
+        return self.glyph_id(ord(ch)) != 0
 
     def glyph(self, codepoint: int) -> Glyph | None:
         gid = self._glyph_id_safe(codepoint)
@@ -361,6 +430,7 @@ if __name__ == "__main__":  # 手動檢查用：python3 tools/ui_fontbin.py firm
     text = sys.argv[2] if len(sys.argv) > 2 else "設定"
     print(
         f"{f.name}: {f.size}px lineH={f.line_height} ascent={f.ascent} descent={f.descent} "
-        f"bpp={f.bpp} glyphs={f.glyph_count} cmap={len(f._code_to_gid)}"
+        f"bpp={f.bpp} glyphs={f.glyph_count} cmap={len(f._code_to_gid)} "
+        f"usable={len(f._lvgL_gid)} shadowed={''.join(chr(c) for c in sorted(f.shadowed))}"
     )
     print(f"measure({text!r}) = {f.measure(text)} px; missing={sorted(f.missing)}")

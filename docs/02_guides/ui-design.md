@@ -173,15 +173,31 @@ python3 tools/ui_spec.py check-baseline
 - `page.home` action／長按返回鍵（≥700 ms）＝清 history、回 start page；
   `status display.input.longs` 計長按次數。
 
-## 11. 字型熱載入（2026-12-06）
+## 11. 字型／文字系統（2027-01-02 現況）
 
-- FAT `/ui/fonts/zh_hant_16.bin`、`/ui/fonts/icons_16.bin` 有就用（開機讀）；runtime 每秒睇
-  mtime／size，有變、出現、刪除 → 重建 LVGL binfont＋rebuild 當前頁（失敗保留舊字型）。
+- 三顆字型：`zh`＝`zh_hant_16.bin`（16px）、`zh_s`＝`zh_hant_12.bin`（12px）、
+  `icon`＝`icons_16.bin`。FAT `/data/ui/fonts/*.bin` 有就用（開機讀）；runtime 每秒睇
+  mtime／size，有變、出現、刪除 → 重建 LVGL binfont＋rebuild 當前頁（三顆都有 watch；
+  失敗保留舊字型）。
 - 做法：讀檔入 buffer → `lv_binfont_create_ex`（static glyph load）→ free buffer；新字型
-  成功先 swap，rebuild 後才 `lv_binfont_destroy` 舊字型（順序錯會 UAF）。
-- `status display.ui.font`：`"zh/icon"` 來源，例 `embed/embed` → `fat/fat`。
-- 實測：上傳兩顆字型 → `font=fat/fat`、errors=0、draws↑；刪除 → `embed/embed`、errors=0；
-  重開機仍按 FAT 有冇檔決定來源。
+  成功先 swap，rebuild 後才 `lv_binfont_destroy` 舊字型（順序錯會 UAF）。FAT 檔壞 →
+  明示 warn 再用內嵌；三顆任何一顆兩邊都載入失敗 → `nc_ui_init()` fail（fallback demo）。
+- `status display.ui.font`：`"zh/icon"` 來源；新增 `font_s`：`zh_s` 來源
+  （例 `font="embed/embed"`、`font_s="embed"` → `fat/fat`＋`font_s="fat"`）。
+- **cmap lookup 要跟 LVGL**：`tools/ui_fontbin.py` 已照
+  `get_glyph_dsc_id()`「第一個覆蓋 range 嘅 cmap 表就係唯一候選」語義；
+  `font.has_char()`／`font.shadowed` 唔再係 union 表。`tools/ui_spec.py check` 會擋
+  cmap 遮蔽，亦會掃 `lvgl_task` C runtime 非 log 中文字串，要求 zh／zh_s 兩顆都覆蓋。
+- **動態文字來源**（唔係字型檔）：mode 名由 mode catalog（`/data/cache/modes.ncst`；
+  本地 `/pixel/modes/*.json`＋`registry.json` 掃描，或 `0x3101`／`0x3107` / remote feed
+  寫入）提供；頁面 title／desc／category 由 `ui.pages`／`ui.categories`（page meta）提供；
+  links／routes／media 由 config／scan provider 提供。`ui_registry.ncst` 只係
+  page metadata cache（可由 `/data/ui/pages/*.json` 重建），**唔係字型註冊表**，唔使燒錄。
+- 真機缺字：`ui_spec.py check` 擋到靜態 layout／C runtime 字串；動態 mode 名如果含有
+  字型冇嘅字，runtime `ui_warn_missing_glyphs()` 會 `ESP_LOGW`（同一字串只 warn 一次）。
+- 實測（2026-12-06 舊機制）：上傳字型 → `font=fat/fat`、errors=0、draws↑；刪除 →
+  `embed/embed`、errors=0；重開機仍按 FAT 有冇檔決定來源。2027-01-02 新增 zh_s watch／
+  `font_s` 欄位；FAT 壞檔改為 warn＋內嵌 fallback（見 status §7.1004）。
   （同時修好：`page_reset()` 冇重設 `s_n_action_binds`，多次 rebuild 後 action 綁定表爆 24 條
   會令 launcher 8 個卡全部報錯——8 個 error 就係呢個 bug。）
 

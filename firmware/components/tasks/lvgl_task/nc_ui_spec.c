@@ -6,7 +6,8 @@
 //          舊 `/data/ui/page.json` 仍然支援（當係 settings 頁覆蓋，dev 相容）。
 //   theme：FAT `/data/ui/theme.json` → 內嵌 `firmware/components/ui/lvgl/theme.json`
 //   icons：FAT `/data/ui/icons.json` → 內嵌 `firmware/components/ui/lvgl/icons.json`
-//   fonts：內嵌 `firmware/components/ui/lvgl/fonts/*.bin`（M2 固定；字型檔大，熱載入另議）
+//   fonts：FAT `/data/ui/fonts/*.bin`（zh／icon／zh_s）有就用，否則內嵌
+//          `firmware/components/ui/lvgl/fonts/*.bin`；三顆都 1 s watch＋熱載入。
 //
 // 只支援 spec v1 的子集（同 `firmware/components/ui/lvgl/README.md` 一致）：
 //   screen／obj／label／icon／switch／bar／arc／button；
@@ -82,6 +83,7 @@ static nc_ui_file_stamp_t s_watch_icons;
 static nc_ui_file_stamp_t s_watch_osd;
 static nc_ui_file_stamp_t s_watch_font_zh;
 static nc_ui_file_stamp_t s_watch_font_icon;
+static nc_ui_file_stamp_t s_watch_font_zh_s;
 
 #define UI_PAGE_PATH   "/data/ui/page.json"        // 舊：settings 頁覆蓋（dev 相容）
 #define UI_PAGES_DIR   "/data/ui/pages"            // <id>.json（熱載入）
@@ -288,6 +290,7 @@ static nc_ui_osd_cfg_t s_osd_cfg;
 static uint32_t  s_osd_gen = 1;
 static bool      s_font_zh_fat;
 static bool      s_font_icon_fat;
+static bool      s_font_zh_s_fat;
 static bool      s_inited;
 static uint32_t  s_last_watch_ms;
 static uint32_t  s_fat_mtime;
@@ -510,6 +513,72 @@ static void utf8_encode(uint32_t cp, char *out, size_t cap)
                  (char)(0x80 | ((cp >> 12) & 0x3F)),
                  (char)(0x80 | ((cp >> 6) & 0x3F)), (char)(0x80 | (cp & 0x3F)));
     }
+}
+
+// 動態文字（mode 名、list title／desc、頁面 meta）唔喺 pages JSON，build-time
+// validator 掃唔到；真機遇到字型冇嘅字只會畫方框。用 LVGL 同一個 glyph lookup
+// 大聲 warn（同一字串只 warn 一次，避免每 tick 洗版），方便日後補字型。
+static void ui_warn_missing_glyphs(const char *where, const lv_font_t *f, const char *text)
+{
+    if (f == NULL || text == NULL || text[0] == '\0') {
+        return;
+    }
+    char miss[48];
+    size_t n = 0;
+    const unsigned char *p = (const unsigned char *)text;
+    while (*p != '\0') {
+        uint32_t cp;
+        int len;
+        if (*p < 0x80) {
+            cp = *p;
+            len = 1;
+        } else if ((*p & 0xE0) == 0xC0 && p[1] != '\0') {
+            cp = ((uint32_t)(*p & 0x1F) << 6) | (p[1] & 0x3F);
+            len = 2;
+        } else if ((*p & 0xF0) == 0xE0 && p[1] != '\0' && p[2] != '\0') {
+            cp = ((uint32_t)(*p & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) |
+                 (p[2] & 0x3F);
+            len = 3;
+        } else if ((*p & 0xF8) == 0xF0 && p[1] != '\0' && p[2] != '\0' &&
+                   p[3] != '\0') {
+            cp = ((uint32_t)(*p & 0x07) << 18) | ((uint32_t)(p[1] & 0x3F) << 12) |
+                 ((uint32_t)(p[2] & 0x3F) << 6) | (p[3] & 0x3F);
+            len = 4;
+        } else {
+            cp = *p;
+            len = 1;
+        }
+        if (cp >= 0x80) {
+            lv_font_glyph_dsc_t d;
+            const bool ok = lv_font_get_glyph_dsc(f, &d, cp, 0);
+            if (!ok || d.is_placeholder) {
+                if (n + (size_t)len < sizeof(miss)) {
+                    memcpy(miss + n, p, (size_t)len);
+                    n += (size_t)len;
+                }
+            }
+        }
+        p += len;
+    }
+    if (n == 0) {
+        return;
+    }
+    miss[n] = '\0';
+    static uint32_t s_last_missing_hash;
+    uint32_t h = 2166136261u;
+    for (const char *q = where; q != NULL && *q != '\0'; q++) {
+        h = (h ^ (uint8_t)*q) * 16777619u;
+    }
+    for (const char *q = text; *q != '\0'; q++) {
+        h = (h ^ (uint8_t)*q) * 16777619u;
+    }
+    h = (h ^ (uint32_t)(uintptr_t)f) * 16777619u;
+    if (h == s_last_missing_hash) {
+        return;
+    }
+    s_last_missing_hash = h;
+    ESP_LOGW(TAG, "%s：字型缺字「%s」（原文：%s）→ 真機會變方框，要補字型",
+             where, miss, text);
 }
 
 static const ui_color_t *theme_color(const char *name)
@@ -1005,24 +1074,39 @@ static lv_font_t *create_font(const char *name, const char *path,
     // 靜態載入：glyph bitmap 一次過 copy 出來（zh glyf ~100 KB → libc malloc 落 PSRAM）。
     // FAT `/data/ui/fonts/*.bin` 有就用 FAT（讀入 buffer 再 create，create 完可 free；
     // 靜態載入唔會保留 buffer），否則用內嵌。
+    // FAT 檔壞（例如上傳到一半／格式錯）→ 明示 warn 再用內嵌，唔好令成個 UI 跌落
+    // demo 頁或者靜靜用錯字型。
     *from_fat = false;
     size_t len = 0;
     char *buf = read_file(path, UI_FONT_MAX_BYTES, &len);
     const void *src = start;
     size_t src_len = emb_len(start, end);
-    if (buf != NULL) {
-        src = buf;
-        src_len = len;
-        *from_fat = true;
-    }
     lv_binfont_dsc_t dsc;
-    memset(&dsc, 0, sizeof(dsc));
-    dsc.buffer = src;
-    dsc.buffer_size = (uint32_t)src_len;
-    dsc.dynamic_glyph_load = false;
-    lv_font_t *f = lv_binfont_create_ex(&dsc);
+    lv_font_t *f = NULL;
     if (buf != NULL) {
+        memset(&dsc, 0, sizeof(dsc));
+        dsc.buffer = buf;
+        dsc.buffer_size = (uint32_t)len;
+        dsc.dynamic_glyph_load = false;
+        f = lv_binfont_create_ex(&dsc);
+        if (f != NULL) {
+            *from_fat = true;
+            src_len = len;
+        } else {
+            ESP_LOGW(TAG, "binfont %s：FAT %s 載入失敗（%u B）→ 用內嵌",
+                     name, path, (unsigned)len);
+        }
         free(buf);
+    }
+    if (f == NULL) {
+        memset(&dsc, 0, sizeof(dsc));
+        dsc.buffer = src;
+        dsc.buffer_size = (uint32_t)src_len;
+        dsc.dynamic_glyph_load = false;
+        f = lv_binfont_create_ex(&dsc);
+    }
+    if (f == NULL) {
+        ESP_LOGE(TAG, "binfont %s：內嵌字型都載入失敗（%u B）", name, (unsigned)src_len);
     }
     ESP_LOGD(TAG, "binfont %s：%u B（%s）→ %p（line %d）", name, (unsigned)src_len,
              *from_fat ? "fat" : "embed", (void *)f, f ? (int)f->line_height : -1);
@@ -1033,20 +1117,20 @@ static void font_watch_snapshot(void)
 {
     ui_watch_snapshot(&s_watch_font_zh, UI_FONT_ZH_PATH);
     ui_watch_snapshot(&s_watch_font_icon, UI_FONT_ICON_PATH);
+    ui_watch_snapshot(&s_watch_font_zh_s, UI_FONT_ZH_S_PATH);
 }
 
 static bool load_fonts(void)
 {
-    bool zh_s_fat = false;
     s_font_zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
                             _binary_ui_font_zh_bin_end, &s_font_zh_fat);
     s_font_icon = create_font("icon", UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
                               _binary_ui_font_icon_bin_end, &s_font_icon_fat);
     s_font_zh_s = create_font("zh_s", UI_FONT_ZH_S_PATH, _binary_ui_font_zh_s_bin_start,
-                              _binary_ui_font_zh_s_bin_end, &zh_s_fat);
-    if (s_font_zh == NULL || s_font_icon == NULL) {
-        ESP_LOGE(TAG, "binfont 載入失敗（zh=%p icon=%p）", (void *)s_font_zh,
-                 (void *)s_font_icon);
+                              _binary_ui_font_zh_s_bin_end, &s_font_zh_s_fat);
+    if (s_font_zh == NULL || s_font_icon == NULL || s_font_zh_s == NULL) {
+        ESP_LOGE(TAG, "binfont 載入失敗（zh=%p icon=%p zh_s=%p）", (void *)s_font_zh,
+                 (void *)s_font_icon, (void *)s_font_zh_s);
         return false;
     }
     font_watch_snapshot();
@@ -1056,6 +1140,7 @@ static bool load_fonts(void)
 // 舊字型要等新 page 建好才可以 destroy（舊 widgets 仲用住佢）。
 static lv_font_t *s_font_zh_retired;
 static lv_font_t *s_font_icon_retired;
+static lv_font_t *s_font_zh_s_retired;
 
 static void fonts_destroy_retired(void)
 {
@@ -1067,22 +1152,31 @@ static void fonts_destroy_retired(void)
         lv_binfont_destroy(s_font_icon_retired);
         s_font_icon_retired = NULL;
     }
+    if (s_font_zh_s_retired != NULL) {
+        lv_binfont_destroy(s_font_zh_s_retired);
+        s_font_zh_s_retired = NULL;
+    }
 }
 
 // 只換字型圖層（唔重建 page）；舊字型留到 caller rebuild 完再 destroy。
 static bool reload_fonts(const char *why)
 {
-    bool zh_fat = false, icon_fat = false;
+    bool zh_fat = false, icon_fat = false, zh_s_fat = false;
     lv_font_t *zh = create_font("zh", UI_FONT_ZH_PATH, _binary_ui_font_zh_bin_start,
                                 _binary_ui_font_zh_bin_end, &zh_fat);
     lv_font_t *icon = create_font("icon", UI_FONT_ICON_PATH, _binary_ui_font_icon_bin_start,
                                   _binary_ui_font_icon_bin_end, &icon_fat);
-    if (zh == NULL || icon == NULL) {
+    lv_font_t *zh_s = create_font("zh_s", UI_FONT_ZH_S_PATH, _binary_ui_font_zh_s_bin_start,
+                                  _binary_ui_font_zh_s_bin_end, &zh_s_fat);
+    if (zh == NULL || icon == NULL || zh_s == NULL) {
         if (zh != NULL) {
             lv_binfont_destroy(zh);
         }
         if (icon != NULL) {
             lv_binfont_destroy(icon);
+        }
+        if (zh_s != NULL) {
+            lv_binfont_destroy(zh_s);
         }
         ESP_LOGW(TAG, "字型熱載入失敗（%s）→ 保留舊字型", why);
         font_watch_snapshot();   // 避免同一壞檔每秒重試
@@ -1090,13 +1184,17 @@ static bool reload_fonts(const char *why)
     }
     s_font_zh_retired = s_font_zh;
     s_font_icon_retired = s_font_icon;
+    s_font_zh_s_retired = s_font_zh_s;
     s_font_zh = zh;
     s_font_icon = icon;
+    s_font_zh_s = zh_s;
     s_font_zh_fat = zh_fat;
     s_font_icon_fat = icon_fat;
+    s_font_zh_s_fat = zh_s_fat;
     font_watch_snapshot();
-    ESP_LOGD(TAG, "字型載入：%s（zh %s／icon %s）", why,
-             zh_fat ? "fat" : "embed", icon_fat ? "fat" : "embed");
+    ESP_LOGD(TAG, "字型載入：%s（zh %s／icon %s／zh_s %s）", why,
+             zh_fat ? "fat" : "embed", icon_fat ? "fat" : "embed",
+             zh_s_fat ? "fat" : "embed");
     return true;
 }
 
@@ -1112,8 +1210,9 @@ static bool reload_fonts_and_page(const char *why)
         ESP_LOGW(TAG, "新字型 rebuild page 失敗（page %s）", s_page_id);
         return false;
     }
-    ESP_LOGI(TAG, "字型熱載入：%s（zh %s／icon %s）", why,
-             s_font_zh_fat ? "fat" : "embed", s_font_icon_fat ? "fat" : "embed");
+    ESP_LOGI(TAG, "字型熱載入：%s（zh %s／icon %s／zh_s %s）", why,
+             s_font_zh_fat ? "fat" : "embed", s_font_icon_fat ? "fat" : "embed",
+             s_font_zh_s_fat ? "fat" : "embed");
     return true;
 }
 
@@ -1865,12 +1964,14 @@ static lv_obj_t *build_node(const cJSON *node, lv_obj_t *parent, const char *whe
             }
             lv_obj_t *tt = lv_label_create(row);
             lv_label_set_text(tt, it.title);
+            ui_warn_missing_glyphs("list.title", s_font_zh, it.title);
             lv_obj_set_style_text_font(tt, s_font_zh, 0);
             lv_obj_set_style_text_color(tt, resolve_color(c_text, "text"), 0);
             lv_obj_set_pos(tt, text_x, text_y);
             if (show_desc && it.desc[0] != '\0') {
                 lv_obj_t *ds = lv_label_create(row);
                 lv_label_set_text(ds, it.desc);
+                ui_warn_missing_glyphs("list.desc", s_font_zh_s, it.desc);
                 lv_obj_set_style_text_font(ds, resolve_font("zh_s"), 0);
                 lv_obj_set_style_text_color(ds, resolve_color(c_desc, "text3"), 0);
                 lv_obj_set_pos(ds, text_x, rh >= 42 ? 25 : 17);
@@ -3407,6 +3508,7 @@ static void ui_watch_layers(void)
     const bool osd_changed = ui_watch_poll(&s_watch_osd, UI_OSD_PATH);
     const bool zh_changed = ui_watch_poll(&s_watch_font_zh, UI_FONT_ZH_PATH);
     const bool icon_changed = ui_watch_poll(&s_watch_font_icon, UI_FONT_ICON_PATH);
+    const bool zh_s_changed = ui_watch_poll(&s_watch_font_zh_s, UI_FONT_ZH_S_PATH);
 
     bool need_page = false;
     bool osd_recolor = false;
@@ -3429,7 +3531,7 @@ static void ui_watch_layers(void)
             ESP_LOGW(TAG, "icons.json 新版無效 → 保留舊 icons");
         }
     }
-    if (zh_changed || icon_changed) {
+    if (zh_changed || icon_changed || zh_s_changed) {
         if (reload_fonts("font .bin 有變")) {
             ui_reload_list_add(applied, sizeof(applied), "fonts");
             need_page = true;
@@ -4561,7 +4663,8 @@ static void cp_place_frame(lv_obj_t *card, bool animate, bool edit)
 
 static void cp_setup_cells(void)
 {
-    // 固定 cell 闊度：中心 numM 16 用 120、上下 zh_s 12 用 92；
+    // 固定 cell 闊度：中心 zh 16 用 120、上下 zh_s 12 用 92；
+    // zh_s／zh 子集已補齊 mode 名同 runtime 中文字（甦／覺／戰、維修／儲能／脈動…）。
     // 全部 label 同闊＋text 置中，綠點 align_to 左邊就會固定唔跳。
     if (s_cp_label[0]) { lv_obj_set_width(s_cp_label[0], 92); lv_obj_set_style_text_align(s_cp_label[0], LV_TEXT_ALIGN_CENTER, 0); }
     if (s_cp_label[2]) { lv_obj_set_width(s_cp_label[2], 92); lv_obj_set_style_text_align(s_cp_label[2], LV_TEXT_ALIGN_CENTER, 0); }
@@ -4578,6 +4681,7 @@ static void cp_draw_wheel(void)
         if (s_cp_label[0]) lv_label_set_text(s_cp_label[0], "");
         if (s_cp_label[1]) {
             lv_label_set_text(s_cp_label[1], "（未有任何模式）");
+            ui_warn_missing_glyphs("cp.empty", s_font_zh, "（未有任何模式）");
             lv_obj_align(s_cp_label[1], LV_ALIGN_CENTER, 0, 6);
         }
         if (s_cp_label[2]) lv_label_set_text(s_cp_label[2], "");
@@ -4616,15 +4720,21 @@ static void cp_draw_wheel(void)
     const int prev = (s_cp_cursor + n - 1) % n;
     const int next = (s_cp_cursor + 1) % n;
     if (s_cp_label[0]) {
-        lv_label_set_text(s_cp_label[0], cp_mode_name(prev));
+        const char *nm = cp_mode_name(prev);
+        ui_warn_missing_glyphs("cp.mode_prev", s_font_zh_s, nm);
+        lv_label_set_text(s_cp_label[0], nm);
         lv_obj_align(s_cp_label[0], LV_ALIGN_CENTER, 0, -28);
     }
     if (s_cp_label[1]) {
-        lv_label_set_text(s_cp_label[1], cp_mode_name(s_cp_cursor));
+        const char *nm = cp_mode_name(s_cp_cursor);
+        ui_warn_missing_glyphs("cp.mode_cur", s_font_zh, nm);
+        lv_label_set_text(s_cp_label[1], nm);
         lv_obj_align(s_cp_label[1], LV_ALIGN_CENTER, 0, 6);
     }
     if (s_cp_label[2]) {
-        lv_label_set_text(s_cp_label[2], cp_mode_name(next));
+        const char *nm = cp_mode_name(next);
+        ui_warn_missing_glyphs("cp.mode_next", s_font_zh_s, nm);
+        lv_label_set_text(s_cp_label[2], nm);
         lv_obj_align(s_cp_label[2], LV_ALIGN_CENTER, 0, 36);
     }
     if (s_cp_dot[0] && s_cp_label[0]) lv_obj_align_to(s_cp_dot[0], s_cp_label[0], LV_ALIGN_OUT_LEFT_MID, -8, 0);
@@ -5005,9 +5115,11 @@ void nc_ui_stat(nc_ui_stat_t *out)
     if (s_font_zh != NULL) {
         out->font_zh = s_font_zh_fat ? "fat" : "embed";
         out->font_icon = s_font_icon_fat ? "fat" : "embed";
+        out->font_zh_s = s_font_zh_s_fat ? "fat" : "embed";
     } else {
         out->font_zh = "?";
         out->font_icon = "?";
+        out->font_zh_s = "?";
     }
     out->selftest_pages = s_selftest_pages;
     out->selftest_fails = s_selftest_fails;

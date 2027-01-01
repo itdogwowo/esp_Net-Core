@@ -127,7 +127,12 @@ class BinFont {
     // 真機值：16px 中文字型 ascent=15 / descent=-4 ⇒ 19px（實測行距接近 20）。
     this.lineHeight = this.ascent - this.descent;
 
-    this._codeToGlyph = new Map(); // codepoint → glyph id
+    this._codeToGlyph = new Map(); // codepoint → glyph id（union；只用嚟列 cmap）
+    // LVGL 9.6 get_glyph_dsc_id()：第一個 range 覆蓋到嘅 cmap 表就係唯一候選，
+    // 喺嗰張表搵唔到就 return 0，唔會再試後面嘅表。union 有 ≠ 真機畫得到。
+    this._cmapSubs = [];
+    this._lvgLCodeToGlyph = new Map(); // codepoint → 真機 LVGL lookup 嘅 glyph id
+    this.shadowed = new Set();         // cmap union 有、但 LVGL lookup 變 0
     this._glyphs = []; // glyph id → {adv,ofsX,ofsY,w,h,pixels}
     this._atlas = new Map(); // `${gid}|${color}` → canvas
     /** 這顆字型缺少、但畫面真的用到的字（harness 會把它列出來） */
@@ -179,6 +184,20 @@ class BinFont {
       const gidStart = this.u16(h + 10);
       const total = this.u16(h + 12);
       const type = this.u8(h + 14);
+      const sub = { type, dataOff, rangeStart, rangeLen, gidStart };
+      if (type === SUB_FORMAT_SPARSE || type === SUB_FORMAT_SPARSE_TINY) {
+        sub.codes = [];
+        for (let k = 0; k < total; k++) {
+          sub.codes.push(this.u16(dataOff + k * 2));
+        }
+        if (type === SUB_FORMAT_SPARSE) {
+          sub.gids = [];
+          for (let k = 0; k < total; k++) {
+            sub.gids.push(this.u16(dataOff + total * 2 + k * 2));
+          }
+        }
+      }
+      this._cmapSubs.push(sub);
 
       if (type === SUB_FORMAT_0_TINY) {
         // 連續碼點，glyph id 從 gidStart 起連續遞增。無 data。
@@ -187,7 +206,8 @@ class BinFont {
         // 連續碼點 + 每點 1 byte 的 id delta。
         for (let k = 0; k < rangeLen; k++) {
           const delta = this.u8(dataOff + k);
-          if (delta !== 0) this._codeToGlyph.set(rangeStart + k, gidStart + delta);
+          // LVGL：delta==0 只有 rangeStart 本身有效（其餘當缺字）。
+          if (delta !== 0 || k === 0) this._codeToGlyph.set(rangeStart + k, gidStart + delta);
         }
       } else if (type === SUB_FORMAT_SPARSE_TINY) {
         // 離散碼點：只存 code delta，id 依 index 遞增。
@@ -209,6 +229,40 @@ class BinFont {
       }
     }
     this.glyphCount = Math.max(...this._codeToGlyph.values()) + 1;
+    this._buildLvglCmap();
+  }
+
+  _lvglGidOf(cp) {
+    for (const s of this._cmapSubs) {
+      const rcp = cp - s.rangeStart;
+      if (rcp < 0 || rcp >= s.rangeLen) continue;
+      if (s.type === SUB_FORMAT_0_TINY) return s.gidStart + rcp;
+      if (s.type === SUB_FORMAT_0) {
+        const delta = this.u8(s.dataOff + rcp);
+        if (delta === 0 && cp !== s.rangeStart) continue;
+        return s.gidStart + delta;
+      }
+      if (s.type === SUB_FORMAT_SPARSE_TINY) {
+        const idx = s.codes.indexOf(rcp);
+        return idx < 0 ? 0 : s.gidStart + idx;
+      }
+      if (s.type === SUB_FORMAT_SPARSE) {
+        const idx = s.codes.indexOf(rcp);
+        return idx < 0 ? 0 : s.gidStart + s.gids[idx];
+      }
+      return 0;
+    }
+    return 0;
+  }
+
+  _buildLvglCmap() {
+    this._lvgLCodeToGlyph.clear();
+    this.shadowed.clear();
+    for (const cp of this._codeToGlyph.keys()) {
+      const gid = this._lvglGidOf(cp);
+      if (gid) this._lvgLCodeToGlyph.set(cp, gid);
+      if (!gid || gid !== this._codeToGlyph.get(cp)) this.shadowed.add(cp);
+    }
   }
 
   // ───────────── loca + glyf ─────────────
@@ -265,11 +319,11 @@ class BinFont {
 
   // ───────────── 查詢 ─────────────
   glyphId(codePoint) {
-    return this._codeToGlyph.get(codePoint) ?? 0;
+    return this._lvgLCodeToGlyph.get(codePoint) ?? 0;
   }
 
   hasChar(ch) {
-    return this._codeToGlyph.has(ch.codePointAt(0));
+    return this.glyphId(ch.codePointAt(0)) !== 0;
   }
 
   glyph(codePoint) {

@@ -35,6 +35,7 @@ typedef struct {
     const char *theme_mode; // 內嵌偏好："light"／"dark"（FAT 有檔時仍會顯示偏好）
     const char *font_zh;    // "fat"／"embed"
     const char *font_icon;  // "fat"／"embed"
+    const char *font_zh_s;  // "fat"／"embed"（12px 細字）
     int      widgets;
     uint32_t selftest_pages;   // 累計自測載入頁數
     uint32_t selftest_fails;   // 自測載入失敗次數

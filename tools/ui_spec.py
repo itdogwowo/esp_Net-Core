@@ -40,6 +40,127 @@ STATE_RE = re.compile(r"^state:([A-Za-z0-9_]+(\.[A-Za-z0-9_]+)+)$")
 HEX_COLOR_RE = re.compile(r"^0x[0-9A-Fa-f]{6}$")
 _MONT_CHARS: dict[int, set[int] | None] = {}
 
+# runtime C 字串（唔係 pages JSON）：會直接寫入 LVGL label 嘅字（例如
+# 「停止／待機／計時中」、mode 名 fallback、「（未有任何模式）」、list 描述）。
+# 呢啲字唔喺 pages JSON，舊 validator 掃唔到 → 補字漏咗都照 PASS。
+RUNTIME_UI_SOURCES = (
+    "firmware/components/tasks/lvgl_task/nc_ui_spec.c",
+    "firmware/components/tasks/lvgl_task/nc_ui_data.c",
+    "firmware/components/tasks/lvgl_task/nc_lvgl_task.c",
+    "firmware/components/tasks/lvgl_task/nc_ui_registry.c",
+)
+
+
+def _strip_c_comments_keep_strings(src: str) -> str:
+    """去 C 註解，但保留 string／char literal（唔可以連 string 入面嘅 // 都當註解）。"""
+    out: list[str] = []
+    i, n, state, quote = 0, len(src), "code", ""
+    while i < n:
+        c = src[i]
+        if state == "code":
+            if c in "\"'":
+                state, quote = "str", c
+                out.append(c)
+                i += 1
+                continue
+            if c == "/" and i + 1 < n and src[i + 1] == "/":
+                state = "line"
+                i += 2
+                continue
+            if c == "/" and i + 1 < n and src[i + 1] == "*":
+                state = "block"
+                i += 2
+                continue
+            out.append(c)
+            i += 1
+        elif state == "str":
+            out.append(c)
+            if c == "\\" and i + 1 < n:
+                out.append(src[i + 1])
+                i += 2
+                continue
+            if c == quote:
+                state = "code"
+            i += 1
+        elif state == "line":
+            if c == "\n":
+                out.append("\n")
+                state = "code"
+            i += 1
+        else:  # block
+            if c == "*" and i + 1 < n and src[i + 1] == "/":
+                state = "code"
+                i += 2
+                continue
+            if c == "\n":
+                out.append("\n")
+            i += 1
+    return "".join(out)
+
+
+def _c_call_ranges(src: str, callee: str) -> list[tuple[int, int]]:
+    """搵 `callee(...)` 嘅 [start,end) 範圍（處理巢狀括號／string）；用嚟排除 ESP_LOG*。"""
+    ranges: list[tuple[int, int]] = []
+    pat = re.compile(r"\b" + re.escape(callee) + r"\s*\(")
+    pos = 0
+    while True:
+        m = pat.search(src, pos)
+        if not m:
+            break
+        j = m.end() - 1
+        depth = 0
+        state, quote = "code", ""
+        while j < len(src):
+            ch = src[j]
+            if state == "code":
+                if ch in "\"'":
+                    state, quote = "str", ch
+                elif ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        j += 1
+                        break
+            elif state == "str":
+                if ch == "\\":
+                    j += 2
+                    continue
+                if ch == quote:
+                    state = "code"
+            j += 1
+        ranges.append((m.start(), j))
+        pos = j
+    return ranges
+
+
+def scan_runtime_ui_strings() -> list[tuple[str, int, str]]:
+    """掃 lvgl_task C 檔嘅非 log、非 ASCII string literal（UI 動態文字來源）。"""
+    literals: list[tuple[str, int, str]] = []
+    seen: set[tuple[str, str]] = set()
+    lit_re = re.compile(r'"((?:[^"\\]|\\.)*)"')
+    for rel in RUNTIME_UI_SOURCES:
+        path = ROOT / rel
+        if not path.exists():
+            continue
+        src = _strip_c_comments_keep_strings(path.read_text(encoding="utf-8", errors="replace"))
+        skip = []
+        for log_fn in ("ESP_LOGE", "ESP_LOGW", "ESP_LOGI", "ESP_LOGD", "ESP_LOGV"):
+            skip += _c_call_ranges(src, log_fn)
+        for m in lit_re.finditer(src):
+            pos = m.start()
+            if any(a <= pos < b for a, b in skip):
+                continue
+            text = m.group(1)
+            if not any(ord(c) > 0x7F for c in text):
+                continue
+            if (path.name, text) in seen:
+                continue
+            seen.add((path.name, text))
+            line = src.count("\n", 0, pos) + 1
+            literals.append((path.name, line, text))
+    return literals
+
 
 def montserrat_chars(size: int) -> set[int] | None:
     """LVGL 內建 Montserrat N 嘅 glyph 覆蓋（theme 數字角色用，唔係 .bin）。"""
@@ -216,9 +337,17 @@ class UiDesign:
                 rep.err(f"fonts:{role}", "壓縮字型不支援（要 --no-compress）")
             if f.bpp not in (1, 2, 4, 8):
                 rep.err(f"fonts:{role}", f"bpp={f.bpp} 不合理")
+            if f.shadowed:
+                sample = "".join(chr(c) for c in sorted(f.shadowed)[:8])
+                rep.err(
+                    f"fonts:{role}",
+                    f"cmap 遮蔽：{len(f.shadowed)} 個碼點 LVGL lookup 會返 0（例：{sample}）"
+                    "；要重建 cmap（見 tools/ui_font_extend.py 的 SPARSE_FULL 合併）",
+                )
             rep.note(
                 f"font {role}: {f.name} {f.size}px lineH={f.line_height} "
-                f"ascent={f.ascent} descent={f.descent} bpp={f.bpp} cmap={len(f._code_to_gid)}"
+                f"ascent={f.ascent} descent={f.descent} bpp={f.bpp} "
+                f"cmap={len(f._code_to_gid)} usable={len(f._lvgL_gid)} shadowed={len(f.shadowed)}"
             )
 
         # 頁面：pages/*.json 自動發現（project.pages[] 已廢除）
@@ -254,6 +383,38 @@ class UiDesign:
                 rep.err(path, f"{ak} page.enter arg={arg!r} 不在 pages")
 
         self.check_osd()
+        self._check_runtime_text()
+
+    def _check_runtime_text(self) -> None:
+        """C runtime 嘅非 log 中文字串都要喺 zh／zh_s 兩顆字型覆蓋到。
+
+        為什麼要兩顆都查：同一個動態字串可能畀 zh（16px 標題／模式名）或者 zh_s
+        （12px 細字）用；舊版只查 pages 靜態 label，漏咗「停止／待機／計時中」、
+        mode 目錄名等 C 動態字 → 真機方框但 `ui_spec check` 照 PASS。
+        """
+        f_zh = self.fonts.get("zh")
+        f_zh_s = self.fonts.get("zh_s")
+        if f_zh is None or f_zh_s is None:
+            return
+        lits = scan_runtime_ui_strings()
+        missing: dict[str, dict[str, set[str]]] = {}
+        for fname, line, text in lits:
+            for ch in text:
+                if ord(ch) < 0x80:
+                    continue
+                for role, f in (("zh", f_zh), ("zh_s", f_zh_s)):
+                    if not f.has_char(ch):
+                        missing.setdefault(role, {}).setdefault(ch, set()).add(f"{fname}:{line}")
+        for role in sorted(missing):
+            chars = "".join(sorted(missing[role]))
+            sites = sorted({s for v in missing[role].values() for s in v})
+            self.rep.err(
+                f"runtime:{role}",
+                f"runtime UI 字串缺字（{len(missing[role])} 字）：{chars}"
+                f"（{', '.join(sites[:4])}{'…' if len(sites) > 4 else ''}）",
+            )
+        if lits:
+            self.rep.note(f"runtime UI 字串：{len(lits)} 條（zh＋zh_s 覆蓋檢查）")
 
     # ── theme ──
 
@@ -680,10 +841,12 @@ class UiDesign:
     def fonts_summary(self) -> list[str]:
         out = []
         for role, f in self.fonts.items():
+            shadowed = "".join(chr(c) for c in sorted(f.shadowed))
             out.append(
                 f"{role}: {f.path.name} {f.size}px lineH={f.line_height} "
                 f"ascent={f.ascent} descent={f.descent} bpp={f.bpp} "
-                f"cmap={len(f._code_to_gid)} missing={sorted(f.missing)}"
+                f"cmap={len(f._code_to_gid)} usable={len(f._lvgL_gid)} "
+                f"shadowed={shadowed!r} missing={sorted(f.missing)}"
             )
         return out
 
@@ -849,7 +1012,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="機器可讀輸出（check）")
     args = ap.parse_args(argv)
 
-    ui = UiDesign(Path(args.ui_dir))
+    ui_dir = Path(args.ui_dir)
+    if not ui_dir.is_absolute():
+        # 文件寫法 `--ui-dir web_tools/ui_design`（相對 repo root）；唔 resolve 的話
+        # baseline 寫入／relative_to(ROOT) 會失敗（2027-01-02 實測）。
+        ui_dir = ROOT / ui_dir
+    ui = UiDesign(ui_dir)
     if args.command == "check":
         return cmd_check(ui, args.json)
     if args.command == "fonts":

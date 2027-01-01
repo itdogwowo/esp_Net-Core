@@ -386,6 +386,107 @@ def test_renderdock_target_fw_glyph_coverage():
         assert fonts["zh_s"].has_char(ch)
 
 
+def test_firmware_lvgl_fonts_no_cmap_shadowing_and_runtime_text():
+    """真機字型要過 LVGL 9.6 嘅 cmap lookup（唔止 union），runtime C 字串都要覆蓋。
+
+    2026-12-29 根因：zh_hant_16.bin 舊 cmap 用 SPARSE_TINY 大表覆蓋 U+6230／7526／89BA，
+    3 個字只放第二張表 → LVGL 第一張表搵唔到就 return 0，真機方格；zh_hant_12.bin
+    舊 267 glyph 欠「停止／任何有／維修／甦醒／覺醒／儲能／戰爭／閒置／脈動」等。
+    呢個 test 用 LVGL lookup 語義（BinFont.shadowed／has_char）擋住同類回歸。
+    """
+    repo = Path(__file__).resolve().parents[3]
+    tools = str(repo / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from ui_fontbin import BinFont
+    from ui_spec import UiDesign, scan_runtime_ui_strings
+
+    fonts = {
+        "zh": BinFont(repo / "firmware" / "components" / "ui" / "lvgl" / "fonts" / "zh_hant_16.bin"),
+        "zh_s": BinFont(repo / "firmware" / "components" / "ui" / "lvgl" / "fonts" / "zh_hant_12.bin"),
+    }
+    for role, f in fonts.items():
+        assert not f.shadowed, f"{role} cmap 遮蔽：{''.join(chr(c) for c in sorted(f.shadowed))}"
+        # 兩顆字型都要收到動態模式名／runtime 狀態字（同一字串可能用 zh 或 zh_s）
+        for ch in "甦覺戰維修儲能爭閒脈動亮點播放停止待機暫停計時中倒數中（未有任何模式）":
+            assert f.has_char(ch), f"{role} 缺 U+{ord(ch):04X} {ch}"
+
+    # C runtime 非 log 中文字串：兩顆字型都要覆蓋（ui_spec check 同樣會擋）。
+    for fname, line, text in scan_runtime_ui_strings():
+        for ch in text:
+            if ord(ch) < 0x80:
+                continue
+            assert fonts["zh"].has_char(ch) and fonts["zh_s"].has_char(ch), (
+                f"{fname}:{line} {text!r} 缺 {ch!r}")
+
+    ui = UiDesign(repo / "firmware" / "components" / "ui" / "lvgl")
+    assert not ui.rep.errors, ui.rep.errors[:5]
+
+
+def test_pixel_controller_mode_labels_use_cjk_roles():
+    """CP-F 模式輪盤上下行 zh_s 12px、中心 zh 16px；唔可以用 Montserrat（冇 CJK）。"""
+    repo = Path(__file__).resolve().parents[3]
+    for rel in (
+        "firmware/components/ui/lvgl/pages/pixel_controller.json",
+        "web_tools/ui_design/targets/renderdock-glass/fw/pixel_controller.json",
+    ):
+        doc = json.loads((repo / rel).read_text(encoding="utf-8"))
+        found: dict[str, str] = {}
+
+        def walk(n):
+            if isinstance(n, dict):
+                if n.get("type") == "label" and n.get("id") in ("mode_prev", "mode_cur", "mode_next"):
+                    found[n["id"]] = n.get("font", "zh")
+                for v in n.values():
+                    walk(v)
+            elif isinstance(n, list):
+                for v in n:
+                    walk(v)
+
+        walk(doc)
+        assert found == {"mode_prev": "zh_s", "mode_cur": "zh", "mode_next": "zh_s"}, (rel, found)
+
+
+def test_ui_font_extend_preserves_glyphs_kern_and_loca(tmp_path):
+    """ui_font_extend 改 cmap／加字唔可以整壞原有 glyph id、loca 格式或 kern table。
+
+    2027-01-02 發現舊版永遠寫 u32 loca 但 zh_hant_12 個 head[34]=0（u16）→ LVGL 讀錯位，
+    全部 glyph 向前移；亦會靜靜丟咗 zh_hant_12 個 2,704 B kern table。
+    """
+    repo = Path(__file__).resolve().parents[3]
+    tools = str(repo / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    import ui_font_extend as fx
+    from ui_fontbin import BinFont
+
+    src = repo / "firmware" / "components" / "ui" / "lvgl" / "fonts" / "zh_hant_12.bin"
+    out = tmp_path / "zh12_rt.bin"
+    fx.build(fx.BinFont(str(src)), [], [], str(out))
+    orig, rt = BinFont(src), BinFont(out)
+    assert orig.index_to_loc_format == 0 and rt.index_to_loc_format == 0
+    assert not rt.shadowed
+    assert set(rt._code_to_gid) == set(orig._code_to_gid)
+    for cp, gid in orig._code_to_gid.items():
+        go, gr = orig._glyphs[gid], rt._glyphs[gid]
+        assert (go.adv, go.ofs_x, go.ofs_y, go.w, go.h, bytes(go.pixels or b"")) == (
+            gr.adv, gr.ofs_x, gr.ofs_y, gr.w, gr.h, bytes(gr.pixels or b"")
+        ), f"U+{cp:04X} glyph 變咗"
+
+    def _table(path: Path, tag: bytes) -> bytes | None:
+        b = path.read_bytes()
+        o = int.from_bytes(b[:4], "little")
+        while o + 8 <= len(b):
+            sz = int.from_bytes(b[o:o + 4], "little")
+            if b[o + 4:o + 8] == tag:
+                return b[o:o + ((sz + 3) & ~3)]
+            o += (sz + 3) & ~3
+        return None
+
+    assert _table(src, b"kern") is not None
+    assert _table(src, b"kern") == _table(out, b"kern")
+
+
 def test_renderdock_simulator_flow_wiring():
     """RenderDock 模擬器操作流程：按鈕有 action、action 有 JS handler、nav 到得到。
 

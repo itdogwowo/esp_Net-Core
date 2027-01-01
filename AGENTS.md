@@ -5,7 +5,14 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2026-12-30（sys／status 產品指令搬入 `action/sys_action`、`action/status_action`；AGENTS 只講現況＋規則）
+> **最後更新**：2027-01-02（LV 文字／字型系統修正：補回 main 字型修正、cmap 遮蔽／runtime 字串覆蓋閘門、`zh_s` 熱載入）
+> **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
+> （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
+> 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
+> `tools/ui_fontbin.py` LVGL 9.6 cmap lookup、`ui_spec.py check` runtime C 字串缺字閘門、
+> `ui_font_extend.py` loca／kern 修正。動態 mode 名由 mode catalog／page meta 提供；
+> `ui_registry.ncst` 係可重建 page metadata cache，唔係字型註冊表。詳
+> [`status §7.1004`](docs/00_pm/status/page-11.md#7-1004)／[`ui-design.md`](docs/02_guides/ui-design.md) §11。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，
@@ -298,6 +305,10 @@
   冇 targets／variants）；`web_tools/ui_design/`＝WebMaster 工具工作區（targets／variants／工具 pages；獨立、
   唔自動入 build）。喺工具揀 `targets/<name>/fw/*.json` → 抄去 `firmware/components/ui/lvgl/pages/`（＋project pages）→
   `ui_spec.py check` → build；`tools/ui_*` 預設讀 `firmware/components/ui/lvgl/`（工具工作區用 `--ui-dir web_tools/ui_design`）。
+  `fonts`：三顆 `.bin`（zh 16／zh_s 12／icon 16）FAT 有就用、1 s 熱載入；`ui_spec.py check`
+  用 LVGL 9.6 cmap lookup 擋遮蔽＋掃 runtime C 中文字串，要求 zh／zh_s 兩顆都覆蓋。
+  動態文字（mode 名、頁面 title／desc）由 mode catalog／page meta 提供；`ui_registry.ncst`
+  係可重建 cache，唔係字型註冊表。
   `firmware/components/ui/lvgl/` **只係 design data snapshot**（唔係 IDF component；冇 CMakeLists）；UI runtime／task 仍
   由 `firmware/components/tasks/lvgl_task/` 一手處理；**冇 `components/sw/lvgl`**。見 §7.791／§7.792。
 - **平時更新 firmware 用 USB NC4 OTA**（`tools/ota.py`），**唔使** download mode／

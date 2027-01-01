@@ -31,7 +31,7 @@
     "pages/home.json": "31b782be2c03b32dacdc5f02b5b7ec9e944c1441ce66a609e3449abeb6c8d184",
     "pages/media.json": "557a3327ce7058ac37b468448dd8cd775ee0e08f6a712abb43553daed5120515",
     "pages/now_setting.json": "65d11b7ebcb1ceda5b486e656e804b8d2d245d2c7845932f728fa3f3de14566d",
-    "pages/pixel_controller.json": "210ae49b87b48199d7fdede9ee0f17c9d7c24d003b904085c82221baf49ee5a8",
+    "pages/pixel_controller.json": "70b3825a4a6137c3c6ace415f9188e87d104c5c64b6ffb489bef456394949b39",
     "pages/pixel_lab_apa.json": "f7b0be90ec1983bc420c17f388f5b4f721d30522d64e4eecac78b8a1991dbc6e",
     "pages/pixel_lab_pca.json": "154f3c57718bb090d5c842490fc6ced4a1b33860d9e6ec162de53a87fd79fa76",
     "pages/pixel_lab_rgb.json": "f99c8b9e14350dcec3c6900857ef224d25da55147e64ca4129726c0f6f79c3ec",
@@ -41,13 +41,13 @@
   "fonts": {
     "zh": {
       "file": "zh_hant_16.bin",
-      "sha256": "e2986a143649d1dc75afb1dc3c7ecfd9b994d409a4274455a0b87c8c11279711",
+      "sha256": "0e7bbaf0d3c183616252c05b217374ad823cc268d0c09730e6b5ec89d8ce6918",
       "size": 16,
       "line_height": 19,
       "ascent": 15,
       "descent": -4,
       "bpp": 4,
-      "codepoints": 1216
+      "codepoints": 1217
     },
     "icon": {
       "file": "icons_16.bin",
@@ -61,13 +61,13 @@
     },
     "zh_s": {
       "file": "zh_hant_12.bin",
-      "sha256": "1774086a59c011183d380e79b0d7aacb54b676324a525dcba8fb69bb29e95d48",
+      "sha256": "3be131d8dfa3ce90e399ef9d1e6368d0b973b5cf6815a9596591c488db0c34e7",
       "size": 12,
       "line_height": 14,
       "ascent": 11,
       "descent": -3,
       "bpp": 4,
-      "codepoints": 267
+      "codepoints": 449
     }
   }
 }

@@ -212,4 +212,83 @@ player＋LED＋audio；全部 S3 都冇 I2S speaker，所以真機三路同播�
 
 ---
 
+<a id="7-1004"></a>
+
+### 7.1004 2027-01-02（LV 文字／字型系統：補回 main 字型修正、cmap 遮蔽與 runtime 覆蓋閘門、zh_s 熱載入）
+
+**為什麼**：用家回報「LV 文字好似無法真正完全透過尚存嘅字體檔案運作，好似要登錄／燒錄
+註冊表」。認真核查後係兩層問題：
+
+1. **現行 branch（`feat/lv-json-base`，由 `c022cf9f` 開）冇包含 `origin/main` 2026-12-28／29
+   的三個字型修正**：`00655bbf`（`pixel_controller` 的 `mode_prev`／`mode_cur`／`mode_next`
+   仍用 `numS`／`numM`＝Montserrat，冇 CJK → 中文 mode 名全部方框）、`2d6669a3`
+   （`zh_hant_12` 舊 267 glyph 欠 179 個 UI／mode 可見字：維修／甦醒／覺醒／儲能／戰爭／
+   閒置／脈動／停止…）、`3ac5800e`（`zh_hant_16` cmap table1 `SPARSE_TINY` range
+   0xA7–0xFF5E 已覆蓋 U+6230 戰／U+7526 甦／U+89BA 覺，但 3 字只放第二張表；LVGL 9.6
+   `get_glyph_dsc_id()` 第一張表 bsearch 唔到即 `return 0` → 真機方格）。
+2. **系統本身可觀察性／工具盲點**：`zh_s` 冇 watch／冇熱載入（`reload_fonts()` 只換 zh／
+   icon，`font_watch_snapshot()` 只記兩顆）；`tools/ui_fontbin.py` 同 WebMaster
+   `78-lvfont.js` 用 cmap union（會將被遮蔽字當可用，模擬器見到但真機方框）；`ui_spec.py
+   check` 只掃 pages 靜態 label，唔掃 C runtime 動態字（例如「停止／待機／計時中」）；
+   `ui_font_extend.py` 永遠寫 u32 loca 但 `zh_hant_12` `head[34]=0`（u16）→ extend 會令
+   全部 glyph 向前錯位，亦會丟咗 2,704 B kern table。
+
+**「註冊表」係咩**：`ui_registry.ncst` 只係 page metadata（title／desc／category／start）嘅
+派生 cache，可由 `/data/ui/pages/*.json` 重建，唔係字型註冊表；mode 名等動態文字內容來自
+mode catalog（`/data/cache/modes.ncst` ← 本地 `/pixel/modes/*.json`＋`registry.json`，或
+`0x3101`／`0x3107`／remote feed）。**字型 glyph 渲染唔需要 registry／燒錄**；字型檔齊就唔會
+方框。動態文字本身要資料來源（mode JSON／registry／feed），係資料層問題，唔係字型層。
+
+**改動**
+- 字型：由 main 帶入 `zh_hant_16`（141,360 B）／`zh_hant_12`（33,060 B）修正版，再用修好的
+  `tools/ui_font_extend.py` 補 `›`（zh）＋`…類＋`（zh_s）→ `zh_hant_16` **141,392 B／
+  cmap 1217**、`zh_hant_12` **33,952 B／cmap 449**；原有 glyph 的 metrics／bitmap 逐個相同；
+  `zh_hant_12` 原 2,704 B kern table 保留；firmware／`web_tools/ui_design` 兩份同步，兩邊
+  `baseline.json` 重生。
+- `pixel_controller.json`（firmware＋renderdock target）：`mode_prev`／`mode_next`
+  `numS→zh_s`、`mode_cur` `numM→zh`；`nc_ui_spec.c cp_setup_cells` 註解同步。
+- `nc_ui_spec.c`：`zh_s` 加入 `s_watch_font_zh_s`／`reload_fonts()`／retire list；
+  `font_watch_snapshot()` 記三顆；`load_fonts()` 三顆都要成功；FAT 字型壞 → 明示
+  `ESP_LOGW` 再用內嵌（唔再靜靜跌落 demo／用錯字型）；`status display.ui` 加 `font_s`
+  （`zh_s` 來源）；list title／desc、CP mode 名、CP 空目錄字加 runtime missing-glyph
+  `ESP_LOGW`（同字串 dedup，唔會洗版）。
+- `tools/ui_fontbin.py`：照 LVGL 9.6 `get_glyph_dsc_id()` 實作第一個覆蓋 range 嘅 cmap 表
+  語義；`has_char()`／`glyph_id()` 用 LVGL lookup，新增 `shadowed`；`ui_spec.py check` 見
+  shadowed 即 error。
+- `tools/ui_spec.py`：新增 runtime C 字串掃描（去註解、排除 `ESP_LOG*` 呼叫），要求
+  zh／zh_s 兩顆都覆蓋；`fonts` summary 加 usable／shadowed；`--ui-dir` 相對路徑修正。
+- `tools/ui_font_extend.py`：loca 跟 `head[34]` 寫 u16／u32 並同步 head；保留 kern table；
+  cmap 重建為 SPARSE_FULL；現有 glyph 保持 bit-identical。
+- `web_tools/webmaster/static/js/78-lvfont.js`／`41-fontbin.js`：模擬器同 `.bin`
+  inspector 改 LVGL lookup＋shadowed 顯示／覆蓋檢查；`index.html` cache-bust `20270102a`。
+- 測試：`test_lvgl_studio.py` 加 3 個（firmware 字型無 shadowing＋runtime 字串覆蓋＋
+  mode labels role；`ui_font_extend` 保 glyph／loca／kern）。
+
+**驗證**（idf=v6.1.1，macOS）
+- `python3 tools/ui_spec.py check`：**PASS**（9 pages；fonts zh cmap=1217 usable=1217
+  shadowed=0、zh_s cmap=449 usable=449 shadowed=0；runtime UI 字串 38 條）。
+- 負面回歸：用 HEAD 舊字型跑 check → **3 errors**（`fonts:zh` cmap 遮蔽 戰／甦／覺；
+  `runtime:zh` 缺 `›`；`runtime:zh_s` 缺 `…任何有止變類＋`），證明新閘門捉到原本 bug。
+- `ui_spec.py check-baseline`（firmware／`web_tools/ui_design`）**PASS**。
+- `pytest web_tools/webmaster/tests/test_lvgl_studio.py -q`：**28 passed／2 failed**；
+  兩個 fail 係現行 branch 既有（`test_renderdock_simulator_flow_wiring` 仍期望 main.c 有
+  `on_identify_rsp`，但 sys handler 已搬入 action；`test_task_json_watchdog_field_overrides_loop_default`
+  期望 CP-F tasks.json watchdog=true，現時 false），同本改動無關；新加 3 tests PASS。
+- `pytest test_frontend.py -q`：8 passed；`node --check` 78-lvfont／41-fontbin PASS。
+- `bash tools/hosttest/run_all.sh`：**51/51 全部通過**。
+- `make.py build ESP32-S3-Control-Panel-F --no-doctor`：**ok 40 s**、image **2,595,504 B**
+  （0x279ab0，分區剩 38%）、sha256 `5e0d4e979c797b47…7259bad9`；
+  ELF symbols 驗證嵌入字型：zh 141,392 B／zh_s 33,952 B／icon 8,436 B；generated page
+  的 mode labels 係 `zh_s`／`zh`／`zh_s`。
+- **未上板**：`/dev/cu.usbmodem68EE8F4198301` 在 sandbox 開唔到（Operation not permitted），
+  未能 OTA／framebuffer 真機驗。下次接板用 `tools/ota.py` 推
+  `artifacts/ESP32-S3-Control-Panel-F.bin`，查 `status display` 的 `font`／`font_s` 同
+  mode 名。
+
+**未做／界線**：mode 名仍係用戶／remote 動態資料，冇法保證任意新字都喺子集；runtime 只會
+warn，要加字用 `ui_font_extend.py extend`（或重建字型）＋baseline。兩個 WebMaster 舊測試
+失敗未修（同文字系統無關，見上）。
+
+---
+
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →
