@@ -408,7 +408,7 @@ def test_firmware_lvgl_fonts_no_cmap_shadowing_and_runtime_text():
     for role, f in fonts.items():
         assert not f.shadowed, f"{role} cmap 遮蔽：{''.join(chr(c) for c in sorted(f.shadowed))}"
         # 兩顆字型都要收到動態模式名／runtime 狀態字（同一字串可能用 zh 或 zh_s）
-        for ch in "甦覺戰維修儲能爭閒脈動亮點播放停止待機暫停計時中倒數中（未有任何模式）":
+        for ch in "甦覺戰維修儲能爭閒脈動亮點播放停止待機暫停計時中倒數中未有任何模式":
             assert f.has_char(ch), f"{role} 缺 U+{ord(ch):04X} {ch}"
 
     # C runtime 非 log 中文字串：兩顆字型都要覆蓋（ui_spec check 同樣會擋）。
@@ -445,6 +445,24 @@ def test_pixel_controller_mode_labels_use_cjk_roles():
 
         walk(doc)
         assert found == {"mode_prev": "zh_s", "mode_cur": "zh", "mode_next": "zh_s"}, (rel, found)
+
+
+def test_pixel_controller_empty_mode_text_fits_one_line():
+    """CP-F 冇 mode 時的提示要用「未有任何模式」；唔可以用全形括號（120 px 會折行）。"""
+    repo = Path(__file__).resolve().parents[3]
+    tools = str(repo / "tools")
+    if tools not in sys.path:
+        sys.path.insert(0, tools)
+    from ui_fontbin import BinFont
+
+    src = (repo / "firmware" / "components" / "tasks" / "lvgl_task" /
+           "nc_ui_spec.c").read_text(encoding="utf-8")
+    assert 'lv_label_set_text(s_cp_label[1], "未有任何模式");' in src
+    assert 'lv_label_set_text(s_cp_label[1], "（未有任何模式）")' not in src
+    assert "lv_obj_set_width(s_cp_label[1], 120)" in src
+    zh = BinFont(repo / "firmware" / "components" / "ui" / "lvgl" / "fonts" / "zh_hant_16.bin")
+    assert zh.measure("未有任何模式") <= 120
+    assert zh.has_char("未") and zh.has_char("模") and zh.has_char("式")
 
 
 def test_ui_font_extend_preserves_glyphs_kern_and_loca(tmp_path):

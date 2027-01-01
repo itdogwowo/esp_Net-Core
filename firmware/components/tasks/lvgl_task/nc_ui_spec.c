@@ -4680,8 +4680,10 @@ static void cp_draw_wheel(void)
         s_cp_active_idx = 0;
         if (s_cp_label[0]) lv_label_set_text(s_cp_label[0], "");
         if (s_cp_label[1]) {
-            lv_label_set_text(s_cp_label[1], "（未有任何模式）");
-            ui_warn_missing_glyphs("cp.empty", s_font_zh, "（未有任何模式）");
+            // 唔用全形括號：mode_cur 固定闊 120 px、zh 16px，「（未有任何模式）」
+            // 8 字 = 128 px 會爆一行，只有「）」跌第二行；拿掉括號 6 字 = 96 px 一行過。
+            lv_label_set_text(s_cp_label[1], "未有任何模式");
+            ui_warn_missing_glyphs("cp.empty", s_font_zh, "未有任何模式");
             lv_obj_align(s_cp_label[1], LV_ALIGN_CENTER, 0, 6);
         }
         if (s_cp_label[2]) lv_label_set_text(s_cp_label[2], "");

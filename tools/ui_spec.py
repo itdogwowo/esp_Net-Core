@@ -41,7 +41,7 @@ HEX_COLOR_RE = re.compile(r"^0x[0-9A-Fa-f]{6}$")
 _MONT_CHARS: dict[int, set[int] | None] = {}
 
 # runtime C 字串（唔係 pages JSON）：會直接寫入 LVGL label 嘅字（例如
-# 「停止／待機／計時中」、mode 名 fallback、「（未有任何模式）」、list 描述）。
+# 「停止／待機／計時中」、mode 名 fallback、「未有任何模式」、list 描述）。
 # 呢啲字唔喺 pages JSON，舊 validator 掃唔到 → 補字漏咗都照 PASS。
 RUNTIME_UI_SOURCES = (
     "firmware/components/tasks/lvgl_task/nc_ui_spec.c",
