@@ -1244,6 +1244,50 @@ static void test_fd_leak(void)
     printf("fd leak: OK\n");
 }
 
+// 2027-01-02 prepare barrier：prepare 只開檔／驗證／armed，唔開 sink、唔出 sample；
+// go 之後才開始 pump；未 go 就 stop 要即刻釋放（唔會有 FILE*／fd 殘留）。
+static void test_prepare_go(void)
+{
+    int16_t buf[256 * 2];
+
+    mock_reset();
+    {
+        nc_px_audio_track_t t = mk("tone_220_500ms.wav", 0, 0, 1, 100);
+        CHECK(nc_audio_mode_prepare(&t, 1, 100, 20) == ESP_OK);
+        nc_audio_status_t st = status_get();
+        CHECK_U32(st.state, NC_AUDIO_STATE_PENDING);
+        CHECK(st.active);
+        CHECK_U32(nc_audio_mode_pump(buf, 256, 100), 0);   // held：唔會開 sink
+        CHECK_U32(g_mock.opens, 0);
+        CHECK_U32(g_mock.writes, 0);
+        CHECK_U32(g_mock.frames, 0);
+        CHECK(nc_audio_mode_go() == ESP_OK);
+        CHECK_U32(nc_audio_mode_pump(buf, 256, 100), 1);
+        CHECK_U32(g_mock.opens, 1);
+        CHECK_U32(g_mock.writes, 1);
+        CHECK(g_mock.frames > 0);
+        CHECK(pump_all(256, NULL) == 0);
+        CHECK_U32(g_mock.closes, 1);
+        CHECK(nc_audio_mode_go() == ESP_ERR_INVALID_STATE);   // 已完結
+    }
+
+    // prepare 後未 go 就 stop：pending 即釋放、唔會出 sample／開 sink。
+    mock_reset();
+    {
+        nc_px_audio_track_t t = mk("tone_lr_1s.wav", 0, 0, 1, 100);
+        CHECK(nc_audio_mode_prepare(&t, 1, 100, 20) == ESP_OK);
+        nc_audio_mode_stop();
+        CHECK_U32(nc_audio_mode_pump(buf, 256, 100), 0);
+        CHECK_U32(g_mock.opens, 0);
+        CHECK_U32(g_mock.frames, 0);
+        CHECK(nc_audio_mode_go() == ESP_ERR_INVALID_STATE);
+        nc_audio_status_t st = status_get();
+        CHECK(!st.active);
+        CHECK_U32(st.state, NC_AUDIO_STATE_IDLE);
+    }
+    printf("prepare/go barrier: OK\n");
+}
+
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -1267,6 +1311,7 @@ int main(int argc, char **argv)
     test_mix_and_limit();
     test_backend();
     test_steps();
+    test_prepare_go();
     test_fd_leak();
 
     (void)nc_audio_backend_unregister();

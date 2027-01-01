@@ -14,6 +14,9 @@
 // 2027-01-02：mode JSON media tracks 的控制權搬去 player_task（player_mode_loop）。
 // 呢度唔再 call player／audio API，只喺 publish_schedule() 發佈 nc_mode_media_state
 //（token／mode／step／play_state／video／audio tracks）；player 自己訂閱再控制。
+// prepare barrier（同日）：apply／restart 成功後有 video／audio track 時入
+// PREPARING，等 player ack（首幀 decoded／audio armed）＋paint prebuf 才 release
+// 時間軸；timeout／fail closed。
 #include "sdkconfig.h"
 
 #if CONFIG_NETCORE_CONTENT
@@ -32,10 +35,17 @@
 #include "nc_px_content.h"
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
+#include "nc_mode_media_prep.h"
 #include "nc_mode_media_state.h"
 #include "nc_mode_state.h"
 
 static const char *TAG = "px_content";
+
+// 2027-01-02 prepare barrier：player_task 有 build 時才要求 video／audio 預備。
+// weak：pixel-only build（Matrix）冇 player_task → NULL，唔會死等。
+extern bool nc_player_mode_available(void) __attribute__((weak));
+
+#define NC_MEDIA_PREP_TIMEOUT_MS 3000u
 
 // 圈尾保持：`/pixel/registry.json` 的 `hold_ms` 統一設定（預設 0＝一到 0 即轉場）。
 // 2026-12-09 用家：600 ms 係理解錯要求；亦唔需要逐個 mode 動態改。
@@ -63,6 +73,12 @@ typedef struct {
     uint8_t  white;           // 目前 mode 的 white_mix（0..100）
     char     dir[64];
 
+    // media prepare barrier（2027-01-02）：worker 未全部 ack OK 之前時間軸唔起步。
+    bool     preparing;
+    uint32_t prep_id;
+    uint32_t prep_start_ms;
+    uint8_t  prep_need;       // NC_MODE_PREP_*
+
     // 播放佇列
     bool     q_registry;
     uint16_t q_single_id;
@@ -75,6 +91,20 @@ typedef struct {
 } content_t;
 
 static content_t s_c;
+
+static uint8_t media_need_mask(const nc_px_mode_t *m)
+{
+    uint8_t mask = 0;
+    if (m != NULL) {
+        if (m->nvideo_tracks > 0) {
+            mask |= NC_MODE_PREP_VIDEO;
+        }
+        if (m->naudio_tracks > 0) {
+            mask |= NC_MODE_PREP_AUDIO;
+        }
+    }
+    return mask;
+}
 
 // ── 跨任務旗標（單字／bool，volatile）────────────────────────────
 static const nc_px_mode_t *volatile s_apply_req;   // content→paint：要套用的 mode
@@ -495,6 +525,7 @@ static void stop_playback(const char *why)
     s_c.mode_frames = 0;
     s_c.play_state = NC_CONTENT_STOPPED;
     s_c.holding = false;
+    s_c.preparing = false;
     ESP_LOGI(TAG, "播放結束（%s）→ 停（保持最後一格、mode %u 狀態保留）",
              why, (unsigned)s_c.cur_id);
 }
@@ -675,15 +706,23 @@ static void publish_schedule(void)
     mst.step = s_c.steps_played;
     mst.steps_total = s_c.steps_total;
     mst.play_state = s_c.play_state;
-    const bool media_ok = s_c.paint_ready && s_c.ready && !s_c.fallback &&
-                          s_c.play_state == NC_CONTENT_PLAYING &&
-                          s_applying == NULL &&
-                          !(s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total);
-    // reload／applying 期間 mode table 可能重建；media_ok 已包 paint_ready／
+    // 2027-01-02 prepare barrier：PREPARE 期間 tracks 要發俾 player／audio 去預備，
+    // 但 valid=0（未可以播）；全部 ack 齊、content release 之後才 phase=RUN。
+    const bool tracks_ok = s_c.paint_ready && s_c.ready && !s_c.fallback &&
+                           s_applying == NULL && s_c.cur_id != 0 &&
+                           !(s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total);
+    const bool preparing = tracks_ok && s_c.preparing;
+    const bool running = tracks_ok && !s_c.preparing &&
+                         s_c.play_state == NC_CONTENT_PLAYING;
+    mst.prep_id = s_c.prep_id;
+    mst.phase = preparing ? NC_MODE_MEDIA_PHASE_PREPARE
+                          : (running ? NC_MODE_MEDIA_PHASE_RUN
+                                     : NC_MODE_MEDIA_PHASE_IDLE);
+    // reload／applying 期間 mode table 可能重建；tracks_ok 已包 paint_ready／
     // ready／!fallback／s_applying==NULL，先至好 dereference mode pointer。
     const nc_px_mode_t *cur =
-        (media_ok && s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
-    if (media_ok && cur != NULL) {
+        (tracks_ok && s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
+    if (tracks_ok && cur != NULL) {
         if (cur->nvideo_tracks > 0) {
             const nc_px_media_track_t *v = &cur->video_tracks[0];
             mst.n_video = 1;
@@ -710,7 +749,7 @@ static void publish_schedule(void)
         }
         mst.n_audio = na;
         mst.audio_limit = cur->audio_limit;
-        mst.valid = (mst.n_video > 0 || mst.n_audio > 0) ? 1u : 0u;
+        mst.valid = (running && (mst.n_video > 0 || mst.n_audio > 0)) ? 1u : 0u;
     }
     nc_mode_media_state_publish(&mst);
 }
@@ -744,11 +783,13 @@ void nc_content_tick(void)
 {
     if (!s_c.paint_ready) {
         // reload／paint 未 ready：publish_schedule 會發 media invalid → player 停。
+        s_c.preparing = false;
         publish_schedule();
         return;
     }
     // 0x3106：暫停／熄燈
     if (s_pending_stop) {
+        s_c.preparing = false;
         s_pending_stop = false;
         s_pending_mode = 0xFFFF;
         if (s_pending_stop_action == 1u) {
@@ -763,6 +804,44 @@ void nc_content_tick(void)
             s_c.play_state = NC_CONTENT_PAUSED;
             ESP_LOGI(TAG, "MODE_STOP action=0 → 暫停（保持最後一格、mode %u）",
                      (unsigned)s_c.cur_id);
+        }
+    }
+    // 新 apply／restart 進行中：舊 prepare 作廢（player 見到 phase=IDLE 會收）；
+    // 新 apply_done 會再開新 prep_id。
+    if (s_c.preparing && s_applying != NULL) {
+        s_c.preparing = false;
+        ESP_LOGI(TAG, "media prepare 取消（有新 apply／restart）");
+    }
+    // prepare barrier：等 player_task 真正 video 首幀 decoded／audio armed。
+    if (s_c.preparing) {
+        uint8_t fail_mask = 0;
+        const uint8_t ready_mask =
+            nc_mode_media_prep_poll(s_c.prep_id, s_c.prep_need, &fail_mask);
+        const uint32_t now_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        if (fail_mask != 0u) {
+            ESP_LOGE(TAG, "media prepare 失敗（prep_id=%u fail=0x%02x）→ 唔開始時間軸",
+                     (unsigned)s_c.prep_id, (unsigned)fail_mask);
+            s_c.preparing = false;
+            s_c.ready = false;
+            s_c.fallback = true;
+            s_c.play_state = NC_CONTENT_STOPPED;
+        } else if ((ready_mask & s_c.prep_need) == s_c.prep_need) {
+            s_c.preparing = false;
+            s_c.play_state = NC_CONTENT_PLAYING;
+            s_c.steps_played = 0;
+            s_c.end_done = false;
+            s_c.holding = false;
+            ESP_LOGI(TAG, "media prepare 完成（prep_id=%u need=0x%02x）→ 開始時間軸",
+                     (unsigned)s_c.prep_id, (unsigned)s_c.prep_need);
+        } else if ((uint32_t)(now_ms - s_c.prep_start_ms) >= NC_MEDIA_PREP_TIMEOUT_MS) {
+            ESP_LOGE(TAG, "media prepare timeout（prep_id=%u need=0x%02x ready=0x%02x）"
+                          " → 唔開始時間軸",
+                     (unsigned)s_c.prep_id, (unsigned)s_c.prep_need,
+                     (unsigned)ready_mask);
+            s_c.preparing = false;
+            s_c.ready = false;
+            s_c.fallback = true;
+            s_c.play_state = NC_CONTENT_STOPPED;
         }
     }
     // 0xF06D／0x3105 排隊：等到 start_delay 到期才交 apply
@@ -816,6 +895,7 @@ void nc_content_apply_done(bool ok, uint16_t epoch, uint32_t steps_total)
         s_c.end_done = false;
         s_c.cur_id = 0;
         s_c.holding = false;
+        s_c.preparing = false;
         s_applying = NULL;
         s_applying_restart = false;
         return;
@@ -831,6 +911,24 @@ void nc_content_apply_done(bool ok, uint16_t epoch, uint32_t steps_total)
     s_c.token++;
     note_mode(m);
     refresh_timing(m, steps_total, !restart);
+    const nc_px_mode_t *cur = (s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
+    const uint8_t need = media_need_mask(cur);
+    const bool player_built = (nc_player_mode_available != NULL);
+    s_c.preparing = false;
+    s_c.prep_need = 0;
+    if (need != 0u && player_built) {
+        s_c.preparing = true;
+        s_c.prep_id++;
+        s_c.prep_need = need;
+        s_c.prep_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
+        s_c.play_state = NC_CONTENT_PREPARING;
+        nc_mode_media_prep_begin(s_c.prep_id, need);
+        ESP_LOGI(TAG, "media prepare 開始（prep_id=%u need=0x%02x mode=%s）",
+                 (unsigned)s_c.prep_id, (unsigned)need,
+                 nc_px_name_dict_global_str(cur != NULL ? cur->name_id : 0));
+    } else if (need != 0u) {
+        ESP_LOGW(TAG, "player_task 未 build → media prepare 略過（video／audio 唔會播）");
+    }
 }
 
 void nc_content_observe(uint16_t mode, uint16_t epoch, uint16_t step)
@@ -853,6 +951,9 @@ void nc_content_observe(uint16_t mode, uint16_t epoch, uint16_t step)
 void nc_content_note_paint_ready(bool ready)
 {
     s_c.paint_ready = ready;
+    if (!ready) {
+        s_c.preparing = false;
+    }
 }
 
 void nc_content_note_fallback(void)
@@ -865,6 +966,7 @@ void nc_content_note_fallback(void)
     s_c.steps_total = 0;
     s_c.end_done = false;
     s_c.holding = false;
+    s_c.preparing = false;
 }
 
 bool nc_content_should_paint(void)

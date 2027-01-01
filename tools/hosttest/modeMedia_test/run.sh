@@ -19,6 +19,7 @@ mkdir -p "$OUT"
     "$T/sched_test.c" \
     "firmware/components/tasks/player_task/nc_player_mode.c" \
     "firmware/components/sys/mode/nc_mode_media_state.c" \
+    "firmware/components/sys/mode/nc_mode_media_prep.c" \
     -o "$OUT/modeMedia_test"
 "$OUT/modeMedia_test"
 

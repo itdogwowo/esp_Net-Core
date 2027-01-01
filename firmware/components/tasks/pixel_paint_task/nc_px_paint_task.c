@@ -272,6 +272,10 @@ typedef struct {
     // effect frame，所以要按 System.frame_interval_ms 排 deadline（見 content_frame_media）。
     int64_t              media_next_us;     // 下一格 media frame 的 deadline（esp_timer µs）
     uint32_t             media_period_us;   // 一格 = frame_interval_ms × 1000
+    // prepare barrier（2027-01-02）：apply 時已讀定第一格內容（delay 之後那格），
+    // 時間軸 release 後直接用 prebuf，唔使等 FAT read。
+    uint8_t             *media_prebuf;      // PSRAM：px × 4
+    bool                 media_prebuf_valid;
 
     // 0xF06B 快照：最近一次 commit 的 4 B/px 畫面（最多 SHOWFRAME_PX_MAX 顆）。
     // 由 paint loop 寫、nc4 decode task 讀 → 用 spinlock 護住。
@@ -736,6 +740,7 @@ static void media_close(void)
     s_content.media_read_err = false;
     s_content.media_next_us = 0;
     s_content.media_period_us = 0;
+    s_content.media_prebuf_valid = false;
     memset(&s_content.media_track, 0, sizeof(s_content.media_track));
 }
 
@@ -766,17 +771,24 @@ static bool content_frame_media(void)
         uint32_t file_frame = 0;
         if (nc_px_pixel_track_frame_at(&s_content.media_track, s_content.media_avail_frames,
                                        s_content.steps_done, &file_frame)) {
-            const uint64_t off = (uint64_t)file_frame *
-                                 (uint64_t)s_content.media_frame_bytes;
-            if (off <= (uint64_t)LONG_MAX &&
-                fseek(s_content.media_fp, (long)off, SEEK_SET) == 0 &&
-                fread(p, 1, (size_t)s_content.media_frame_bytes, s_content.media_fp) ==
-                    (size_t)s_content.media_frame_bytes) {
+            if (s_content.media_prebuf_valid && s_content.media_prebuf != NULL &&
+                file_frame == s_content.media_track.start_frame) {
+                memcpy(p, s_content.media_prebuf,
+                       (size_t)s_content.media_frame_bytes);
                 have = true;
-            } else if (!s_content.media_read_err) {
-                s_content.media_read_err = true;
-                ESP_LOGW(TAG, "pixel track 讀取失敗：%s frame=%u → 之後出黑格",
-                         s_content.media_track.file, (unsigned)file_frame);
+            } else {
+                const uint64_t off = (uint64_t)file_frame *
+                                     (uint64_t)s_content.media_frame_bytes;
+                if (off <= (uint64_t)LONG_MAX &&
+                    fseek(s_content.media_fp, (long)off, SEEK_SET) == 0 &&
+                    fread(p, 1, (size_t)s_content.media_frame_bytes, s_content.media_fp) ==
+                        (size_t)s_content.media_frame_bytes) {
+                    have = true;
+                } else if (!s_content.media_read_err) {
+                    s_content.media_read_err = true;
+                    ESP_LOGW(TAG, "pixel track 讀取失敗：%s frame=%u → 之後出黑格",
+                             s_content.media_track.file, (unsigned)file_frame);
+                }
             }
         }
     }
@@ -1057,6 +1069,11 @@ static void content_state_reset(void)
         heap_caps_free(s_content.canvas);
         s_content.canvas = NULL;
     }
+    if (s_content.media_prebuf != NULL) {
+        heap_caps_free(s_content.media_prebuf);
+        s_content.media_prebuf = NULL;
+    }
+    s_content.media_prebuf_valid = false;
     s_content.ready = false;
     s_content.fallback = false;
     s_content.q = NULL;
@@ -1832,6 +1849,29 @@ static esp_err_t content_apply_media_mode(const nc_px_mode_t *mode)
         s_content.media_fp = fp;
         s_content.media_has_pixel = true;
         s_content.media_read_err = false;
+        // prepare barrier：apply 期間先讀定「delay 之後第一格有內容」那格；
+        // 時間軸 release 後第一格直接用 prebuf，唔使等 FAT read。
+        s_content.media_prebuf_valid = false;
+        if (s_content.media_prebuf != NULL) {
+            uint32_t file_frame = 0;
+            if (nc_px_pixel_track_frame_at(&s_content.media_track,
+                                           s_content.media_avail_frames,
+                                           s_content.media_track.delay_frames,
+                                           &file_frame)) {
+                const uint64_t off = (uint64_t)file_frame *
+                                     (uint64_t)s_content.media_frame_bytes;
+                if (off <= (uint64_t)LONG_MAX &&
+                    fseek(fp, (long)off, SEEK_SET) == 0 &&
+                    fread(s_content.media_prebuf, 1,
+                          (size_t)s_content.media_frame_bytes, fp) ==
+                        (size_t)s_content.media_frame_bytes) {
+                    s_content.media_prebuf_valid = true;
+                } else {
+                    ESP_LOGW(TAG, "pixel track 首格 pre-read 失敗：%s frame=%u（開始後再讀）",
+                             pt->file, (unsigned)file_frame);
+                }
+            }
+        }
     }
     const uint32_t steps = nc_px_mode_steps_avail(mode, avail_frames);
     note_steps_cap(mode, steps);
@@ -2308,6 +2348,14 @@ static void content_start_pipeline(void)
             return;
         }
         memset(s_content.canvas, 0, (size_t)s_content.px * NC_PX_BPP);
+    }
+    if (s_content.media_prebuf == NULL) {
+        s_content.media_prebuf = (uint8_t *)heap_caps_malloc(
+            (size_t)s_content.px * NC_PX_BPP, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        if (s_content.media_prebuf == NULL) {
+            content_set_fallback("media 首格 prebuf 配置失敗（PSRAM）");
+            return;
+        }
     }
 
     // ② 檔案樹：/data 由 store 掛載（B02 在任務啟動之前）。

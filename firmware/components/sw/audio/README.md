@@ -135,6 +135,10 @@ CONFIG_NETCORE_AUDIO_I2S_XSMT_GPIO=12    # 可選：PCM5102 soft-mute，拉高�
 
 player_task 的 `nc_player_mode.c` 喺 mode start 一次過交全部 tracks
 （`nc_audio_mode_start()`），backend 自己處理 delay；`stop()` 收。
+2027-01-02 prepare barrier：player controller 先用
+`nc_audio_mode_prepare()` 做齊開檔／header 驗證／seek／armed（pump 見 armed 回 0、
+唔開 sink、唔出聲），content 收齊 video／audio ack release 之後才
+`nc_audio_mode_go()` 由 sample 0 開始；`nc_audio_mode_start()` 舊語義不變。
 `frames=0`（natural）audio 的 mode 長度：`nc_px_mode_steps()` 現時只計 `frames>0`；
 要支援 natural audio 到尾，content／pixel step 計算可以 weak-link
 `nc_audio_mode_steps(mode->audio_tracks, mode->naudio_tracks, frame_ms)` 取 max

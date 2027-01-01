@@ -5,7 +5,9 @@
 > **狀態**：2027-01-02。格式、parser／validator、scan、pixel `.bin` runtime、
 > video track range、audio WAV engine 已實作；播放控制權 2027-01-02 搬去
 > `player_task`（`player_mode_loop` 訂閱 `nc_mode_media_state`），render／pixel
-> 只發佈狀態。host tests 及 firmware builds 通過。**未上真機**：repo 冇一塊 board／project 同時有 TFT＋LED＋
+> 只發佈狀態；同日加 **prepare barrier**（video 首幀 decoded／audio armed／pixel
+> 首格 prebuf 全部做好才 release 時間軸）。host tests 及 firmware builds 通過。
+> **未上真機三路同播**：repo 冇一塊 board／project 同時有 TFT＋LED＋
 > audio，亦冇 PCM5102／I2S wiring；`audio_task` 係 opt-in（Kconfig default n）。詳見 §6。
 > **類別**：設計筆記（03_notes）。
 > **相關**：[`mode-catalog.md`](mode-catalog.md)（播放佇列／maxF／play_loop 等）、
@@ -169,20 +171,27 @@ video／audio 不變：
 
 ### 4.2 Runtime 觸發／各路換算
 
-- **播放控制權（2027-01-02）**：content tick 只發佈 `nc_mode_media_state`（token／mode／
-  observed step／play_state／tracks，seqlock）；`player_task` 的 `player_mode_loop`
-  （10 ms，`nc_player_mode.c`）訂閱，自己決定開始／停止 video 同 audio。
-  apply／restart 成功、token +1 → 新 session；pause／stop／fallback／mode 行到
-  `steps_total`（state valid=0）→ 收 session。render／pixel 唔直接 call player／audio API。
+- **播放控制權＋prepare barrier（2027-01-02）**：content tick 只發佈
+  `nc_mode_media_state`（token／mode／observed step／play_state／phase／prep_id／
+  tracks，seqlock）；`player_task` 的 `player_mode_loop`（10 ms，`nc_player_mode.c`）
+  訂閱，自己決定 prepare／release／stop video 同 audio。apply／restart 成功後若
+  mode 有 video／audio track，content 入 PREPARING：player 做齊 video 首幀 decode
+  並 park、audio 開檔／驗證並 armed，經 `nc_mode_media_prep` ack；pixel track 的
+  第一格內容喺 paint apply 時已 prebuf。全部 ack OK 才 release（phase=RUN、play_state
+  PLAYING、step 0）；pause／stop／fallback／mode 尾（state valid=0）→ 收 session。
+  render／pixel 唔直接 call player／audio API。
 - **pixel.tracks**：paint 直接讀 raw `.bin` 寫 `prd` ring；每 mode 格一格，按
   `frame_interval_ms` 排 deadline（第一格即出）。`delay_frames` 前、`frames` 完咗、
   檔尾、或 `start_frame` 越界 → 該格出黑（steps 照行）。raw 畫面**原樣輸出，唔做
   white mix**。檔案缺失／大細唔係 `px×4` 整數倍 → apply 失敗（fallback）。
-- **video.tracks**：player controller 見 observed mode step 到 `delay_frames` 才 call
-  `nc_player_play_track(file, start_frame, frames, frame_ms)`；player backend 用
+- **video.tracks**：prepare 完成後 video 首幀已 decoded／park；RUN 後 player
+  controller 見 `delay_frames==0` 或 observed mode step 到 `delay_frames` 才 release
+  （首幀 submit）；player backend 用
   `ceil(frames_mode × frame_ms × fps / 1000)` 計 source frames，clamp 到檔尾。
   `start_frame` 越界 → player async error（log＋status.err）；範圍過長會 clamp。
-- **audio.tracks**：player controller 喺 mode start 一次過交 audio engine；每 track 自己按
+- **audio.tracks**：player controller 喺 PREPARE 階段一次過交 audio engine
+  （`nc_audio_mode_prepare`：開檔／驗證／armed，唔出聲）；RUN 後 `nc_audio_mode_go()`
+  才由 sample 0 開始。每 track 自己按
   `delay_frames`（mode 格）／`frames`（mode 格）／`volume` 排時間軸。
   `frames>0` 的 samples = `floor(frames×frame_ms×44100/1000)`；`frames=0` 播到 WAV EOF。
   接受 44.1 kHz／16-bit PCM 的 mono／stereo，mono upmix；其他格式明示拒絕。
@@ -192,6 +201,97 @@ video／audio 不變：
 - `frames=0` 的自然長度：pixel track 由 apply 時檔案大小計（`start_frame..EOF`）；
   video／audio 的 backend 會播到 EOF，但 **mode timeline 唔知自然長度**（貢獻 0），
   除非有 `maxF` 或其他 track 提供長度；media-only 而兩者皆無時 mode 唔會自動結束。
+
+### 4.3 檔案預備時間量測（2027-01-02，CP-F CID 0x9830）
+
+用臨時 instrumentation build 喺 CP-F（ESP32-S3 240 MHz、Octo PSRAM、`/data` SPI FAT、
+SD 卡 4-bit）量；`first_frame`＝`player_loop` 收到 job → 第一格 page done
+（`nc_display_external_drain` 完成），`from_call` 再加 action→`player_loop` pickup；
+**未計** content→`player_mode_loop` 的 10 ms poll 同 render push tick。數值係中位數
+（每項 3–4 次，暖 cache，除非註明）。單位 ms。
+
+| 素材 | probe | read_open | mix_begin | read0 | decode0 | first_frame | from_call |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| AVI 160×120 8f（25.8 KB） | 7.4 | 4.7 | 200.6 | 0.44 | 4.53 | 217.4 | 225.0 |
+| AVI 160×120 1f（3.4 KB） | 5.8 | 3.6 | 200.2 | 0.50 | 4.51 | 214.3 | 220.2 |
+| AVI 160×120 200f（643 KB） | 7.4 | 4.8 | 200.6 | 0.47 | 4.49 | 217.6 | 225.3 |
+| AVI 320×240 8f（48.7 KB） | 7.5 | 4.8 | 200.4 | 1.44 | 14.27 | 242.4 | 250.2 |
+| AVI 160×120 8f q95（36.1 KB） | 7.4 | 4.8 | 200.0 | 1.40 | 4.85 | 218.5 | 225.9 |
+| AVI 200f，start_frame=100 | 7.5 | **55.2** | 200.0 | 1.86 | 4.5 | 269.1 | 276.9 |
+| JPEG seq 8 張（160×120） | 11.5 | 3.4 | 200.1 | 3.60 | 4.5 | 221.3 | 232.9 |
+| JPEG seq 40 張（160×120） | 12.8 | 4.0 | 200.1 | 3.56 | 4.55 | 222.3 | 235.2 |
+| RAW 160×120（4f，153.6 KB） | 5.5 | 1.8 | 200.5 | 7.71 | 0 | 217.7 | 223.6 |
+| RAW 320×240（4f，614.4 KB） | 5.2 | 1.8 | 200.3 | 26.1 | 0 | 255.4 | 260.7 |
+| SD AVI 320×240（198.9 KB snow） | 10.3 | 8.0 | ~200 | 7.1 | 35.1 | 299.7 | — |
+| SD RAW 320×240（614.4 KB） | 5.9 | 1.8 | ~200 | 20.3 | 0 | 243.9 | — |
+| SD JPEG seq 320×240（3 張 snow） | 12.2 | 3.1 | ~200 | 10.4 | 38.5 | 303.9 | — |
+
+- **固定 200 ms**：`player_mix_task` 的 `mix_begin_impl()` 用
+  `vTaskDelay(200 ms)` 等 LVGL display loop 收手；佔 first_frame 大部分。真正
+  probe／open／read／decode 只係十幾至幾十 ms。
+- **檔案總大小唔係直接因素**：AVI 8→200 格（25.8→643 KB）first_frame 幾乎一樣；
+  audio WAV 1 s→5 s 開檔時間一樣（見下）；pixel `.bin` 8 KB→131 KB 開檔＋首讀一樣。
+  真正影響係 **resolution／首幀 JPEG bytes／內容複雜度**（decode 4.5→14→35 ms）、
+  **`start_frame` 的 AVI skip**（+50 ms／100 chunks）、**storage 讀取速度**、
+  **AVI header／JPEG seq 目錄數**、**track 數**。
+- **冷 cache**（reboot 後第一次）：AVI 160×120 from_call 225→232.5 ms（probe 7.4→10.6、
+  read_open 4.7→8.7）；JPEG seq 第 8 張 from_call 233→261 ms（probe 11.5→37.5，
+  第一次 directory／JPEG header）；RAW 224→228 ms。
+- **Audio open／parse**（`nc_audio_mode_prepare`，真 WAV＋engine；bench sink）：
+  1 軌 **3.9 ms**、4 軌 **14.0–14.3 ms**（≈3.5 ms／track）；1 s vs 5 s WAV 冇分別。
+  首個 pump（256 frames render）1 軌 0.29 ms／4 軌 0.64 ms；真 `null` sink
+  `write()` 另加 ≈5.8 ms，audio_task wake／I2S open 未計（CP-F 未開 audio）。
+- **基本 FAT primitives**（file bench）：`stat` 1.5 ms、`fopen` 1.4 ms、
+  seek END＋SET 0.8–1.6 ms、read 4 KB 0.7 ms、38.4 KB 6.7 ms、153.6 KB 25.3 ms；
+  pixel 256 B／4 KB 首讀 0.68／0.72 ms；SD 16 KB read 2.15 ms。即 open 本身已係
+  ms 級，read 係 bytes 線性（/data ≈6 MB/s、SD ≈7.5 MB/s，該等測試）。
+- **舊 MPY 對照**：舊 `mp_Net-Core` 有 SET→READY_ACK→PLAY，但 READY 只包
+  stream 第一格 raw commit／audio 開檔＋header 驗證，唔包真出畫出聲；舊 repo
+  **冇** request→READY 實測數字。舊文件有 FS／開檔模式差異（S3 flash+folder
+  ~30.9 ms vs sd+pack ~1.05 ms；P4 內部 flash `statvfs` 831 ms 只係上傳路徑），
+  所以「唔同 MCU 預備時間唔同」更可能係 SD／flash／開檔模式／firmware snapshot
+  混合，唔可以直接歸因 MPY。C 版仍有 MCU／storage 相關的 decode／I/O 成本，
+  但冇 Python interpreter／GC；今次量到的主導項係固定 200 ms drain，而唔係檔案大小。
+
+### 4.4 Prepare barrier（2027-01-02）
+
+**「prepared」定義（唔係改完 state）**：
+
+| 路 | prepared 做到 | release 之後 |
+|---|---|---|
+| video AVI／JPEG seq／RAW | probe／range／PSRAM alloc／read_open／`mix_begin`（pause LVGL＋drain）／read0／**decode0 完成**；park 喺 `mix_submit(frame0)` 之前 | release 後即刻 read1／submit frame0；`t_start`＝release 時刻，pacing 由此計 |
+| audio WAV（最多 4 軌） | `nc_audio_mode_prepare()`：所有 WAV open＋header 驗證＋range＋seek＋engine pending；**armed（pump 見 hold 回 0，唔開 sink、唔出 sample）** | `nc_audio_mode_go()`：wake audio_task → 由 sample 0 開始；per-track `delay_frames` 由 engine 計 |
+| pixel.tracks `.bin` | apply 時 `fopen`＋geometry；**prebuf 讀定 delay 後第一格內容**（PSRAM `px×4`） | RUN 起由 prebuf 出第一格內容；delay 前照出黑格；之後每格照舊 fseek/fread |
+| map／effect（無 media track） | layout／effect 已在 apply 完成（無檔案要 prepare） | 照舊 |
+
+**流程**：
+
+1. apply／restart 成功後，若 mode 有 video／audio track 且 `player_task` 有 build
+   （weak `nc_player_mode_available()`；pixel-only build NULL），content 入
+   `NC_CONTENT_PREPARING`：`prep_id++`、`play_state=PREPARING`、發
+   `phase=PREPARE`（tracks 照發、`valid=0`）；`nc_mode_state` 的
+   `NC_MODE_PLAY_PREPARING=3` 令 effect／subscriber 唔 advance。paint 因
+   `nc_content_should_paint()==false` 只 freeze，唔計步。
+2. player_task `player_mode_loop` 見 PREPARE：video 用
+   `nc_player_prepare_track()` 開 prepare job，player_loop 做齊上述 prepared
+   工作後 park；audio 用 `nc_audio_mode_prepare()` 開檔／驗證／armed（audio backend
+   未 ready 則 ack OK 但略過，唔卡 video／pixel）。每 owner 做好才
+   `nc_mode_media_prep_ack(owner, prep_id, ok)`（32-bit atomic／單 writer）。
+3. content 每 tick poll `nc_mode_media_prep_poll()`；required ack 全部 OK →
+   `preparing=false`、`play_state=PLAYING`、`steps_played=0`，下一個 publish
+   `phase=RUN`、`valid=1`。timeout **3000 ms** 或任何 fail ack → fail closed：
+   唔 release 時間軸，fallback／stop，player cancel prepared＋close audio。
+4. RUN：paint 由 step 1 開始（pixel prebuf 第一格即出）；player_mode_loop
+   `nc_audio_mode_go()`；video `delay_frames==0` 即 `nc_player_release_prepared()`
+   （delay>0 等 observed step >= delay_frames）。pause／stop／reload／新 apply／
+   mode 尾 → phase IDLE／valid=0 → cancel prepared／stop。`prep_id` 遞增令舊 ack
+   自然失效。
+5. **兼容**：`player_task` 未 build（Matrix）→ 略過 video／audio prepare（pixel
+   track 照播，舊行為）；legacy RUN（phase IDLE＋valid=1，冇 PREPARE）仍可即時起播。
+   audio backend 未 ready → 同舊行為一樣跳過 audio。未做 run-at-us lead／sub-frame
+   對齊：owner 由各自 loop 見到 RUN 後開始（player_mode 10 ms、paint 1 ms、audio
+   wake；pixel 真正出燈仍要等 render timer 0–20 ms），因此三路仍有 task poll／
+   display 級的幾 ms–20 ms 差。
 
 ## 5. 檔案格式／路徑
 
@@ -238,17 +338,29 @@ video／audio 不變：
 - [`nc_mode_media_state.h`](../../firmware/components/sys/mode/include/nc_mode_media_state.h)＋
   [`nc_px_content.c`](../../firmware/components/tasks/render_task/nc_px_content.c)：
   content tick 喺 `publish_schedule()` 只發佈 media 播放意圖（seqlock）；
-  token／mode／step／play_state／tracks，發佈前 copy track，唔留 mode table pointer
-  （reload free 安全）。舊 `render_task/nc_mode_media.c` 已刪除。
+  token／mode／step／play_state／phase／prep_id／tracks，發佈前 copy track，唔留
+  mode table pointer（reload free 安全）。apply／restart 後有 video／audio track
+  時入 PREPARING（`play_state=PREPARING`、phase=PREPARE）；收齊
+  `nc_mode_media_prep` ack 才 release（phase=RUN）；timeout／fail closed。
+  舊 `render_task/nc_mode_media.c` 已刪除。
+- [`nc_mode_media_prep.h`](../../firmware/components/sys/mode/include/nc_mode_media_prep.h)：
+  prepare barrier owner ack（video／audio／pixel per-slot 32-bit atomic；prep_id
+  不匹配即忽略）。
 - [`nc_player_mode.c`](../../firmware/components/tasks/player_task/nc_player_mode.c)＋
   [`nc_player.c`](../../firmware/components/tasks/player_task/nc_player.c)：
   player_task 新增 `player_mode_loop`（10 ms、stack 4096）→ `nc_player_mode_tick()`：
-  apply／restart token 觸發新 session、audio 喺 mode start 一次過交、video 等
-  `delay_frames` 到才 `nc_player_play_track()`、mode end／pause／stop／fallback
-  收 video＋audio。`player_task` 獨佔 `nc_player_play_track／stop` 同
-  `nc_audio_mode_start／stop` 控制權；`audio_task` 只做 sink／pump。
+  PREPARE 時 `nc_player_prepare_track()` 令 video 做齊 probe／alloc／read_open／
+  mix_begin／read0／decode0 後 park，audio `nc_audio_mode_prepare()` 開檔／armed；
+  ack 齊後 RUN 才 release video（delay=0 即 release、否則等 observed step）＋
+  `nc_audio_mode_go()`；mode end／pause／stop／fallback 取消 prepared／收
+  session。`player_task` 獨佔 `nc_player_play_track／stop` 同
+  `nc_audio_mode_start／prepare／go／stop` 控制權；`audio_task` 只做 sink／pump。
   `pixel.tracks` raw `.bin` 仍由 `pixel_paint_task` 直接讀寫 LED ring
-  （pixel-only build 冇 player_task，而且只有 paint 可以寫 LED ring）。
+  （pixel-only build 冇 player_task，而且只有 paint 可以寫 LED ring）；paint apply
+  時另外 prebuf 第一格內容（見 §4.4）。
+- [`nc_audio_mode.c`](../../firmware/components/sw/audio/nc_audio_mode.c)：
+  加 `nc_audio_mode_prepare()`（hold armed，pump 回 0）＋`nc_audio_mode_go()`；
+  `nc_audio_mode_start()` 舊語義不變（start = prepare＋go）。
 - 生成素材：[`example/mode-media/`](../../example/mode-media/)（`.bin`／`.avi`／`.wav`
   ＋ mode JSON；`generate.py` 可重現）。這是自制測試素材，不是 burn-in 資料。
 - [`tools/hosttest/pxLayer_test/pxLayer_test.c`](../../tools/hosttest/pxLayer_test/pxLayer_test.c)：
@@ -315,3 +427,29 @@ tools/hosttest/audio_test/run.sh
   reset`，Matrix ELF 有 `nc_mode_media_state_publish`，而 Matrix `nc_px_content.c.obj`
   冇 `nc_player_*`／`nc_audio_mode_*` undefined ref。**注意**：default project 冇一塊
   同時開 TFT player＋pixel content，所以兩邊分開 build 驗；未有 hardware 三路同播。
+
+2027-01-02（prepare barrier 後）：
+
+- `modeMedia_test/sched_test.c` 改為 barrier state-driven（compile
+  `nc_player_mode.c`＋`nc_mode_media_state.c`＋`nc_mode_media_prep.c`）：
+  PREPARE 只 prepare 唔 release／唔播、video READY＋audio armed 才 ack、RUN 後
+  delay_frames 控制 release、prepare fail／audio fail／backend 未 ready／audio-only／
+  video-only／abort／新 prep_id／reset／legacy RUN／舊 prep ack 忽略；**ALL PASS**。
+- `audio_test` 加 `prepare/go barrier`：prepare 後 pump 回 0、唔開 sink／唔出
+  sample；go 後才 pump；未 go 就 stop 即釋放；**ALL PASS（5780 checks）**。
+  全套 `tools/hosttest/run_all.sh` 全過。
+- Firmware build：CP-F（player）／Matrix（content+pixel）／臨時 combined
+  `ESP32-S3-Control-Panel-F-All`（TFT+LVGL+player+pixel+content；build 完即刪）都
+  成功；combined ELF 有 `nc_player_mode_available`、`nc_mode_media_prep_*`、
+  `nc_player_prepare_track`、`nc_audio_mode_prepare/go`，`nc_px_content.c.obj` 的
+  `nc_mode_media_prep_*` 有 resolve、`nc_player_mode_available` 係 weak ref。
+- 真機（CP-F，臨時 instrumentation build）：用真正 `player_mode_loop`＋
+  `player_loop` 經 `PREPARE→RUN` 播 `/data/media/a.avi`（160×120、8f mode /
+  2 source frames）：prepare 開始→video ack **225.8 ms**（包 200 ms mix_begin＋
+  probe/open/decode0）、release 後 playback 完成；`prepare ready` 之後 15 ms
+  `video release`。缺檔（`nope.avi`）：prepare **11.7 ms** fail、冇 release、
+  action 回 -1。**未計** content/pixel；audio backend 未開（controller 正確 ack
+  skip 未在真機行）。
+- **仍未做真機三路同播**：audio barrier／pixel prebuf／content PREPARING 只經
+  host test 或 build 驗；冇一塊板同時 TFT＋LED＋audio。combined build 只證明
+  compile／link，未上板。

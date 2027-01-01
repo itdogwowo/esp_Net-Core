@@ -23,7 +23,12 @@ extern "C" {
 #endif
 
 // 播放狀態（同舊 paint API 一致）
-enum { NC_CONTENT_PLAYING = 0, NC_CONTENT_PAUSED = 1, NC_CONTENT_STOPPED = 2 };
+enum {
+    NC_CONTENT_PLAYING = 0,
+    NC_CONTENT_PAUSED = 1,
+    NC_CONTENT_STOPPED = 2,
+    NC_CONTENT_PREPARING = 3,   // media files 預備中；時間軸未起步（2027-01-02）
+};
 
 // mode manager → paint 的 request（paint 自己任務消費；manager 唔直接拿 paint lock）。
 typedef enum {

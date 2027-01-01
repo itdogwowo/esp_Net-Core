@@ -29,6 +29,8 @@ extern "C" {
 #define NC_MODE_PLAY_PLAYING       0u
 #define NC_MODE_PLAY_PAUSED        1u
 #define NC_MODE_PLAY_STOPPED       2u
+// 2027-01-02：media preparation 中；時間軸未起步，subscriber 唔應該 advance。
+#define NC_MODE_PLAY_PREPARING     3u
 
 typedef struct {
     uint32_t seq;              // publisher 每次 publish 遞增；讀者對比版本

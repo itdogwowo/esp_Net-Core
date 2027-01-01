@@ -69,6 +69,27 @@ esp_err_t nc_player_play_track(const char *file, uint32_t start_frame,
 esp_err_t nc_player_stop(void);
 bool nc_player_busy(void);
 
+// ── mode media prepare barrier（2027-01-02）────────────────────────
+// prepare_track：player_task 自己 probe／range／alloc／read_open／mix_begin／
+// read0／decode0，做到「release 後只需 submit 第一格」就 park，並回報狀態；
+// 唔會出 frame、唔會 pacing。release 後由 player_loop 接手播。
+// 狀態：0=none／idle、1=busy、2=ready（已 park）、3=failed、4=released/playing。
+// prep_id 由 mode manager 每次 prepare 遞增；舊 prep_id 的 state 查詢回 0。
+typedef enum {
+    NC_PLAYER_PREP_NONE = 0,
+    NC_PLAYER_PREP_BUSY = 1,
+    NC_PLAYER_PREP_READY = 2,
+    NC_PLAYER_PREP_FAILED = 3,
+    NC_PLAYER_PREP_RELEASED = 4,
+} nc_player_prep_state_t;
+
+esp_err_t nc_player_prepare_track(const char *file, uint32_t start_frame,
+                                  uint32_t frames_mode, uint16_t frame_ms,
+                                  uint32_t prep_id);
+int nc_player_prepare_state(uint32_t prep_id, int *err);
+esp_err_t nc_player_release_prepared(uint32_t prep_id);
+esp_err_t nc_player_cancel_prepared(uint32_t prep_id);
+
 // status JSON（無 LF）；回傳寫入長度。欄位：busy／err／done／total／start／w／h／uri／
 // stage／jerr。track playback 時 uri 係 caller 傳入嘅檔案路徑。
 int nc_player_status_json(char *out, size_t cap);

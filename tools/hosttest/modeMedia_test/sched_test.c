@@ -1,10 +1,16 @@
-// modeMedia_test — player_task mode media controller（state-driven）host test。
+// modeMedia_test — player_task mode media controller（prepare barrier）host test。
 //
-// 2027-01-02 用家定案：video／audio track 的播放控制權喺 player_task；render_task
-// 只發佈 nc_mode_media_state。呢個 test 直接 compile nc_player_mode.c＋
-// nc_mode_media_state.c，用 strong stubs 代替 nc_player／nc_audio backend，確保
-// 「delay_frames 到先播 video」「換場先 stop 舊 session」「pause／stop／mode 尾收
-// session」「audio 一次過交」等契約冇走樣。
+// 2027-01-02：video／audio 控制權喺 player_task；mode manager 只發佈意圖。
+// prepare barrier：content 先發 phase=PREPARE；player controller 令 video
+// 「首幀 decoded 並 park」（prepare_track→prepare_state=READY）、audio「開檔／
+// 驗證／armed」，經 nc_mode_media_prep_ack 回報；content release（RUN）後才
+// release video／go audio。呢個 test compile 真正 controller＋state＋prep ack，
+// 用 stubs 代替 player／audio backend，驗證：
+//   · 改完 state 唔算 prepared：PREPARE 期間唔 release／唔播；
+//   · 收齊 ack 後 RUN 才 release；delay_frames 控制 video release；
+//   · prepare fail／abort／新 prep／reset 會取消舊 job，唔會偷播；
+//   · audio backend 未 ready → 跳過 audio，唔卡 video；
+//   · legacy（冇 PREPARE 的 RUN）仍可即時起播。
 #include "nc_player_mode.h"
 
 #include <stdint.h>
@@ -13,8 +19,10 @@
 
 #include "esp_err.h"
 #include "nc_audio.h"
+#include "nc_mode_media_prep.h"
 #include "nc_mode_media_state.h"
 #include "nc_mode_state.h"
+#include "nc_player.h"
 
 static int g_fail;
 
@@ -26,30 +34,74 @@ static void check(bool c, const char *name)
     }
 }
 
-// ── player／audio backend stubs（同真 API 同 signature）──────────────
-static int g_video_plays;
+// ── backend stubs ───────────────────────────────────────────────────
+static int g_video_prep_reqs, g_video_releases, g_video_cancels, g_video_plays;
 static int g_video_stops;
-static int g_audio_starts;
-static int g_audio_stops;
-static char g_last_file[128];
-static uint32_t g_start_frame;
-static uint32_t g_frames;
-static uint16_t g_frame_ms;
-static uint8_t g_n_audio;
-static uint8_t g_audio_limit;
-static char g_audio_file[128];
-static uint8_t g_audio_volume;
-static uint32_t g_audio_start_frame;
-static uint32_t g_audio_frames;
+static int g_audio_preps, g_audio_gos, g_audio_starts, g_audio_stops;
+static int g_video_state;          // nc_player_prep_state_t（模擬 worker）
+static int g_video_prep_err;
+static esp_err_t g_video_prepare_ret;
+static bool g_audio_backend_ready;
+static esp_err_t g_audio_prepare_ret;
+static char g_video_prep_file[128];
+static uint32_t g_video_prep_start, g_video_prep_frames;
+static uint16_t g_video_prep_ms;
+static char g_audio_prep_file[128];
+static uint8_t g_audio_prep_n;
+
+esp_err_t nc_player_prepare_track(const char *file, uint32_t start_frame,
+                                  uint32_t frames_mode, uint16_t frame_ms,
+                                  uint32_t prep_id)
+{
+    (void)prep_id;
+    g_video_prep_reqs++;
+    snprintf(g_video_prep_file, sizeof(g_video_prep_file), "%s", file ? file : "");
+    g_video_prep_start = start_frame;
+    g_video_prep_frames = frames_mode;
+    g_video_prep_ms = frame_ms;
+    if (g_video_prepare_ret != ESP_OK) {
+        return g_video_prepare_ret;
+    }
+    g_video_state = NC_PLAYER_PREP_BUSY;
+    return ESP_OK;
+}
+
+int nc_player_prepare_state(uint32_t prep_id, int *err)
+{
+    (void)prep_id;
+    if (err != NULL) {
+        *err = g_video_prep_err;
+    }
+    return g_video_state;
+}
+
+esp_err_t nc_player_release_prepared(uint32_t prep_id)
+{
+    (void)prep_id;
+    if (g_video_state != NC_PLAYER_PREP_READY) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    g_video_state = NC_PLAYER_PREP_RELEASED;
+    g_video_releases++;
+    return ESP_OK;
+}
+
+esp_err_t nc_player_cancel_prepared(uint32_t prep_id)
+{
+    (void)prep_id;
+    g_video_cancels++;
+    if (g_video_state == NC_PLAYER_PREP_BUSY ||
+        g_video_state == NC_PLAYER_PREP_READY) {
+        g_video_state = NC_PLAYER_PREP_NONE;
+    }
+    return ESP_OK;
+}
 
 esp_err_t nc_player_play_track(const char *file, uint32_t start_frame,
-                               uint32_t frames, uint16_t frame_ms)
+                               uint32_t frames_mode, uint16_t frame_ms)
 {
+    (void)file; (void)start_frame; (void)frames_mode; (void)frame_ms;
     g_video_plays++;
-    snprintf(g_last_file, sizeof(g_last_file), "%s", file ? file : "");
-    g_start_frame = start_frame;
-    g_frames = frames;
-    g_frame_ms = frame_ms;
     return ESP_OK;
 }
 
@@ -59,19 +111,34 @@ esp_err_t nc_player_stop(void)
     return ESP_OK;
 }
 
+bool nc_audio_backend_ready(void)
+{
+    return g_audio_backend_ready;
+}
+
+esp_err_t nc_audio_mode_prepare(const nc_px_audio_track_t *tracks, uint8_t n,
+                                uint8_t limit, uint16_t frame_ms)
+{
+    (void)limit; (void)frame_ms;
+    g_audio_preps++;
+    g_audio_prep_n = n;
+    if (tracks != NULL && n > 0) {
+        snprintf(g_audio_prep_file, sizeof(g_audio_prep_file), "%s", tracks[0].base.file);
+    }
+    return g_audio_prepare_ret;
+}
+
+esp_err_t nc_audio_mode_go(void)
+{
+    g_audio_gos++;
+    return ESP_OK;
+}
+
 esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
                               uint8_t limit, uint16_t frame_ms)
 {
-    (void)frame_ms;
+    (void)tracks; (void)n; (void)limit; (void)frame_ms;
     g_audio_starts++;
-    g_n_audio = n;
-    g_audio_limit = limit;
-    if (tracks != NULL && n > 0) {
-        snprintf(g_audio_file, sizeof(g_audio_file), "%s", tracks[0].base.file);
-        g_audio_volume = tracks[0].volume;
-        g_audio_start_frame = tracks[0].base.start_frame;
-        g_audio_frames = tracks[0].base.frames;
-    }
     return ESP_OK;
 }
 
@@ -82,24 +149,40 @@ void nc_audio_mode_stop(void)
 
 static void reset_counters(void)
 {
-    g_video_plays = 0;
-    g_video_stops = 0;
-    g_audio_starts = 0;
-    g_audio_stops = 0;
-    g_last_file[0] = '\0';
-    g_start_frame = 0;
-    g_frames = 0;
-    g_frame_ms = 0;
-    g_n_audio = 0;
-    g_audio_limit = 0;
-    g_audio_file[0] = '\0';
-    g_audio_volume = 0;
-    g_audio_start_frame = 0;
-    g_audio_frames = 0;
+    g_video_prep_reqs = g_video_releases = g_video_cancels = 0;
+    g_video_plays = g_video_stops = 0;
+    g_audio_preps = g_audio_gos = g_audio_starts = g_audio_stops = 0;
+    g_video_state = NC_PLAYER_PREP_NONE;
+    g_video_prep_err = 0;
+    g_video_prepare_ret = ESP_OK;
+    g_audio_backend_ready = true;
+    g_audio_prepare_ret = ESP_OK;
+    g_video_prep_file[0] = '\0';
+    g_audio_prep_file[0] = '\0';
+    g_audio_prep_n = 0;
 }
 
-static nc_mode_media_state_t make_state(bool video, bool audio, uint32_t token,
-                                        uint32_t step, uint32_t total)
+static void idle_state(void)
+{
+    nc_mode_media_state_t ms;
+    memset(&ms, 0, sizeof ms);
+    ms.phase = NC_MODE_MEDIA_PHASE_IDLE;
+    nc_mode_media_state_publish(&ms);
+}
+
+static void reset_case(void)
+{
+    idle_state();
+    nc_player_mode_tick();
+    nc_player_mode_reset();
+    nc_mode_media_prep_reset();
+    reset_counters();
+}
+
+static nc_mode_media_state_t make_state(uint8_t phase, uint32_t prep_id,
+                                        uint32_t token, uint32_t step,
+                                        uint32_t total, bool video, bool audio,
+                                        uint32_t vdelay)
 {
     nc_mode_media_state_t ms;
     memset(&ms, 0, sizeof ms);
@@ -108,12 +191,16 @@ static nc_mode_media_state_t make_state(bool video, bool audio, uint32_t token,
     ms.frame_ms = 20;
     ms.step = step;
     ms.steps_total = total;
-    ms.play_state = NC_MODE_PLAY_PLAYING;
-    ms.valid = (video || audio) ? 1u : 0u;
+    ms.phase = phase;
+    ms.prep_id = prep_id;
+    ms.play_state = (phase == NC_MODE_MEDIA_PHASE_PREPARE)
+                        ? NC_MODE_PLAY_PREPARING
+                        : NC_MODE_PLAY_PLAYING;
+    ms.valid = (phase == NC_MODE_MEDIA_PHASE_RUN && (video || audio)) ? 1u : 0u;
     ms.audio_limit = 80;
     if (video) {
         ms.n_video = 1;
-        ms.video_tracks[0].delay_frames = 2;
+        ms.video_tracks[0].delay_frames = vdelay;
         ms.video_tracks[0].start_frame = 1;
         ms.video_tracks[0].frames = 30;
         snprintf(ms.video_tracks[0].file, sizeof(ms.video_tracks[0].file), "%s",
@@ -133,138 +220,247 @@ static nc_mode_media_state_t make_state(bool video, bool audio, uint32_t token,
 
 static void publish(const nc_mode_media_state_t *ms)
 {
+    if (ms->phase == NC_MODE_MEDIA_PHASE_PREPARE) {
+        uint8_t need = 0;
+        if (ms->n_video > 0) {
+            need |= NC_MODE_PREP_VIDEO;
+        }
+        if (ms->n_audio > 0) {
+            need |= NC_MODE_PREP_AUDIO;
+        }
+        nc_mode_media_prep_begin(ms->prep_id, need);
+    }
     nc_mode_media_state_publish(ms);
+}
+
+static void prep_done_with_video_ready(void)
+{
+    g_video_state = NC_PLAYER_PREP_READY;
+    nc_player_mode_tick();   // poll video READY → ack VIDEO
 }
 
 int main(void)
 {
-    printf("modeMedia_test — state-driven player mode controller\n");
-    nc_player_mode_reset();
-    reset_counters();
+    printf("modeMedia_test — prepare barrier（player_task mode controller）\n");
+    reset_case();
 
-    // 未有 state / valid=0：唔應該叫任何 backend。
+    // 0) 冇 state：唔叫任何 backend。
+    idle_state();
     nc_player_mode_tick();
-    check(g_video_plays == 0 && g_audio_starts == 0,
+    check(g_video_prep_reqs == 0 && g_audio_preps == 0 && g_video_releases == 0,
           "冇 media state → 唔叫 video／audio");
 
-    // 1) 正常 playing：audio 即交；video 等 delay_frames=2；同一 session 唔重播。
-    nc_mode_media_state_t ms = make_state(true, true, 1, 0, 100);
+    // 1) PREPARE：video 首幀 decoded + audio armed 才 ack；未 RUN 唔 release／唔播。
+    reset_case();
+    nc_mode_media_state_t ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 1, 1, 0, 100,
+                                          true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_audio_starts == 1, "audio 喺 mode start 一次過交 backend");
-    check(g_n_audio == 1 && g_audio_limit == 80 &&
-          strcmp(g_audio_file, "/sd/audio/tone.wav") == 0 &&
-          g_audio_volume == 80 && g_audio_start_frame == 4410 &&
-          g_audio_frames == 30,
-          "audio track／delay／start／frames／volume／limit 傳遞正確");
-    check(g_video_plays == 0, "video delay_frames=2：未到 step 唔播");
+    check(g_video_prep_reqs == 1 && g_audio_preps == 1,
+          "PREPARE：video prepare 已排、audio prepare 已做");
+    check(g_video_prep_file[0] != '\0' && strcmp(g_video_prep_file, "/sd/media/demo.avi") == 0 &&
+          g_video_prep_start == 1 && g_video_prep_frames == 30 && g_video_prep_ms == 20 &&
+          strcmp(g_audio_prep_file, "/sd/audio/tone.wav") == 0 && g_audio_prep_n == 1,
+          "prepare 傳遞 file／start／frames／frame_ms／audio tracks");
+    check(g_video_releases == 0 && g_audio_gos == 0 &&
+          g_video_plays == 0 && g_audio_starts == 0,
+          "PREPARE 期間：唔 release、唔 go、唔直接播");
+    uint8_t fail_mask = 0;
+    uint8_t ready = nc_mode_media_prep_poll(1, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO,
+                                            &fail_mask);
+    check((ready & NC_MODE_PREP_AUDIO) != 0 && (ready & NC_MODE_PREP_VIDEO) == 0 &&
+          fail_mask == 0,
+          "video 未 READY：只有 audio ack OK（唔算全部 prepared）");
+    prep_done_with_video_ready();
+    ready = nc_mode_media_prep_poll(1, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check(ready == (NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO) && fail_mask == 0,
+          "video READY + audio armed → 兩個 ack OK");
+    check(g_video_releases == 0 && g_audio_gos == 0,
+          "收齊 ack 但未 RUN：仍然唔 release");
+    ms = make_state(NC_MODE_MEDIA_PHASE_RUN, 1, 1, 0, 100, true, true, 0);
+    publish(&ms);
+    nc_player_mode_tick();
+    check(g_video_releases == 1 && g_audio_gos == 1,
+          "RUN（delay=0）：release prepared video＋audio go");
+    check(g_video_plays == 0 && g_audio_starts == 0,
+          "RUN 用 prepared path：唔再 direct play／audio start");
+    nc_player_mode_tick();
+    check(g_video_releases == 1 && g_audio_gos == 1,
+          "RUN 後同一 prep 唔重複 release／go");
+
+    // 2) video delay_frames=2：RUN 後 step 未到唔 release；audio 照 go。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 2, 2, 0, 100, true, true, 2);
+    publish(&ms);
+    nc_player_mode_tick();
+    prep_done_with_video_ready();
+    ms = make_state(NC_MODE_MEDIA_PHASE_RUN, 2, 2, 0, 100, true, true, 2);
+    publish(&ms);
+    nc_player_mode_tick();
+    check(g_audio_gos == 1 && g_video_releases == 0,
+          "PREPARE barrier：audio 喺 RUN 即 go；video 等 delay_frames=2");
     ms.step = 1;
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 0, "step 1 仍未播 video");
+    check(g_video_releases == 0, "step 1 仍未 release video");
     ms.step = 2;
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 1, "step 2 播 video");
-    check(strcmp(g_last_file, "/sd/media/demo.avi") == 0 &&
-          g_start_frame == 1 && g_frames == 30 && g_frame_ms == 20,
-          "video file／start_frame／frames／frame_ms 傳遞正確");
-    ms.step = 5;
-    publish(&ms);
-    nc_player_mode_tick();
-    check(g_video_plays == 1, "同一 playback 唔重複播 video");
+    check(g_video_releases == 1, "step 2 release prepared video");
 
-    // 2) 換場（token 變）：先 stop 舊 session，再播新 video（delay=0 即播）。
-    reset_counters();
-    ms = make_state(true, true, 2, 0, 100);
-    ms.video_tracks[0].delay_frames = 0;
+    // 3) video prepare 失敗：ack FAIL；content abort（phase IDLE）→ cancel＋audio stop。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 3, 3, 0, 100, true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_stops == 1 && g_audio_stops == 1,
-          "換場：先 stop 舊 video＋audio");
-    check(g_video_plays == 1 && g_audio_starts == 1,
-          "換場：再 start 新 video＋audio");
+    g_video_state = NC_PLAYER_PREP_FAILED;
+    g_video_prep_err = (int)ESP_FAIL;
+    nc_player_mode_tick();
+    ready = nc_mode_media_prep_poll(3, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check((fail_mask & NC_MODE_PREP_VIDEO) != 0 && (ready & NC_MODE_PREP_AUDIO) != 0,
+          "video prepare fail → VIDEO ack FAIL（audio 仍 ack OK）");
+    idle_state();
+    nc_player_mode_tick();
+    check(g_video_cancels >= 1 && g_audio_stops >= 1 && g_video_releases == 0 &&
+          g_audio_gos == 0,
+          "prepare fail／abort：取消 parked video＋停 armed audio，冇 release");
 
-    // 3) pause／stop：play_state 改變 → 收 video＋audio，之後 tick 唔再起。
-    reset_counters();
-    ms = make_state(true, true, 2, 5, 100);
-    ms.play_state = NC_MODE_PLAY_PAUSED;
+    // 4) audio prepare 失敗 → AUDIO ack FAIL；content abort 會收 video。
+    reset_case();
+    g_audio_prepare_ret = ESP_FAIL;
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 4, 4, 0, 100, true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_stops == 1 && g_audio_stops == 1,
-          "PAUSED：收 video＋audio");
+    prep_done_with_video_ready();
+    ready = nc_mode_media_prep_poll(4, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check((fail_mask & NC_MODE_PREP_AUDIO) != 0 && (ready & NC_MODE_PREP_VIDEO) != 0,
+          "audio prepare fail → AUDIO ack FAIL");
+    idle_state();
     nc_player_mode_tick();
-    check(g_video_plays == 0 && g_audio_starts == 0,
-          "PAUSED 後 tick 唔會再起");
+    check(g_video_cancels >= 1 && g_audio_gos == 0 && g_audio_gos == 0,
+          "audio fail 後 abort：cancel video、未 go audio");
 
-    // 4) mode 到 steps_total：收 session（先開返一個 playing session）。
-    reset_counters();
-    ms = make_state(true, true, 10, 10, 100);
+    // 5) audio backend 未 ready → 跳過 audio，唔卡 video。
+    reset_case();
+    g_audio_backend_ready = false;
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 5, 5, 0, 100, true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 1 && g_audio_starts == 1 && g_video_stops == 0,
-          "mode 尾前：video＋audio 運作中");
-    ms.step = 100;
+    check(g_audio_preps == 0, "audio backend 未 ready → 唔 call audio prepare");
+    prep_done_with_video_ready();
+    ready = nc_mode_media_prep_poll(5, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check(ready == (NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO) && fail_mask == 0,
+          "audio skip 都 ack OK；video READY → 可 release");
+    ms = make_state(NC_MODE_MEDIA_PHASE_RUN, 5, 5, 0, 100, true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_stops == 1 && g_audio_stops == 1,
-          "step >= steps_total：收 video＋audio");
+    check(g_video_releases == 1 && g_audio_gos == 0 && g_audio_starts == 0,
+          "audio 未 ready：video 照 release，唔會 go audio");
 
-    // 5) applying／fallback（valid=0）：收 session；新 token 再開始。
-    reset_counters();
-    ms = make_state(true, true, 3, 0, 100);
-    ms.video_tracks[0].delay_frames = 0;
+    // 6) audio-only：唔 prepare video；RUN → 只有 audio go。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 6, 6, 0, 100, false, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 1 && g_audio_starts == 1, "新 token 開始");
-    ms = make_state(false, false, 3, 0, 100);
+    check(g_video_prep_reqs == 0 && g_audio_preps == 1, "audio-only：只 prepare audio");
+    ready = nc_mode_media_prep_poll(6, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check(ready == (NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO) && fail_mask == 0,
+          "audio-only：VIDEO 唔需要 prepare 都 ack OK");
+    ms = make_state(NC_MODE_MEDIA_PHASE_RUN, 6, 6, 0, 100, false, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_stops == 1 && g_audio_stops == 1,
-          "valid=0／applying：收舊 session");
+    check(g_audio_gos == 1 && g_video_releases == 0 && g_video_plays == 0,
+          "audio-only RUN：audio go、唔 release video");
 
-    // 6) delay==0 video-only；audio-only 唔會叫 video。
-    reset_counters();
-    ms = make_state(true, false, 4, 0, 100);
-    ms.video_tracks[0].delay_frames = 0;
+    // 7) video-only：唔 call audio prepare；RUN → release video。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 7, 7, 0, 100, true, false, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 1 && g_audio_starts == 0,
-          "delay=0 video-only 即播；冇 audio 唔叫 audio");
-    reset_counters();
-    ms = make_state(false, true, 5, 0, 100);
+    check(g_audio_preps == 0 && g_video_prep_reqs == 1, "video-only：只 prepare video");
+    prep_done_with_video_ready();
+    ms = make_state(NC_MODE_MEDIA_PHASE_RUN, 7, 7, 0, 100, true, false, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 0 && g_audio_starts == 1,
-          "audio-only：唔叫 video");
+    check(g_video_releases == 1 && g_audio_gos == 0,
+          "video-only RUN：release video、唔 go audio");
 
-    // 7) reset（player_task on_stop）：收 video＋audio；之後 invalid state 唔會再起。
-    reset_counters();
-    ms = make_state(true, true, 12, 0, 100);
-    ms.video_tracks[0].delay_frames = 0;
+    // 8) abort during PREPARE（pause／stop／reload）：取消 prepared、唔 release。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 8, 8, 0, 100, true, true, 0);
     publish(&ms);
     nc_player_mode_tick();
-    check(g_video_plays == 1 && g_audio_starts == 1,
-          "reset 前有 active video＋audio");
-    reset_counters();
+    prep_done_with_video_ready();
+    idle_state();
+    nc_player_mode_tick();
+    check(g_video_cancels >= 1 && g_audio_stops >= 1 && g_video_releases == 0 &&
+          g_audio_gos == 0,
+          "PREPARE 中 abort：取消 parked video＋停 armed audio");
+
+    // 9) 新 prep_id：舊 prepared 先取消，再 prepare 新 tracks。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 9, 9, 0, 100, true, true, 0);
+    publish(&ms);
+    nc_player_mode_tick();
+    prep_done_with_video_ready();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 10, 10, 0, 100, true, true, 0);
+    ms.video_tracks[0].file[0] = '\0';
+    snprintf(ms.video_tracks[0].file, sizeof(ms.video_tracks[0].file), "%s", "/sd/media/new.avi");
+    publish(&ms);
+    nc_player_mode_tick();
+    check(g_video_cancels >= 1 && g_audio_stops >= 1,
+          "新 prep_id：先取消舊 parked video＋停舊 armed audio");
+    check(g_video_prep_reqs == 2 && strcmp(g_video_prep_file, "/sd/media/new.avi") == 0,
+          "新 prep_id：再 prepare 新 video track");
+
+    // 10) 舊 prep_id ack 唔可以污染新 prep。
+    nc_mode_media_prep_reset();
+    nc_mode_media_prep_begin(11, NC_MODE_PREP_VIDEO);
+    nc_mode_media_prep_ack(NC_MODE_PREP_VIDEO, 10, true);   // stale
+    ready = nc_mode_media_prep_poll(11, NC_MODE_PREP_VIDEO, &fail_mask);
+    check(ready == 0 && fail_mask == 0, "prep ack：舊 prep_id ack 被忽略");
+    nc_mode_media_prep_ack(NC_MODE_PREP_VIDEO, 11, true);
+    ready = nc_mode_media_prep_poll(11, NC_MODE_PREP_VIDEO, &fail_mask);
+    check(ready == NC_MODE_PREP_VIDEO && fail_mask == 0, "prep ack：新 prep_id OK");
+    nc_mode_media_prep_ack(NC_MODE_PREP_AUDIO, 11, false);
+    ready = nc_mode_media_prep_poll(11, NC_MODE_PREP_VIDEO | NC_MODE_PREP_AUDIO, &fail_mask);
+    check(ready == NC_MODE_PREP_VIDEO && fail_mask == NC_MODE_PREP_AUDIO,
+          "prep ack：fail bit 回報");
+
+    // 11) legacy RUN（phase IDLE＋valid=1，冇 PREPARE）：維持即時起播。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_IDLE, 0, 12, 0, 100, true, true, 0);
+    ms.valid = 1;
+    ms.play_state = NC_MODE_PLAY_PLAYING;
+    publish(&ms);
+    nc_player_mode_tick();
+    check(g_audio_starts == 1 && g_video_plays == 1 && g_video_releases == 0,
+          "legacy RUN（冇 prepare）：audio start＋video play_track 即時起播");
+    nc_player_mode_tick();
+    check(g_audio_starts == 1 && g_video_plays == 1, "legacy RUN 唔重複起");
+
+    // 12) reset（player_task on_stop）：取消 prepared／停 armed audio。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 13, 13, 0, 100, true, true, 0);
+    publish(&ms);
+    nc_player_mode_tick();
+    prep_done_with_video_ready();
     nc_player_mode_reset();
-    check(g_video_stops == 1 && g_audio_stops == 1,
-          "reset：收 video＋audio");
-    ms.valid = 0;
-    publish(&ms);
-    nc_player_mode_tick();
-    check(g_video_plays == 0 && g_audio_starts == 0,
-          "reset 後 invalid state 唔會再起");
+    check(g_video_cancels >= 1 && g_audio_stops >= 1 && g_video_releases == 0 &&
+          g_audio_gos == 0,
+          "reset：取消 parked video＋停 armed audio");
 
-    // 8) media state seqlock：publish → get 內容一致。
-    ms = make_state(true, true, 9, 7, 50);
+    // 13) media state snapshot 完整（prep id／phase／tracks）。
+    reset_case();
+    ms = make_state(NC_MODE_MEDIA_PHASE_PREPARE, 77, 9, 7, 50, true, true, 0);
     publish(&ms);
     nc_mode_media_state_t got;
-    check(nc_mode_media_state_get(&got) && got.token == 9 && got.step == 7 &&
-          got.steps_total == 50 && got.n_video == 1 && got.n_audio == 1 &&
+    check(nc_mode_media_state_get(&got) && got.prep_id == 77 && got.phase == NC_MODE_MEDIA_PHASE_PREPARE &&
+          got.token == 9 && got.step == 7 && got.steps_total == 50 &&
+          got.n_video == 1 && got.n_audio == 1 &&
           strcmp(got.video_tracks[0].file, "/sd/media/demo.avi") == 0 &&
           strcmp(got.audio_tracks[0].base.file, "/sd/audio/tone.wav") == 0,
-          "media state snapshot 完整");
+          "media state snapshot（prep_id／phase／tracks）完整");
 
     printf("\n%s（%d 個失敗）\n", g_fail ? "FAILED" : "ALL PASS", g_fail);
     return g_fail ? 1 : 0;

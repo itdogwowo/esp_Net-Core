@@ -8,8 +8,10 @@
 //   · pixel_paint_task 的 pixel.tracks raw LED 流唔經 player：pixel-only build
 //     冇 player_task 都要播到；佢只係 LED 輸出層，唔係 TFT player 控制。
 //
-// 舊版本（render_task/nc_mode_media.c）由 content tick 直接 call player／audio；
-// 已搬走，render／pixel 唔再摸 player/audio API。
+// 2027-01-02 prepare barrier：content 先發 phase=PREPARE（prep_id＋tracks），
+// 呢度令 video 做到「首幀 decoded 並 park」、audio「開檔／驗證／armed」，全部
+// ack 齊後 content 才發 phase=RUN；收到 RUN 才 release video／go audio。
+// 「改完 state」唔算 prepared；冇 backend／冇 player build 的 owner 唔會死等。
 #include "nc_player_mode.h"
 
 #include <stdio.h>
@@ -19,118 +21,63 @@
 #include "esp_log.h"
 
 #include "nc_audio.h"
+#include "nc_mode_media_prep.h"
 #include "nc_mode_media_state.h"
 #include "nc_mode_state.h"
 #include "nc_player.h"
 
 static const char *TAG = "player_mode";
 
-static bool     s_session;
+#define PM_ST_IDLE      0u
+#define PM_ST_PREPARING 1u
+#define PM_ST_READY     2u
+#define PM_ST_PLAYING   3u
+
+static uint8_t  s_state;
+static uint32_t s_prep_id;
 static uint32_t s_token;
 static uint16_t s_mode;
 static uint16_t s_frame_ms;
-static bool     s_video_started;
-static bool     s_audio_started;
 static uint8_t  s_n_video;
-static nc_mode_media_track_t s_video;
 static uint8_t  s_n_audio;
-static nc_mode_media_audio_track_t s_audio[NC_MODE_MEDIA_AUDIO_MAX];
 static uint8_t  s_audio_limit;
-
-// 轉換用 buffer：nc_audio_mode_start() 返回前會 copy，所以 static 安全亦省 stack。
+static bool     s_video_need;
+static bool     s_audio_need;
+static bool     s_video_req;
+static bool     s_video_ack;
+static bool     s_audio_ack;
+static bool     s_audio_armed;
+static bool     s_audio_go;
+static bool     s_video_released;
+static nc_mode_media_track_t s_video;
+static nc_mode_media_audio_track_t s_audio[NC_MODE_MEDIA_AUDIO_MAX];
+// 轉換用 buffer：nc_audio_mode_*() 返回前會 copy，所以 static 安全亦省 stack。
 static nc_px_audio_track_t s_audio_conv[NC_PX_AUDIO_TRACK_MAX];
-
-static void stop_video(void)
-{
-    if (s_video_started) {
-        (void)nc_player_stop();
-        s_video_started = false;
-    }
-}
-
-static void stop_audio(void)
-{
-    if (s_audio_started) {
-        nc_audio_mode_stop();
-        s_audio_started = false;
-    }
-}
 
 static void clear_mirror(void)
 {
-    s_session = false;
+    s_state = PM_ST_IDLE;
+    s_prep_id = 0;
     s_token = 0;
     s_mode = 0;
     s_frame_ms = 0;
     s_n_video = 0;
     s_n_audio = 0;
     s_audio_limit = 0;
+    s_video_need = false;
+    s_audio_need = false;
+    s_video_req = false;
+    s_video_ack = false;
+    s_audio_ack = false;
+    s_audio_armed = false;
+    s_audio_go = false;
+    s_video_released = false;
     memset(&s_video, 0, sizeof(s_video));
     memset(s_audio, 0, sizeof(s_audio));
 }
 
-static void stop_session(void)
+static void copy_tracks(const nc_mode_media_state_t *ms)
 {
-    stop_video();
-    stop_audio();
-    clear_mirror();
-}
-
-static void start_video_now(const nc_mode_media_track_t *t)
-{
-    if (t == NULL || s_video_started) {
-        return;
-    }
-    s_video_started = true;   // 失敗都唔好每 10 ms 重試（同舊 content 行為一致）
-    const esp_err_t e = nc_player_play_track(t->file, t->start_frame, t->frames,
-                                             s_frame_ms);
-    if (e != ESP_OK) {
-        ESP_LOGW(TAG, "video track %.80s（start=%u frames=%u）→ %s",
-                 t->file, (unsigned)t->start_frame, (unsigned)t->frames,
-                 esp_err_to_name(e));
-    } else {
-        ESP_LOGI(TAG, "video track 開始：%.80s（start=%u frames=%u）",
-                 t->file, (unsigned)t->start_frame, (unsigned)t->frames);
-    }
-}
-
-static void start_audio_now(void)
-{
-    if (s_n_audio == 0 || s_audio_started) {
-        return;
-    }
-    s_audio_started = true;
-    uint8_t n = s_n_audio;
-    if (n > NC_PX_AUDIO_TRACK_MAX) {
-        n = NC_PX_AUDIO_TRACK_MAX;
-    }
-    for (uint8_t i = 0; i < n; i++) {
-        memset(&s_audio_conv[i], 0, sizeof(s_audio_conv[i]));
-        // 同大細固定 array：直接 copy 再補 NUL，避免 -Wformat-truncation 誤報。
-        memcpy(s_audio_conv[i].base.file, s_audio[i].base.file,
-               sizeof(s_audio_conv[i].base.file));
-        s_audio_conv[i].base.file[sizeof(s_audio_conv[i].base.file) - 1] = '\0';
-        s_audio_conv[i].base.start_frame = s_audio[i].base.start_frame;
-        s_audio_conv[i].base.delay_frames = s_audio[i].base.delay_frames;
-        s_audio_conv[i].base.frames = s_audio[i].base.frames;
-        s_audio_conv[i].volume = s_audio[i].volume;
-    }
-    const esp_err_t e = nc_audio_mode_start(s_audio_conv, n, s_audio_limit, s_frame_ms);
-    if (e != ESP_OK) {
-        ESP_LOGW(TAG, "audio tracks（%u）→ %s", (unsigned)n, esp_err_to_name(e));
-    } else {
-        ESP_LOGI(TAG, "audio tracks 開始：%u 條、limit=%u",
-                 (unsigned)n, (unsigned)s_audio_limit);
-    }
-}
-
-static void start_session(const nc_mode_media_state_t *ms)
-{
-    stop_session();
-    s_session = true;
-    s_token = ms->token;
-    s_mode = ms->mode;
-    s_frame_ms = (ms->frame_ms != 0) ? ms->frame_ms : 20u;
     s_n_video = (ms->n_video > 0) ? 1u : 0u;
     if (s_n_video > 0) {
         s_video = ms->video_tracks[0];
@@ -145,11 +92,240 @@ static void start_session(const nc_mode_media_state_t *ms)
         s_audio[i].base.file[sizeof(s_audio[i].base.file) - 1] = '\0';
     }
     s_audio_limit = ms->audio_limit;
-    // audio backend 自己處理每條 track 的 delay_frames；一次過交。
-    start_audio_now();
-    // video 只有一條；delay=0 即時，否則等 tick 到 step。
-    if (s_n_video > 0 && s_video.delay_frames == 0) {
-        start_video_now(&s_video);
+    s_video_need = (s_n_video > 0);
+    s_audio_need = (s_n_audio > 0);
+}
+
+static void prep_ack(uint8_t owner, bool ok)
+{
+    if (s_prep_id != 0u) {
+        nc_mode_media_prep_ack(owner, s_prep_id, ok);
+    }
+}
+
+static void stop_video_job(void)
+{
+    if (s_video_released) {
+        (void)nc_player_stop();
+    } else if (s_video_req && s_prep_id != 0u) {
+        (void)nc_player_cancel_prepared(s_prep_id);
+    }
+    s_video_req = false;
+    s_video_released = false;
+}
+
+static void stop_audio_job(void)
+{
+    if (s_audio_armed || s_audio_go) {
+        nc_audio_mode_stop();
+    }
+    s_audio_armed = false;
+    s_audio_go = false;
+}
+
+static void abort_session(void)
+{
+    stop_video_job();
+    stop_audio_job();
+    clear_mirror();
+}
+
+static void start_prepare(const nc_mode_media_state_t *ms)
+{
+    abort_session();
+    s_prep_id = ms->prep_id;
+    s_token = ms->token;
+    s_mode = ms->mode;
+    s_frame_ms = (ms->frame_ms != 0) ? ms->frame_ms : 20u;
+    copy_tracks(ms);
+    s_state = PM_ST_PREPARING;
+    ESP_LOGI(TAG, "prepare 開始：prep_id=%u mode=0x%04x video=%u audio=%u",
+             (unsigned)s_prep_id, (unsigned)s_mode, (unsigned)s_n_video,
+             (unsigned)s_n_audio);
+}
+
+static void prepare_video_tick(void)
+{
+    if (!s_video_need) {
+        if (!s_video_ack) {
+            s_video_ack = true;
+            prep_ack(NC_MODE_PREP_VIDEO, true);
+        }
+        return;
+    }
+    if (!s_video_req) {
+        const esp_err_t e = nc_player_prepare_track(
+            s_video.file, s_video.start_frame, s_video.frames, s_frame_ms,
+            s_prep_id);
+        if (e == ESP_OK) {
+            s_video_req = true;
+            ESP_LOGI(TAG, "video prepare 已排：%.80s（start=%u frames=%u）",
+                     s_video.file, (unsigned)s_video.start_frame,
+                     (unsigned)s_video.frames);
+        } else if (e != ESP_ERR_INVALID_STATE) {
+            ESP_LOGW(TAG, "video prepare 排隊失敗：%.80s → %s", s_video.file,
+                     esp_err_to_name(e));
+            s_video_ack = true;
+            prep_ack(NC_MODE_PREP_VIDEO, false);
+        }
+        return;
+    }
+    if (s_video_ack) {
+        return;
+    }
+    int perr = 0;
+    const int st = nc_player_prepare_state(s_prep_id, &perr);
+    if (st == NC_PLAYER_PREP_READY) {
+        ESP_LOGI(TAG, "video prepared：%.80s（首幀 decoded、park 等 release）",
+                 s_video.file);
+        s_video_ack = true;
+        prep_ack(NC_MODE_PREP_VIDEO, true);
+    } else if (st == NC_PLAYER_PREP_FAILED) {
+        ESP_LOGW(TAG, "video prepare 失敗：%.80s → %s", s_video.file,
+                 esp_err_to_name((esp_err_t)perr));
+        s_video_ack = true;
+        prep_ack(NC_MODE_PREP_VIDEO, false);
+    }
+}
+
+static void prepare_audio_tick(void)
+{
+    if (!s_audio_need) {
+        if (!s_audio_ack) {
+            s_audio_ack = true;
+            prep_ack(NC_MODE_PREP_AUDIO, true);
+        }
+        return;
+    }
+    if (s_audio_ack) {
+        return;
+    }
+    if (!nc_audio_backend_ready()) {
+        // 有 audio track 但冇 audio backend（audio_task 未開／未 build）：
+        // 同舊行為一致跳過 audio，唔好因此卡住 video／pixel。
+        ESP_LOGW(TAG, "audio backend 未 ready → 略過 audio tracks（%u 條）",
+                 (unsigned)s_n_audio);
+        s_audio_ack = true;
+        prep_ack(NC_MODE_PREP_AUDIO, true);
+        return;
+    }
+    uint8_t n = s_n_audio;
+    if (n > NC_PX_AUDIO_TRACK_MAX) {
+        n = NC_PX_AUDIO_TRACK_MAX;
+    }
+    for (uint8_t i = 0; i < n; i++) {
+        memset(&s_audio_conv[i], 0, sizeof(s_audio_conv[i]));
+        memcpy(s_audio_conv[i].base.file, s_audio[i].base.file,
+               sizeof(s_audio_conv[i].base.file));
+        s_audio_conv[i].base.file[sizeof(s_audio_conv[i].base.file) - 1] = '\0';
+        s_audio_conv[i].base.start_frame = s_audio[i].base.start_frame;
+        s_audio_conv[i].base.delay_frames = s_audio[i].base.delay_frames;
+        s_audio_conv[i].base.frames = s_audio[i].base.frames;
+        s_audio_conv[i].volume = s_audio[i].volume;
+    }
+    const esp_err_t e =
+        nc_audio_mode_prepare(s_audio_conv, n, s_audio_limit, s_frame_ms);
+    s_audio_ack = true;
+    if (e == ESP_OK) {
+        s_audio_armed = true;
+        prep_ack(NC_MODE_PREP_AUDIO, true);
+        ESP_LOGI(TAG, "audio prepared：%u 條（開檔／驗證／armed、等 go）",
+                 (unsigned)n);
+    } else {
+        ESP_LOGW(TAG, "audio prepare 失敗：%u 條 → %s", (unsigned)n,
+                 esp_err_to_name(e));
+        prep_ack(NC_MODE_PREP_AUDIO, false);
+    }
+}
+
+// 舊 caller／legacy state（冇 PREPARE）：維持舊即時起播行為（UI player 除外）。
+static void start_legacy_run(const nc_mode_media_state_t *ms)
+{
+    abort_session();
+    s_prep_id = ms->prep_id;
+    s_token = ms->token;
+    s_mode = ms->mode;
+    s_frame_ms = (ms->frame_ms != 0) ? ms->frame_ms : 20u;
+    copy_tracks(ms);
+    s_state = PM_ST_PLAYING;
+    s_video_ack = true;
+    s_audio_ack = true;
+    ESP_LOGW(TAG, "RUN 冇 prepare（legacy）→ 即時起播 mode=0x%04x",
+             (unsigned)s_mode);
+    if (s_audio_need) {
+        uint8_t n = s_n_audio;
+        if (n > NC_PX_AUDIO_TRACK_MAX) {
+            n = NC_PX_AUDIO_TRACK_MAX;
+        }
+        for (uint8_t i = 0; i < n; i++) {
+            memset(&s_audio_conv[i], 0, sizeof(s_audio_conv[i]));
+            memcpy(s_audio_conv[i].base.file, s_audio[i].base.file,
+                   sizeof(s_audio_conv[i].base.file));
+            s_audio_conv[i].base.file[sizeof(s_audio_conv[i].base.file) - 1] = '\0';
+            s_audio_conv[i].base.start_frame = s_audio[i].base.start_frame;
+            s_audio_conv[i].base.delay_frames = s_audio[i].base.delay_frames;
+            s_audio_conv[i].base.frames = s_audio[i].base.frames;
+            s_audio_conv[i].volume = s_audio[i].volume;
+        }
+        const esp_err_t e = nc_audio_mode_start(s_audio_conv, n, s_audio_limit,
+                                                s_frame_ms);
+        if (e == ESP_OK) {
+            s_audio_go = true;
+        } else {
+            ESP_LOGW(TAG, "legacy audio start（%u 條）→ %s", (unsigned)n,
+                     esp_err_to_name(e));
+        }
+    }
+    if (s_video_need && s_video.delay_frames == 0) {
+        const esp_err_t e = nc_player_play_track(s_video.file, s_video.start_frame,
+                                                 s_video.frames, s_frame_ms);
+        if (e == ESP_OK) {
+            s_video_released = true;
+        } else {
+            ESP_LOGW(TAG, "legacy video start：%.80s → %s", s_video.file,
+                     esp_err_to_name(e));
+        }
+    }
+}
+
+// RUN phase：audio 一次過 go；video 等 delay_frames（delay=0 即 release）。
+static void run_tick(const nc_mode_media_state_t *ms, bool legacy)
+{
+    if (legacy) {
+        if (s_video_need && !s_video_released && !s_video_req &&
+            ms->step >= s_video.delay_frames) {
+            const esp_err_t e = nc_player_play_track(
+                s_video.file, s_video.start_frame, s_video.frames, s_frame_ms);
+            if (e == ESP_OK) {
+                s_video_released = true;
+            } else {
+                ESP_LOGW(TAG, "legacy video start：%.80s → %s", s_video.file,
+                         esp_err_to_name(e));
+            }
+        }
+        return;
+    }
+    if (s_audio_need && s_audio_armed && !s_audio_go) {
+        const esp_err_t e = nc_audio_mode_go();
+        if (e == ESP_OK) {
+            s_audio_go = true;
+            ESP_LOGI(TAG, "audio go（mode=0x%04x）", (unsigned)s_mode);
+        } else {
+            ESP_LOGW(TAG, "audio go → %s", esp_err_to_name(e));
+        }
+    }
+    if (s_video_need && !s_video_released &&
+        (s_video.delay_frames == 0 || ms->step >= s_video.delay_frames)) {
+        const esp_err_t e = nc_player_release_prepared(s_prep_id);
+        if (e == ESP_OK) {
+            s_video_released = true;
+            ESP_LOGI(TAG, "video release（prep_id=%u、step=%u delay=%u）",
+                     (unsigned)s_prep_id, (unsigned)ms->step,
+                     (unsigned)s_video.delay_frames);
+        } else {
+            ESP_LOGW(TAG, "video release（prep_id=%u）→ %s", (unsigned)s_prep_id,
+                     esp_err_to_name(e));
+        }
     }
 }
 
@@ -159,27 +335,61 @@ void nc_player_mode_tick(void)
     if (!nc_mode_media_state_get(&ms)) {
         return;
     }
-    const bool valid = (ms.valid != 0) && ms.mode != 0 &&
-                       ms.play_state == NC_MODE_PLAY_PLAYING &&
-                       !(ms.steps_total > 0 && ms.step >= ms.steps_total);
-    if (!valid) {
-        if (s_session) {
-            stop_session();
+    const uint8_t phase = ms.phase;
+    if (phase == NC_MODE_MEDIA_PHASE_PREPARE && ms.mode != 0 && ms.prep_id != 0) {
+        if (s_state == PM_ST_IDLE || s_prep_id != ms.prep_id ||
+            s_token != ms.token || s_mode != ms.mode) {
+            start_prepare(&ms);
+        }
+        prepare_video_tick();
+        prepare_audio_tick();
+        if (s_video_ack && s_audio_ack) {
+            s_state = PM_ST_READY;
         }
         return;
     }
-    if (!s_session || s_token != ms.token || s_mode != ms.mode) {
-        start_session(&ms);
+
+    const bool run_ok = (ms.valid != 0) && ms.mode != 0 &&
+                        ms.play_state == NC_MODE_PLAY_PLAYING &&
+                        !(ms.steps_total > 0 && ms.step >= ms.steps_total);
+    const bool legacy_run = (phase == NC_MODE_MEDIA_PHASE_IDLE && ms.valid != 0);
+    if ((phase != NC_MODE_MEDIA_PHASE_RUN && !legacy_run) || !run_ok) {
+        if (s_state != PM_ST_IDLE) {
+            abort_session();
+        }
+        return;
     }
-    // 新 session 若 apply 已行到 delay_frames 之後，同一 tick 即刻起 video
-    //（同舊 content tick「start 完即刻 tick」行為一致）；delay==0 喺
-    // start_session() 已起，唔會重複。
-    if (s_n_video > 0 && !s_video_started && ms.step >= s_video.delay_frames) {
-        start_video_now(&s_video);
+
+    if (legacy_run) {
+        if (s_state == PM_ST_IDLE || s_prep_id != ms.prep_id ||
+            s_token != ms.token || s_mode != ms.mode) {
+            start_legacy_run(&ms);
+        }
+        run_tick(&ms, true);
+        return;
     }
+
+    // 正常 barrier path：要同 prepare 同一 prep_id／token／mode。
+    if (s_state == PM_ST_IDLE || s_prep_id != ms.prep_id ||
+        s_token != ms.token || s_mode != ms.mode) {
+        // content 理論上一定等齊 ack 才發 RUN；真係見到都照 legacy 起播，唔好靜默。
+        start_legacy_run(&ms);
+        run_tick(&ms, true);
+        return;
+    }
+    if (s_state == PM_ST_PREPARING && !(s_video_ack && s_audio_ack)) {
+        return;   // acks 未齊（正常唔會由 content release）
+    }
+    s_state = PM_ST_PLAYING;
+    run_tick(&ms, false);
 }
 
 void nc_player_mode_reset(void)
 {
-    stop_session();
+    abort_session();
+}
+
+bool nc_player_mode_available(void)
+{
+    return true;
 }

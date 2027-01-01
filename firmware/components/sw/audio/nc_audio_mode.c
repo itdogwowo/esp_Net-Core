@@ -4,6 +4,9 @@
 //   · nc_audio_mode_start() 由 player_task 的 mode controller（nc_player_mode.c，
 //     player_mode_loop 10 ms）叫：
 //       驗證＋開檔＋copy 所有 track 欄位（caller 陣列之後可以改）→ 排 pending。
+//   · nc_audio_mode_prepare()／nc_audio_mode_go()（2027-01-02 prepare barrier）：
+//       prepare = 同上做到 pending 但 armed（s_hold；pump 回 0、唔開 sink、唔出聲）；
+//       go = 解除 armed＋wake，audio_task 由 sample 0 開始。
 //   · nc_audio_mode_pump() 由 driver task（tasks/audio_task）或 host mock loop 叫：
 //       由 pending 接手 → sink open → 逐 chunk render + write → 播完／停 → sink close。
 //   · nc_audio_mode_stop() 可以由 player_task mode controller 隨時叫（非阻塞）；pending 即
@@ -23,6 +26,7 @@ static bool            s_have_sink;
 static nc_audio_engine_t s_engine;
 static uint8_t         s_state;       // nc_audio_session_state_t
 static bool            s_stop_req;
+static bool            s_hold;         // prepare 完但未 go：pump 唔可以開始播
 static nc_audio_status_t s_status;
 
 static void sink_lock(void)
@@ -118,8 +122,8 @@ void nc_audio_mode_status(nc_audio_status_t *out)
     sink_unlock();
 }
 
-esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
-                              uint8_t limit, uint16_t frame_ms)
+static esp_err_t mode_start_common(const nc_px_audio_track_t *tracks, uint8_t n,
+                                   uint8_t limit, uint16_t frame_ms, bool hold)
 {
     if (!s_have_sink) {
         // 冇 backend：明確報，唔好扮開始咗。
@@ -165,6 +169,7 @@ esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
             nc_audio_engine_close(&s_engine);
             s_state = (uint8_t)NC_AUDIO_STATE_IDLE;
             s_stop_req = false;
+            s_hold = false;
             sink_unlock();
             idle = true;
             break;
@@ -195,14 +200,52 @@ esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
     s_engine = e;
     s_state = (uint8_t)NC_AUDIO_STATE_PENDING;
     s_stop_req = false;
+    s_hold = hold;
     nc_audio_engine_get_status(&s_engine, &s_status);
     status_put_sink(&s_status);
     s_status.active = true;
     s_status.state = (uint8_t)NC_AUDIO_STATE_PENDING;
     s_status.end_reason = (uint8_t)NC_AUDIO_END_NONE;
-    sink_wake();
+    if (!hold) {
+        sink_wake();
+    }
     sink_unlock();
     return ESP_OK;
+}
+
+// 正常起播：一次過 open＋validate＋pending＋wake（舊 caller 語義不變）。
+esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
+                              uint8_t limit, uint16_t frame_ms)
+{
+    return mode_start_common(tracks, n, limit, frame_ms, false);
+}
+
+// prepare barrier（2027-01-02）：只 open／parse／validate／seek＋armed，
+// 唔 wake、pump 見到 s_hold 會回 0；等 content release 後 nc_audio_mode_go()。
+esp_err_t nc_audio_mode_prepare(const nc_px_audio_track_t *tracks, uint8_t n,
+                                uint8_t limit, uint16_t frame_ms)
+{
+    return mode_start_common(tracks, n, limit, frame_ms, true);
+}
+
+esp_err_t nc_audio_mode_go(void)
+{
+    if (!s_have_sink) {
+        return ESP_ERR_NOT_SUPPORTED;
+    }
+    sink_lock();
+    if (s_state == (uint8_t)NC_AUDIO_STATE_PENDING && s_hold) {
+        s_hold = false;
+        sink_wake();
+        sink_unlock();
+        return ESP_OK;
+    }
+    if (s_state == (uint8_t)NC_AUDIO_STATE_PLAYING && !s_hold) {
+        sink_unlock();
+        return ESP_OK;
+    }
+    sink_unlock();
+    return ESP_ERR_INVALID_STATE;
 }
 
 void nc_audio_mode_stop(void)
@@ -218,12 +261,14 @@ void nc_audio_mode_stop(void)
         nc_audio_engine_close(&s_engine);
         s_state = (uint8_t)NC_AUDIO_STATE_IDLE;
         s_stop_req = false;
+        s_hold = false;
         s_status.active = false;
         s_status.state = (uint8_t)NC_AUDIO_STATE_IDLE;
         s_status.end_reason = (uint8_t)NC_AUDIO_END_STOPPED;
     } else if (s_state == (uint8_t)NC_AUDIO_STATE_PLAYING) {
         // 非阻塞：driver 下一個 pump 見到 flag 就收尾。
         s_stop_req = true;
+        s_hold = false;
         sink_wake();
     }
     sink_unlock();
@@ -246,6 +291,7 @@ static int finish_session(uint8_t reason, uint8_t err)
     nc_audio_engine_close(&s_engine);
     s_state = (uint8_t)NC_AUDIO_STATE_IDLE;
     s_stop_req = false;
+    s_hold = false;
     sink_unlock();
     sink_notify_idle();
     return (reason == (uint8_t)NC_AUDIO_END_ERROR) ? -1 : 0;
@@ -267,8 +313,13 @@ int nc_audio_mode_pump(int16_t *buf, size_t frames, uint32_t timeout_ms)
         return 0;
     }
     if (s_state == (uint8_t)NC_AUDIO_STATE_PENDING) {
+        if (s_hold) {
+            sink_unlock();
+            return 0;               // prepare barrier：armed，等 go
+        }
         s_state = (uint8_t)NC_AUDIO_STATE_PLAYING;
         s_stop_req = false;
+        s_hold = false;
         s_status.state = (uint8_t)NC_AUDIO_STATE_PLAYING;
         s_status.active = true;
         need_open = true;

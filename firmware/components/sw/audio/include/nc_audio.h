@@ -14,6 +14,8 @@
 //       一次過交所有 audio tracks；本 module 自己按每軌 delay_frames／frames／
 //       volume 計時間軸。start 返回前已複製所有 track 欄位、驗證＋打開檔案；
 //       caller 個 tracks 陣列之後可以即刻改／覆蓋。
+//   nc_audio_mode_prepare()／nc_audio_mode_go()
+//       prepare barrier：prepare 只開檔／驗證／armed（唔出聲）；go 才開始。
 //   nc_audio_mode_stop()
 //       停／收；可隨時叫（idle 時 no-op）。唔阻塞；audio task 喺下一個 chunk
 //       邊界收尾（≤ 一個 pump chunk ≈ 5.8 ms + 一次 I2S write）。
@@ -193,6 +195,13 @@ bool      nc_audio_backend_ready(void);
 // 冇就回 ESP_ERR_INVALID_STATE（舊 session 繼續）。
 esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
                               uint8_t limit, uint16_t frame_ms);
+
+// 2027-01-02 prepare barrier：同 start 一樣做齊 open／parse／validate／seek＋
+// engine pending，但唔 wake／唔開始播；要等 nc_audio_mode_go() 才出第一粒 sample。
+esp_err_t nc_audio_mode_prepare(const nc_px_audio_track_t *tracks, uint8_t n,
+                                uint8_t limit, uint16_t frame_ms);
+// release 已 prepare 的 audio session（同一個 player_mode_loop／同一 task 叫）。
+esp_err_t nc_audio_mode_go(void);
 
 // 非阻塞停止。pending 未開始 → 即刻釋放；playing → 通知 driver 下個 chunk 收。
 void nc_audio_mode_stop(void);

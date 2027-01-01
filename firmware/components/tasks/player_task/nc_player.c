@@ -35,14 +35,19 @@
 
 static const char *TAG = "player";
 
+#define PLAYER_REQ_PLAY    0u
+#define PLAYER_REQ_PREPARE 1u
+
 typedef struct {
     char target[NC_MEDIA_URI_MAX];   // is_track=0：media:// URI；is_track=1：FS path
     uint8_t is_track;
     uint8_t mode;
+    uint8_t kind;                    // PLAYER_REQ_*
     uint32_t seq;                    // job sequence（stop 用）
     uint32_t start_frame;
     uint32_t frames_mode;
     uint16_t frame_ms;
+    uint32_t prep_id;                // kind=PREPARE：owner ack generation
 } player_req_t;
 
 static QueueHandle_t s_q;
@@ -58,6 +63,15 @@ static uint32_t s_start;
 static uint16_t s_w, s_h;
 static RTC_NOINIT_ATTR uint32_t s_dbg_stage;
 static volatile int s_dbg_jerr;
+
+// mode media prepare barrier：prepare job 做齊 probe／alloc／open／mix_begin／
+// read0／decode0 之後 park 喺 s_prep_state=READY；content release（RUN）後先
+// submit frame0／pacing。s_prep_job_id 對舊 prep_id 查詢回 0。
+static volatile uint32_t s_prep_job_id;
+static volatile uint8_t  s_prep_state;
+static volatile int      s_prep_err;
+static volatile bool     s_prep_go;
+static volatile bool     s_prep_cancel;
 
 static inline bool job_stopped(void)
 {
@@ -130,6 +144,84 @@ esp_err_t nc_player_play_track(const char *file, uint32_t start_frame,
     return player_enqueue(&r);
 }
 
+// ── prepare barrier：video track 預先準備，唔出 frame ─────────────────
+esp_err_t nc_player_prepare_track(const char *file, uint32_t start_frame,
+                                  uint32_t frames_mode, uint16_t frame_ms,
+                                  uint32_t prep_id)
+{
+    if (s_q == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (file == NULL || file[0] == '\0' || strlen(file) >= NC_MEDIA_PATH_MAX ||
+        prep_id == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (frames_mode > 0 && frame_ms == 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (s_busy || s_prep_state == NC_PLAYER_PREP_BUSY ||
+        s_prep_state == NC_PLAYER_PREP_READY) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    player_req_t r;
+    memset(&r, 0, sizeof(r));
+    snprintf(r.target, sizeof(r.target), "%s", file);
+    r.is_track = 1;
+    r.mode = (uint8_t)NC_PLAYER_MODE_FULLSCREEN;
+    r.kind = PLAYER_REQ_PREPARE;
+    r.start_frame = start_frame;
+    r.frames_mode = frames_mode;
+    r.frame_ms = frame_ms;
+    r.prep_id = prep_id;
+    s_prep_job_id = prep_id;
+    s_prep_state = NC_PLAYER_PREP_BUSY;
+    s_prep_err = 0;
+    s_prep_go = false;
+    s_prep_cancel = false;
+    const esp_err_t e = player_enqueue(&r);
+    if (e != ESP_OK && s_prep_job_id == prep_id) {
+        s_prep_state = NC_PLAYER_PREP_NONE;
+    }
+    return e;
+}
+
+int nc_player_prepare_state(uint32_t prep_id, int *err)
+{
+    if (prep_id == 0u || s_prep_job_id != prep_id) {
+        if (err != NULL) {
+            *err = 0;
+        }
+        return (int)NC_PLAYER_PREP_NONE;
+    }
+    if (err != NULL) {
+        *err = s_prep_err;
+    }
+    return (int)s_prep_state;
+}
+
+esp_err_t nc_player_release_prepared(uint32_t prep_id)
+{
+    if (prep_id == 0u || s_prep_job_id != prep_id ||
+        s_prep_state != NC_PLAYER_PREP_READY) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    s_prep_go = true;
+    return ESP_OK;
+}
+
+esp_err_t nc_player_cancel_prepared(uint32_t prep_id)
+{
+    if (prep_id == 0u || s_prep_job_id != prep_id) {
+        return ESP_OK;
+    }
+    if (s_prep_state == NC_PLAYER_PREP_BUSY || s_prep_state == NC_PLAYER_PREP_READY) {
+        s_prep_cancel = true;
+    } else if (s_prep_state == NC_PLAYER_PREP_RELEASED) {
+        (void)nc_player_stop();
+    }
+    return ESP_OK;
+}
+
 esp_err_t nc_player_stop(void)
 {
     s_stop_upto = s_job_seq;   // 停晒而家已 enqueue（running／pending）嘅 job
@@ -193,7 +285,8 @@ static uint8_t *player_alloc_buf(size_t bytes)
 // 2026-12-31：加 start_frame／frame_count（已由 nc_media_frame_range 計好、clamp 好）。
 // 只播 range 內嘅格；s_total = frame_count（實際格數），s_done = 已播格數。
 static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e,
-                                       uint32_t start_frame, uint32_t frame_count)
+                                       uint32_t start_frame, uint32_t frame_count,
+                                       uint32_t prep_id)
 {
     s_total = frame_count;
     s_done = 0;
@@ -255,7 +348,7 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e,
     }
 
     s_dbg_stage = 7;
-    const int64_t t_start = esp_timer_get_time();
+    int64_t t_start = esp_timer_get_time();
     int cur = 0;
 
     if (err == ESP_OK && job_stopped()) {
@@ -292,6 +385,32 @@ static esp_err_t play_entry_fullscreen(const nc_media_entry_t *e,
     }
     if (err == ESP_OK && job_stopped()) {
         goto cleanup;   // decode 期間收到 stop：唔好開始讀下一格／出第一格
+    }
+    // prepare barrier：decode0 已完成，park 喺 mix_submit 之前等 content release。
+    // 期間唔出 frame、唔開始 read1／pacing；cancel／stop 都要 cleanup（resume LVGL）。
+    if (err == ESP_OK && prep_id != 0u) {
+        if (s_prep_job_id != prep_id) {
+            err = ESP_ERR_INVALID_STATE;   // 已被新 prep／cancel 取代：唔好照播
+            goto cleanup;
+        }
+        if (s_prep_cancel || job_stopped()) {
+            err = ESP_ERR_INVALID_STATE;
+            goto cleanup;
+        }
+        s_prep_err = 0;
+        s_prep_state = NC_PLAYER_PREP_READY;
+        ESP_LOGI(TAG, "prepare ready: %s（%u source frames、等 release）",
+                 e->path, (unsigned)frame_count);
+        while (!s_prep_go && !s_prep_cancel && !job_stopped()) {
+            vTaskDelay(pdMS_TO_TICKS(2));
+            nc_task_beat();
+        }
+        if (s_prep_cancel || job_stopped() || !s_prep_go) {
+            err = ESP_ERR_INVALID_STATE;
+            goto cleanup;
+        }
+        s_prep_state = NC_PLAYER_PREP_RELEASED;
+        t_start = esp_timer_get_time();   // release 時刻 = video pacing 零點
     }
     if (err == ESP_OK && frame_count > 1) {
         if (!nc_player_read_start(raw_kind ? frame[1] : inbuf[1], in_cap, 2000)) {
@@ -449,6 +568,7 @@ static void player_loop(void *arg)
     while (!nc_task_exit_requested()) {
         player_req_t r;
         if (xQueueReceive(s_q, &r, pdMS_TO_TICKS(100)) == pdTRUE) {
+            const bool prep = (r.kind == PLAYER_REQ_PREPARE);
             s_dbg_stage = 1;
             s_cur_seq = r.seq;
             s_busy = true;
@@ -466,6 +586,17 @@ static void player_loop(void *arg)
                 s_dbg_stage = 15;
                 s_last_err = (int)ESP_OK;
                 ESP_LOGI(TAG, "play %s：排隊期間已 stop → 跳過", r.target);
+                if (prep && s_prep_job_id == r.prep_id) {
+                    s_prep_state = NC_PLAYER_PREP_NONE;
+                }
+                s_busy = false;
+                nc_task_beat();
+                continue;
+            }
+            if (prep && s_prep_cancel) {
+                if (s_prep_job_id == r.prep_id) {
+                    s_prep_state = NC_PLAYER_PREP_NONE;
+                }
                 s_busy = false;
                 nc_task_beat();
                 continue;
@@ -511,7 +642,8 @@ static void player_loop(void *arg)
                                      (unsigned)rg.frames, (unsigned)rg.start_frame,
                                      (unsigned)e.frames);
                         }
-                        err = play_entry_fullscreen(&e, rg.start_frame, rg.frames);
+                        err = play_entry_fullscreen(&e, rg.start_frame, rg.frames,
+                                                    prep ? r.prep_id : 0u);
                     }
                 }
             } else {
@@ -540,11 +672,22 @@ static void player_loop(void *arg)
                     s_w = e.w;
                     s_h = e.h;
                     s_total = e.frames;
-                    err = play_entry_fullscreen(&e, 0, e.frames);
+                    err = play_entry_fullscreen(&e, 0, e.frames, 0u);
                 }
             }
             s_dbg_stage = 15;
             s_last_err = (int)err;
+            if (prep && s_prep_job_id == r.prep_id) {
+                if (err != ESP_OK && !s_prep_cancel && s_stop_upto < s_cur_seq) {
+                    s_prep_state = NC_PLAYER_PREP_FAILED;
+                    s_prep_err = (int)err;
+                    ESP_LOGW(TAG, "prepare %s → %s", r.target,
+                             esp_err_to_name(err));
+                } else {
+                    s_prep_state = NC_PLAYER_PREP_NONE;
+                    s_prep_err = 0;
+                }
+            }
             if (err != ESP_OK) {
                 ESP_LOGW(TAG, "play %s → %s", r.target, esp_err_to_name(err));
             } else {
