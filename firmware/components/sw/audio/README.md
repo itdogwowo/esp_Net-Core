@@ -46,7 +46,7 @@
 ## 3. 公開 API（`include/nc_audio.h`）
 
 ```c
-// orchestration（render_task/nc_mode_media.c）用；signature 同 weak-link 一致。
+// player_task mode controller（nc_player_mode.c）用；signature 同 weak-link 一致。
 esp_err_t nc_audio_mode_start(const nc_px_audio_track_t *tracks, uint8_t n,
                               uint8_t limit, uint16_t frame_ms);
 void      nc_audio_mode_stop(void);
@@ -61,12 +61,12 @@ uint32_t  nc_audio_mode_steps(const nc_px_audio_track_t *tracks, uint8_t n,
 ```
 
 `nc_audio_mode_start()` 喺返回前已**複製所有 track 欄位、驗證、打開 FILE***；
-caller 個 array 之後可以即刻改／覆蓋（`nc_mode_media` 的 static array 重寫安全）。
+caller 個 array 之後可以即刻改／覆蓋（`nc_player_mode` 的 static array 重寫安全）。
 `stop()` 非阻塞：pending 即釋放；playing 由 audio task 喺下個 pump chunk 收尾。
 `status` 有 `active／state／end_reason／err／sink_kind／sink_name／total_mode_frames／
 total_samples／rendered_samples／每軌 state+err+play_samples+...`。
 
-Backend（audio_task／host mock 用；orchestration 唔使理）：
+Backend（audio_task／host mock 用；player controller 唔使理）：
 
 ```c
 esp_err_t nc_audio_backend_register(const nc_audio_sink_t *sink);
@@ -133,7 +133,8 @@ CONFIG_NETCORE_AUDIO_I2S_XSMT_GPIO=12    # 可選：PCM5102 soft-mute，拉高�
 
 ### 4.4 mode 時間軸
 
-`nc_mode_media_start()` 一次過交全部 tracks，backend 自己處理 delay；`stop()` 收。
+player_task 的 `nc_player_mode.c` 喺 mode start 一次過交全部 tracks
+（`nc_audio_mode_start()`），backend 自己處理 delay；`stop()` 收。
 `frames=0`（natural）audio 的 mode 長度：`nc_px_mode_steps()` 現時只計 `frames>0`；
 要支援 natural audio 到尾，content／pixel step 計算可以 weak-link
 `nc_audio_mode_steps(mode->audio_tracks, mode->naudio_tracks, frame_ms)` 取 max

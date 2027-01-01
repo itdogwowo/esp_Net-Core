@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# modeMedia_test — nc_mode_media orchestration + generated example assets host test
+# modeMedia_test — player_task mode media controller（state-driven）+ example assets host test
 set -euo pipefail
 cd "$(dirname "$0")/../../.."
 
@@ -11,12 +11,14 @@ PXF=firmware/components/sw/pixel
 mkdir -p "$OUT"
 
 "$CC" -std=c17 -Wall -Wextra -Werror -O1 \
-    -DCONFIG_NETCORE_CONTENT=1 \
-    -I"firmware/components/tasks/render_task/include" \
+    -I"firmware/components/tasks/player_task/include" \
+    -I"firmware/components/sys/mode/include" \
+    -I"firmware/components/sw/audio/include" \
     -I"firmware/components/sw/pixel/include" \
     -I"$SHIM" \
     "$T/sched_test.c" \
-    "firmware/components/tasks/render_task/nc_mode_media.c" \
+    "firmware/components/tasks/player_task/nc_player_mode.c" \
+    "firmware/components/sys/mode/nc_mode_media_state.c" \
     -o "$OUT/modeMedia_test"
 "$OUT/modeMedia_test"
 

@@ -2,9 +2,10 @@
 
 > **用途**：定案 mode JSON 的靜態媒體格式——一個 mode 可以同時指定本地 pixel 效果、
 > `.bin` pixel 流、video 同 audio。三路各自有獨立 `start_frame`／`delay_frames`／`frames`。
-> **狀態**：2026-12-31。格式、parser／validator、scan、pixel `.bin` runtime、
-> video track range、audio WAV engine 同 mode orchestration 已實作；host tests 及
-> firmware builds 通過。**未上真機**：repo 冇一塊 board／project 同時有 TFT＋LED＋
+> **狀態**：2027-01-02。格式、parser／validator、scan、pixel `.bin` runtime、
+> video track range、audio WAV engine 已實作；播放控制權 2027-01-02 搬去
+> `player_task`（`player_mode_loop` 訂閱 `nc_mode_media_state`），render／pixel
+> 只發佈狀態。host tests 及 firmware builds 通過。**未上真機**：repo 冇一塊 board／project 同時有 TFT＋LED＋
 > audio，亦冇 PCM5102／I2S wiring；`audio_task` 係 opt-in（Kconfig default n）。詳見 §6。
 > **類別**：設計筆記（03_notes）。
 > **相關**：[`mode-catalog.md`](mode-catalog.md)（播放佇列／maxF／play_loop 等）、
@@ -168,17 +169,20 @@ video／audio 不變：
 
 ### 4.2 Runtime 觸發／各路換算
 
-- **新 playback instance**（apply／restart 成功、token +1）由 content tick 單一 context
-  開始 video／audio；pause／stop／fallback／mode 行到 `steps_total` 就全部停。
+- **播放控制權（2027-01-02）**：content tick 只發佈 `nc_mode_media_state`（token／mode／
+  observed step／play_state／tracks，seqlock）；`player_task` 的 `player_mode_loop`
+  （10 ms，`nc_player_mode.c`）訂閱，自己決定開始／停止 video 同 audio。
+  apply／restart 成功、token +1 → 新 session；pause／stop／fallback／mode 行到
+  `steps_total`（state valid=0）→ 收 session。render／pixel 唔直接 call player／audio API。
 - **pixel.tracks**：paint 直接讀 raw `.bin` 寫 `prd` ring；每 mode 格一格，按
   `frame_interval_ms` 排 deadline（第一格即出）。`delay_frames` 前、`frames` 完咗、
   檔尾、或 `start_frame` 越界 → 該格出黑（steps 照行）。raw 畫面**原樣輸出，唔做
   white mix**。檔案缺失／大細唔係 `px×4` 整數倍 → apply 失敗（fallback）。
-- **video.tracks**：observed mode step 到 `delay_frames` 才 call
+- **video.tracks**：player controller 見 observed mode step 到 `delay_frames` 才 call
   `nc_player_play_track(file, start_frame, frames, frame_ms)`；player backend 用
   `ceil(frames_mode × frame_ms × fps / 1000)` 計 source frames，clamp 到檔尾。
   `start_frame` 越界 → player async error（log＋status.err）；範圍過長會 clamp。
-- **audio.tracks**：mode start 一次過交 audio engine；每 track 自己按
+- **audio.tracks**：player controller 喺 mode start 一次過交 audio engine；每 track 自己按
   `delay_frames`（mode 格）／`frames`（mode 格）／`volume` 排時間軸。
   `frames>0` 的 samples = `floor(frames×frame_ms×44100/1000)`；`frames=0` 播到 WAV EOF。
   接受 44.1 kHz／16-bit PCM 的 mono／stereo，mono upmix；其他格式明示拒絕。
@@ -204,7 +208,7 @@ video／audio 不變：
 路徑欄位只做「非空、長度」檢查；**檔案存在、格式、`start_frame` 越界、`frames`
 超出檔案長度**屬 runtime 驗證，parser 唔碰 FS。
 
-## 6. 實作現況（2026-12-31）
+## 6. 實作現況（2027-01-02 更新）
 
 已做：
 
@@ -231,11 +235,20 @@ video／audio 不變：
   WAV 44.1 kHz／16-bit reader、最多 4 軌 s16 混音、soft limiter、per-track
   delay／frames／volume、mode timeline、mock sink host test；`tasks/audio_task`
   提供 I2S 或明示 null sink 的 backend（Kconfig default n）。
-- [`nc_mode_media.c`](../../firmware/components/tasks/render_task/nc_mode_media.c)＋
+- [`nc_mode_media_state.h`](../../firmware/components/sys/mode/include/nc_mode_media_state.h)＋
   [`nc_px_content.c`](../../firmware/components/tasks/render_task/nc_px_content.c)：
-  content tick 單一 context 管理 video／audio start／stop；apply／restart token
-  觸發、delay_frames 到才播 video、mode end／pause／stop／fallback 收 session；
-  start 時 copy track，唔留 mode table pointer（reload free 安全）。
+  content tick 喺 `publish_schedule()` 只發佈 media 播放意圖（seqlock）；
+  token／mode／step／play_state／tracks，發佈前 copy track，唔留 mode table pointer
+  （reload free 安全）。舊 `render_task/nc_mode_media.c` 已刪除。
+- [`nc_player_mode.c`](../../firmware/components/tasks/player_task/nc_player_mode.c)＋
+  [`nc_player.c`](../../firmware/components/tasks/player_task/nc_player.c)：
+  player_task 新增 `player_mode_loop`（10 ms、stack 4096）→ `nc_player_mode_tick()`：
+  apply／restart token 觸發新 session、audio 喺 mode start 一次過交、video 等
+  `delay_frames` 到才 `nc_player_play_track()`、mode end／pause／stop／fallback
+  收 video＋audio。`player_task` 獨佔 `nc_player_play_track／stop` 同
+  `nc_audio_mode_start／stop` 控制權；`audio_task` 只做 sink／pump。
+  `pixel.tracks` raw `.bin` 仍由 `pixel_paint_task` 直接讀寫 LED ring
+  （pixel-only build 冇 player_task，而且只有 paint 可以寫 LED ring）。
 - 生成素材：[`example/mode-media/`](../../example/mode-media/)（`.bin`／`.avi`／`.wav`
   ＋ mode JSON；`generate.py` 可重現）。這是自制測試素材，不是 burn-in 資料。
 - [`tools/hosttest/pxLayer_test/pxLayer_test.c`](../../tools/hosttest/pxLayer_test/pxLayer_test.c)：
@@ -288,3 +301,17 @@ tools/hosttest/audio_test/run.sh
 **ALL PASS（5940 checks）**；全套 `tools/hosttest/run_all.sh` 全過。Firmware：
 `ESP32-S3-Control-Panel-F` 同 `ESP32-S3-Matrix` build 成功（詳情見 status §7.1003）。
 **未有 hardware 播放驗證**。
+
+2027-01-02（控制權搬去 player_task 後）：
+
+- `modeMedia_test/sched_test.c` 改為 state-driven：直接 compile
+  `player_task/nc_player_mode.c`＋`sys/mode/nc_mode_media_state.c`，用 strong stubs
+  代替 `nc_player_play_track／stop` 同 `nc_audio_mode_start／stop`；覆蓋冇 state、
+  audio 參數傳遞、video `delay_frames`、同一 playback 唔重播、換場先 stop、
+  PAUSED／mode 尾／valid=0 收 session、video-only／audio-only、reset、seqlock。
+  `modeMedia_test` **ALL PASS**；`tools/hosttest/run_all.sh` 全套全過。
+- Firmware build：`ESP32-S3-Control-Panel-F`（player 側）同 `ESP32-S3-Matrix`
+  （content 側）都成功；CP-F ELF 有 `player_mode_loop`／`nc_player_mode_tick／
+  reset`，Matrix ELF 有 `nc_mode_media_state_publish`，而 Matrix `nc_px_content.c.obj`
+  冇 `nc_player_*`／`nc_audio_mode_*` undefined ref。**注意**：default project 冇一塊
+  同時開 TFT player＋pixel content，所以兩邊分開 build 驗；未有 hardware 三路同播。

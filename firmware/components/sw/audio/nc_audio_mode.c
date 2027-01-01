@@ -1,11 +1,12 @@
 // nc_audio_mode.c — mode session：start／stop／pump／status／mode 長度估算。
 //
 // 一條 audio session 只有一個 owner driver：
-//   · nc_audio_mode_start() 由 orchestration task（render_task content tick）叫：
+//   · nc_audio_mode_start() 由 player_task 的 mode controller（nc_player_mode.c，
+//     player_mode_loop 10 ms）叫：
 //       驗證＋開檔＋copy 所有 track 欄位（caller 陣列之後可以改）→ 排 pending。
 //   · nc_audio_mode_pump() 由 driver task（tasks/audio_task）或 host mock loop 叫：
 //       由 pending 接手 → sink open → 逐 chunk render + write → 播完／停 → sink close。
-//   · nc_audio_mode_stop() 可以由 orchestration task 隨時叫（非阻塞）；pending 即
+//   · nc_audio_mode_stop() 可以由 player_task mode controller 隨時叫（非阻塞）；pending 即
 //       刻釋放，playing 就設 stop flag，driver 喺下個 pump 收尾。
 //
 // 多 task 同步全部經 sink 提供的 optional callbacks（lock/unlock/wake/

@@ -7,6 +7,11 @@
 //   nc_player_mix_end() → resume LVGL + nc_ui_request_reload()。
 // 播放中按 back／confirm 由 hw_action 直接 nc_player_stop()（見 nc_hw_action.c）。
 // UI 模式（LVGL 下 coexistence）仍未支援。
+//
+// 2027-01-02：mode JSON video／audio track 的控制權都搬入 player_task：
+// player_mode_loop（10 ms）→ nc_player_mode_tick() 訂閱 render_task 發佈的
+// nc_mode_media_state，自己決定幾時 nc_player_play_track／nc_player_stop 同
+// nc_audio_mode_start／stop。render_task／pixel 只發佈播放意圖，唔再直接控制 player。
 #pragma once
 
 #include <stdbool.h>

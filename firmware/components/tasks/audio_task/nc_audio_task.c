@@ -9,7 +9,8 @@
 //     sink->write（I2S blocking write 做實時節拍；null sink 用 esp_timer 對時）。
 //   · idle（pump 回 0）：等 task notification（wake）或 100 ms timeout。
 //
-// 時序：nc_audio_mode_start() 由 render_task content tick 叫（另一 task）；
+// 時序：nc_audio_mode_start() 由 player_task mode controller（nc_player_mode.c）叫
+// （另一 task）；audio_task 只係 sink／pump，唔決定幾時播；
 // mutex＋semaphore＋task notification 由 sink callbacks 接入 sw/audio 的
 // mode session。I2S 格式固定：Philips I2S、16-bit、stereo、44.1 kHz、master。
 //

@@ -8,7 +8,8 @@
 //   · tasks/audio_task（firmware）：註冊 I2S 或 null sink 的 backend，loop 叫
 //     nc_audio_mode_pump() 寫 PCM；host test 註冊 mock sink 行同一條 start/pump 路徑。
 //
-// mode orchestration（render_task/nc_mode_media.c）只需要：
+// mode 播放控制（player_task/nc_player_mode.c；2027-01-02 起）只需要：
+//   （render_task／pixel 只發佈 nc_mode_media_state，唔再直接 call 呢個 API。）
 //   nc_audio_mode_start(tracks, n, limit, frame_ms)
 //       一次過交所有 audio tracks；本 module 自己按每軌 delay_frames／frames／
 //       volume 計時間軸。start 返回前已複製所有 track 欄位、驗證＋打開檔案；
@@ -185,7 +186,7 @@ esp_err_t nc_audio_backend_register(const nc_audio_sink_t *sink);
 esp_err_t nc_audio_backend_unregister(void);
 bool      nc_audio_backend_ready(void);
 
-// ── mode 播放（orchestration 入口）────────────────────────────────
+// ── mode 播放（player controller 入口）────────────────────────────
 // 一次過交最多 4 條 audio tracks。ESP_OK = 已驗證＋開檔＋排入 pending；
 // 之後由 backend pump 播。任何一軌失敗 → 回 error（見 status 每軌 err），
 // 唔會開 session。若而家播放中：有 wait_idle 就停舊 session 再上新的，

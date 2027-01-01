@@ -10,6 +10,10 @@
 // 跨任務只用手勢旗標：apply／restart／off request（manager→paint）、
 // apply done／paint ready（paint→manager）、observed step（render→manager）。
 // 步數權威＝paint 成功 commit 一個視覺幀；render 只由 ring metadata 觀察，唔另計。
+//
+// 2027-01-02：mode JSON media tracks 的控制權搬去 player_task（player_mode_loop）。
+// 呢度唔再 call player／audio API，只喺 publish_schedule() 發佈 nc_mode_media_state
+//（token／mode／step／play_state／video／audio tracks）；player 自己訂閱再控制。
 #include "sdkconfig.h"
 
 #if CONFIG_NETCORE_CONTENT
@@ -28,7 +32,7 @@
 #include "nc_px_content.h"
 #include "nc_px_layer.h"
 #include "nc_px_layer_scan.h"
-#include "nc_mode_media.h"
+#include "nc_mode_media_state.h"
 #include "nc_mode_state.h"
 
 static const char *TAG = "px_content";
@@ -71,10 +75,6 @@ typedef struct {
 } content_t;
 
 static content_t s_c;
-// media track 的播出由 content tick（render task）單一 context 控制：
-// token 一變就 start 新 mode 的 video/audio；pause／stop／fallback／mode 到盡就 stop。
-// 唔喺 paint task 的 apply_done 直接 start，避免跨 task 爭 media module state。
-static uint32_t s_media_token;
 
 // ── 跨任務旗標（單字／bool，volatile）────────────────────────────
 static const nc_px_mode_t *volatile s_apply_req;   // content→paint：要套用的 mode
@@ -495,7 +495,6 @@ static void stop_playback(const char *why)
     s_c.mode_frames = 0;
     s_c.play_state = NC_CONTENT_STOPPED;
     s_c.holding = false;
-    nc_mode_media_stop();
     ESP_LOGI(TAG, "播放結束（%s）→ 停（保持最後一格、mode %u 狀態保留）",
              why, (unsigned)s_c.cur_id);
 }
@@ -664,6 +663,56 @@ static void publish_schedule(void)
         }
     }
     nc_mode_state_publish(&st);
+
+    // 只發佈 media 播放意圖；player_task 自己訂閱呢份 state 再 start／stop
+    // video／audio。render／pixel 唔再直接叫 player 或 audio API。
+    // static：struct 有 track array；唔好食 px_push_loop 3 KB stack。
+    static nc_mode_media_state_t mst;
+    memset(&mst, 0, sizeof mst);
+    mst.token = s_c.token;
+    mst.mode = st.mode;
+    mst.frame_ms = s_c.frame_ms;
+    mst.step = s_c.steps_played;
+    mst.steps_total = s_c.steps_total;
+    mst.play_state = s_c.play_state;
+    const bool media_ok = s_c.paint_ready && s_c.ready && !s_c.fallback &&
+                          s_c.play_state == NC_CONTENT_PLAYING &&
+                          s_applying == NULL &&
+                          !(s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total);
+    // reload／applying 期間 mode table 可能重建；media_ok 已包 paint_ready／
+    // ready／!fallback／s_applying==NULL，先至好 dereference mode pointer。
+    const nc_px_mode_t *cur =
+        (media_ok && s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
+    if (media_ok && cur != NULL) {
+        if (cur->nvideo_tracks > 0) {
+            const nc_px_media_track_t *v = &cur->video_tracks[0];
+            mst.n_video = 1;
+            memcpy(mst.video_tracks[0].file, v->file,
+                   sizeof(mst.video_tracks[0].file));
+            mst.video_tracks[0].file[sizeof(mst.video_tracks[0].file) - 1] = '\0';
+            mst.video_tracks[0].start_frame = v->start_frame;
+            mst.video_tracks[0].delay_frames = v->delay_frames;
+            mst.video_tracks[0].frames = v->frames;
+        }
+        uint8_t na = cur->naudio_tracks;
+        if (na > NC_MODE_MEDIA_AUDIO_MAX) {
+            na = NC_MODE_MEDIA_AUDIO_MAX;
+        }
+        for (uint8_t i = 0; i < na; i++) {
+            const nc_px_audio_track_t *a = &cur->audio_tracks[i];
+            mst.audio_tracks[i].base.start_frame = a->base.start_frame;
+            mst.audio_tracks[i].base.delay_frames = a->base.delay_frames;
+            mst.audio_tracks[i].base.frames = a->base.frames;
+            mst.audio_tracks[i].volume = a->volume;
+            memcpy(mst.audio_tracks[i].base.file, a->base.file,
+                   sizeof(mst.audio_tracks[i].base.file));
+            mst.audio_tracks[i].base.file[sizeof(mst.audio_tracks[i].base.file) - 1] = '\0';
+        }
+        mst.n_audio = na;
+        mst.audio_limit = cur->audio_limit;
+        mst.valid = (mst.n_video > 0 || mst.n_audio > 0) ? 1u : 0u;
+    }
+    nc_mode_media_state_publish(&mst);
 }
 
 // ── 生命週期 ───────────────────────────────────────────────────
@@ -694,20 +743,9 @@ esp_err_t nc_content_start_mode(const nc_px_mode_t *mode, bool registry)
 void nc_content_tick(void)
 {
     if (!s_c.paint_ready) {
-        // reload／paint 未 ready：mode table 可能正被重建，media 一律停。
-        nc_mode_media_stop();
+        // reload／paint 未 ready：publish_schedule 會發 media invalid → player 停。
         publish_schedule();
         return;
-    }
-    // 未 playing（paused／stopped／fallback）就冇 media 應該繼續。
-    if (!s_c.ready || s_c.fallback || s_c.play_state != NC_CONTENT_PLAYING) {
-        nc_mode_media_stop();
-    }
-    // 有新 apply／restart 進行中（s_applying 未清）：舊 media 先收；等 token
-    // 更新後先再 start 新 session。呢個判斷由 content tick 唯一 context 做，
-    // 唔喺 paint task 的 apply_done 直接摸 media。
-    if (s_applying != NULL) {
-        nc_mode_media_stop();
     }
     // 0x3106：暫停／熄燈
     if (s_pending_stop) {
@@ -721,10 +759,8 @@ void nc_content_tick(void)
             s_c.end_done = false;
             s_c.holding = false;
             request_mode(NULL, NC_CONTENT_REQ_OFF);
-            nc_mode_media_stop();
         } else if (s_c.ready && !s_c.fallback) {
             s_c.play_state = NC_CONTENT_PAUSED;
-            nc_mode_media_stop();
             ESP_LOGI(TAG, "MODE_STOP action=0 → 暫停（保持最後一格、mode %u）",
                      (unsigned)s_c.cur_id);
         }
@@ -742,23 +778,13 @@ void nc_content_tick(void)
             }
         }
     }
-    // 新 playback instance（apply／restart 成功）→ 由 render task 呢個唯一 context
-    // start media tracks（包括 delay==0 的 audio／video）。
-    if (s_c.ready && !s_c.fallback && s_c.play_state == NC_CONTENT_PLAYING &&
-        s_c.token != s_media_token) {
-        const nc_px_mode_t *mm = (s_c.cur_id != 0) ? mode_find_by_id(s_c.cur_id) : NULL;
-        nc_mode_media_start(mm, s_c.frame_ms);
-        s_media_token = s_c.token;
-    }
     // 圈尾保持 → 換場／重播
     if (s_c.ready && !s_c.fallback && s_c.play_state == NC_CONTENT_PLAYING &&
         s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total &&
         !s_c.end_done) {
-        // mode 時間軸到盡：未播完的 video／audio 一律收。
-        nc_mode_media_stop();
+        // mode 時間軸到盡：publish_schedule 會令 media invalid → player 收。
         handle_mode_end();
     }
-    nc_mode_media_tick(s_c.steps_played);
     publish_schedule();
 }
 

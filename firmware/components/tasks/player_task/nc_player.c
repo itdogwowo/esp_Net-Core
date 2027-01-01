@@ -22,6 +22,7 @@
 #include "freertos/task.h"
 #include "nc_media.h"
 #include "nc_player_decode.h"
+#include "nc_player_mode.h"
 #include "nc_player_mix.h"
 #include "nc_player_read.h"
 #include "nc_disp_stage.h"
@@ -557,6 +558,14 @@ static void player_loop(void *arg)
     }
 }
 
+// mode JSON video／audio track 控制（10 ms）：player_task 自己訂閱 mode state，
+// 唔再俾 render_task 直接 call nc_player_play_track／nc_audio_mode_*。
+static void player_mode_loop(void *arg)
+{
+    (void)arg;
+    nc_player_mode_tick();
+}
+
 static const nc_task_loop_t s_loops[] = {
     {
         .name = "player_loop",
@@ -566,6 +575,16 @@ static const nc_task_loop_t s_loops[] = {
         .core = NC_TASK_CORE_ANY,
         .layer = 6,
         .period_ms = 0,
+        .watchdog = false,
+    },
+    {
+        .name = "player_mode_loop",
+        .fn = player_mode_loop,
+        .stack = 4096,
+        .prio = 5,
+        .core = NC_TASK_CORE_ANY,
+        .layer = 6,
+        .period_ms = 10,
         .watchdog = false,
     },
 };
@@ -581,6 +600,7 @@ static esp_err_t player_start(const nc_task_res_view_t *res, int nres)
         }
     }
     xQueueReset(s_q);
+    nc_player_mode_reset();
     s_busy = false;
     s_job_seq = 0;
     s_cur_seq = 0;
@@ -590,6 +610,7 @@ static esp_err_t player_start(const nc_task_res_view_t *res, int nres)
 
 static void player_stop(void)
 {
+    nc_player_mode_reset();
     s_stop_upto = s_job_seq;
 }
 
