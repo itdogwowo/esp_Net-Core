@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2027-01-02（LV 文字／字型系統修正：補回 main 字型修正、cmap 遮蔽／runtime 字串覆蓋閘門、`zh_s` 熱載入）
+> **最後更新**：2027-01-02（LV 文字／字型系統修正＋CP-F 真機 OTA／FAT 熱更新驗證；CP-F seed msc=0）
 > **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
 > （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
 > 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
@@ -13,6 +13,12 @@
 > `ui_font_extend.py` loca／kern 修正。動態 mode 名由 mode catalog／page meta 提供；
 > `ui_registry.ncst` 係可重建 page metadata cache，唔係字型註冊表。詳
 > [`status §7.1004`](docs/00_pm/status/page-11.md#7-1004)／[`ui-design.md`](docs/02_guides/ui-design.md) §11。
+> **2027-01-02 真機**：CP-F 經 `tools/ota.py` OTA `fw=v0.1.0-92-g3393047f`／`app=16adabf4`
+> （image 2,595,504 B sha `5de34a82…`）；FAT 頁面文字／zh_hant_16／zh_hant_12 改檔約 1 s 熱載入
+> （log `UI 熱載入：fonts → page home 已重建`／`registry gen → 重建 home`），毋須 OTA；
+> `display.ui` `font=fat/fat`、`font_s=fat`、errors=0。備份還原只還原 config／tasks／state，
+> **唔還原舊 `/ui/**`**；CP-F seed `usb0 msc` 改 0（commit `3393047f`）避免 OTA 後交 FAT 黑屏。
+> 詳 [`status §7.1005`](docs/00_pm/status/page-11.md#7-1005)。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，

@@ -280,14 +280,66 @@ mode catalog（`/data/cache/modes.ncst` ← 本地 `/pixel/modes/*.json`＋`regi
   （0x279ab0，分區剩 38%）、sha256 `5e0d4e979c797b47…7259bad9`；
   ELF symbols 驗證嵌入字型：zh 141,392 B／zh_s 33,952 B／icon 8,436 B；generated page
   的 mode labels 係 `zh_s`／`zh`／`zh_s`。
-- **未上板**：`/dev/cu.usbmodem68EE8F4198301` 在 sandbox 開唔到（Operation not permitted），
-  未能 OTA／framebuffer 真機驗。下次接板用 `tools/ota.py` 推
-  `artifacts/ESP32-S3-Control-Panel-F.bin`，查 `status display` 的 `font`／`font_s` 同
-  mode 名。
+- **真機驗證**：2027-01-02 已上 CP-F（CID 0x9830）OTA＋測 FAT 熱更新，見 §7.1005。
 
 **未做／界線**：mode 名仍係用戶／remote 動態資料，冇法保證任意新字都喺子集；runtime 只會
 warn，要加字用 `ui_font_extend.py extend`（或重建字型）＋baseline。兩個 WebMaster 舊測試
 失敗未修（同文字系統無關，見上）。
+
+---
+
+<a id="7-1005"></a>
+
+### 7.1005 2027-01-02（CP-F 真機：OTA 文字修正 firmware＋FAT 熱更新驗證；CP-F seed msc=0）
+
+**為什麼**：用家要求「銷錄然後驗證」，並指出之前每次更新文字都要重新 OTA，懷疑 FAT 熱更新
+冇做好。今次上 CP-F（CID `0x9830`、MAC `68:EE:8F:41:98:30`）做 OTA＋真機熱更新 A/B。
+
+**先修 OTA 前置**：現行 branch 的 `ports/project/S3/ESP32-S3-Control-Panel-F/data/config/system.json`
+仍是 `usb0 msc:1`（同 main／WebMaster catalog `msc:0` 唔一致）；OTA 換 fw_hash 會 factory reset
+`/data` 再 seed，若 seed `msc:1` 開機會交 FAT 俾 host（之前 §7.998 黑屏路）。已改 msc 1→0
+（commit `3393047f`）再 build 過。
+
+**備份（唔覆蓋舊 UI／舊字型）**：OTA 前用檔案層備份 35 檔／296,179 B →
+`artifacts/backup/ESP32-S3-Control-Panel-F_68-ee-8f-41-98-30_20270102-014405/`。
+舊板：`fw=v0.1.0-85-gdd9f02fb-dirty`、`app=349f92cb`；**FAT 係舊 seed**：zh_hant_16
+139,136 B `e2986a14…`、zh_hant_12 18,516 B `1774086a…`、pixel_controller 17,238 B
+`210ae49b…`（即 HEAD~1 舊頁，mode labels 仍 `numS/numM`）——呢個就係「每次更新文字
+好似要重新 OTA」嘅現場：FAT override 舊檔 + 舊 branch 冇 main 字型修正 + 舊版 zh_s 冇 watch。
+
+**OTA**：image `artifacts/ESP32-S3-Control-Panel-F.bin` **2,595,504 B**、sha256
+`5de34a821417afc77465f4519d35f1f6129a275c751837a44a5c152e9e6529ac`、`fw=v0.1.0-92-g3393047f`
+（idf=v6.1.1，macOS；commit `9829e871`＋`3393047f`）。
+`tools/ota.py --addr 0x9830`：BEGIN **3.3 s**、WRITE **11.9 s／213.0 KB/s**、END ok、APPLY
+重啟；port 重現後 `0x100D` → `cid=0x9830`、`fw=v0.1.0-92-g3393047f`、`app=16adabf4`、`rst=3`。
+
+**OTA 後（factory reset＋新 seed）**：
+- 裝置 FAT 自動變新：zh_hant_16 **141,392 B／`0e7bbaf0…`**、zh_hant_12 **33,952 B／
+  `3be131d8…`**、pixel_controller **17,236 B／`70b3825a…`**（全部同 repo 新檔一致）。
+- `status display`：`ui.spec=1 src=fat page=home font=fat/fat font_s=fat pages=9 widgets=11
+  errors=0 reloads=1`；panel ST7789、draws 21、fail 0。
+- 使用者資料：新 seed `system.json` 同備份**語意完全相同**（cID 9830、msc 0）；只還原
+  backup `/config/tasks.json`、`/cache/state.ncst`；**特意唔還原 `/ui/**` 舊字型／舊頁**
+  （否則又會蓋返舊 font／舊 mode labels）。備份保留。
+
+**FAT 熱更新（唔使 OTA）**：
+- **頁面文字**：改裝置 `/ui/pages/home.json` 的 `"控制台"`→`"控制台X"`（17,057→17,058 B，
+  sha `f42cb977…`）用 NC4 FILE 上傳＋confirm；`status display.ui.reloads` **3→4**、
+  `errors=0`；serial log 見 `ui_reg: registry 更新：9 page(s)、3 category、gen=14`＋
+  `ui_spec: registry gen=14 → 重建 home`。還原原檔 → reloads **4→5**、errors=0。
+- **zh_s 字型**：上傳 33,060 B（main 版）→ serial log
+  `ui_spec: UI 熱載入：fonts → page home 已重建`；再上傳回 33,952 B → 再見同一 log；
+  `font=fat/fat`、`font_s=fat`、errors=0。**驗證新加 zh_s 1 s watch 生效**。
+- **zh 字型**：上傳 141,360 B → 141,392 B，兩次都見
+  `UI 熱載入：fonts → page home 已重建`、errors=0。
+- 結論：**頁面文字、zh_hant_16、zh_hant_12 改 FAT 檔約 1 s 內即場生效，毋須 OTA**；只有
+  firmware code／內嵌 fallback／seed 才要 OTA。最終裝置字型／page hash 已對回 repo 新檔
+  （zh16 `0e7bbaf0…`、zh12 `3be131d8…`、pixel_controller `70b3825a…`、home `31b782be…`）。
+
+**備註／界線**：冇直接讀 framebuffer，熱更新以 `status display.ui.reloads／errors`＋
+serial log 的 `UI 熱載入`／`registry gen → 重建` 作閘門；畫面中文字請用家目視確認。
+serial 仍見舊有 `display: display：不正常 due=6 ms → 重設 next` warning（UI draws／fail
+正常），同今次文字改動無關，未處理。未 push。
 
 ---
 
