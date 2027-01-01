@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2027-01-02（LV 文字／字型系統修正＋CP-F 真機 OTA／FAT 熱更新驗證；CP-F seed msc=0）
+> **最後更新**：2027-01-02（LV 文字／字型系統修正＋CP-F 真機 OTA；player mode media 控制權搬回 player_task）
 > **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
 > （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
 > 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
@@ -23,6 +23,13 @@
 > 120 px cell：128→96 px 一行）；CP-F OTA `fw=v0.1.0-94-ga0c3d3cb`／`app=151a6e80`，
 > 入 `pixel_controller` 真機驗 0 筆模式 errors=0。詳
 > [`status §7.1006`](docs/00_pm/status/page-11.md#7-1006)。
+> **2027-01-02（player 分層）**：mode JSON video／audio 播放控制權搬回 `player_task`
+> （新 `player_mode_loop` 10 ms → `nc_player_mode.c`）；`render_task/nc_mode_media.c`
+> 已刪，`nc_px_content` 只發佈 `sys/mode` 的 `nc_mode_media_state`（seqlock）；
+> `audio_task` 只做 sink／pump，`pixel.tracks` raw `.bin` 留 `pixel_paint_task`
+> （pixel-only build 的 LED 輸出層）。Host tests 全過；CP-F／Matrix build 過；CP-F OTA
+> `fw=v0.1.0-96-g338dde56`／`app=904f3172` 真機見 `player_mode_loo` loop。詳
+> [`status §7.1007`](docs/00_pm/status/page-11.md#7-1007)。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，

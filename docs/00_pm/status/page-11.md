@@ -380,4 +380,69 @@ serial 仍見舊有 `display: display：不正常 due=6 ms → 重設 next` warn
 
 ---
 
+<a id="7-1007"></a>
+
+### 7.1007 2027-01-02（player 分層：mode media 控制權搬回 player_task；Pixel 只發佈狀態）
+
+**為什麼**：用家擔心「Pixel 都可以播放東西」其實係把 player 工具放咗入 Pixel／render。
+盤點確認舊設計正是如此：`render_task/nc_mode_media.c` 喺 content tick 直接 call
+`nc_player_play_track`／`nc_player_stop` 同 `nc_audio_mode_start`／`stop`；
+player_task 只係 fullscreen controller，audio_task 只係 sink pump。按「播放器控制權
+由 player_task 管理；Pixel 只管理狀態、間接控制」改成 state-driven。
+
+**改動**
+- 新 `sys/mode/nc_mode_media_state.{h,c}`：seqlock 共享 playback intent（token／mode／
+  frame_ms／step／steps_total／play_state／valid／n_video／n_audio／audio_limit／
+  video_tracks[1]／audio_tracks[4]）；只有 content tick writer。
+- `render_task/nc_px_content.c`：刪 `s_media_token` 同所有 `nc_mode_media_*`／player／
+  audio call；`publish_schedule()` 每次 tick 只發佈 `nc_mode_media_state`。
+  `media_ok = paint_ready && ready && !fallback && PLAYING && s_applying==NULL &&
+  !(steps_total>0 && steps_played>=steps_total)`；只有 video／audio track 才 valid=1。
+  pause／stop／fallback／applying／reload／mode 尾自然變 valid=0。
+- 刪 `render_task/nc_mode_media.c`／`include/nc_mode_media.h`；render_task CMake 移除。
+- 新 `player_task/nc_player_mode.{h,c}`＋`player_mode_loop`（10 ms、stack 4096）：
+  player_task 訂閱 state，獨佔 `nc_player_play_track／nc_player_stop` 同
+  `nc_audio_mode_start／nc_audio_mode_stop`。token／mode 變 → 收舊 session、copy
+  tracks（唔留 mode pointer）；audio 即交（backend 自己處理 delay）；video 等
+  observed `step >= delay_frames`；pause／stop／valid=0／mode 尾 → 收 session。
+  `player_start／stop` call `nc_player_mode_reset()`；player_task CMake 加
+  `audio mode pixel` PRIV_REQUIRES。
+- `audio_task` 維持只做 I2S／null sink pump；`pixel.tracks` raw `.bin` 仍由
+  `pixel_paint_task` 直接讀寫 LED ring（pixel-only build 例如 Matrix 冇 player_task，
+  而且只有 paint 可寫 ring；屬 LED 輸出層，唔係 TFT player 控制）。如要連 pixel.tracks
+  都交 player，要另設計 pixel-only 的 player／producer，今次未做。
+- `modeMedia_test` 改 state-driven：直接 compile `nc_player_mode.c`＋
+  `nc_mode_media_state.c`，strong stubs 代替 player／audio；覆蓋冇 state、audio 參數、
+  video delay、唔重播、換場、PAUSED、mode 尾、valid=0、video-only／audio-only、reset、
+  seqlock。音訊／player 註解、`mode-media-tracks.md` 同步。
+
+**驗證**（idf=v6.1.1，macOS）
+- Host：`modeMedia_test` ALL PASS（controller＋example assets 兩支）；
+  `tools/hosttest/run_all.sh` 全套全過。
+- Build：
+  - CP-F：ok 36 s，image **2,600,160 B**（0x27ace0，分區剩 38%，+4,656 B vs 上一顆），
+    sha256 `ae041366227d16b3cee04bb7dde3e8bb19a49594f4e998e578d65bc0fe02fcd5`，
+    `fw=v0.1.0-96-g338dde56`。ELF 有 `player_mode_loop`／`nc_player_mode_tick／reset`／
+    `nc_mode_media_state_get`；冇舊 `nc_mode_media_start/tick/stop`。
+  - Matrix（pixel content、冇 player）：ok 15 s，image **1,092,112 B**
+    （0x10aa10，剩 31%），sha256
+    `d33aa0abf7ef5727ffdde58b6aef2e98a6f577bc0f1644520eb7b676981ea615`；ELF 有
+    `nc_mode_media_state_publish`、冇 player_task objects；`nc_px_content.c.obj` 冇
+    `nc_player_*`／`nc_audio_mode_*` undefined ref。
+  - 注意：default project 冇一塊同時開 TFT player＋pixel content，所以兩邊分開 build
+    驗；未有真機三路同播。
+- CP-F 真機 OTA（CID 0x9830）：BEGIN 3.3 s、WRITE 12.0 s／212.3 KB/s、END ok、APPLY；
+  重開 `fw=v0.1.0-96-g338dde56`／`app=904f3172`／`rst=3`；`display.ui spec=1 src=fat
+  page=home font=fat/fat font_s=fat errors=0`、draws 21 fail 0；`status rt` 見
+  `player_mode_loo`（core 1、prio 5、hwm 1844／stack 4096）同 `player_loop`
+  （hwm 4584）。`heap` 54,903 B（上一版約 61.9 KB；主要係多 4 KB task stack 同
+  player_mode static buffer，仍有約 55 KB）。備份的 `config/tasks.json`（sha
+  `a58bed17…`）＋`cache/state.ncst`（sha `9c9de582…`）已還原。
+
+**限制**：CP-F content off，player mode loop 真機只行 idle（冇 media state）；
+video／audio 三路同播仍未上真機（冇 TFT＋LED＋audio 同板）。未讀 framebuffer。
+commit `338dde56`；未 push。
+
+---
+
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →
