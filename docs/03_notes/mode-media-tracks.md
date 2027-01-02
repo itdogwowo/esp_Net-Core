@@ -320,6 +320,11 @@ SD 卡 4-bit）量；`first_frame`＝`player_loop` 收到 job → 第一格 page
   `player_mix: session begin（UI=suspended）` **106 ms**（包 media library scan）；
   舊 direct-track build action→mix begin 約 212 ms（200 ms 固定 wait）。`UI=suspended`
   表示真正經 hook 停低 LVGL；session end 後 `UI resumed`、UI reload。
+- **2027-01-02 後續（player compositor）**：`player_mix_task` 已成為最終合成器；
+  LVGL 正常 UI 頁（非 OSD fallback）經 async `nc_player_mix_ui_page()` 交合成器，
+  單一 UI resource → DIRECT 原 ring job；fullscreen begin 會釋放 UI channel，所以
+  video session 合成器只見 VIDEO → DIRECT；返 UI 後第一頁再 lazy 申請 UI channel。
+  詳 [`player-compositor.md`](player-compositor.md)。
 
 ## 5. 檔案格式／路徑
 

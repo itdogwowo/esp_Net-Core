@@ -746,6 +746,8 @@ static const char *status_hint(const char *key)
 __attribute__((weak)) size_t nc_display_status_json(char *buf, size_t cap);
 __attribute__((weak)) size_t nc_display_pages_json(char *buf, size_t cap);
 __attribute__((weak)) size_t nc_clock_json(char *buf, size_t cap);
+// player compositor status（NC_PLAYER build 才有；weak NULL → en=0）。
+__attribute__((weak)) size_t nc_player_mix_comp_json(char *buf, size_t cap);
 
 static size_t status_put_clock(char *buf, size_t cap)
 {
@@ -774,6 +776,15 @@ static size_t status_put_display(char *buf, size_t cap)
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
 }
 
+static size_t status_put_comp(char *buf, size_t cap)
+{
+    if (nc_player_mix_comp_json != NULL) {
+        return nc_player_mix_comp_json(buf, cap);
+    }
+    const int n = snprintf(buf, cap, "\"comp\":{\"en\":0}");
+    return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
+}
+
 static size_t status_put_cache(char *buf, size_t cap)
 {
     return nc_cache_tbl_status_json(buf, cap);
@@ -795,6 +806,7 @@ static const status_block_t k_status_blocks[] = {
     { "cmds", status_put_cmds, 5000 },
     { "net", status_put_net, 0 },
     { "display", status_put_display, 0 },
+    { "comp", status_put_comp, 0 },
     { "pages", status_put_pages, 0 },
     { "clock", status_put_clock, 0 },
 #if defined(CONFIG_NETCORE_PIXEL) && CONFIG_NETCORE_PIXEL

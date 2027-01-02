@@ -5,7 +5,11 @@
 //               建 UI（firmware/components/ui/lvgl/ JSON spec）＋開 tft 頁 ring。
 //   · loop：lv_timer_handler＋UI tick（5 ms 節拍）。
 //   · flush：LVGL dirty area → 持久整頁 frame；loop 尾 pack 成 job（整頁或 dirty 矩形）
-//            → 經 nc_display_ring_submit_slot() 交 tft ring → render_task 的 lcd_out loop。
+//            → 經 ui_page_send() 交 player compositor（nc_player_mix_ui_page()，async；
+//              player_mix_task 會做 UI input channel 登記／plan，單 UI resource 時
+//              DIRECT 直接推原本 ring job；同其他 layer 一齊時先 BLEND）→ render_task。
+//              冇 player_mix_task（weak NULL）／queue 未 ready 就 fallback 舊 ring submit。
+//              含 OSD overlay 的頁暫時行舊 ring stage 路徑（OSD buffer 生命週期）。
 //   · 本檔**唔會** call nc_tft_submit／spi／i80；硬件全部歸 render。
 //
 // 緩衝：2 個整頁 job slot（PSRAM，double buffer）住 tft 層的 page ring（TFT-only 都有）。
@@ -59,6 +63,11 @@ __attribute__((weak)) uint16_t nc_px_paint_interval_ms(void);
 __attribute__((weak)) uint8_t  nc_px_paint_on_end(void);
 __attribute__((weak)) uint8_t  nc_px_paint_play_state(void);
 
+// player compositor 的 UI page 交接（NC_PLAYER build 才有；weak NULL → 舊 ring path）。
+// LVGL 自己合成好一頁之後交呢度；player_mix_task 會做 UI input channel 登記、
+// plan（單 resource → DIRECT；同其他 layer 一齊 → BLEND）同最終 push。
+__attribute__((weak)) bool nc_player_mix_ui_page(const nc_disp_job_t *job);
+
 static const char *TAG = "display";
 
 #define DISP_PAGE_TIMEOUT_MS 200u   // 等 render 回執／等空 slot 的 deadline（ms）
@@ -109,6 +118,7 @@ static uint32_t tick_ms(void)
 // 頁 ring 的小工具（定義喺 OSD globals 之後；呢度先宣告）。
 static bool page_fill_job(nc_disp_job_t *j, int slot,
                           uint16_t x, uint16_t y, uint16_t w, uint16_t h);
+static bool ui_page_send(nc_disp_job_t *job);
 
 // LVGL partial mode：draw buf 已按 area 重排（stride = area 寬），所以可以線性 copy。
 // PARTIAL 模式：LVGL 只畫 invalidated 區域到 s_scratch，flush 逐段 blit 入
@@ -136,7 +146,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
                 memcpy(dst, px_map, bytes);
                 nc_disp_job_t job;
                 if (page_fill_job(&job, si, 0, 0, (uint16_t)vw, (uint16_t)vh)) {
-                    (void)nc_display_ring_submit_slot(&job);
+                    (void)ui_page_send(&job);
                 } else {
                     nc_display_ring_release_slot(si);
                 }
@@ -218,6 +228,22 @@ static bool page_fill_job(nc_disp_job_t *j, int slot,
         j->ov_alpha = 200;              // 同舊 overlay stage 一樣
     }
     return true;
+}
+
+// LVGL 合成好一頁（已 claim／填好 ring slot job）→ 交 player compositor（async）。
+// 回 true = 已有 owner 接手（mix task 或 ring submit），caller 唔好再碰個 slot。
+// 含 OSD overlay 的頁行舊 ring stage 路徑（OSD buffer double-buffer 生命週期；
+// 唔好排隊之後才由 mix task 讀）；UI-only build（weak NULL）／transition（s_begin_req）
+// ／queue 滿就 fallback 舊 ring submit，保持 UI 可用。
+static bool ui_page_send(nc_disp_job_t *job)
+{
+    const bool has_osd = job->ov_src != NULL && job->ov_w > 0u && job->ov_h > 0u &&
+                         job->ov_alpha > 0u;
+    if (!has_osd && nc_player_mix_ui_page != NULL &&
+        nc_player_mix_ui_page(job)) {
+        return true;
+    }
+    return nc_display_ring_submit_slot(job);
 }
 
 static lv_color_t osd_lv_color(uint16_t c565)
@@ -875,7 +901,7 @@ static void display_loop(void *arg)
                     nc_disp_job_t job;
                     if (page_fill_job(&job, si, (uint16_t)x1, (uint16_t)y1,
                                       (uint16_t)rw, (uint16_t)rh)) {
-                        (void)nc_display_ring_submit_slot(&job);
+                        (void)ui_page_send(&job);
                     } else {
                         nc_display_ring_release_slot(si);
                     }

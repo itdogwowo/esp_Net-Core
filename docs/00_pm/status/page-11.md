@@ -615,4 +615,101 @@ NoLvgl 只證明 build。未讀 framebuffer；未 push。
 
 ---
 
+<a id="7-1010"></a>
+
+### 7.1010 2027-01-02（player compositor：player_mix_task 成為最終合成器；資源 channel／DIRECT／BLEND；LVGL page 交接）
+
+**為什麼**：用家定案——LV 同播放器分開；LVGL 有自己合成器，但最終輸出交 player
+合成器；player video 由 player 交入；pixel 系列只管理 state／告知 player 要執行乜
+播放任務，**係 player 用家，唔直接交 compositor resource**。合成器要檢查有幾多
+資源、係乜、輸入位置，再統一合成；例如 fullscreen video 時 LV 冇申請輸入通道、
+冇 UI resource，合成器只有一個 video resource → 直接推送。**今輪唔 commit**（用家
+要求）；改動留工作樹。
+
+**改動**
+
+- 新增純 C 合成核心 `player_mix_task/nc_player_comp.{h,c}`（host 同一份）：
+  · 6-channel 表（request／release／set／clear）；layer＝px／w／h／stride／x,y／fmt
+    （RGB565 LE／BE）／alpha／z／seq；`snapshot` inspect counts／flags／位置；
+  · `plan`：有效 layer、canvas intersect、alpha=0、z 排序、最高 full-canvas opaque
+    layer 遮住下面（hidden）；0 visible→NONE、單一 opaque 緊湊 stride 全在畫布內
+    →DIRECT（原 buffer、零 copy、保留 fmt）、其他→BLEND；
+  · `render_plan`：BLEND 清背景（黑）、逐層 clip＋alpha blend（同一 `blend565`
+    公式）、output RGB565_LE。
+- `player_mix_task` 成為 compositor service：
+  · 預留 VIDEO channel（player 內部）；VIDEO layer 由 submit／frame 設定、wait／frame
+    後清；session begin／end 清 resources；external channel 可申請 UI／EXTRA
+    （VIDEO／PIXEL 保留）；`channel_commit`／`present` sync 出圖；DIRECT 成功後清
+    non-VIDEO layer（producer stage chain 會原地改 buffer）。
+  · BLEND output buffer PSRAM lazy alloc（CP-F 320×240＝153,600 B）；async submit／
+    wait 維持舊相容 API；queue 深度 4＋API mutex＋req_id（timeout 殘留 completion
+    唔會污染下一個 sync caller）。
+- **LVGL 最終輸出交合成器**（`nc_lvgl_task.c`）：新 weak `nc_player_mix_ui_page(job)`
+  （async）；LVGL PARTIAL／FULL claim ring slot、填 job 後交合成器，回 true＝slot
+  所有權已交；UI-only build weak NULL／queue 滿／transition 就 fallback 舊 ring。
+  · 第一頁 UI lazy 申請 UI channel（owner `lvgl`）；single UI resource→合成器
+    DIRECT，直接用原本 ring job（同 slot、OSD 欄位）→ `nc_display_ring_submit_slot`，
+    零 copy／零額外 slot；有其他 layer 才 `comp_emit_plan` sync blend＋drain。
+  · fullscreen `begin` suspend LVGL 後**釋放 UI channel**（＋清 layers）→ 合成器
+    只有 VIDEO channel／resource；resume 後第一頁再 lazy 申請，所以「LV 冇申請輸入
+    通道」喺 fullscreen 係真嘅。session transition：`s_begin_req` 期間 UI 行舊 ring；
+    `drop_queued_ui_pages()` 清走排喺 BEGIN 後嘅 UI page 再 drain，避免 drain 等
+    未處理 page timeout。
+  · 含 OSD overlay 的 UI page 暫行舊 ring stage（OSD double-buffer 生命週期）；
+    真機 OSD on 驗過正常。
+- `status comp`（`nc_status_action.c` weak `nc_player_mix_comp_json`）：回
+  `en/session/builds/direct/blend/none/fails/last{...}/channels[...]`；timeout 300 ms；
+  冇 player build 回 `en=0`。`nc_player.h`／`nc_lvgl_task.c` comment 同步。
+- 新筆記 [`player-compositor.md`](../03_notes/player-compositor.md)（分層、channel、
+  ownership、UI 交接、OSD、pixel 角色、限制）；新 host test `playerComp_test`。
+
+**驗證**
+
+- Host：`playerComp_test` **290 checks ALL PASS**（DIRECT 零 copy／BE 保留、partial
+  rect、alpha blend、z-order、opaque 遮擋 hidden、BE/LE、stride、clip、buffer guard、
+  snapshot 等）；ASan／UBSan 另跑過；`tools/hosttest/run_all.sh` **52 支全過**
+  （`modeMedia_test`／`audio_test` 5780 checks 保持通過）。
+- Build（dirty，未 commit；IDF v6.1.1 macOS）：
+  · CP-F final：image **2,613,360 B**、sha `4dc5f9ba…`；`fw=v0.1.0-101-gef04edee-dirty`
+    ／`app=c48e6afe`。
+  · Matrix：1,093,824 B／sha `3901a1e4…`；臨時 combined（TFT+LVGL+player+pixel+
+    content）：2,728,624 B／sha `195f14ae…`；臨時 NoLvgl：1,681,200 B／sha
+    `7ad9c19f…`；臨時 UiOnly（TFT+LVGL、player=false，weak hook NULL）：2,510,912 B
+    ／sha `10341dce…`；temp project build 完即刪。
+- CP-F 真機（CID 0x9830、ST7789 320×240）：
+  · boot（app c48e6afe）：`display.ui spec=1 src=fat page=home font=fat/fat
+    font_s=fat errors=0`、draws 21 fail 0、osd 0；`status comp builds=1 direct=1
+    blend=0 none=0 fails=0`，`DIRECT ch=2 res=1 ... | ui 320x240@0,0 a=255 z=10`
+    （正常 UI 經合成器 DIRECT）；heap 52,791；`player_mix_loop` hwm 1,580 B。
+  · `ui.reload`／`page.enter settings`：正常換頁，comp 計數增加，errors=0 fail=0。
+  · fullscreen video `/media/a.avi`（160×120、8 格）：action 37657 → session begin
+    37738（**81 ms**）；`session begin（UI=suspended、comp channels=1）` →
+    `comp：DIRECT ch=1 res=1 vis=1 hid=0 fmt=BE out=0,0,160x120 | video …`；
+    session end → UI resumed → reload → `comp：DIRECT ch=2 res=1 ... | ui …`；
+    `status comp` builds 10／direct 10／blend 0／none 0／fails 0；`page.enter settings`
+    後 page=settings errors=0 reloads=3、draws 31 fail 0。即 **fullscreen 時只一個
+    VIDEO resource→DIRECT；返 UI 後 UI resource→DIRECT**。
+  · OSD fallback（最終 image）：`osd.toggle` on → `osd=1 osd_n=5 draws=25 fail=0
+    errors=0`，comp builds 維持 1（OSD page 行舊 ring stage）；toggle off →
+    `osd=0 osd_n=6 draws=27 fail=0`，comp builds→2 direct→2（UI 返 compositor DIRECT）。
+  · **BLEND 真機**（臨時 instrumentation：begin 加 64×64 alpha=160、pos 40,30、z=20
+    EXTRA layer；已由工作樹刪除，最終 image 冇）：臨時 build image 2,613,456 B／sha
+    `2082ed3e…`／`app=ba34e02d`；log `BLEND ch=2 res=2 vis=2 hid=0 fmt=LE
+    out=0,0,320x240 | video 160x120@0,0 a=255 z=0 ; extra 64x64@40,30 a=160 z=20`；
+    lazy output 153,600 B；8 frames：builds 8／blend 8／direct 0／none 0／fails 0；
+    **blend_us last 7,393 µs、max 9,051 µs**；OSD off 後 UI 返回 DIRECT（累計
+    builds 10／direct 2／blend 8）。未讀 framebuffer → 只證明決策／流程／時間，
+    像素公式由 host tests 驗。
+  · 收尾：`/media/a.avi` 已刪；`/config/tasks.json`（2961 B sha `a58bed17…`）＋
+    `/cache/state.ncst`（93 B sha `9c9de582…`）由備份還原；reboot 後 final image
+    `errors=0 draws=21 fail=0 osd=0`（app c48e6afe）。
+
+**限制**：未 commit、未 push；未讀 framebuffer；UI overlay＋video 同時顯示未做
+（fullscreen 仍 suspend LVGL；external channel 機制已備但未有 production client）；
+OSD page 暫繞過 compositor；pixel／LED 經 player 直接播放未做（PIXEL kind 只預留；
+player 要 LED target／sink）；合成器核心現住 player_mix_task，日後可搬共用 component；
+未有 UI FPS 正式 A/B（真機 boot／換頁正常，DIRECT 多一個 async queue hop 但零 copy）。
+
+---
+
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →

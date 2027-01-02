@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2027-01-02（prepare barrier 改 prep gate＋display mode 通用 UI suspend；播放檔案預備調查）
+> **最後更新**：2027-01-02（player compositor：player_mix_task 最終合成器、資源 channel／DIRECT／BLEND、LVGL page 交接；prepare barrier 修正）
 > **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
 > （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
 > 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
@@ -50,6 +50,19 @@
 > `session begin（UI=suspended）` 83 ms（舊 direct-track ~212 ms）；NoLvgl build
 > 成功。詳 [`status §7.1009`](docs/00_pm/status/page-11.md#7-1009)／
 > [`mode-media-tracks.md`](docs/03_notes/mode-media-tracks.md) §4.4–§4.5。
+> **2027-01-02（player compositor）**：用家定案 LV／player 分開、pixel 系列只管理
+> state／係 player 用家（唔直接交 compositor resource）。`player_mix_task` 成為
+> 最終合成器：`nc_player_comp`（純 C、host 測）管理 VIDEO／UI／EXTRA 輸入通道與
+> resources；單一 opaque 緊湊 layer→DIRECT（原 buffer 直推，零 copy）、多層→BLEND
+> （PSRAM output、clip／z／alpha，同一 `blend565`）。player video 經 VIDEO channel；
+> LVGL 頁面經 async `nc_player_mix_ui_page()` 交合成器（UI channel lazy；fullscreen
+> begin 釋放 UI channel → 合成器只見 VIDEO→DIRECT；返 UI 第一頁再 lazy 申請）。
+> `status comp` 可見決策／counts／channels；host `playerComp_test` 290 checks、全套
+> 52 支過；CP-F／Matrix／combined／NoLvgl／UiOnly build 過；CP-F 真機（app c48e6afe）
+> 驗 UI 換頁、fullscreen video 81 ms action→session、OSD fallback；BLEND 臨時 instrumentation
+> 8 frames blend_us 7.4–9.1 ms（已刪）。**今輪未 commit**（用家要求）；詳
+> [`status §7.1010`](docs/00_pm/status/page-11.md#7-1010)／
+> [`player-compositor.md`](docs/03_notes/player-compositor.md)。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，
