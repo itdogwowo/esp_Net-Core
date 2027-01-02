@@ -89,6 +89,7 @@ static uint64_t      s_adj_us_sum; static uint32_t s_adj_n;
 static uint32_t      s_tick_us_last;    // nc_ui_tick 時間
 static uint64_t      s_tick_us_sum; static uint32_t s_tick_n;
 static bool          s_started;
+static volatile bool s_ui_pause_ack;    // display_loop 已停低（player/display session）
 static bool          s_ui_spec;
 static bool          s_ui_pending;       // 起始頁未 build（延後到 loop 第二個 tick）
 static uint8_t       s_ui_delay;         // 已等幾個 tick（讓 LVGL 先配置好繪製緩衝）
@@ -774,11 +775,13 @@ static void display_loop(void *arg)
         if (nc_display_paused()) {
             // player fullscreen / 合成期間：停止 lv_timer_handler、page 生產、UI 輸入。
             // LVGL state 保留；resume 後 caller 會 nc_ui_request_reload()。
+            s_ui_pause_ack = true;
             vTaskDelay(pdMS_TO_TICKS(10));
             have_prev_now = false;
             nc_task_beat();
             continue;
         }
+        s_ui_pause_ack = false;
         if (s_ui_pending) {
             // 第一個 tick 先讓 LVGL 用空畫面跑一次：draw buffer／scratch 這類
             // 「第一次 render 才配置」的記憶體就位，第二個 tick 才建起始頁。
@@ -1047,6 +1050,35 @@ size_t nc_display_bench_json(int count, char *out, size_t cap)
         wall_us ? (double)done * 1000000.0 / (double)wall_us : 0.0,
         (unsigned)st_avg, (unsigned)ou_avg);
     return (n > 0 && (size_t)n < cap) ? (size_t)n : 0;
+}
+
+// ── display/fullscreen session 通用 UI 機制（player_mix weak 引用）─────────
+// 2027-01-02：display 模式通常唔需要 LVGL；唔好再固定 vTaskDelay(200) 等 pause。
+// suspend：叫 display_loop 停低（pause flag）並等佢 ack（通常 < 一個 5 ms 周期）；
+//           UI 未 start／已經關 → 即刻返 false（caller 唔使等）；冇 LVGL build 時
+//           呢個 symbol 根本唔存在（weak NULL），player_mix 直接跳過。
+// resume：清 pause flag，display_loop 自然恢復。
+bool nc_ui_display_suspend(uint32_t timeout_ms)
+{
+    if (!s_started) {
+        nc_display_pause(true);
+        return false;
+    }
+    nc_display_pause(true);
+    const int64_t t0 = esp_timer_get_time();
+    while (!s_ui_pause_ack) {
+        if ((esp_timer_get_time() - t0) >= (int64_t)timeout_ms * 1000) {
+            ESP_LOGW(TAG, "UI suspend timeout（%u ms）", (unsigned)timeout_ms);
+            return false;
+        }
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    return true;
+}
+
+void nc_ui_display_resume(void)
+{
+    nc_display_pause(false);
 }
 
 static const nc_task_loop_t s_loops[] = {

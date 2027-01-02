@@ -3,8 +3,9 @@
 // 2026-12-26 新 flow：player_task 只做 controller（掃 media／pacing／session），
 // 唔直接摸 TFT、唔再 stop render_task；read→decode→mix 分三層：
 //   player_read_task → player_decode_task → player_mix_frame() → page ring → render_task。
-//   nc_player_mix_begin() → pause lvgl_task（保留 state）+ drain UI pages →
-//   nc_player_mix_end() → resume LVGL + nc_ui_request_reload()。
+//   nc_player_mix_begin() → 通用 UI suspend（display 模式通常冇 LVGL；有就等
+//   display_loop ack，冇 LVGL／UI 未起就跳過，唔再固定等 200 ms）＋drain UI pages →
+//   nc_player_mix_end() → resume UI + nc_ui_request_reload()。
 // 播放中按 back／confirm 由 hw_action 直接 nc_player_stop()（見 nc_hw_action.c）。
 // UI 模式（LVGL 下 coexistence）仍未支援。
 //

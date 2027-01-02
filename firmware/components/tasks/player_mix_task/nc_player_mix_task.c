@@ -1,7 +1,8 @@
 // nc_player_mix_task.c — player_mix_task：player ↔ render_task 的 display session 整合。
 //
 // 2026-12-26 新 flow（第一版 fullscreen pass-through）：
-//   - LVGL 只做封面／UI；player play 時 pause lvgl_task loop（唔 destroy state）。
+//   - display／fullscreen 模式通常冇 LVGL；有 LVGL 就用通用 suspend hook 停用
+//     （2027-01-02：唔再固定等 200 ms；冇 LVGL／UI 未起就跳過）。
 //   - player_task decode 出 RGB565_BE frame → 呢個 task 經 nc_display_external_* 交
 //     tft 層的 page ring → render_task 照舊 lcd_dispatch→lcd_out push。
 //   - render_task 唔需要知 player／layer：仍然係單一輸出 owner。
@@ -30,6 +31,12 @@ __attribute__((weak)) void nc_ui_request_reload(void)
 {
 }
 
+// 2027-01-02 display/UI 通用機制：display screen 模式通常冇 LVGL；lvgl_task 有
+// build 時提供 suspend/resume（等 display_loop 真正停低，唔再固定等 200 ms）；
+// 冇 LVGL build／UI 未起 → weak NULL，player_mix 直接跳過，唔會白等。
+__attribute__((weak)) bool nc_ui_display_suspend(uint32_t timeout_ms);
+__attribute__((weak)) void nc_ui_display_resume(void);
+
 #define MIX_REQ_BEGIN  1
 #define MIX_REQ_FRAME  2
 #define MIX_REQ_END    3
@@ -56,19 +63,27 @@ static bool mix_begin_impl(void)
     if (s_session) {
         return true;
     }
-    // 注意：nc_task_enable("lvgl_task", false) 對 display_loop 呢個 long-running loop
-    // 冇效（要個 loop 自己返先會見 enabled）→ 用 nc_display_pause flag。
-    nc_display_pause(true);
-    // 等 display_loop 做完手頭一輪（200ms 同舊 player_task 一樣），再 drain 已交 UI page。
-    vTaskDelay(pdMS_TO_TICKS(200));
+    // display screen／fullscreen player：UI（LVGL）通常在呢個模式係關閉嘅。
+    // 有 LVGL 就用通用 suspend hook 等佢真停低（ack，通常 < 10 ms）；冇 LVGL
+    // build／UI 未 start 就跳過，唔再固定 vTaskDelay(200)。
+    bool ui_suspended = false;
+    if (nc_ui_display_suspend != NULL) {
+        ui_suspended = nc_ui_display_suspend(200);
+    }
+    // drain 已交的 UI page（冇 UI page 時即時回 true）。
     if (!nc_display_external_drain(2000)) {
-        ESP_LOGW(TAG, "drain UI page timeout → 恢復 lvgl");
-        nc_display_pause(false);
+        ESP_LOGW(TAG, "drain UI page timeout → 恢復 UI");
+        if (nc_ui_display_resume != NULL) {
+            nc_ui_display_resume();
+        } else {
+            nc_display_pause(false);
+        }
         return false;
     }
     s_session = true;
     s_frame_pending = false;
-    ESP_LOGI(TAG, "session begin（lvgl paused）");
+    ESP_LOGI(TAG, "session begin（UI=%s）",
+             ui_suspended ? "suspended" : "off/absent");
     return true;
 }
 
@@ -79,10 +94,14 @@ static bool mix_end_impl(void)
     }
     const bool drain_ok = nc_display_external_drain(2000);
     s_frame_pending = false;
-    nc_display_pause(false);
+    if (nc_ui_display_resume != NULL) {
+        nc_ui_display_resume();
+    } else {
+        nc_display_pause(false);
+    }
     nc_ui_request_reload();
     s_session = false;
-    ESP_LOGI(TAG, "session end（lvgl resumed%s）", drain_ok ? "" : "，drain timeout");
+    ESP_LOGI(TAG, "session end（UI resumed%s）", drain_ok ? "" : "，drain timeout");
     return drain_ok;
 }
 

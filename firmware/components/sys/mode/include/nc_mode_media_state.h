@@ -23,12 +23,6 @@ extern "C" {
 #define NC_MODE_MEDIA_VIDEO_MAX 1
 #define NC_MODE_MEDIA_AUDIO_MAX 4
 
-// phase（2027-01-02 prepare barrier）：PREPARE = owner 做檔案預備、時間軸未起步；
-// RUN = 全部 prepared，content 已 release 時間軸；IDLE = 停／未 ready。
-#define NC_MODE_MEDIA_PHASE_IDLE     0u
-#define NC_MODE_MEDIA_PHASE_PREPARE  1u
-#define NC_MODE_MEDIA_PHASE_RUN      2u
-
 typedef struct {
     char     file[NC_MODE_MEDIA_PATH_MAX];
     uint32_t start_frame;
@@ -49,9 +43,11 @@ typedef struct {
     uint32_t step;         // manager observed step
     uint32_t steps_total;  // 0 = 未知／不限
     uint8_t  play_state;   // NC_MODE_PLAY_*（nc_mode_state.h）
-    uint8_t  valid;        // 1 = RUN 且可以播；PREPARE 期間 = 0
-    uint8_t  phase;        // NC_MODE_MEDIA_PHASE_*
-    uint32_t prep_id;      // 每次 prepare 遞增；owner ack 用（見 nc_mode_media_prep.h）
+    uint8_t  valid;        // 1 = 已 release（可以播）；prepare gate 期間 = 0
+    // prepare gate（2027-01-02）：prep_id != 0 且 valid = 0 = owner 做緊檔案預備，
+    // 時間軸未起步（content 用現有 PAUSED state，唔新增 playback state）。
+    // prep_id == 0 = 冇 prepare gate（idle／stop／pause／legacy）。
+    uint32_t prep_id;
     uint8_t  n_video;      // 0..1
     uint8_t  n_audio;      // 0..4
     uint8_t  audio_limit;  // 0..100

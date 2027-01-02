@@ -4,9 +4,10 @@
 // manager 發佈的唯讀意圖），決定幾時 start／stop video（nc_player_play_track）
 // 同 audio（nc_audio_mode_start）。render_task／pixel 唔再直接叫 player／audio API。
 //
-// 2027-01-02 prepare barrier：見 phase=PREPARE 時先令 video 首幀 decoded／park、
-// audio 開檔／armed，ack 齊後 content 才發 phase=RUN；RUN 才 release video／
-// go audio。改完 state 唔算 prepared。
+// 2027-01-02 prepare barrier：見 prep gate（prep_id!=0、valid=0、tracks；content
+// 用既有 PAUSED state，唔新增 playback state）時先令 video 首幀 decoded／park、
+// audio 開檔／armed，ack 齊後 content 才 release（valid=1）；release 才 release
+// video／go audio。改完 state 唔算 prepared。
 #pragma once
 
 #include <stdbool.h>

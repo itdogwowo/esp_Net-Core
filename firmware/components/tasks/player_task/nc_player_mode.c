@@ -8,9 +8,10 @@
 //   · pixel_paint_task 的 pixel.tracks raw LED 流唔經 player：pixel-only build
 //     冇 player_task 都要播到；佢只係 LED 輸出層，唔係 TFT player 控制。
 //
-// 2027-01-02 prepare barrier：content 先發 phase=PREPARE（prep_id＋tracks），
+// 2027-01-02 prepare barrier：content 用既有 PAUSED state ＋ prep gate（prep_id
+// !=0、valid=0、tracks；唔新增 playback state），
 // 呢度令 video 做到「首幀 decoded 並 park」、audio「開檔／驗證／armed」，全部
-// ack 齊後 content 才發 phase=RUN；收到 RUN 才 release video／go audio。
+// ack 齊後 content 才 release（valid=1、PLAYING）；收到 release 才 release video／go audio。
 // 「改完 state」唔算 prepared；冇 backend／冇 player build 的 owner 唔會死等。
 #include "nc_player_mode.h"
 
@@ -335,8 +336,12 @@ void nc_player_mode_tick(void)
     if (!nc_mode_media_state_get(&ms)) {
         return;
     }
-    const uint8_t phase = ms.phase;
-    if (phase == NC_MODE_MEDIA_PHASE_PREPARE && ms.mode != 0 && ms.prep_id != 0) {
+    const bool has_tracks = (ms.n_video > 0 || ms.n_audio > 0);
+    // prep gate（唔新增 playback state）：content 用既有 PAUSED＋prep_id／valid=0
+    // 表示「tracks 要預備、時間軸未起步」；valid=1 才係已 release。
+    const bool prep_gate = (ms.prep_id != 0 && ms.valid == 0 && ms.mode != 0 &&
+                            has_tracks);
+    if (prep_gate) {
         if (s_state == PM_ST_IDLE || s_prep_id != ms.prep_id ||
             s_token != ms.token || s_mode != ms.mode) {
             start_prepare(&ms);
@@ -352,14 +357,14 @@ void nc_player_mode_tick(void)
     const bool run_ok = (ms.valid != 0) && ms.mode != 0 &&
                         ms.play_state == NC_MODE_PLAY_PLAYING &&
                         !(ms.steps_total > 0 && ms.step >= ms.steps_total);
-    const bool legacy_run = (phase == NC_MODE_MEDIA_PHASE_IDLE && ms.valid != 0);
-    if ((phase != NC_MODE_MEDIA_PHASE_RUN && !legacy_run) || !run_ok) {
+    if (!run_ok) {
         if (s_state != PM_ST_IDLE) {
             abort_session();
         }
         return;
     }
 
+    const bool legacy_run = (ms.prep_id == 0);
     if (legacy_run) {
         if (s_state == PM_ST_IDLE || s_prep_id != ms.prep_id ||
             s_token != ms.token || s_mode != ms.mode) {

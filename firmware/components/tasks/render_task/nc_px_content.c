@@ -14,9 +14,10 @@
 // 2027-01-02：mode JSON media tracks 的控制權搬去 player_task（player_mode_loop）。
 // 呢度唔再 call player／audio API，只喺 publish_schedule() 發佈 nc_mode_media_state
 //（token／mode／step／play_state／video／audio tracks）；player 自己訂閱再控制。
-// prepare barrier（同日）：apply／restart 成功後有 video／audio track 時入
-// PREPARING，等 player ack（首幀 decoded／audio armed）＋paint prebuf 才 release
-// 時間軸；timeout／fail closed。
+// prepare barrier（同日）：apply／restart 成功後有 video／audio track 時用既有
+// PAUSED state ＋ prep gate（prep_id／valid=0）等 player ack（首幀 decoded／
+// audio armed）＋paint prebuf 才 release 時間軸；唔新增 playback state。
+// timeout／fail closed。
 #include "sdkconfig.h"
 
 #if CONFIG_NETCORE_CONTENT
@@ -706,18 +707,17 @@ static void publish_schedule(void)
     mst.step = s_c.steps_played;
     mst.steps_total = s_c.steps_total;
     mst.play_state = s_c.play_state;
-    // 2027-01-02 prepare barrier：PREPARE 期間 tracks 要發俾 player／audio 去預備，
-    // 但 valid=0（未可以播）；全部 ack 齊、content release 之後才 phase=RUN。
+    // 2027-01-02 prepare barrier（prep gate，唔新增 playback state）：
+    // preparing 期間 tracks 照發俾 player／audio 去預備，但 valid=0（未可以播）、
+    // play_state=PAUSED（subscriber 唔 advance）；全部 ack 齊、content release
+    // 之後才 PLAYING＋valid=1。
     const bool tracks_ok = s_c.paint_ready && s_c.ready && !s_c.fallback &&
                            s_applying == NULL && s_c.cur_id != 0 &&
                            !(s_c.steps_total > 0 && s_c.steps_played >= s_c.steps_total);
     const bool preparing = tracks_ok && s_c.preparing;
     const bool running = tracks_ok && !s_c.preparing &&
                          s_c.play_state == NC_CONTENT_PLAYING;
-    mst.prep_id = s_c.prep_id;
-    mst.phase = preparing ? NC_MODE_MEDIA_PHASE_PREPARE
-                          : (running ? NC_MODE_MEDIA_PHASE_RUN
-                                     : NC_MODE_MEDIA_PHASE_IDLE);
+    mst.prep_id = 0;
     // reload／applying 期間 mode table 可能重建；tracks_ok 已包 paint_ready／
     // ready／!fallback／s_applying==NULL，先至好 dereference mode pointer。
     const nc_px_mode_t *cur =
@@ -750,6 +750,12 @@ static void publish_schedule(void)
         mst.n_audio = na;
         mst.audio_limit = cur->audio_limit;
         mst.valid = (running && (mst.n_video > 0 || mst.n_audio > 0)) ? 1u : 0u;
+        // prep gate：preparing（valid=0）或 RUN 有 media tracks 時帶 prep_id；
+        // pause／stop／pixel-only／冇 tracks 則 0，player 見到會收舊 session。
+        if (preparing ||
+            (running && (mst.n_video > 0 || mst.n_audio > 0))) {
+            mst.prep_id = s_c.prep_id;
+        }
     }
     nc_mode_media_state_publish(&mst);
 }
@@ -921,7 +927,8 @@ void nc_content_apply_done(bool ok, uint16_t epoch, uint32_t steps_total)
         s_c.prep_id++;
         s_c.prep_need = need;
         s_c.prep_start_ms = (uint32_t)(esp_timer_get_time() / 1000);
-        s_c.play_state = NC_CONTENT_PREPARING;
+        // 用現有 PAUSED state 做 prepare gate；唔新增 playback state。
+        s_c.play_state = NC_CONTENT_PAUSED;
         nc_mode_media_prep_begin(s_c.prep_id, need);
         ESP_LOGI(TAG, "media prepare 開始（prep_id=%u need=0x%02x mode=%s）",
                  (unsigned)s_c.prep_id, (unsigned)need,
