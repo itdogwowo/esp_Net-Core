@@ -70,7 +70,7 @@ python3 tools/ui_spec.py check-baseline
 | 顏色／圓角／焦點框 | `theme.json` | 頁面只准引用 token；換 theme 頁面零改動（已用 dark theme demo 驗證） |
 | 版面／文字 | `pages/<page>.json` | 座標 320×240；`ui_spec.py` 會擋爆界 |
 | 新 icon | `icons.json` | 碼點要喺 `icons_16.bin` 覆蓋範圍內（validator 會查） |
-| 新字 | 唔使做 | 只要喺 `zh_hant_16.bin` 子集入面；唔喺（例如生僻字）→ validator fail；要加字就重跑 `lv_font_conv` 再更新字型＋baseline |
+| 新字 | `tools/ui_font_extend.py extend <base.bin> <out.bin> <ttf> <idx> <chars>` | 只要喺 `zh_hant_16.bin`／`zh_hant_12.bin` 子集入面；唔喺 → validator fail。用 `ui_font_extend.py` 補 glyph（保留舊 glyph＋kern；16px ofs_y=2、12px 自動對齊；zh_hant_12 `advance_width_format=1` 要 raw=px×16）；firmware／web_tools 兩份＋baseline 同步再 build |
 | 新動作 | `actions.json` ＋ C 實作 | JSON 只寫名；缺 C 實作 = 開機大聲報錯（唔准靜默） |
 | 新資料欄位 | `bindings.json` ＋ C resolver | 同上；`sample` 只係預覽用 |
 

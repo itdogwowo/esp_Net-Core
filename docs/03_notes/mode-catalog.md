@@ -195,3 +195,34 @@ mode JSON 另外可以帶 `pixel`／`video`／`audio` 的 `tracks[]`（檔案＋
 `maxF` 規則），所以 catalog 的 `steps` 會反映得到（pixel `frames=0` 在 catalog 仍顯示 0，
 要 apply 時由檔案計）。完整欄位表、衝突規則、runtime 現況同 hardware 限制見
 [`mode-media-tracks.md`](mode-media-tracks.md)。
+
+## 11. WGS Desert Honest 模式目錄（display-only CP-F；2027-01-02）
+
+display-only CP-F 冇 pixel／remote hardware 時，可直接產生 NCMODES v3 上傳
+`/cache/modes.ncst`，再送 `0xF086`（MODE_CAT_RELOAD）或 reboot 載入；`source=2`
+（remote）只係來源標記，唔會自己再 fetch。NCMODES 格式本分支維持 ver 3 不變。
+
+WGS Desert Honest（fastLED `dev_WGS_Desert_Honest`）目錄 10 筆、按 id 升序
+（`steps = duration_ms ÷ 20`；`maxF=0`）：
+
+| id | 名稱 | ms | steps |
+|---|---|---:|---:|
+| 0x0101 | 訊號模式 | 32000 | 1600 |
+| 0x0102 | 亮點模式 v1 | 36000 | 1800 |
+| 0x0103 | 蘇醒模式 3 | 63000 | 3150 |
+| 0x0104 | 覺醒模式 | 60000 | 3000 |
+| 0x0105 | 亮點模式 v2 | 32000 | 1600 |
+| 0x0106 | 儲氣模式 | 38000 | 1900 |
+| 0x0107 | 開機模式 | 87000 | 4350 |
+| 0x0109 | 戰爭模式 | 78000 | 3900 |
+| 0x010a | 呼吸模式 | 153000 | 7650 |
+| 0x010b | 閒置模式 | 60000 | 3000 |
+
+- 兩段 30s 全關休息唔入目錄：Master 喺 0x0102／0x0106 之後用 `restAfter` 自動插入
+  （fastLED `config/master.json` `restDurationMs=30000` + `storyModeController.cpp`）；
+  目錄只列可選 StoryMode。10 個模式合計 639s，加休息＝699s＝**11:39**。
+- Header 20 B：`NCMODES\0` | ver u16=3 | source u8=2 | reserved u8=0 | count u32 | records_crc u32；
+  record：`id u16 | maxF u16 | steps u32 | name_len u8 | name`；CRC = zlib.crc32(records)。
+  實際 238 B 檔 sha256 `d2ef3b679be67fa6…`。
+- 字型：WGS 名需要 `蘇`、`氣`（zh）＋`蘇`、`氣`、`訊`、`號`（zh_s）；2027-01-02 已併入
+  本分支字型（zh 1219／zh_s 453，見 status §7.1011）。

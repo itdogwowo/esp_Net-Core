@@ -710,6 +710,70 @@ OSD page 暫繞過 compositor；pixel／LED 經 player 直接播放未做（PIXE
 player 要 LED target／sink）；合成器核心現住 player_mix_task，日後可搬共用 component；
 未有 UI FPS 正式 A/B（真機 boot／換頁正常，DIRECT 多一個 async queue hop 但零 copy）。
 
+<a id="7-1011"></a>
+
+### 7.1011 2027-01-02（轉到 feat/lv-json-base：UI 以最新分支為準；補回 WGS glyph、display-only 0x3105、board_update；修 zh_s advance）
+
+**背景**：`origin/main` 已包含我哋 2026-12-29～31 嘅 commits（最後 `b5288db3`）；remote 另有
+`origin/feat/lv-json-base`（由 `c022cf9f` 開，103 commits ahead／14 behind main；2027-01-02）。
+依用家指示：**所有 UI 代碼以最新分支為準**；main 上嘅 UI 臨時方案（style warehouse、舊 UI
+workaround）唔搬過來，有衝突以最新分支做基準。已切換本地分支到 `feat/lv-json-base`（`460df52a`）。
+
+**最新分支已有（核對結果）**
+
+- 字型修正已補回：`9829e871` 帶入 main 嘅 `00655bbf`／`2d6669a3`／`3ac5800e`——zh_hant_16
+  `甦／覺／戰` cmap 遮蔽修正（verify：U+7526→1215、U+89BA→1216、U+6230→1214）、zh_s 446 glyph、
+  另加 cmap shadowing／runtime 文字覆蓋閘門；`ui_spec check` zh 1217／zh_s 449、shadowed=0。
+- 新分支本身：player／mode-media／prepare barrier／compositor、WebMaster 重整、CP-F seed `msc=0` 等；
+  `ui_spec check` PASS（9 pages）、hosttest 全過、CP-F build 成功。
+
+**最新分支缺少（同 main 比對）**
+
+- **display-only `0x3105`**：handler 只喺 `action/pixel_action` 嘅 `#if NC_PIXEL_HAS_CONTENT`
+  （`CONFIG_NETCORE_CONTENT`）先登記；CP-F `pixel=false` → 收 0x3105 仍然唔會跳 UI mode。
+- **WGS glyph**：zh16 缺 `蘇／氣`；zh_s 缺 `蘇／氣／訊／號`（branch zh_s 新加嘅 `…類＋` 亦有 bug，見下）。
+- **WGS 模式目錄 docs／`tools/board_update.py`**：branch 完全冇；board_update 係 main 嘅
+  標準備份→build→OTA→還原工具（branch 只有 WebMaster 嘅 OTA／完整更新掣）。
+- **zh_s advance bug（最新分支本身）**：`9829e871` 用 branch `ui_font_extend.py` 補 `…／類／＋` 時，
+  `zh_hant_12` 係 `advance_width_format=1`（FP12.4，raw=px×16），但工具寫 `adv=base.size`（raw 12）；
+  真機 advance 變 **0.75px**（應 12px），且 12px 垂直偏移用咗 16px 嘅 ofs_y=2。已修。
+
+**本次以最新分支為底補回（唔改最新 UI 設計）**
+
+- **字型合併**：zh16 以 branch `141,392 B／cmap 1217`（含 `›`）為底 + `蘇／氣` →
+  **141,656 B／cmap 1219**（sha `e487bd02…`）；zh_s 以 main 修正前 `33,060 B／cmap 446` 為底 +
+  `…／類／＋／蘇／氣／訊／號` → **34,280 B／cmap 453**（sha `6330aa0d…`，kern 保留、舊 glyph 不變）。
+  `…／類／＋` 現為 adv 12.0／正確 ofs_y；firmware＋web_tools＋baseline 同步。
+- **`tools/ui_font_extend.py`**：保留 branch 嘅 u16/u32 loca＋kern 修正，另補 zh_hant_12 FP4
+  raw=px×16 同 12px 垂直對齊。
+- **display-only `0x3105`（additive hook）**：新 `nc_ui_mode_cmd.c`；`nc_ui_spec.c` 加
+  `nc_ui_mode_request()`／`ui_ext_mode_poll()`／`cp_apply_external_mode()`，沿用 branch 最新 UI
+  嘅 mode wheel／preview／NCSTORE 流程（delay、唔入 edit、唔郁游標、保持綠框）；`nc_ui_tick()`
+  只加一行 poll。最新分支原有 UI layout／player 流程冇改。
+- **`tools/board_update.py`**：由 main 帶入（含 `DERIVED_CACHE_PATHS` 容忍 ui_registry／cfg／tft）；
+  `selftest OK`。branch 嘅 `/data/ui/ui.json` 預設 start=`home`；舊 main backup start=`pixel_controller`
+  仍然係 branch 有效頁面。
+- **WGS 模式目錄**：runtime `/data/cache/modes.ncst` 不變（10 筆、238 B、sha `d2ef3b67…`；
+  NCMODES v3 兼容）；docs 記入 [`mode-catalog.md`](../../03_notes/mode-catalog.md) §11。
+
+**驗證**
+
+- `ui_spec check` PASS：zh cmap=1219 usable=1219 shadowed=0；zh_s cmap=453 usable=453 shadowed=0；
+  runtime UI 字串 38 條；9 pages PASS。
+- `tools/hosttest/run_all.sh` 全過（含 playerComp／modeMedia／audio）。
+- CP-F build：`make.py build ESP32-S3-Control-Panel-F --project ESP32-S3-Control-Panel-F` 成功（21 s），
+  image 2,618,864 B、app `a99d52de`、version `v0.1.0-104-g460df52a-dirty`，新字型已嵌入。
+
+**未做／界線**
+
+- 未 OTA 上板：板仍然跑 main firmware（`fw=462b84bd`／`app=405de9b9`／CID `0x26C4`；
+  `/data` 有 UART bridge、pixel_controller、WGS modes）。如要上 feat/lv-json-base firmware，
+  要另外處理 runtime `tasks.json`（player tasks）、`/ui/ui.json` start（home vs pixel_controller）
+  同 WGS catalog 保留；今次只做分支切換／code 移植，未寫板。
+- 未搬：main-only style warehouse（UI；依指示用最新分支）、UART 一線 bridge／第二塊 CP-F 紀錄
+  （docs only；runtime config 仍在板）、main 舊 UI workaround。
+- 未 push。
+
 ---
 
 [← 上一頁](page-10.md) · [索引](../status.md) · 最後一頁 →

@@ -23,6 +23,10 @@
   python3 tools/ui_font_extend.py roundtrip <base.bin> <out.bin>
   python3 tools/ui_font_extend.py extend <base.bin> <out.bin> <ttc_path> <ttc_index> <chars>
 
+12px（zh_hant_12）注意：`advance_width_format=1` 係 FP12.4（raw = px × 16）——
+新 glyph 要寫 raw=192 而唔係 12；另外新 glyph 垂直位置要跟 12px 現有
+Pillow mask top（3→ofs_y 0、4→ofs_y 1），唔可以照 16px 用 ofs_y=2。
+
 （需要 Pillow；host 用 bundled python 有。）
 """
 
@@ -236,8 +240,17 @@ if __name__=='__main__':
             try: mask,off=font.getmask2(ch,mode='L')
             except Exception: mask=font.getmask(ch,mode='L'); off=(0,0)
             w,h=mask.size
-            # ofs_y 對齊現有 CJK glyph（ascent - ofs_y - h = y；ofs_y=2）
-            glyphs.append({'adv':base.size,'x':off[0],'y':base.ascent-2-h,'w':w,'h':h,'px':bytes(mask)})
+            # ofs_y 對齊現有 CJK glyph（ascent - ofs_y - h = y）。
+            # 16px：既有 CJK glyph 用 ofs_y=2；12px：Pillow mask top 3→ofs_y 0、
+            # 4→ofs_y 1（對齊 zh_hant_12 現有 維／修／醒／甦／戰 等）。
+            if base.size <= 12:
+                target = max(0, min(1, off[1] - 3))
+                y = base.ascent - target - h
+            else:
+                y = base.ascent - 2 - h
+            # zh_hant_12 用 advance_width_format=1（FP12.4，raw=px×16）；16px 係直接 px。
+            raw_adv = base.size * 16 if base.adv_fmt == 1 else base.size
+            glyphs.append({'adv':raw_adv,'x':off[0],'y':y,'w':w,'h':h,'px':bytes(mask)})
             codes.append(ord(ch))
         data=build(base,glyphs,codes,out)
         print('extended', len(data),'B; cmap', len(base.code2gid)+len(codes))

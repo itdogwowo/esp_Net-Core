@@ -39,6 +39,7 @@ endif()
 
 idf_component_register(
     SRCS "nc_lvgl_task.c" "nc_ui_demo.c" "nc_ui_spec.c" "nc_ui_data.c" "nc_ui_registry.c"
+         "nc_ui_mode_cmd.c"
          "${_nc_ui_page_gen}/nc_ui_pages_gen.c"
     INCLUDE_DIRS "include"
     PRIV_INCLUDE_DIRS "${_nc_ui_page_gen}"
