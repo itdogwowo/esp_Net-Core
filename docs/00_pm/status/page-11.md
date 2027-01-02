@@ -449,6 +449,11 @@ commit `338dde56`；未 push。
 
 ### 7.1008 2027-01-02（播放檔案預備時間調查＋prepare barrier：全部 prepared 才 release 時間軸）
 
+> **後續修正（同日 §7.1009）**：依用家指示，prepare barrier 改用既有 PAUSED＋prep
+> gate（**唔新增** `NC_CONTENT_PREPARING`／`NC_MODE_PLAY_PREPARING`／`phase`）；
+> display／fullscreen 模式改用通用 UI suspend 機制（display 模式通常冇 LVGL；
+> 冇 LVGL／UI 未起唔等；固定 200 ms 移除）。下面 200 ms 數字係 UI suspend 前量測。
+
 **為什麼**：用家要求先調查「播放檔案由要求到真正響應要幾久、會唔會隨檔案大小／
 其他因素變化」，並對照舊 MicroPython 項目「不同 MCU 預備時間不同」的觀察；同時
 定案所有檔案要真正預備好才一起進入預設播放時間軸（delay_frames／frame_ms），
@@ -546,6 +551,67 @@ combined 只證明 compile／link。未有同時 TFT＋LED＋audio 的板做三�
 owner 由各自 loop 見 RUN 才起（player_mode 10 ms、paint 1 ms、audio wake；
 pixel LED 實際出要等 render tick 0–20 ms），未做 run-at-us lead／sub-frame 對齊。
 未讀 framebuffer；未 push。
+
+---
+
+<a id="7-1009"></a>
+
+### 7.1009 2027-01-02（修正：prepare barrier 用既有 PAUSED＋prep gate，唔新增 state；display mode 通用 UI suspend）
+
+**為什麼**：用家指正——display／fullscreen 模式通常**冇 LVGL**（裝置定位係顯示
+螢幕）；設計要考慮通用性（有／冇 LVGL build、UI 未起），**唔希望獨立建立一個
+狀態**，而係應該有一個機制，例如喺呢種狀態下 LVGL 係關閉／停用。
+
+**改動（commit `261cde18`）**
+- **移除上一刀新增的 playback state**：`NC_CONTENT_PREPARING`、
+  `NC_MODE_PLAY_PREPARING`、`nc_mode_media_state.phase` 全部刪除。prepare barrier
+  改用**既有 PAUSED state ＋ prep gate**：content preparing 時 `prep_id++`、
+  `play_state=PAUSED`、tracks 照發、`valid=0`；收齊 `nc_mode_media_prep` ack 才
+  `PLAYING`＋`valid=1`；pause／stop／reload／新 apply／mode 尾 `prep_id=0`。
+  player_mode 以 `prep_id!=0 && valid==0 && tracks` 判定 prep gate；legacy RUN
+  （`prep_id=0`、`valid=1`）保留。冇新 enum／新 state。
+- **通用 UI suspend 機制（唔新增 state）**：
+  · `lvgl_task` 提供 strong `nc_ui_display_suspend(timeout_ms)`／
+    `nc_ui_display_resume()`：設 `nc_display_pause(true)`、等 `display_loop` ack
+    （通常 <10 ms；UI 未 start 即刻返 false）；paused branch 停 `lv_timer_handler`／
+    頁生產／輸入。`display_loop` 入 paused branch 時 set `s_ui_pause_ack`。
+  · `player_mix_task` 用 weak ref：**冇 LVGL build → weak NULL 直接跳過**；UI 未起
+    都唔等。有 LVGL 就 suspend＋`nc_display_external_drain`（唔再固定
+    `vTaskDelay(200)`）；`session end` resume＋`nc_ui_request_reload()`。
+  · 即 display mode 有 LVGL 時 UI 被停用（off/suspended）；冇 LVGL 時 0 等待；
+    舊固定 200 ms 消失。UI 模式／有 LVGL build 照常運作（suspend/resume）。
+- docs `mode-media-tracks.md` §4.2–§4.5／§6／§8 更新；host test 改 prep gate
+  （snapshot 確認 PAUSED／valid=0／prep_id，冇 PREPARING enum）。
+
+**驗證**
+- Host：`modeMedia_test` ALL PASS（prep gate：PAUSED＋valid=0；ack 齊才
+  PLAYING＋valid=1；delay／fail／abort／backend 未 ready／legacy／ack 污染）；
+  `audio_test` **ALL PASS（5780 checks）**；`tools/hosttest/run_all.sh` 全套全過。
+- Build：
+  · CP-F clean：`fw=v0.1.0-100-g261cde18`、image **2,604,464 B**、sha256
+    `bc014af77aca3fc1ff8c7452d7279fa94208519d5979289d6b2d4cc4a85a1f3b`。
+  · Matrix：build ok（image 1.0 MB／0x10b060、剩 30%）。
+  · 臨時 combined（TFT+LVGL+player+pixel+content；build 完即刪）：image
+    **2,719,728 B**、sha `ad6faadf…`；link 到 `nc_player_mode_available`／
+    `nc_mode_media_prep_*`／`nc_player_prepare_track`／`nc_audio_mode_prepare/go`。
+  · 臨時 **TFT+player 冇 LVGL**（`lvgl=false`；build 完即刪）：image
+    **1,672,624 B**（剩 60%）、sha `6402ec32…`；weak `nc_ui_display_suspend` NULL
+    都 link 到，證明 display 模式冇 LVGL 的通用路徑 compile 得。
+- CP-F 真機（clean image OTA）：BEGIN 3.4 s、WRITE 12.2 s／207.8 KB/s、END ok；
+  重開 `fw=v0.1.0-100-g261cde18`／`app=cdaa75d8`／`rst=3`；`display.ui errors=0`、
+  draws 21 fail 0；`player_mode_loo` hwm 1844、`player_loop` hwm 4584；heap 54,855；
+  `/config/tasks.json`＋`/cache/state.ncst` 備份已還原。
+  `player.play 0`（`/data/media/a.avi`，8 格）真機 log：action 34312 →
+  `player_mix: session begin（UI=suspended）` 34395（**83 ms**，包 media scan）；
+  session end 見 `UI resumed`＋UI reload；舊 direct-track build action→mix
+  begin 約 212 ms（200 ms 固定 wait）。即 **display 模式 LVGL 經通用 hook 停用、
+  固定 200 ms 已移除**。測完已刪 `/media/a.avi`。
+
+**限制**：UI suspend 係停用 LVGL loop（保留 state，resume 後 reload），唔係 free／
+destroy LVGL；如果 project 定位真係完全唔要 UI，應直接用 `lvgl=false`（上面
+NoLvgl build 已驗 compile）。真機只驗到 CP-F（player+LVGL，UI suspend）；audio／
+pixel／content prep gate 仍未三路同播驗（冇同板 TFT+LED+audio）；combined／
+NoLvgl 只證明 build。未讀 framebuffer；未 push。
 
 ---
 

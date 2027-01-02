@@ -5,7 +5,7 @@
 > 工作流程、最常踩的坑全部在這一份。
 >
 
-> **最後更新**：2027-01-02（播放檔案預備時間調查＋prepare barrier；player mode media 控制權搬回 player_task）
+> **最後更新**：2027-01-02（prepare barrier 改 prep gate＋display mode 通用 UI suspend；播放檔案預備調查）
 > **2027-01-02（LV 文字／字型）**：`feat/lv-json-base` 補回 `origin/main` 字型修正
 > （`zh_hant_16` cmap 遮蔽甦／覺／戰、`zh_hant_12` 補 179 字、`pixel_controller` mode labels
 > 改 zh／zh_s）；再補 `›`／`…類＋`、`zh_s` 1 s 熱載入＋`status display.ui.font_s`、
@@ -41,6 +41,15 @@
 > video prepare ack 225.8 ms、缺檔 11.7 ms fail。詳
 > [`status §7.1008`](docs/00_pm/status/page-11.md#7-1008)／
 > [`mode-media-tracks.md`](docs/03_notes/mode-media-tracks.md) §4.3–§4.4。
+> **2027-01-02（修正）**：用家指正 display／fullscreen 模式通常冇 LVGL；prepare
+> barrier 改用**既有 PAUSED＋prep gate（prep_id／valid）**，刪除
+> `NC_CONTENT_PREPARING`／`NC_MODE_PLAY_PREPARING`／`phase`（唔新增 playback
+> state）。display mode 用通用 UI suspend 機制（`lvgl_task` strong hook＋
+> `player_mix` weak ref）：有 LVGL 就等 display_loop ack；冇 LVGL build／UI 未起
+> 就跳過；移除固定 200 ms wait。CP-F 真機 `player.play 0` action→
+> `session begin（UI=suspended）` 83 ms（舊 direct-track ~212 ms）；NoLvgl build
+> 成功。詳 [`status §7.1009`](docs/00_pm/status/page-11.md#7-1009)／
+> [`mode-media-tracks.md`](docs/03_notes/mode-media-tracks.md) §4.4–§4.5。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）
 > ＋discovery 靜態／FF 節流搬入 `components/action/sys_action/`；`0x1101`／`0x1103`／`0x1105`
 > 搬入 `components/action/status_action/`（0x1103 原住 file_action；0x1104 只係回覆號，
