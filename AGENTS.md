@@ -60,7 +60,7 @@
 > `status comp` 可見決策／counts／channels；host `playerComp_test` 290 checks、全套
 > 52 支過；CP-F／Matrix／combined／NoLvgl／UiOnly build 過；CP-F 真機（app c48e6afe）
 > 驗 UI 換頁、fullscreen video 81 ms action→session、OSD fallback；BLEND 臨時 instrumentation
-> 8 frames blend_us 7.4–9.1 ms（已刪）。**今輪未 commit**（用家要求）；詳
+> 8 frames blend_us 7.4–9.1 ms（已刪）。**已本地 commit**（`75c12301`，未 push）；詳
 > [`status §7.1010`](docs/00_pm/status/page-11.md#7-1010)／
 > [`player-compositor.md`](docs/03_notes/player-compositor.md)。
 > **2026-12-30（sys／status 搬遷）**：`0x10xx`（0x1002／0x1005／0x100D／0x100E／0x100F／0x1016）

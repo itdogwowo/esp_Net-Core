@@ -623,8 +623,8 @@ NoLvgl 只證明 build。未讀 framebuffer；未 push。
 合成器；player video 由 player 交入；pixel 系列只管理 state／告知 player 要執行乜
 播放任務，**係 player 用家，唔直接交 compositor resource**。合成器要檢查有幾多
 資源、係乜、輸入位置，再統一合成；例如 fullscreen video 時 LV 冇申請輸入通道、
-冇 UI resource，合成器只有一個 video resource → 直接推送。**今輪唔 commit**（用家
-要求）；改動留工作樹。
+冇 UI resource，合成器只有一個 video resource → 直接推送。**已本地 commit**
+（`75c12301`，未 push）；下面 build／真機數字係 commit 前 dirty 工作樹。
 
 **改動**
 
@@ -669,7 +669,7 @@ NoLvgl 只證明 build。未讀 framebuffer；未 push。
   rect、alpha blend、z-order、opaque 遮擋 hidden、BE/LE、stride、clip、buffer guard、
   snapshot 等）；ASan／UBSan 另跑過；`tools/hosttest/run_all.sh` **52 支全過**
   （`modeMedia_test`／`audio_test` 5780 checks 保持通過）。
-- Build（dirty，未 commit；IDF v6.1.1 macOS）：
+- Build（commit 前 dirty 工作樹；IDF v6.1.1 macOS）：
   · CP-F final：image **2,613,360 B**、sha `4dc5f9ba…`；`fw=v0.1.0-101-gef04edee-dirty`
     ／`app=c48e6afe`。
   · Matrix：1,093,824 B／sha `3901a1e4…`；臨時 combined（TFT+LVGL+player+pixel+
@@ -704,7 +704,7 @@ NoLvgl 只證明 build。未讀 framebuffer；未 push。
     `/cache/state.ncst`（93 B sha `9c9de582…`）由備份還原；reboot 後 final image
     `errors=0 draws=21 fail=0 osd=0`（app c48e6afe）。
 
-**限制**：未 commit、未 push；未讀 framebuffer；UI overlay＋video 同時顯示未做
+**限制**：未 push；未讀 framebuffer；UI overlay＋video 同時顯示未做
 （fullscreen 仍 suspend LVGL；external channel 機制已備但未有 production client）；
 OSD page 暫繞過 compositor；pixel／LED 經 player 直接播放未做（PIXEL kind 只預留；
 player 要 LED target／sink）；合成器核心現住 player_mix_task，日後可搬共用 component；

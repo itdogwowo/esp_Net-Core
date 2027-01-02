@@ -6,8 +6,8 @@
 > 係乜嘢資源、輸入位置，再統一決定 direct push 或 blend。
 > **狀態**：TFT player compositor 核心＋VIDEO／UI channel＋async LVGL page 交接＋
 > `status comp` 已實作；CP-F 真機驗過正常 UI、page 切換、OSD fallback、fullscreen
-> video、video→UI 返回；BLEND 用臨時 instrumentation 驗過（已刪）。**未 commit**
-> （用家要求今輪唔 commit），改動留工作樹。
+> video、video→UI 返回；BLEND 用臨時 instrumentation 驗過（已刪）。
+> **已本地 commit**（`75c12301`），未 push。
 
 ---
 
@@ -171,7 +171,7 @@ host 同一份）。channel 表 6 slots；external client 可申請 **UI／EXTRA
 - `tools/hosttest/run_all.sh`：**52 支全過**（含 `playerComp_test`、`modeMedia_test`、
   `audio_test` 5780 checks）。
 
-### Build（dirty 工作樹；用家要求未 commit）
+### Build（commit 前 dirty 工作樹；image 版本帶 `-dirty`）
 
 | Build | Image | sha256 |
 |---|---:|---|
@@ -183,7 +183,8 @@ host 同一份）。channel 表 6 slots；external client 可申請 **UI／EXTRA
 
 - 臨時 variant project build 完即刪。UiOnly 證明 weak `nc_player_mix_ui_page` NULL 都
   link 到（fallback 舊 ring）；NoLvgl 證明冇 LVGL 時 compositor／UI hook 路徑照 build。
-- CP-F final `fw=v0.1.0-101-gef04edee-dirty`／`app=c48e6afe`（dirty 因為未 commit）；
+- CP-F final `fw=v0.1.0-101-gef04edee-dirty`／`app=c48e6afe`（build 時未 commit，
+  所以版本帶 `-dirty`；commit 後未重新 build／OTA）；
   IDF v6.1.1、macOS。
 
 ### CP-F 真機（CID 0x9830，ST7789 320×240）
@@ -221,7 +222,8 @@ host 同一份）。channel 表 6 slots；external client 可申請 **UI／EXTRA
 
 ## 7. 限制／下一步
 
-- **未 commit**（用家要求）；`tools/_board_update_tmp.py` 仍係原有 untracked，唔關事。
+- 已本地 commit（`75c12301`）、未 push；`tools/_board_update_tmp.py` 仍係原有
+  untracked，唔關事。
 - 未讀 framebuffer；BLEND 只經 host 逐像素測試＋真機決策／時間／無 fail 驗證。
 - UI overlay＋video 同時顯示未做（fullscreen 仍然 suspend LVGL）；UI overlay 需要
   per-layer alpha／buffer 穩定 lifecycle，external channel API 已準備但未有 production
